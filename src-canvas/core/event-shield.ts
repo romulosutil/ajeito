@@ -1,0 +1,135 @@
+/**
+ * Ajeito — Event Shield (Bloqueador de Eventos Nativos da Página)
+ * Quando o modo de edição do Ajeito está ativo ("Editar"), este módulo intercepta
+ * cliques, submits de formulários e navegação de links `<a href>` na fase de captura
+ * (`useCapture: true`), permitindo que o usuário clique em botões de Checkout/Login
+ * para editá-los sem disparar as ações reais da aplicação.
+ */
+
+export interface EventShieldCallbacks {
+  onUndoShortcut?: () => void;
+  onEscapePressed?: () => void;
+  onArrowNudge?: (dx: number, dy: number, isShiftHeld: boolean) => void;
+}
+
+export class EventShield {
+  private active = false;
+  private isInlineEditingText = false;
+  private callbacks: EventShieldCallbacks;
+
+  private boundPointerInterceptor: (e: Event) => void;
+  private boundKeydownInterceptor: (e: KeyboardEvent) => void;
+
+  constructor(callbacks: EventShieldCallbacks = {}) {
+    this.callbacks = callbacks;
+    this.boundPointerInterceptor = this.handlePointerOrFormEvent.bind(this);
+    this.boundKeydownInterceptor = this.handleKeydown.bind(this);
+  }
+
+  /**
+   * Verifica se o evento originou dentro da UI isolada do próprio Ajeito (`#ajeito-root`).
+   */
+  public static isEventInsideAjeitoUI(e: Event): boolean {
+    if (typeof e.composedPath === 'function') {
+      const path = e.composedPath();
+      for (const node of path) {
+        if (node instanceof HTMLElement && node.id === 'ajeito-root') {
+          return true;
+        }
+      }
+    }
+    const target = e.target as HTMLElement | null;
+    return Boolean(target && target.closest && target.closest('#ajeito-root'));
+  }
+
+  public enable(): void {
+    if (this.active) return;
+    this.active = true;
+
+    const blockedEvents = ['click', 'dblclick', 'submit', 'AuxClick'];
+    for (const evtName of blockedEvents) {
+      window.addEventListener(evtName, this.boundPointerInterceptor, true);
+    }
+    window.addEventListener('keydown', this.boundKeydownInterceptor, true);
+  }
+
+  public disable(): void {
+    if (!this.active) return;
+    this.active = false;
+
+    const blockedEvents = ['click', 'dblclick', 'submit', 'AuxClick'];
+    for (const evtName of blockedEvents) {
+      window.removeEventListener(evtName, this.boundPointerInterceptor, true);
+    }
+    window.removeEventListener('keydown', this.boundKeydownInterceptor, true);
+  }
+
+  public isActive(): boolean {
+    return this.active;
+  }
+
+  public setInlineEditingText(editing: boolean): void {
+    this.isInlineEditingText = editing;
+  }
+
+  private handlePointerOrFormEvent(e: Event): void {
+    if (!this.active) return;
+
+    // Nunca bloqueia interações dentro do HUD ou da TopBar do Ajeito
+    if (EventShield.isEventInsideAjeitoUI(e)) {
+      return;
+    }
+
+    // Se o usuário está editando texto inline com contentEditable, permite posicionar o cursor
+    if (this.isInlineEditingText) {
+      const target = e.target as HTMLElement | null;
+      if (target && target.isContentEditable) {
+        return;
+      }
+    }
+
+    e.preventDefault();
+    e.stopPropagation();
+    e.stopImmediatePropagation();
+  }
+
+  private handleKeydown(e: KeyboardEvent): void {
+    if (!this.active) return;
+
+    // Se o foco está num input dentro do #ajeito-root ou em edição de texto inline, não intercepta digitação
+    if (EventShield.isEventInsideAjeitoUI(e) || this.isInlineEditingText) {
+      if (e.key === 'Escape' && this.callbacks.onEscapePressed) {
+        this.callbacks.onEscapePressed();
+      }
+      return;
+    }
+
+    // Atalho Global: Ctrl+Z / Cmd+Z para Desfazer última alteração no Ajeito
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      this.callbacks.onUndoShortcut?.();
+      return;
+    }
+
+    // Atalho Global: Escape para limpar seleção atual
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      this.callbacks.onEscapePressed?.();
+      return;
+    }
+
+    // Atalho: Setas do teclado para Nudge de espaçamento (1px normal, 8px com Shift)
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
+      if (this.callbacks.onArrowNudge) {
+        e.preventDefault();
+        e.stopPropagation();
+        const step = e.shiftKey ? 8 : 1;
+        const dx = e.key === 'ArrowRight' ? step : e.key === 'ArrowLeft' ? -step : 0;
+        const dy = e.key === 'ArrowDown' ? step : e.key === 'ArrowUp' ? -step : 0;
+        this.callbacks.onArrowNudge(dx, dy, e.shiftKey);
+      }
+    }
+  }
+}

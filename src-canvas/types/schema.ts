@@ -1,0 +1,150 @@
+/**
+ * Ajeito — Contrato de Dados Central (SDD Schema)
+ * Define a comunicação entre o Canvas Interativo no navegador (Main World)
+ * e a Agent Skill no Claude Code / Cursor via localhost:4747.
+ */
+
+export type CanvasActionType =
+  | 'resized'
+  | 'style-changed'
+  | 'text-edited'
+  | 'drag-nudged'           // Pós-MVP
+  | 'reordered'             // Pós-MVP
+  | 'corner-radius-dragged' // Pós-MVP
+  | 'padding-dragged';      // Pós-MVP
+
+/**
+ * Define ONDE a alteração de um componente deve ser aplicada pelo Agente:
+ * - 'instance-only': Edita apenas a chamada na tela/página atual (Call-Site override via className/props).
+ * - 'component-definition': Edita o arquivo base do componente (ex: src/components/ui/button.tsx) afetando todo o app.
+ * - 'design-system-and-docs': Edita o componente base, atualiza tokens globais (globals.css / tailwind.config) E documenta no DESIGN.md.
+ */
+export type TargetScopeMode =
+  | 'instance-only'
+  | 'component-definition'
+  | 'design-system-and-docs';
+
+/**
+ * Define como o Agente deve tratar medidas quebradas (ex: 13px, 23px) e cores fora dos tokens:
+ * - 'snap-to-system': Arredonda arrastes próximos para a escala do Design System (ex: Grid de 4pt/8pt, tokens de cor e variantes de Átomos).
+ * - 'exact-pixel': Força o uso exato do valor arbitrário escolhido pelo usuário (ex: p-[13px], bg-[#1a2b3c]), mesmo fora do múltiplo de 8.
+ */
+export type DesignFidelityMode = 'snap-to-system' | 'exact-pixel';
+
+/**
+ * Classificação em Design Atômico inferida pelo caminho do arquivo e complexidade do componente:
+ * - 'atom': Componentes base indivisíveis (/ui/, /atoms/, Button, Input, Badge, Icon, Avatar).
+ * - 'molecule': Grupos simples de átomos (/molecules/, SearchBar, FormField, StatCard, NavItem).
+ * - 'organism': Seções complexas (/organisms/, Header, PricingTable, Sidebar, HeroSection).
+ * - 'page': Templates ou rotas (/app/, /pages/, /views/).
+ */
+export type AtomicDesignRole = 'atom' | 'molecule' | 'organism' | 'page';
+
+/**
+ * Define se a edição em um item repetido (.map) vale para toda a lista ou apenas para o índice clicado.
+ */
+export type ListScopeMode = 'all-items' | 'single-item';
+
+export interface ComponentStackFrame {
+  componentName: string;            // ex: "Button" (0: atom) -> "PricingCard" (1: molecule) -> "PricingPage" (2: page)
+  fileName: string | null;          // ex: "src/components/ui/button.tsx"
+  lineNumber: number | null;
+  columnNumber?: number | null;
+  isDesignSystemPrimitive: boolean; // true se o caminho contiver "/ui/", "/atoms/", "/molecules/", "/design-system/"
+  atomicRole: AtomicDesignRole;     // Inferido pelo caminho da pasta ou estrutura do componente
+}
+
+export interface ListContextInfo {
+  isLikelyListItem: boolean;        // true se houver irmãos adjacentes com mesma tag e classes similares
+  siblingCount: number;             // ex: 3 cards num grid
+  itemIndex: number;                // ex: 1 (segundo card, base 0)
+  listScope: ListScopeMode;         // Escolhido pelo usuário no HUD (padrão: 'all-items' para estilo, 'single-item' para texto)
+}
+
+export interface StyleValueDiff {
+  before: string;
+  after: string;
+  tailwindIntent?: string;          // Heurística do Ajeito (ex: "rounded-2xl", "gap-6", "bg-slate-900", "p-[13px]")
+  exactValueRequested?: boolean;    // true se o usuário digitou manualmente um valor fora do grid 8pt ou segurou Shift no arraste
+}
+
+export interface AccessibilityContrastCheck {
+  foregroundHex: string;
+  backgroundHex: string;
+  contrastRatio: number;            // ex: 3.12 (calculado via luminância relativa WCAG 2.1)
+  wcagLevel: 'AAA' | 'AA' | 'AA-Large' | 'FAIL';
+  isLargeText?: boolean;
+}
+
+export interface GeometryDimensionDiff {
+  before: string;
+  after: string;
+  matchesParentWidth?: boolean;
+  exactValueRequested?: boolean;
+  tailwindIntent?: string;
+}
+
+export interface NudgeOffsetDiff {
+  deltaX: number;
+  deltaY: number;
+  suggestedCss: string;             // ex: "mt-4 ml-2"
+  exactValueRequested?: boolean;
+}
+
+export interface ReorderLayoutAction {
+  type: 'reorder-in-parent';
+  previousIndex: number;
+  newIndex: number;
+  parentSelector: string;
+}
+
+export interface TextContentDiff {
+  changed: boolean;
+  original: string;
+  current: string;
+}
+
+export interface ComputedLayoutContext {
+  parentDisplay: string;            // ex: "flex", "grid", "block"
+  parentFlexDirection?: string;     // ex: "row", "column"
+  parentAlignItems?: string;
+  parentJustifyContent?: string;
+  parentGap?: string;
+  activeBreakpointWidth: number;    // ex: 1440 (protege classes responsivas sm:/md:/lg:)
+}
+
+export interface ElementModificationRecord {
+  id: string;                       // ex: "ajeito-1"
+  tagName: string;                  // ex: "button", "div", "h2"
+  selectorPath: string;             // ex: "main > section.pricing > div:nth-child(2) > button"
+  // Pilha ordenada do elemento clicado (0: Átomo) -> (1: Molécula/Organismo) -> (2: Página)
+  componentStack: ComponentStackFrame[];
+  // Escopo escolhido pelo usuário no HUD Flutuante (padrão: 'instance-only')
+  targetScope: TargetScopeMode;
+  listContext: ListContextInfo;
+  originalClasses: string;
+  computedContext: ComputedLayoutContext;
+  canvasActions: CanvasActionType[];
+  geometryDiff?: {
+    width?: GeometryDimensionDiff;
+    height?: GeometryDimensionDiff;
+    nudgeOffset?: NudgeOffsetDiff;
+  };
+  layoutAction?: ReorderLayoutAction;
+  styleDiff: Record<string, StyleValueDiff>;
+  accessibilityCheck?: AccessibilityContrastCheck;
+  textDiff?: TextContentDiff;
+}
+
+export interface AjeitoPayload {
+  sessionId: string;
+  timestamp: string;
+  url: string;
+  viewport: {
+    width: number;
+    height: number;
+  };
+  designFidelity: DesignFidelityMode; // Escolhido na TopBar ('snap-to-system' por padrão, ou 'exact-pixel')
+  userNotes?: string;                 // Observação opcional digitada pelo usuário na barra do Ajeito
+  modifications: ElementModificationRecord[];
+}
