@@ -145,7 +145,7 @@ export class DragEngine {
 
       const parentComputed = window.getComputedStyle(parent);
       const isRow =
-        parentComputed.display.includes(' grid') ||
+        parentComputed.display.includes('grid') ||
         (parentComputed.display.includes('flex') && !parentComputed.flexDirection.startsWith('column'));
 
       let closestIdx = initialIndex;

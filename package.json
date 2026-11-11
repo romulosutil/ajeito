@@ -1,0 +1,27 @@
+{
+  "name": "ajeito",
+  "version": "1.0.0",
+  "description": "Canvas visual interativo estilo Figma direto no localhost para Agent Skills (Claude Code, Antigravity, Cursor)",
+  "type": "module",
+  "main": "scripts/ajeito-cli.mjs",
+  "scripts": {
+    "test": "node --test tests/**/*.test.mjs",
+    "build": "node scripts/build.mjs",
+    "start": "node scripts/ajeito-cli.mjs start",
+    "inject": "node scripts/ajeito-cli.mjs inject",
+    "wait": "node scripts/ajeito-cli.mjs wait",
+    "clean": "node scripts/ajeito-cli.mjs clean"
+  },
+  "keywords": [
+    "agent-skill",
+    "claude-code",
+    "antigravity",
+    "cursor",
+    "figma",
+    "canvas",
+    "visual-inspector",
+    "tailwind"
+  ],
+  "author": "",
+  "license": "MIT"
+}

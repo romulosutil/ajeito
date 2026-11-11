@@ -20,19 +20,21 @@ Você opera o **Ajeito**, uma Agent Skill 100% integrada que transforma qualquer
 Quando o usuário pedir para iniciar uma sessão visual com **"bora ajeitar"**, execute os passos abaixo na ordem exata:
 
 1. **Subir o Micro-Servidor e Injetar o Canvas no Projeto:**
-   Execute no terminal via `Bash`:
+   Localize o script `ajeito-cli.mjs` (verificando nesta ordem: `scripts/ajeito-cli.mjs`, `.claude/skills/ajeito/scripts/ajeito-cli.mjs` ou `~/.claude/skills/ajeito/scripts/ajeito-cli.mjs`) e execute no terminal:
    ```bash
-   node .claude/skills/ajeito/scripts/ajeito-cli.mjs start && node .claude/skills/ajeito/scripts/ajeito-cli.mjs inject
+   CLI=$(test -f scripts/ajeito-cli.mjs && echo "scripts/ajeito-cli.mjs" || (test -f .claude/skills/ajeito/scripts/ajeito-cli.mjs && echo ".claude/skills/ajeito/scripts/ajeito-cli.mjs" || echo "$HOME/.claude/skills/ajeito/scripts/ajeito-cli.mjs"))
+   node "$CLI" start && node "$CLI" inject
    ```
-   *(Nota: Se a skill estiver instalada na pasta global `~/.claude/skills/ajeito/`, ajuste o caminho do script correspondente).*
+   *(No Windows PowerShell, use `node scripts/ajeito-cli.mjs start; node scripts/ajeito-cli.mjs inject` ou o caminho correspondente).*
 
 2. **Avisar o Usuário de Forma Curta e Entrar em Escuta Automática (`wait`):**
    Informe ao usuário em 2 linhas:
    > *"✨ **Bora ajeitar!** O Canvas já está ativo no seu `localhost`. Faça seus ajustes visuais no navegador e clique em **'✨ Ajeitar Código (Pronto)'** na barra superior que eu aplico tudo automaticamente!"*
 
-   Em seguida, chame imediatamente o comando de escuta bloqueante via `Bash` para receber o JSON assim que ele clicar no botão lá no navegador:
+   Em seguida, chame imediatamente o comando de escuta bloqueante para receber o JSON assim que ele clicar no botão lá no navegador:
    ```bash
-   node .claude/skills/ajeito/scripts/ajeito-cli.mjs wait
+   CLI=$(test -f scripts/ajeito-cli.mjs && echo "scripts/ajeito-cli.mjs" || (test -f .claude/skills/ajeito/scripts/ajeito-cli.mjs && echo ".claude/skills/ajeito/scripts/ajeito-cli.mjs" || echo "$HOME/.claude/skills/ajeito/scripts/ajeito-cli.mjs"))
+   node "$CLI" wait
    ```
 
 3. **Aplicar e Continuar:**
@@ -129,8 +131,9 @@ Após aplicar todas as edições do payload nos arquivos, apresente um relatóri
 
 ## 🧹 Fluxo C: Quando o usuário diz **"fechar o ajeito"** (ou *"limpar o ajeito"*, *"parar o ajeito"*)
 
-Sempre que o usuário encerrar a sessão visual, execute via `Bash`:
+Sempre que o usuário encerrar a sessão visual, execute:
 ```bash
-node .claude/skills/ajeito/scripts/ajeito-cli.mjs clean
+CLI=$(test -f scripts/ajeito-cli.mjs && echo "scripts/ajeito-cli.mjs" || (test -f .claude/skills/ajeito/scripts/ajeito-cli.mjs && echo ".claude/skills/ajeito/scripts/ajeito-cli.mjs" || echo "$HOME/.claude/skills/ajeito/scripts/ajeito-cli.mjs"))
+node "$CLI" clean
 ```
 Isso remove a tag `<script data-ajeito="true">` do arquivo raiz do projeto, apaga os arquivos temporários `.ajeito-*` e desliga o micro-servidor da porta `4747`, deixando o `git status` 100% limpo.

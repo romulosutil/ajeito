@@ -33,6 +33,10 @@ const ENTRYPOINT_CANDIDATES = [
   'index.html',
   'public/index.html',
   'src/index.html',
+  'src/app.html',
+  'app.vue',
+  'src/App.vue',
+  'src/layouts/Layout.astro',
   'src/pages/_document.tsx',
   'src/pages/_document.jsx',
   'pages/_document.tsx',
@@ -132,11 +136,17 @@ function injectScriptTag(customTarget) {
   let updatedContent = content;
 
   if (content.includes('</body>')) {
-    updatedContent = content.replace('</body>', `  ${tagToInject}\n</body>`);
+    const hasOwnLine = /(?:\r?\n)[ \t]*<\/body>/.test(content);
+    const replacement = hasOwnLine ? `  ${tagToInject}\n</body>` : `\n  ${tagToInject}\n</body>`;
+    updatedContent = content.replace('</body>', replacement);
   } else if (content.includes('</head>')) {
-    updatedContent = content.replace('</head>', `  ${tagToInject}\n</head>`);
+    const hasOwnLine = /(?:\r?\n)[ \t]*<\/head>/.test(content);
+    const replacement = hasOwnLine ? `  ${tagToInject}\n</head>` : `\n  ${tagToInject}\n</head>`;
+    updatedContent = content.replace('</head>', replacement);
   } else if (content.includes('</Html>')) {
-    updatedContent = content.replace('</Html>', `  ${tagToInject}\n</Html>`);
+    const hasOwnLine = /(?:\r?\n)[ \t]*<\/Html>/.test(content);
+    const replacement = hasOwnLine ? `  ${tagToInject}\n</Html>` : `\n  ${tagToInject}\n</Html>`;
+    updatedContent = content.replace('</Html>', replacement);
   } else {
     console.error(
       `⚠️ Não foi encontrada uma tag </body> ou </head> em ${path.relative(process.cwd(), targetFile)}.`
@@ -191,12 +201,16 @@ function cleanInjectedScript() {
   let cleanedCount = 0;
   // Remove linhas que contenham data-ajeito ou ajeito-canvas.js
   const tagLineRegex = /^[ \t]*<script[^>]*?(?:data-ajeito|ajeito-canvas\.js)[^>]*?(?:><\/script>|\/>)\r?\n?/gim;
+  const tagInlineRegex = /[ \t]*<script[^>]*?(?:data-ajeito|ajeito-canvas\.js)[^>]*?(?:><\/script>|\/>)\r?\n?/gim;
 
   for (const file of filesToCheck) {
     if (!fs.existsSync(file)) continue;
     const original = fs.readFileSync(file, 'utf8');
     if (original.includes('data-ajeito') || original.includes('ajeito-canvas.js')) {
-      const cleaned = original.replace(tagLineRegex, '');
+      let cleaned = original.replace(tagLineRegex, '');
+      if (cleaned.includes('data-ajeito') || cleaned.includes('ajeito-canvas.js')) {
+        cleaned = cleaned.replace(tagInlineRegex, '');
+      }
       fs.writeFileSync(file, cleaned, 'utf8');
       cleanedCount++;
       console.log(`🧹 Tag do Ajeito removida de: ${path.relative(rootDir, file)}`);

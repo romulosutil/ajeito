@@ -33,17 +33,19 @@ export function normalizeSourceFilePath(rawPath: string | null | undefined): str
     .replace(/\?.*$/, '')
     .replace(/\\/g, '/');
 
+  // Garante que o caminho inicie com barra para casar marcadores no início da string
+  const withLeadingSlash = cleaned.startsWith('/') ? cleaned : '/' + cleaned.replace(/^\.\//, '');
+
   // Remove prefixos comuns de pastas do sistema até encontrar marcadores típicos de projeto
   const projectMarkers = ['/src/', '/app/', '/pages/', '/components/', '/packages/', '/apps/'];
   for (const marker of projectMarkers) {
-    const idx = cleaned.indexOf(marker);
+    const idx = withLeadingSlash.indexOf(marker);
     if (idx !== -1) {
-      cleaned = cleaned.slice(idx + 1);
-      break;
+      return withLeadingSlash.slice(idx + 1);
     }
   }
 
-  return cleaned || null;
+  return cleaned.replace(/^\/+/, '') || null;
 }
 
 /**
@@ -134,8 +136,10 @@ function parseReact19DebugStack(stackString: string): {
     }
 
     // Casa formatos: "at Button (http://localhost:3000/src/components/ui/button.tsx:18:11)"
-    // ou "http://localhost:5173/src/App.tsx:42:7"
-    const match = line.match(/(?:\(|at\s+)(https?:\/\/[^\s)]+|webpack-internal:\/\/\/[^\s)]+|\/[^\s)]+):(\d+):(\d+)\)?/);
+    // ou "http://localhost:5173/src/App.tsx:42:7" ou Windows "at Button (C:\Users\...\Button.tsx:18:11)"
+    const match = line.match(
+      /(?:\(|at\s+)(https?:\/\/[^\s)]+|webpack-internal:\/\/\/[^\s)]+|file:\/\/\/[^\s)]+|[a-zA-Z]:[\\/][^\s)]+|\/[^\s)]+):(\d+):(\d+)\)?/
+    );
     if (match) {
       const rawUrl = match[1];
       const lineNum = parseInt(match[2], 10);

@@ -149,6 +149,69 @@ export class SessionStore {
   }
 
   /**
+   * Infere a classe utilitária do Tailwind para valores de espaçamento, borda e cores.
+   */
+  public static inferTailwindIntent(cssProperty: string, value: string): string | undefined {
+    const numMatch = value.trim().match(/^(\d+(?:\.\d+)?)px$/);
+    if (numMatch) {
+      const px = parseFloat(numMatch[1]);
+      const scaleUnit = px / 4;
+      const isScale = Number.isInteger(scaleUnit);
+
+      const prefixMap: Record<string, string> = {
+        padding: 'p',
+        paddingTop: 'pt',
+        paddingRight: 'pr',
+        paddingBottom: 'pb',
+        paddingLeft: 'pl',
+        margin: 'm',
+        marginTop: 'mt',
+        marginRight: 'mr',
+        marginBottom: 'mb',
+        marginLeft: 'ml',
+        gap: 'gap',
+        width: 'w',
+        height: 'h',
+      };
+
+      if (cssProperty === 'borderRadius') {
+        const radiusMap: Record<number, string> = {
+          0: 'rounded-none',
+          2: 'rounded-sm',
+          4: 'rounded',
+          6: 'rounded-md',
+          8: 'rounded-lg',
+          12: 'rounded-xl',
+          16: 'rounded-2xl',
+          24: 'rounded-3xl',
+        };
+        if (px >= 9990) return 'rounded-full';
+        if (radiusMap[px]) return radiusMap[px];
+        return `rounded-[${px}px]`;
+      }
+
+      const prefix = prefixMap[cssProperty];
+      if (prefix) {
+        return isScale && scaleUnit > 0 ? `${prefix}-${scaleUnit}` : `${prefix}-[${px}px]`;
+      }
+    }
+
+    if (cssProperty === 'backgroundColor' && value.startsWith('#')) {
+      if (value.toLowerCase() === '#ffffff') return 'bg-white';
+      if (value.toLowerCase() === '#000000') return 'bg-black';
+      return `bg-[${value}]`;
+    }
+
+    if (cssProperty === 'color' && value.startsWith('#')) {
+      if (value.toLowerCase() === '#ffffff') return 'text-white';
+      if (value.toLowerCase() === '#000000') return 'text-black';
+      return `text-[${value}]`;
+    }
+
+    return undefined;
+  }
+
+  /**
    * Aplica e registra uma mutação de estilo CSS no elemento, calculando contraste WCAG
    * sempre que cores forem alteradas e preservando a flag `exactValueRequested`.
    */
@@ -178,10 +241,12 @@ export class SessionStore {
       options.exactValueRequested ??
       (this.designFidelity === 'exact-pixel' || SessionStore.isNonGridPixelValue(newValue));
 
+    const twIntent = options.tailwindIntent || SessionStore.inferTailwindIntent(cssProperty, newValue);
+
     record.styleDiff[cssProperty] = {
       before: originalBefore,
       after: newValue,
-      tailwindIntent: options.tailwindIntent,
+      tailwindIntent: twIntent,
       exactValueRequested: isExact,
     };
 
@@ -198,14 +263,14 @@ export class SessionStore {
           after: newValue,
           matchesParentWidth: parentW > 0 && Math.abs(parentW - elW) <= 4,
           exactValueRequested: isExact,
-          tailwindIntent: options.tailwindIntent,
+          tailwindIntent: twIntent,
         };
       } else {
         record.geometryDiff.height = {
           before: originalBefore,
           after: newValue,
           exactValueRequested: isExact,
-          tailwindIntent: options.tailwindIntent,
+          tailwindIntent: twIntent,
         };
       }
       this.addActionFlag(record, 'resized');

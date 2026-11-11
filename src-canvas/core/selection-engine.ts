@@ -24,6 +24,7 @@ export class SelectionEngine {
 
   private boundMouseMove: (e: MouseEvent) => void;
   private boundMouseDown: (e: MouseEvent) => void;
+  private boundPointerDown: (e: PointerEvent) => void;
   private boundDoubleClick: (e: MouseEvent) => void;
   private boundWheelDrilldown: (e: WheelEvent) => void;
 
@@ -31,6 +32,7 @@ export class SelectionEngine {
     this.callbacks = callbacks;
     this.boundMouseMove = this.handleMouseMove.bind(this);
     this.boundMouseDown = this.handleMouseDown.bind(this);
+    this.boundPointerDown = this.handlePointerDown.bind(this);
     this.boundDoubleClick = this.handleDoubleClick.bind(this);
     this.boundWheelDrilldown = this.handleWheelDrilldown.bind(this);
   }
@@ -39,6 +41,7 @@ export class SelectionEngine {
     if (this.enabled) return;
     this.enabled = true;
     window.addEventListener('mousemove', this.boundMouseMove, true);
+    window.addEventListener('pointerdown', this.boundPointerDown, true);
     window.addEventListener('mousedown', this.boundMouseDown, true);
     window.addEventListener('dblclick', this.boundDoubleClick, true);
     window.addEventListener('wheel', this.boundWheelDrilldown, { capture: true, passive: false });
@@ -48,6 +51,7 @@ export class SelectionEngine {
     if (!this.enabled) return;
     this.enabled = false;
     window.removeEventListener('mousemove', this.boundMouseMove, true);
+    window.removeEventListener('pointerdown', this.boundPointerDown, true);
     window.removeEventListener('mousedown', this.boundMouseDown, true);
     window.removeEventListener('dblclick', this.boundDoubleClick, true);
     window.removeEventListener('wheel', this.boundWheelDrilldown, true);
@@ -158,11 +162,18 @@ export class SelectionEngine {
     const rawEl = document.elementFromPoint(clientX, clientY);
     if (!rawEl) return null;
 
-    // Se for um elemento interno de um <svg> (<path>, <circle>, <rect>), sobe para o <svg> ou <button> pai
-    if (rawEl instanceof SVGElement && rawEl.tagName.toLowerCase() !== 'svg') {
-      const closestSvgOrBtn = rawEl.closest('button, a, svg');
-      if (closestSvgOrBtn instanceof HTMLElement) {
-        return closestSvgOrBtn;
+    // Se for um elemento interno de um <svg> (<path>, <circle>, <rect>, <svg>), localiza o elemento clicável ou container HTML
+    if (rawEl instanceof SVGElement) {
+      const closestClickable = rawEl.closest('button, a, [role="button"]');
+      if (closestClickable instanceof HTMLElement) {
+        return closestClickable;
+      }
+      let curr: Element | null = rawEl;
+      while (curr && !(curr instanceof HTMLElement)) {
+        curr = curr.parentElement;
+      }
+      if (curr instanceof HTMLElement && curr !== document.body && curr.id !== 'ajeito-root') {
+        return curr;
       }
     }
 
@@ -188,6 +199,18 @@ export class SelectionEngine {
 
     const target = this.resolveTargetElementAtPoint(e.clientX, e.clientY);
     this.setHoveredElement(target);
+  }
+
+  private handlePointerDown(e: PointerEvent): void {
+    if (!this.enabled || e.button !== 0) return;
+    if (EventShield.isEventInsideAjeitoUI(e)) return;
+
+    const target = this.resolveTargetElementAtPoint(e.clientX, e.clientY);
+    if (target) {
+      e.preventDefault();
+      e.stopPropagation();
+      this.selectElementProgrammatically(target);
+    }
   }
 
   private handleMouseDown(e: MouseEvent): void {

@@ -46,7 +46,7 @@ export class EventShield {
     if (this.active) return;
     this.active = true;
 
-    const blockedEvents = ['click', 'dblclick', 'submit', 'AuxClick'];
+    const blockedEvents = ['click', 'dblclick', 'submit', 'auxclick'];
     for (const evtName of blockedEvents) {
       window.addEventListener(evtName, this.boundPointerInterceptor, true);
     }
@@ -57,7 +57,7 @@ export class EventShield {
     if (!this.active) return;
     this.active = false;
 
-    const blockedEvents = ['click', 'dblclick', 'submit', 'AuxClick'];
+    const blockedEvents = ['click', 'dblclick', 'submit', 'auxclick'];
     for (const evtName of blockedEvents) {
       window.removeEventListener(evtName, this.boundPointerInterceptor, true);
     }

@@ -36,15 +36,15 @@
       .replace(/\?.*$/, '')
       .replace(/\\/g, '/');
 
+    const withLeadingSlash = cleaned.startsWith('/') ? cleaned : '/' + cleaned.replace(/^\.\//, '');
     const projectMarkers = ['/src/', '/app/', '/pages/', '/components/', '/packages/', '/apps/'];
     for (const marker of projectMarkers) {
-      const idx = cleaned.indexOf(marker);
+      const idx = withLeadingSlash.indexOf(marker);
       if (idx !== -1) {
-        cleaned = cleaned.slice(idx + 1);
-        break;
+        return withLeadingSlash.slice(idx + 1);
       }
     }
-    return cleaned || null;
+    return cleaned.replace(/^\/+/, '') || null;
   }
 
   function isPrimitivePathOrName(fileName, componentName) {
@@ -103,7 +103,7 @@
         continue;
       }
       const match = line.match(
-        /(?:\(|at\s+)(https?:\/\/[^\s)]+|webpack-internal:\/\/\/[^\s)]+|\/[^\s)]+):(\d+):(\d+)\)?/
+        /(?:\(|at\s+)(https?:\/\/[^\s)]+|webpack-internal:\/\/\/[^\s)]+|file:\/\/\/[^\s)]+|[a-zA-Z]:[\\/][^\s)]+|\/[^\s)]+):(\d+):(\d+)\)?/
       );
       if (match) {
         const lineNum = parseInt(match[2], 10);
@@ -351,7 +351,7 @@
     enable() {
       if (this.active) return;
       this.active = true;
-      ['click', 'dblclick', 'submit', 'AuxClick'].forEach((evt) =>
+      ['click', 'dblclick', 'submit', 'auxclick'].forEach((evt) =>
         window.addEventListener(evt, this.boundPointerInterceptor, true)
       );
       window.addEventListener('keydown', this.boundKeydownInterceptor, true);
@@ -360,7 +360,7 @@
     disable() {
       if (!this.active) return;
       this.active = false;
-      ['click', 'dblclick', 'submit', 'AuxClick'].forEach((evt) =>
+      ['click', 'dblclick', 'submit', 'auxclick'].forEach((evt) =>
         window.removeEventListener(evt, this.boundPointerInterceptor, true)
       );
       window.removeEventListener('keydown', this.boundKeydownInterceptor, true);
@@ -425,6 +425,7 @@
       this.callbacks = callbacks;
       this.boundMouseMove = this.handleMouseMove.bind(this);
       this.boundMouseDown = this.handleMouseDown.bind(this);
+      this.boundPointerDown = this.handlePointerDown.bind(this);
       this.boundDoubleClick = this.handleDoubleClick.bind(this);
       this.boundWheelDrilldown = this.handleWheelDrilldown.bind(this);
     }
@@ -433,6 +434,7 @@
       if (this.enabled) return;
       this.enabled = true;
       window.addEventListener('mousemove', this.boundMouseMove, true);
+      window.addEventListener('pointerdown', this.boundPointerDown, true);
       window.addEventListener('mousedown', this.boundMouseDown, true);
       window.addEventListener('dblclick', this.boundDoubleClick, true);
       window.addEventListener('wheel', this.boundWheelDrilldown, { capture: true, passive: false });
@@ -442,6 +444,7 @@
       if (!this.enabled) return;
       this.enabled = false;
       window.removeEventListener('mousemove', this.boundMouseMove, true);
+      window.removeEventListener('pointerdown', this.boundPointerDown, true);
       window.removeEventListener('mousedown', this.boundMouseDown, true);
       window.removeEventListener('dblclick', this.boundDoubleClick, true);
       window.removeEventListener('wheel', this.boundWheelDrilldown, true);
@@ -527,9 +530,16 @@
     resolveTargetElementAtPoint(clientX, clientY) {
       const rawEl = document.elementFromPoint(clientX, clientY);
       if (!rawEl) return null;
-      if (rawEl instanceof SVGElement && rawEl.tagName.toLowerCase() !== 'svg') {
-        const closest = rawEl.closest('button, a, svg');
-        if (closest instanceof HTMLElement) return closest;
+      if (rawEl instanceof SVGElement) {
+        const closestClickable = rawEl.closest('button, a, [role="button"]');
+        if (closestClickable instanceof HTMLElement) return closestClickable;
+        let curr = rawEl;
+        while (curr && !(curr instanceof HTMLElement)) {
+          curr = curr.parentElement;
+        }
+        if (curr instanceof HTMLElement && curr !== document.body && curr.id !== 'ajeito-root') {
+          return curr;
+        }
       }
       if (!(rawEl instanceof HTMLElement)) return null;
       if (rawEl.id === 'ajeito-root' || rawEl.closest('#ajeito-root')) return null;
@@ -550,6 +560,16 @@
         return;
       }
       this.setHoveredElement(this.resolveTargetElementAtPoint(e.clientX, e.clientY));
+    }
+
+    handlePointerDown(e) {
+      if (!this.enabled || e.button !== 0 || EventShield.isEventInsideAjeitoUI(e)) return;
+      const target = this.resolveTargetElementAtPoint(e.clientX, e.clientY);
+      if (target) {
+        e.preventDefault();
+        e.stopPropagation();
+        this.selectElementProgrammatically(target);
+      }
     }
 
     handleMouseDown(e) {
@@ -688,6 +708,66 @@
       this.emitChange();
     }
 
+    static inferTailwindIntent(cssProperty, value) {
+      const numMatch = String(value).trim().match(/^(\d+(?:\.\d+)?)px$/);
+      if (numMatch) {
+        const px = parseFloat(numMatch[1]);
+        const scaleUnit = px / 4;
+        const isScale = Number.isInteger(scaleUnit);
+
+        const prefixMap = {
+          padding: 'p',
+          paddingTop: 'pt',
+          paddingRight: 'pr',
+          paddingBottom: 'pb',
+          paddingLeft: 'pl',
+          margin: 'm',
+          marginTop: 'mt',
+          marginRight: 'mr',
+          marginBottom: 'mb',
+          marginLeft: 'ml',
+          gap: 'gap',
+          width: 'w',
+          height: 'h',
+        };
+
+        if (cssProperty === 'borderRadius') {
+          const radiusMap = {
+            0: 'rounded-none',
+            2: 'rounded-sm',
+            4: 'rounded',
+            6: 'rounded-md',
+            8: 'rounded-lg',
+            12: 'rounded-xl',
+            16: 'rounded-2xl',
+            24: 'rounded-3xl',
+          };
+          if (px >= 9990) return 'rounded-full';
+          if (radiusMap[px]) return radiusMap[px];
+          return `rounded-[${px}px]`;
+        }
+
+        const prefix = prefixMap[cssProperty];
+        if (prefix) {
+          return isScale && scaleUnit > 0 ? `${prefix}-${scaleUnit}` : `${prefix}-[${px}px]`;
+        }
+      }
+
+      if (cssProperty === 'backgroundColor' && String(value).startsWith('#')) {
+        if (String(value).toLowerCase() === '#ffffff') return 'bg-white';
+        if (String(value).toLowerCase() === '#000000') return 'bg-black';
+        return `bg-[${value}]`;
+      }
+
+      if (cssProperty === 'color' && String(value).startsWith('#')) {
+        if (String(value).toLowerCase() === '#ffffff') return 'text-white';
+        if (String(value).toLowerCase() === '#000000') return 'text-black';
+        return `text-[${value}]`;
+      }
+
+      return undefined;
+    }
+
     static isNonGridPixelValue(val) {
       const match = String(val).trim().match(/^(-?\d+(?:\.\d+)?)px$/);
       if (!match) return false;
@@ -713,10 +793,12 @@
           ? options.exactValueRequested
           : this.designFidelity === 'exact-pixel' || SessionStore.isNonGridPixelValue(newValue);
 
+      const twIntent = options.tailwindIntent || SessionStore.inferTailwindIntent(cssProperty, newValue);
+
       record.styleDiff[cssProperty] = {
         before: originalBefore,
         after: newValue,
-        tailwindIntent: options.tailwindIntent,
+        tailwindIntent: twIntent,
         exactValueRequested: isExact,
       };
 
@@ -732,14 +814,14 @@
             after: newValue,
             matchesParentWidth: parentW > 0 && Math.abs(parentW - elW) <= 4,
             exactValueRequested: isExact,
-            tailwindIntent: options.tailwindIntent,
+            tailwindIntent: twIntent,
           };
         } else {
           record.geometryDiff.height = {
             before: originalBefore,
             after: newValue,
             exactValueRequested: isExact,
-            tailwindIntent: options.tailwindIntent,
+            tailwindIntent: twIntent,
           };
         }
         this.addActionFlag(record, 'resized');
