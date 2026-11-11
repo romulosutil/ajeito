@@ -1,8 +1,39 @@
-# 🎨 Ajeito — Canvas Visual Interativo ("Figma no Localhost")
+# 🎨 Ajeito — Canvas Visual Interativo no Localhost ("Figma no Localhost")
 
-> **Agent Skill 100% Autocontida** que transforma qualquer aplicação web rodando em `localhost` em um protótipo visual interativo estilo Figma/Webflow, sem necessidade de extensões do Chrome nem DevTools.
+<p align="center">
+  <img src="https://img.shields.io/badge/version-1.0.0-blue.svg?style=flat-square" alt="Version 1.0.0" />
+  <img src="https://img.shields.io/badge/license-MIT-green.svg?style=flat-square" alt="License MIT" />
+  <img src="https://img.shields.io/badge/node-%3E%3D18-brightgreen.svg?style=flat-square" alt="Node >= 18" />
+  <img src="https://img.shields.io/badge/dependencies-0-success.svg?style=flat-square" alt="Zero Dependencies" />
+  <img src="https://img.shields.io/badge/compatibility-React_16--19_%7C_Vue_3_%7C_Next.js_%7C_Vite-orange.svg?style=flat-square" alt="Compatibility" />
+  <img src="https://img.shields.io/badge/agents-Claude_Code_%7C_Antigravity_%7C_Cursor_%7C_Windsurf-purple.svg?style=flat-square" alt="Supported Agents" />
+</p>
 
-Compatível com **Claude Code**, **Google Antigravity**, **Cursor** e **Windsurf**.
+> **Agent Skill 100% Autocontida** que transforma qualquer aplicação web rodando em `localhost` em um protótipo visual interativo estilo Figma/Webflow, sem necessidade de extensões do Chrome, sem DevTools e sem copiar e colar prompts.
+
+Compatível com **Claude Code**, **Google Antigravity**, **Gemini CLI**, **Cursor** e **Windsurf**.
+
+---
+
+## 📑 Sumário
+
+- [🌟 O que é o Ajeito?](#-o-que-é-o-ajeito)
+- [📦 Instalação pelo GitHub](#-instalação-pelo-github)
+  - [Claude Code (Global ou Projeto)](#1-claude-code)
+  - [Google Antigravity / Gemini CLI](#2-google-antigravity--gemini-cli)
+  - [Cursor & Windsurf](#3-cursor--windsurf)
+  - [Como Submódulo Git (Para Equipes)](#4-como-submódulo-git-recomendado-para-equipes)
+  - [Como Atualizar](#5-como-atualizar-a-skill)
+- [🚀 Como Usar no Dia a Dia](#-como-usar-no-dia-a-dia)
+  - [Fluxo com Agente de IA ("Bora ajeitar")](#fluxo-com-agente-de-ia)
+  - [Controles Visuais & Atalhos do Canvas](#controles-visuais--atalhos-do-canvas)
+- [💻 Uso Direto via CLI (Modo Standalone)](#-uso-direto-via-cli-modo-standalone)
+- [🏗️ Arquitetura por Baixo dos Panos](#️-arquitetura-por-baixo-dos-panos)
+- [🧪 Testes Automatizados & Qualidade](#-testes-automatizados--qualidade)
+- [📁 Estrutura do Projeto](#-estrutura-do-projeto)
+- [🌐 Compatibilidade](#-compatibilidade)
+- [❓ FAQ & Solução de Problemas](#-faq--solução-de-problemas)
+- [🛡️ Licença](#️-licença)
 
 ---
 
@@ -10,70 +41,227 @@ Compatível com **Claude Code**, **Google Antigravity**, **Cursor** e **Windsurf
 
 O **Ajeito** elimina o ciclo cansativo de inspecionar elementos pelo DevTools, adivinhar classes Tailwind e dar `Ctrl+C / Ctrl+V` de prompts gigantes:
 
-1. Você digita **"bora ajeitar"** no chat do seu agente.
-2. O Ajeito levanta um micro-servidor local zero-dependências (`http://localhost:4747`) e injeta uma tag `<script>` no layout do seu projeto (`layout.tsx`, `index.html`, etc.).
-3. Você vai para o navegador:
-   * **Hover & Seleção Direta:** Passe o mouse e clique em qualquer botão, card ou texto sem disparar links ou submits nativos da página.
-   * **8 Alças de Resize:** Redimensione caixas visualmente com snap magnético no Grid de 4pt/8pt (ou arraste livre segurando `Shift`).
-   * **Alças Internas de Radius e Padding:** Puxe os cantos internos para arredondar ou as barras violetas para dar respiro interno.
-   * **HUD Contextual Flutuante:** Escolha onde aplicar a mudança (**📍 Só na Tela**, **🧩 Comp. Base** ou **🎨 DS + Docs**), troque cores com **cálculo WCAG 2.1 ao vivo** e ajuste flexbox.
-4. Ao clicar em **"✨ Ajeitar Código (Pronto)"**, o navegador envia o payload JSON via `POST /apply`. O agente recebe os dados instantaneamente e edita o código-fonte original com precisão cirúrgica.
+1. **Ativação por Voz ou Texto:** Você diz **`"bora ajeitar"`** no chat do seu agente.
+2. **Injeção Transparente:** O Ajeito sobe um micro-servidor local ultra-leve (`http://localhost:4747`) e conecta o canvas ao layout do seu projeto (`layout.tsx`, `index.html`, etc.).
+3. **Canvas no Navegador:**
+   - **Hover & Seleção Direta:** Passe o mouse e clique em botões, cards ou textos sem disparar links ou submissões nativas da página (`EventShield`).
+   - **8 Alças de Resize:** Redimensione caixas visualmente com snap magnético no Grid de 4pt/8pt (ou arraste livre segurando `Shift`).
+   - **Alças Circulares de Border Radius & Barras de Padding:** Ajuste cantos e respiros visuais puxando as guias interativas.
+   - **Hierarquia com `Alt + Scroll`:** Suba e desça na árvore DOM e nos nós React Fiber / Vue sem esforço.
+   - **HUD Contextual Flutuante:** Escolha o escopo da alteração (**📍 Só na Tela**, **🧩 Comp. Base** ou **🎨 DS + Docs**), ajuste cores com **validação matemática de contraste WCAG 2.1 ao vivo** e altere layout Flexbox/Grid em segundos.
+4. **Entrega Automática:** Ao clicar em **"✨ Ajeitar Código (Pronto)"**, o navegador envia o payload JSON via `POST /apply`. O agente recebe os dados instantaneamente e edita o código-fonte original (`.tsx`, `.vue`, `.html`, `.css`) com precisão cirúrgica via *Fast-Path*.
+
+---
+
+## 📦 Instalação pelo GitHub
+
+Você pode instalar o Ajeito diretamente do repositório GitHub para o seu agente de IA preferido:
+
+```text
+https://github.com/romulosutil/ajeito.git
+```
+
+### 1. Claude Code
+
+#### Instalação Global (Recomendado — Disponível em todos os seus projetos)
+
+Clone o repositório diretamente na pasta de skills global do Claude:
+
+**Linux / macOS:**
+```bash
+git clone https://github.com/romulosutil/ajeito.git ~/.claude/skills/ajeito
+```
+
+**Windows (PowerShell):**
+```powershell
+git clone https://github.com/romulosutil/ajeito.git "$HOME\.claude\skills\ajeito"
+```
+
+#### Instalação Local (Apenas no repositório atual)
+
+Na raiz do seu projeto:
+
+```bash
+git clone https://github.com/romulosutil/ajeito.git .claude/skills/ajeito
+```
+
+---
+
+### 2. Google Antigravity / Gemini CLI
+
+#### No repositório do seu projeto:
+```bash
+git clone https://github.com/romulosutil/ajeito.git .agent/skills/ajeito
+```
+
+#### Globalmente na sua máquina:
+**Linux / macOS:**
+```bash
+git clone https://github.com/romulosutil/ajeito.git ~/.gemini/antigravity/skills/ajeito
+```
+
+**Windows (PowerShell):**
+```powershell
+git clone https://github.com/romulosutil/ajeito.git "$HOME\.gemini\antigravity\skills\ajeito"
+```
+
+---
+
+### 3. Cursor & Windsurf
+
+Clone na pasta de regras/skills do seu projeto:
+
+**Cursor:**
+```bash
+git clone https://github.com/romulosutil/ajeito.git .cursor/skills/ajeito
+```
+
+**Windsurf / Cascade:**
+```bash
+git clone https://github.com/romulosutil/ajeito.git .windsurf/skills/ajeito
+```
+
+---
+
+### 4. Como Submódulo Git (Recomendado para Equipes)
+
+Se você deseja versionar a skill junto com o repositório do seu time:
+
+```bash
+git submodule add https://github.com/romulosutil/ajeito.git .claude/skills/ajeito
+```
+*(ou altere o caminho para `.agent/skills/ajeito` conforme o agente utilizado).*
+
+---
+
+### 5. Como Atualizar a Skill
+
+Para obter melhorias, novos recursos e correções:
+
+```bash
+# Vá até a pasta onde clonou a skill:
+cd ~/.claude/skills/ajeito   # ou o caminho correspondente
+git pull origin main
+```
 
 ---
 
 ## 🚀 Como Usar no Dia a Dia
 
-### Fluxo com o Agente de IA (Claude Code / Antigravity / Cursor)
+### Fluxo com Agente de IA
 
-Basta dizer no chat:
-> *"bora ajeitar"* (ou *"/ajeito"*, *"abrir o ajeito"*)
+Basta digitar uma das frases de ativação no chat do seu assistente:
 
-O agente executará:
+> **"bora ajeitar"** *(ou `"/ajeito"`, `"abrir o ajeito"`, `"modo ajeito"`)*
+
+O agente executará em segundo plano:
 ```bash
 node scripts/ajeito-cli.mjs start && node scripts/ajeito-cli.mjs inject
 node scripts/ajeito-cli.mjs wait
 ```
 
-Faça suas edições visuais no navegador e clique em **✨ Ajeitar Código (Pronto)** na barra superior. O agente receberá o JSON e aplicará as classes Tailwind e estilos nos arquivos `.tsx`, `.vue` ou `.html`.
+1. Acesse o seu aplicativo em `localhost:3000` (ou a porta que estiver rodando).
+2. O **Ajeito Canvas** estará ativo sobre a página. Faça os ajustes visuais desejados.
+3. Clique em **"✨ Ajeitar Código (Pronto)"** na barra superior do navegador.
+4. O agente receberá o payload com arquivo (`fileName`), linha (`lineNumber`), classes Tailwind sugeridas e aplicará as edições em 1 a 2 segundos.
 
 Para encerrar e deixar o repositório 100% limpo:
-> *"fechar o ajeito"* (ou *"limpar o ajeito"*)
+> **"fechar o ajeito"** *(ou `"limpar o ajeito"`)*
 
 ---
 
-## 💻 Uso Direto via CLI (Modo Standalone / Manual)
+### Controles Visuais & Atalhos do Canvas
 
-Você também pode utilizar o Ajeito manualmente em qualquer projeto local:
+| Ação | Como Fazer | Descrição |
+| :--- | :--- | :--- |
+| **Hover & Seleção** | Passe o mouse e dê um clique | Destaca o elemento e abre a caixa delimitadora azul. Cliques nativos da página são bloqueados com segurança. |
+| **Drill-down na Árvore** | `Alt + Scroll` (para cima / baixo) | Navega diretamente entre elementos filhos, pais e componentes React/Vue na árvore hierárquica. |
+| **Redimensionar** | Arraste uma das **8 alças** | Redimensiona a caixa com snap magnético inteligente em múltiplos de 4pt/8pt. |
+| **Arraste Livre** | Segure `Shift` enquanto redimensiona | Desabilita o snap magnético para ajuste fino em pixels arbitrários (ex: `w-[327px]`). |
+| **Border Radius** | Arraste as alças circulares internas | Puxe os cantos internos para arredondar bordas dinamicamente. |
+| **Padding** | Puxe as barras internas violetas | Ajusta o respiro interno do elemento visualmente. |
+| **Nudge com Teclado** | Setas `↑` `↓` `←` `→` | Desloca o elemento em `1px` (ou `8px` segurando `Shift`). |
+| **Desfazer (Undo)** | `Ctrl + Z` ou `Cmd + Z` | Reverte a última modificação visual realizada no canvas. |
+| **Alternar Interação** | Botão `Modo: Editar / Interagir` | Permite interagir normalmente com formulários, dropdowns e menus da sua página sem desativar a skill. |
+| **Seletor de Escopo** | Botões no HUD Flutuante | **📍 Só na Tela** (`instance-only`), **🧩 Comp. Base** (`component-definition`) ou **🎨 DS + Docs** (`design-system-and-docs`). |
+| **Acessibilidade WCAG** | Badge colorido no Color Picker | Calcula o contraste em tempo real com conformidade matemática **WCAG 2.1 (AAA, AA ou FAIL)**. |
+
+---
+
+## 💻 Uso Direto via CLI (Modo Standalone)
+
+Você também pode utilizar o Ajeito manualmente pelo terminal, sem agente de IA:
 
 | Comando | Descrição |
 | :--- | :--- |
-| `node scripts/ajeito-cli.mjs start` | Inicia o servidor HTTP em background na porta `4747` |
+| `node scripts/ajeito-cli.mjs start` | Inicia o servidor local em background na porta `4747` |
 | `node scripts/ajeito-cli.mjs inject` | Injeta automaticamente a tag do canvas no `layout.tsx` ou `index.html` |
-| `node scripts/ajeito-cli.mjs wait` | Fica em escuta (long-polling) e imprime o JSON do navegador no terminal |
-| `node scripts/ajeito-cli.mjs clean` | Remove a tag `<script data-ajeito>` e encerra o servidor |
+| `node scripts/ajeito-cli.mjs inject src/app/minha-pagina.tsx` | Injeta em um arquivo de entrada customizado |
+| `node scripts/ajeito-cli.mjs wait` | Fica em escuta bloqueante e imprime o JSON retornado pelo navegador no stdout |
+| `node scripts/ajeito-cli.mjs clean` | Remove a tag `<script data-ajeito>` injetada e encerra o servidor |
 
-*(Também disponíveis via npm: `npm start`, `npm run inject`, `npm run wait`, `npm run clean`).*
+> [!TIP]
+> A porta do servidor pode ser customizada definindo a variável de ambiente `AJEITO_PORT` (ex: `AJEITO_PORT=4848 node scripts/ajeito-cli.mjs start`).
 
 ---
 
-## 🧪 Testes de Regressão
+## 🏗️ Arquitetura por Baixo dos Panos
 
-O projeto conta com uma suíte de testes de regressão automatizada utilizando o test runner nativo do Node.js (`node:test`), com zero dependências externas:
-
-```bash
-npm test
 ```
-ou
+[ Usuário no Chat: "bora ajeitar" ]
+       │
+       ▼
+[ SKILL.md ] ───► `node scripts/ajeito-cli.mjs start && inject`
+       │                   │
+       │                   ├──► Inicia `ajeito-server.mjs` (http://127.0.0.1:4747)
+       │                   └──► Injeta tag `<script data-ajeito>` no layout.tsx / index.html
+       │
+       ├───► `node scripts/ajeito-cli.mjs wait` (Fica em escuta no endpoint /wait)
+       │
+       ▼
+[ Navegador em localhost:3000 ]
+  Carrega `ajeito-canvas.js` diretamente no Main World e monta `#ajeito-root` (Shadow DOM):
+  ├── FiberInspector     ─► Lê React Fiber 16-19 / Vue 3 e resolve arquivos e linhas
+  ├── EventShield        ─► Bloqueia eventos nativos e isola cliques no Shadow DOM
+  ├── SelectionEngine    ─► Raycasting, Alt+Scroll e detecção heurística de .map()
+  ├── SessionStore       ─► Gerencia diffs, Undo/Redo e validação de contraste WCAG 2.1
+  ├── SelectionOverlay   ─► Caixa delimitadora azul + 8 alças com snap 4pt/8pt
+  ├── FloatingHUD        ─► Seletor de Escopo, Color Picker e Controles Flexbox/Grid
+  └── TopBarBridge       ─► Botão "✨ Ajeitar Código (Pronto)" envia POST /apply
+       │
+       └───► `POST http://localhost:4747/apply` (AjeitoPayload JSON)
+                   │
+                   ▼
+       `ajeito-cli.mjs wait` recebe o payload JSON e finaliza
+                   │
+                   ▼
+       [ Agente de IA aplica as edições via Fast-Path (1 a 2 segundos) ]
+```
+
+### Por que 100% Agent Skill (Sem Extensão do Chrome)?
+
+1. **Acesso Direto ao Main World:** Extensões de navegador rodam em Content Scripts isolados. O Ajeito é carregado pela própria aplicação em `localhost`, tendo acesso direto às propriedades internas do runtime: `element.__reactFiber$`, `_debugSource`, `_debugStack` (React 19) e `__vueParentComponent`.
+2. **Encapsulamento Total com Shadow DOM:** Todo o visual do canvas é renderizado dentro de uma Shadow Root fechada (`#ajeito-root`), impedindo que o CSS da sua aplicação (Tailwind, CSS Modules, Styled Components) quebre a interface do Ajeito e vice-versa.
+3. **Zero Dependências Externas:** O micro-servidor HTTP local é escrito com os módulos nativos do Node.js (`node:http`, `node:fs`, `node:path`), garantindo inicialização instantânea e funcionamento garantido sem precisar de `npm install`.
+4. **Otimização Fast-Path:** O canvas já envia o arquivo exato (`fileName`), linha (`lineNumber`), sugestão de utilitário Tailwind (`tailwindIntent`) e conformidade de acessibilidade (`accessibilityCheck`). O agente não precisa gastar tokens fazendo buscas lentas (`grep`/`glob`) pelo repositório.
+
+---
+
+## 🧪 Testes Automatizados & Qualidade
+
+O Ajeito possui uma suíte rigorosa de testes de regressão automatizados utilizando o test runner nativo do Node.js (`node:test`), executados sem ferramentas pesadas externas:
+
 ```bash
 node --test tests/**/*.test.mjs
 ```
 
-### O que os testes cobrem:
-* **`tests/fiber-inspector.test.mjs`:** Normalização de caminhos (Linux, macOS e Windows com letras de unidade `C:\`), parser de stack trace do React 19 em SSR/Vite e classificação de Design Atômico (`atom`, `molecule`, `organism`, `page`).
-* **`tests/event-shield.test.mjs`:** Bloqueio de cliques nativos, suporte ao evento `auxclick` em minúsculas, isolamento de eventos dentro do `#ajeito-root` e atalhos de teclado (Escape, Ctrl+Z e Nudge).
-* **`tests/selection-engine.test.mjs`:** Detecção heurística de listas `.map()`, contagem de irmãos e resolução de nós SVG aninhados sem quebrar em `instanceof HTMLElement`.
-* **`tests/session-store.test.mjs`:** Mutações de estilo, pilha de Undo, detecção de múltiplos de 4pt vs medidas arbitrárias, geração de classes Tailwind sugeridas (`inferTailwindIntent`) e validação de acessibilidade WCAG 2.1 (AAA, AA, FAIL).
-* **`tests/cli-server.test.mjs`:** Endpoints HTTP (`/health`, `/ajeito-canvas.js`, `/apply`, `/wait`, `/shutdown`), injeção idempotente em HTML e JSX, e restauração limpa dos arquivos de entrada.
+### Módulos cobertos pela suíte:
+
+- **`tests/fiber-inspector.test.mjs`:** Normalização de caminhos (Linux, macOS e Windows com unidades `C:\`), parser de stack trace do React 19 em SSR/Vite e classificação de Design Atômico (`atom`, `molecule`, `organism`, `page`).
+- **`tests/event-shield.test.mjs`:** Bloqueio de cliques nativos, suporte ao evento `auxclick`, isolamento de eventos dentro do `#ajeito-root` e atalhos de teclado (Escape, Ctrl+Z e Nudge).
+- **`tests/selection-engine.test.mjs`:** Detecção heurística de listas `.map()`, contagem de irmãos e resolução segura de nós SVG sem erros de `instanceof HTMLElement`.
+- **`tests/session-store.test.mjs`:** Mutações de estilo, pilha de Undo, detecção de múltiplos de 4pt vs medidas arbitrárias, geração de classes Tailwind sugeridas (`inferTailwindIntent`) e validação de acessibilidade WCAG 2.1 (AAA, AA, FAIL).
+- **`tests/cli-server.test.mjs`:** Endpoints HTTP (`/health`, `/ajeito-canvas.js`, `/apply`, `/wait`, `/shutdown`), injeção idempotente em HTML e JSX, e restauração limpa dos arquivos.
 
 ---
 
@@ -81,21 +269,20 @@ node --test tests/**/*.test.mjs
 
 ```text
 ajeito/
-├── SKILL.md                           # Prompt de produção e instruções para o Agente de IA
-├── especifica_o_sdd_e_demandas_ajeito_100_agent_skill.md # Documento de Engenharia e SDD
-├── package.json                       # Configuração e scripts npm (test, build, start, etc.)
-├── tsconfig.json                      # Tipagem estrita TypeScript (DOM + ES2022)
+├── SKILL.md                 # Contrato e instruções de produção para o Agente de IA
+├── package.json             # Metadados e scripts de teste/build
+├── tsconfig.json            # Configurações TypeScript estritas (DOM + ES2022)
 ├── scripts/
-│   ├── ajeito-server.mjs              # Servidor HTTP local zero-dependências (porta 4747)
-│   ├── ajeito-cli.mjs                 # CLI orquestradora (start, inject, wait, clean)
-│   ├── ajeito-canvas.js               # Bundle IIFE autocontido servido para o navegador
-│   └── build.mjs                      # Verificação de integridade e build
-├── src-canvas/                        # Código-fonte modular em TypeScript
-│   ├── index.ts                       # Orquestrador principal do canvas
-│   ├── types/schema.ts                # Contratos de dados (AjeitoPayload, TargetScope, etc.)
-│   ├── core/                          # Motores centrais (Fiber, Shield, Selection, Store)
-│   └── ui/                            # Interface (ShadowHost, Overlay, HUD, TopBar, Gizmos, Drag)
-└── tests/                             # Suíte de testes de regressão automatizados
+│   ├── ajeito-server.mjs    # Micro-servidor HTTP nativo (porta 4747)
+│   ├── ajeito-cli.mjs       # CLI orquestradora (start, inject, wait, clean)
+│   ├── ajeito-canvas.js     # Bundle IIFE compilado servido ao navegador
+│   └── build.mjs            # Verificação de integridade e empacotamento
+├── src-canvas/              # Código-fonte modular em TypeScript
+│   ├── index.ts             # Inicializador principal e montagem do Shadow DOM
+│   ├── types/schema.ts      # Contratos de dados (AjeitoPayload, TargetScope, etc.)
+│   ├── core/                # Motores (Fiber, EventShield, Selection, SessionStore)
+│   └── ui/                  # Componentes visuais (HUD, TopBar, Alças, Overlay)
+└── tests/                   # Suíte de testes de regressão automatizados
     ├── cli-server.test.mjs
     ├── event-shield.test.mjs
     ├── fiber-inspector.test.mjs
@@ -105,23 +292,53 @@ ajeito/
 
 ---
 
-## 📦 Instalação como Skill
+## 🌐 Compatibilidade
 
-### No Claude Code
-Copie a pasta `ajeito` para a pasta de skills global do Claude:
-```bash
-# Linux/macOS
-cp -r ajeito ~/.claude/skills/ajeito
+| Categoria | Suporte Confirmado |
+| :--- | :--- |
+| **Frameworks Web** | Next.js (App Router e Pages Router), Vite (React e Vue 3), Remix, Nuxt 3, Astro, HTML/CSS estático. |
+| **Sistemas Operacionais** | Linux, macOS e Windows (com suporte completo a caminhos `C:\` e quebras de linha `CRLF/LF`). |
+| **Agentes de IA** | Claude Code, Google Antigravity, Gemini CLI, Cursor, Windsurf. |
+| **Runtimes** | Node.js 18.x, 20.x, 22.x ou superior. Zero dependências extras de runtime. |
 
-# Windows (PowerShell)
-Copy-Item -Path ".\ajeito" -Destination "$HOME\.claude\skills\ajeito" -Recurse -Force
-```
+---
 
-### No Google Antigravity / Gemini CLI
-Coloque a pasta dentro de `.agent/skills/ajeito` no seu projeto ou na sua pasta global de skills (`~/.gemini/antigravity/skills/ajeito`).
+## ❓ FAQ & Solução de Problemas
+
+<details>
+<summary><b>1. A porta 4747 já está em uso na minha máquina. O que fazer?</b></summary>
+<br>
+Você pode definir outra porta facilmente definindo a variável de ambiente <code>AJEITO_PORT</code>:
+<pre><code>AJEITO_PORT=4848 node scripts/ajeito-cli.mjs start</code></pre>
+O script injetado e as chamadas de API apontarão automaticamente para a nova porta configurada.
+</details>
+
+<details>
+<summary><b>2. O Ajeito altera arquivos do meu repositório sem permissão?</b></summary>
+<br>
+Não! Durante a edição no navegador, as mudanças são puramente visuais na memória do navegador. Quando você clica em <b>"✨ Ajeitar Código (Pronto)"</b>, o payload JSON é entregue ao agente de IA, que apresenta ou aplica as mudanças de acordo com o fluxo padrão do seu agente (com diff e revisão se aplicável).
+</details>
+
+<details>
+<summary><b>3. O que acontece se a página for recarregada pelo Vite / Next.js HMR?</b></summary>
+<br>
+O Ajeito mantém a tag injetada até você solicitar <code>"fechar o ajeito"</code> (ou rodar <code>node scripts/ajeito-cli.mjs clean</code>). Mesmo que o HMR recarregue a página, o canvas permanece ativo e pronto para novas seleções.
+</details>
+
+<details>
+<summary><b>4. Como desinstalar ou limpar tudo?</b></summary>
+<br>
+Basta dizer <code>"fechar o ajeito"</code> para o seu agente ou rodar <code>node scripts/ajeito-cli.mjs clean</code>. A tag <code>&lt;script data-ajeito&gt;</code> é removida do layout e o micro-servidor é encerrado imediatamente.
+</details>
 
 ---
 
 ## 🛡️ Licença
 
-MIT
+Distribuído sob a licença **MIT**. Consulte o arquivo de licença para mais detalhes.
+
+---
+
+<p align="center">
+  Feito para transformar o fluxo de desenvolvimento frontend com Agentes de IA. 🚀
+</p>
