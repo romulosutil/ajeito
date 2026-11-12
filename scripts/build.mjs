@@ -25,6 +25,7 @@ const REQUIRED_FILES = [
   'src-canvas/core/selection-engine.ts',
   'src-canvas/core/session-store.ts',
   'src-canvas/ui/shadow-host.ts',
+  'src-canvas/ui/icons.ts',
   'src-canvas/ui/selection-overlay.ts',
   'src-canvas/ui/floating-hud.ts',
   'src-canvas/ui/topbar-bridge.ts',

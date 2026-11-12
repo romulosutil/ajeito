@@ -190,6 +190,17 @@ Após aplicar todas as edições do payload nos arquivos, apresente um relatóri
 
 ---
 
+## 📚 Manuais Técnicos de Referência e Guardrails de Engenharia (`reference/`)
+
+Para decisões aprofundadas durante a tradução visual do Canvas para o código-fonte, consulte os 4 manuais especializados da pasta `reference/`:
+
+1. **[`reference/editing-guardrails.md`](reference/editing-guardrails.md):** Consulte para regras fundamentais de resolução de escopos (`targetScope`), papéis atômicos (`atomicRole`), fidelidade de grid (8pt vs. exato), conformidade WCAG e integração com CSS puro/BEM.
+2. **[`reference/css-cascade-and-layout-physics.md`](reference/css-cascade-and-layout-physics.md):** Consulte ao processar redimensionamentos (`resized`), arrastes (`drag-nudged`) e reordenações no DOM para evitar quebras em Flexbox/Grid, prevenir colapsos de especificidade e decompor shorthands no Tailwind.
+3. **[`reference/component-architecture-and-hierarchy.md`](reference/component-architecture-and-hierarchy.md):** Consulte para respeitar as fronteiras entre Call-Site vs. Definição Base (`cva`), preservar herança tipográfica no DOM, manter integridade de ícones/expressões JSX em edições de texto e aplicar estilos em coleções `.map()`.
+4. **[`reference/handoff-and-verification-checklist.md`](reference/handoff-and-verification-checklist.md):** Consulte antes de entregar qualquer alteração para executar o checklist mental de 5 pontos (zero regressão responsiva, conflitos de eixo, harmonização hover/focus, integridade de nós JSX e resumo conciso).
+
+---
+
 ## 🧹 Fluxo C: Quando o usuário diz **"fechar o ajeito"** (ou *"limpar o ajeito"*, *"parar o ajeito"*)
 
 Sempre que o usuário encerrar a sessão visual, execute:

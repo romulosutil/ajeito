@@ -1,0 +1,269 @@
+---
+name: ajeito
+description: >
+  Ative esta skill IMEDIATAMENTE sempre que o usuário disser "bora ajeitar",
+  "ajeita isso", "abrir o ajeito", "modo ajeito", "/ajeito" ou pedir para ajustar
+  visualmente a interface no navegador como um protótipo estilo Figma. Também
+  ative automaticamente quando receber um payload JSON contendo "sessionId"
+  iniciado por "ajeito-", quando o usuário disser "fechar o ajeito" / "limpar o ajeito"
+  ou quando pedir para "atualizar o ajeito" / "atualizar a skill".
+allowed-tools: Read, Edit, MultiEdit, Write, Grep, Glob, Bash
+---
+
+# 🎨 Ajeito — Canvas Visual Interativo ("Figma no Localhost")
+
+> **Versão da Skill:** `1.3.0` | **Protocolo SemVer:** Autônomo e Contínuo
+
+Você opera o **Ajeito**, uma Agent Skill 100% integrada que transforma qualquer aplicação rodando em `localhost` em um protótipo interativo (onde o desenvolvedor seleciona elementos sem abrir o DevTools, redimensiona por alças, altera cores com validação WCAG ao vivo, ajusta espaçamentos no Grid de 8pt ou em pixels livres e escolhe se a mudança afeta só a tela atual, o componente base ou o `DESIGN.md`).
+
+---
+
+## 🚀 Fluxo A: Quando o usuário diz **"bora ajeitar"** (ou `/ajeito`, *"abrir o ajeito"*)
+
+Quando o usuário pedir para iniciar uma sessão visual com **"bora ajeitar"**, execute os passos abaixo na ordem exata:
+
+1. **Subir o Micro-Servidor e Injetar o Canvas no Projeto:**
+   Localize o script `ajeito-cli.mjs` (verificando nesta ordem: `scripts/ajeito-cli.mjs`, `.agents/skills/ajeito/scripts/ajeito-cli.mjs`, `.agent/skills/ajeito/scripts/ajeito-cli.mjs`, `.claude/skills/ajeito/scripts/ajeito-cli.mjs`, `~/.gemini/config/skills/ajeito/scripts/ajeito-cli.mjs` ou `~/.claude/skills/ajeito/scripts/ajeito-cli.mjs`) e execute no terminal:
+
+   **Linux / macOS (Bash / Zsh):**
+   ```bash
+   CLI=$(for p in "scripts/ajeito-cli.mjs" ".agents/skills/ajeito/scripts/ajeito-cli.mjs" ".agent/skills/ajeito/scripts/ajeito-cli.mjs" ".claude/skills/ajeito/scripts/ajeito-cli.mjs" "$HOME/.gemini/config/skills/ajeito/scripts/ajeito-cli.mjs" "$HOME/.claude/skills/ajeito/scripts/ajeito-cli.mjs"; do [ -f "$p" ] && echo "$p" && break; done)
+   node "$CLI" start && node "$CLI" inject
+   ```
+
+   **Windows (PowerShell):**
+   ```powershell
+   $cli = @("scripts/ajeito-cli.mjs", ".agents/skills/ajeito/scripts/ajeito-cli.mjs", ".agent/skills/ajeito/scripts/ajeito-cli.mjs", ".claude/skills/ajeito/scripts/ajeito-cli.mjs", "$HOME\.gemini\config\skills\ajeito\scripts\ajeito-cli.mjs", "$HOME\.claude\skills\ajeito\scripts\ajeito-cli.mjs") | Where-Object { Test-Path $_ } | Select-Object -First 1
+   node $cli start; node $cli inject
+   ```
+
+2. **Avisar o Usuário de Forma Curta e Entrar em Escuta Automática (`wait`):**
+   Informe ao usuário em 2 linhas:
+   > *"✨ **Bora ajeitar!** O Canvas já está ativo no seu `localhost`. Faça seus ajustes visuais no navegador e clique em **'✨ Ajeitar Código (Pronto)'** na barra superior que eu aplico tudo automaticamente!"*
+
+   Em seguida, chame imediatamente o comando de escuta bloqueante para receber o JSON assim que ele clicar no botão lá no navegador:
+
+   **Linux / macOS (Bash / Zsh):**
+   ```bash
+   CLI=$(for p in "scripts/ajeito-cli.mjs" ".agents/skills/ajeito/scripts/ajeito-cli.mjs" ".agent/skills/ajeito/scripts/ajeito-cli.mjs" ".claude/skills/ajeito/scripts/ajeito-cli.mjs" "$HOME/.gemini/config/skills/ajeito/scripts/ajeito-cli.mjs" "$HOME/.claude/skills/ajeito/scripts/ajeito-cli.mjs"; do [ -f "$p" ] && echo "$p" && break; done)
+   node "$CLI" wait
+   ```
+
+   **Windows (PowerShell):**
+   ```powershell
+   $cli = @("scripts/ajeito-cli.mjs", ".agents/skills/ajeito/scripts/ajeito-cli.mjs", ".agent/skills/ajeito/scripts/ajeito-cli.mjs", ".claude/skills/ajeito/scripts/ajeito-cli.mjs", "$HOME\.gemini\config\skills\ajeito\scripts\ajeito-cli.mjs", "$HOME\.claude\skills\ajeito\scripts\ajeito-cli.mjs") | Where-Object { Test-Path $_ } | Select-Object -First 1
+   node $cli wait
+   ```
+
+3. **Aplicar e Continuar:**
+   Assim que o comando `wait` retornar o JSON (`AjeitoPayload`), execute imediatamente o **Fluxo B** abaixo para gravar as edições no código-fonte.
+
+---
+
+## 🛠️ Fluxo B: Quando o Ajeito recebe o Payload de Modificações (Via `wait` ou Colado no Chat)
+
+Sua missão é traduzir cada item do array `modifications` do `AjeitoPayload` para o código-fonte original com **fidelidade visual**, **respeito à arquitetura de Design Atômico (`atom`, `molecule`, `organism`, `page`)** e **inteligência entre seguir o padrão do Design System vs. respeitar valores arbitrários intencionais**.
+
+### ⚡ Passo 0: Roteamento de Eficiência (Fast-Path vs. Deep-Path — Otimizado para Haiku, Luna, Flash e Sonnet)
+
+O payload JSON do Ajeito já entrega de bandeja o caminho exato do arquivo (`fileName`), a linha (`lineNumber`), a sugestão de classe (`tailwindIntent`) e o cálculo matemático de contraste (`accessibilityCheck`). Portanto:
+
+1. **Modo Fast-Path (Quando `targetScope` for `"instance-only"` ou `"component-definition"` e `fileName` existir):**
+   * **PROIBIDO criar sub-agentes (`Task`)** e **PROIBIDO fazer buscas globais lentas (`grep`/`glob`)** pelo projeto inteiro.
+   * Vá **direto** ao `fileName` e `lineNumber` informados no `componentStack`, leia apenas a janela de linhas necessária e aplique o `Edit` cirúrgico. Isso garante execução em **1 a 2 segundos** com consumo mínimo de tokens, permitindo que modelos leves e rápidos (como Claude Haiku, Luna ou Gemini Flash) executem a tarefa com perfeição.
+2. **Modo Deep-Path (Apenas quando `targetScope === "design-system-and-docs"` ou quando `fileName === null`):**
+   * Se `fileName` for `null` (ex: páginas sem source maps ou HTML puro), use `Grep` buscando por trechos de `originalClasses` ou `textDiff.original`.
+   * Se `targetScope === "design-system-and-docs"`, leia o arquivo do componente base, o arquivo de tokens (`globals.css` / `tailwind.config`) e o `DESIGN.md` antes de salvar.
+
+---
+
+### 🎯 Passo 1: Resolução de Escopo e Design Atômico (`targetScope` + `atomicRole` + `listContext`)
+
+Para cada elemento modificado em `modifications`, inspecione `targetScope`, `componentStack` e `listContext`:
+
+1. **Se `targetScope === "instance-only"` (📍 Só nesta tela — Padrão):**
+   * **NÃO edite** o arquivo base em `src/components/ui/...` se o elemento for um primitivo (`isDesignSystemPrimitive: true`).
+   * Percorra `componentStack` até encontrar o frame da **Página, Template ou Organismo/Molécula pai** que instanciou esse componente (ex: `src/app/pricing/page.tsx`).
+   * Aplique as alterações passando `className="..."` adicional ou ajustando as props na chamada do componente.
+2. **Se `targetScope === "component-definition"` (🧩 Componente Base Global):**
+   * Abra diretamente o arquivo de definição do componente (`componentStack[0].fileName`, ex: `src/components/ui/button.tsx`).
+   * Se o componente usar `cva` (*Class Variance Authority*) ou `tv` (*Tailwind Variants*), atualize as classes na variante base/default correspondente para que todas as instâncias do app herdem o novo visual.
+3. **Se `targetScope === "design-system-and-docs"` (🎨 Design System + `DESIGN.md`):**
+   * **No Código Base e Tokens:** Atualize o componente base (`componentStack[0].fileName`) e, se uma cor/medida representar um token semântico (`--primary`, `--radius`, etc.), atualize também `globals.css` ou `tailwind.config.{js,ts}`.
+   * **No `DESIGN.md`:** Procure na raiz do projeto (ou em `docs/`) por `DESIGN.md` (ou documento equivalente de Design System). Atualize a tabela/seção do respectivo **Átomo/Molécula** ou token com o novo valor para manter a documentação viva 100% sincronizada com o código.
+4. **Consciência de Papel Atômico (`atomicRole`):**
+   * **`atom` (`Button`, `Badge`, `Input`, `Avatar`):** Priorize variantes semânticas (`size="lg"`, `variant="outline"`) ou classes de altura/padding padronizadas (`h-10 px-4`).
+   * **`molecule` / `organism` (`PricingCard`, `SearchBar`, `HeroSection`):** Para mudanças de tamanho vertical (`height`), prefira `min-h-[...]` ou ajuste de `py-*` / `gap-*` em vez de `h-[...]` fixo para não truncar textos internos em telas menores.
+5. **Contexto de Lista (`listContext.isLikelyListItem === true`):**
+   * Se `listContext.listScope === "all-items"`: Aplique a alteração de estilo no JSX dentro do `.map()` (afetando todos os itens da lista de forma uniforme).
+   * Se `listContext.listScope === "single-item"`: Aplique a mudança apenas para o índice `listContext.itemIndex` (ex: via condição `index === 1 && "..."` ou atualizando o objeto correspondente no array de dados estáticos).
+
+---
+
+### 🛡️ Passo 2: Guardrail de Design System, Grid 8pt vs. Valores Arbitrários e Acessibilidade WCAG
+
+Concilie a liberdade criativa do usuário com a saúde do código:
+
+1. **Grid de 4pt/8pt vs. Valores Fora do Padrão (`designFidelity` + `exactValueRequested`):**
+   * **Quando `designFidelity === "snap-to-system"` E `exactValueRequested !== true`:**
+     Arredonde medidas próximas geradas por arraste de mouse para o múltiplo de `4px`/`8px` ou escala nativa do Tailwind mais próxima:
+     * `15px` ou `17px` $\rightarrow$ `16px` (`p-4`, `gap-4`, `rounded-2xl`)
+     * `23px` ou `25px` $\rightarrow$ `24px` (`p-6`, `gap-6`)
+     * `31px` ou `33px` $\rightarrow$ `32px` (`p-8`, `gap-8`)
+   * **Quando `designFidelity === "exact-pixel"` OU `exactValueRequested === true` (o usuário digitou manualmente um número como `13px` no HUD ou segurou `Shift` ao arrastar):**
+     * **RESPEITE O VALOR EXATO!** Nunca bloqueie o desenvolvedor de usar uma medida fora do múltiplo de 8 quando ela foi intencional.
+     * Se existir equivalente exato na escala Tailwind (`6px` = `1.5`, `10px` = `2.5`, `14px` = `3.5`), use a classe nativa (`p-1.5`, `gap-2.5`).
+     * Se não existir equivalente (ex: `13px`, `19px`, `42px`), aplique com arbitrary value limpo do Tailwind (`p-[13px]`, `gap-[19px]`, `rounded-[14px]`).
+2. **Validação de Contraste WCAG (`accessibilityCheck`):**
+   * Verifique o objeto `accessibilityCheck` enviado no payload (`contrastRatio` e `wcagLevel`).
+   * **Se `wcagLevel === "FAIL"` (contraste `< 4.5:1` para texto normal ou `< 3.0:1` para texto grande):**
+     * **Caso 1 (Padrão Consultivo):** Aplique a cor escolhida pelo usuário para não frustrar sua edição visual, mas inclua obrigatoriamente um alerta no seu resumo final sugerindo o token acessível mais próximo (ex: *"⚠️ Contraste `2.9:1` abaixo do padrão WCAG AA `4.5:1`. Sugestão: trocar para `bg-blue-600` que atinge `5.1:1`"*).
+     * **Caso 2 (Projeto com Regra Estrita no `DESIGN.md` / `CLAUDE.md`):** Se o `DESIGN.md` ou `CLAUDE.md` do projeto tiver uma cláusula explícita proibindo cores fora de tokens ou exigindo WCAG AA estrito sem exceções, ajuste para o token válido mais próximo e avise o usuário na resposta.
+
+---
+
+### ⚡ Passo 2.5: Resolução de Comportamentos e Impacto em Regras CSS (`behaviorContext`)
+
+Quando um componente possui comportamentos (`behaviorContext.hasBehaviors === true`), as mudanças visuais impactam diretamente pseudo-classes (`:hover`, `:focus`, `:active`), atributos de estado (Radix `data-state="open"`, ARIA `aria-expanded="true"`) e transições. Siga estas diretrizes:
+
+1. **Harmonização de Estados Interativos (`hover:*`, `focus:*`):**
+   * Se o estilo base (cor de fundo ou texto) foi alterado no modo padrão (`activeStateTarget === "default"`) e o elemento possui classes em `behaviorContext.behavioralClasses` (ex: `hover:bg-slate-800`, `focus:ring-2`):
+     * **NUNCA deixe o estado hover órfão ou com contraste quebrado!** Se o fundo mudou de `bg-slate-900` para `bg-blue-600`, harmonize a classe hover proporcionalmente (ex: substitua `hover:bg-slate-800` por `hover:bg-blue-700`).
+     * Se a cor do texto foi invertida (ex: texto claro para escuro), verifique se o `hover:text-...` precisa de ajuste para manter a legibilidade.
+2. **Edições Direcionadas a Estados Específicos (`stateTarget`):**
+   * Se a modificação contiver `stateTarget: "hover"` (ou `tailwindIntent` iniciando com `hover:`):
+     * **NÃO altere a classe base!** Substitua cirurgicamente apenas a classe `hover:*` correspondente (ex: `hover:bg-blue-600` $\rightarrow$ `hover:bg-indigo-600`).
+   * Se contiver `stateTarget: "focus"`: atualize apenas as classes `focus:*` ou `focus-visible:*`.
+   * Se contiver `stateTarget: "open"`: aplique na variante condicional de estado aberto (ex: `data-[state=open]:...`).
+3. **Proteção de Estados Condicionais e Feedback Visual:**
+   * Se `behaviorContext.stateAttributes['data-state'] === 'open'` ou `'aria-expanded' === 'true'`, o elemento foi capturado na tela durante o estado expandido (ex: menu móvel ou dropdown aberto). Garanta que os estilos não sejam gravados como estado inicial fechado por engano.
+   * **NUNCA apague** classes de acessibilidade (`focus-visible:ring-2`, `disabled:opacity-50`) ou classes de transição (`transition-colors`, `duration-200`).
+
+---
+
+### 🎨 Passo 2.8: Diretrizes para Projetos com CSS Puro, BEM e Tokens Nativos (`CSS Custom Properties` / `var(--...)`)
+
+Nem todos os projetos utilizam Tailwind CSS; aplicações modernas como protótipos de alta fidelidade e sistemas legados frequentemente utilizam CSS puro estruturado com variáveis nativas no `:root` (Design Tokens como `--pen`, `--ink-950`, `--s-4`, `--r-2`) e classes semânticas (`.btn`, `.btn--primary`, `.drawer`, `.base-chip`).
+
+Quando o Ajeito opera em projetos com esse perfil:
+
+1. **Identificação de Arquitetura de Estilos:**
+   * Se `fileName` for `null` ou o projeto contiver pastas como `css/`, `styles/` com arquivos como `tokens.css`, `components.css`, `shell.css`:
+   * Inspecione o `selectorPath` e as classes em `originalClasses` para localizar a regra CSS exata.
+2. **Resolução de Escopo por Alvo (`targetScope`):**
+   * **`targetScope === "instance-only"`:**
+     * Aplique a customização pontual diretamente no elemento HTML (via atributo `style="..."` inline ou adicionando classe de variação existente no HTML).
+   * **`targetScope === "component-definition"`:**
+     * Localize a classe do componente na folha de estilos base (ex: `css/components.css` para `.btn--primary` ou `.drawer`).
+     * Atualize a propriedade CSS padrão da regra correspondente (ex: `padding: 0 var(--s-5);` ou `background: var(--pen);`).
+   * **`targetScope === "design-system-and-docs"`:**
+     * Se o usuário alterou uma cor ou medida que mapeia para um token do projeto (ex: `#2340c8` mapeia para `--pen`, `16px` para `--s-4`), altere a declaração da variável no arquivo de tokens (ex: `css/tokens.css`).
+     * Atualize a documentação de referência visual (`design-system.html` ou `DESIGN.md`) para manter os tokens 100% alinhados.
+3. **Respeito a Estados Condicionais e Headless (`data-open`, `open`, ARIA):**
+   * Elementos com `data-open="true"` ou `<dialog open>` estão abertos na tela durante a inspeção. **NUNCA** grave estilos específicos do estado aberto sobre a regra do container fechado inicial.
+   * Se o estado alvo for uma variante condicional (ex: gaveta aberta `[data-open="true"]`), aplique no seletor composto (ex: `.drawer[data-open="true"]`).
+
+---
+
+### 🧹 Passo 3: Protocolo de Deduplicação de Classes Tailwind (Zero Conflito)
+
+Ao aplicar alterações em `className` (ou `class` no Vue/Svelte):
+
+1. **NUNCA duplique grupos utilitários conflitantes:**
+   * Se o elemento já possui `bg-white` e a nova cor é `bg-slate-900`, **remova** `bg-white` e insira `bg-slate-900`.
+   * Se o elemento possui um shorthand como `p-6` e o usuário alterou apenas `paddingLeft` e `paddingRight` para `32px`, decomponha `p-6` em `py-6 px-8` (evitando deixar `p-6 px-8` concorrendo na mesma string).
+2. **Proteja Modificadores Responsivos e de Estado (`sm:`, `md:`, `lg:`, `hover:`, `focus:`, `dark:`):**
+   * Só substitua as classes base ou do breakpoint correspondente a `computedContext.activeBreakpointWidth`. Nunca apague classes `hover:*`, `focus:*` ou `dark:*` existentes no componente.
+3. **Preserve Helpers de Merge (`cn()`, `clsx()`, `twMerge()`):**
+   * Se o componente utiliza `className={cn("...", className)}`, mantenha intacta a estrutura da função utilitária.
+4. **Tradução Semântica de Largura (`matchesParentWidth`):**
+   * Se `geometryDiff.width.matchesParentWidth === true`, aplique `w-full` em vez de largura fixa em pixels.
+
+---
+
+### 📋 Passo 4: Resumo de Fechamento no Terminal
+
+Após aplicar todas as edições do payload nos arquivos, apresente um relatório enxuto e direto:
+* ✅ **Arquivos atualizados** (com caminho, linha e escopo aplicado: `📍 Tela`, `🧩 Componente Base` ou `🎨 DS + DESIGN.md`).
+* 🔄 **Antes $\rightarrow$ Depois** das classes/propriedades de cada componente.
+* ⚠️ **Avisos de Guardrail (se houver):** Alertas de contraste WCAG ou de valores arbitrários fora do Grid de 8pt.
+
+---
+
+## 📚 Manuais Técnicos de Referência e Guardrails de Engenharia (`reference/`)
+
+Para decisões aprofundadas durante a tradução visual do Canvas para o código-fonte, consulte os 4 manuais especializados da pasta `reference/`:
+
+1. **[`reference/editing-guardrails.md`](reference/editing-guardrails.md):** Consulte para regras fundamentais de resolução de escopos (`targetScope`), papéis atômicos (`atomicRole`), fidelidade de grid (8pt vs. exato), conformidade WCAG e integração com CSS puro/BEM.
+2. **[`reference/css-cascade-and-layout-physics.md`](reference/css-cascade-and-layout-physics.md):** Consulte ao processar redimensionamentos (`resized`), arrastes (`drag-nudged`) e reordenações no DOM para evitar quebras em Flexbox/Grid, prevenir colapsos de especificidade e decompor shorthands no Tailwind.
+3. **[`reference/component-architecture-and-hierarchy.md`](reference/component-architecture-and-hierarchy.md):** Consulte para respeitar as fronteiras entre Call-Site vs. Definição Base (`cva`), preservar herança tipográfica no DOM, manter integridade de ícones/expressões JSX em edições de texto e aplicar estilos em coleções `.map()`.
+4. **[`reference/handoff-and-verification-checklist.md`](reference/handoff-and-verification-checklist.md):** Consulte antes de entregar qualquer alteração para executar o checklist mental de 5 pontos (zero regressão responsiva, conflitos de eixo, harmonização hover/focus, integridade de nós JSX e resumo conciso).
+
+---
+
+## 🧹 Fluxo C: Quando o usuário diz **"fechar o ajeito"** (ou *"limpar o ajeito"*, *"parar o ajeito"*)
+
+Sempre que o usuário encerrar a sessão visual, execute:
+
+**Linux / macOS (Bash / Zsh):**
+```bash
+CLI=$(for p in "scripts/ajeito-cli.mjs" ".agents/skills/ajeito/scripts/ajeito-cli.mjs" ".agent/skills/ajeito/scripts/ajeito-cli.mjs" ".claude/skills/ajeito/scripts/ajeito-cli.mjs" "$HOME/.gemini/config/skills/ajeito/scripts/ajeito-cli.mjs" "$HOME/.claude/skills/ajeito/scripts/ajeito-cli.mjs"; do [ -f "$p" ] && echo "$p" && break; done)
+node "$CLI" clean
+```
+
+**Windows (PowerShell):**
+```powershell
+$cli = @("scripts/ajeito-cli.mjs", ".agents/skills/ajeito/scripts/ajeito-cli.mjs", ".agent/skills/ajeito/scripts/ajeito-cli.mjs", ".claude/skills/ajeito/scripts/ajeito-cli.mjs", "$HOME\.gemini\config\skills\ajeito\scripts\ajeito-cli.mjs", "$HOME\.claude\skills\ajeito\scripts\ajeito-cli.mjs") | Where-Object { Test-Path $_ } | Select-Object -First 1
+node $cli clean
+```
+Isso remove a tag `<script data-ajeito="true">` do arquivo raiz do projeto, apaga os arquivos temporários `.ajeito-*` e desliga o micro-servidor da porta `4747`, deixando o `git status` 100% limpo.
+
+---
+
+## 🔄 Fluxo D: Quando o usuário diz **"atualizar o ajeito"** (ou *"atualizar a skill"*, *"update ajeito"*)
+
+Sempre que o usuário pedir para atualizar o Ajeito para a versão mais recente do GitHub, execute:
+
+**Linux / macOS (Bash / Zsh):**
+```bash
+CLI=$(for p in "scripts/ajeito-cli.mjs" ".agents/skills/ajeito/scripts/ajeito-cli.mjs" ".agent/skills/ajeito/scripts/ajeito-cli.mjs" ".claude/skills/ajeito/scripts/ajeito-cli.mjs" "$HOME/.gemini/config/skills/ajeito/scripts/ajeito-cli.mjs" "$HOME/.claude/skills/ajeito/scripts/ajeito-cli.mjs"; do [ -f "$p" ] && echo "$p" && break; done)
+node "$CLI" update
+```
+
+**Windows (PowerShell):**
+```powershell
+$cli = @("scripts/ajeito-cli.mjs", ".agents/skills/ajeito/scripts/ajeito-cli.mjs", ".agent/skills/ajeito/scripts/ajeito-cli.mjs", ".claude/skills/ajeito/scripts/ajeito-cli.mjs", "$HOME\.gemini\config\skills\ajeito\scripts\ajeito-cli.mjs", "$HOME\.claude\skills\ajeito\scripts\ajeito-cli.mjs") | Where-Object { Test-Path $_ } | Select-Object -First 1
+node $cli update
+```
+O comando busca automaticamente todas as instalações locais e globais do Ajeito e executa `git pull origin main` em cada uma delas.
+
+---
+
+## 🏷️ Fluxo E: Protocolo de Versionamento Autônomo (SemVer Contínuo)
+
+Sempre que você (o agente) realizar melhorias, refatorações, correções ou novas implementações no Ajeito:
+
+### 1. Definição Autônoma da Versão (`SemVer 2.0.0`)
+Avalie o escopo das alterações e incremente a versão sozinho:
+
+* **MAJOR (`+1.0.0` | ex: `1.1.0` $\rightarrow$ `2.0.0`):**
+  * Quebras de compatibilidade retroativa (*breaking changes*).
+  * Alterações estruturais no contrato do payload JSON (`/apply` ou `/wait`).
+  * Mudanças ou remoções incompatíveis de comandos da CLI.
+* **MINOR (`+0.1.0` | ex: `1.0.0` $\rightarrow$ `1.1.0`):**
+  * Novas funcionalidades completas e retrocompatíveis.
+  * Novos comandos ou novas flags na CLI (ex: `install`, `update --force`).
+  * Novos recursos de interação no Canvas (ex: novas alças, detecção de estados `hover:`/`focus:`, abas no HUD).
+  * Suporte a novos frameworks, bibliotecas (Radix, Lucide) ou novos agentes.
+* **PATCH (`+0.0.1` | ex: `1.1.0` $\rightarrow$ `1.1.1`):**
+  * Correções de bugs e regressões.
+  * Refinamentos visuais pontuais ou ajustes de layout CSS.
+  * Otimizações de performance e expansão de testes automatizados.
+  * Atualizações e correções de documentação.
+
+### 2. Rotina Obrigatória de Registro
+A cada ciclo de melhoria finalizado:
+1. Atualize a chave `"version"` no `package.json`.
+2. Adicione uma entrada formal no topo do `CHANGELOG.md` com a data atual e seções claras (`✨ Adicionado`, `🔄 Modificado`, `🐛 Corrigido`).
+3. Atualize a badge de versão no `README.md` e a versão anotada no cabeçalho do `SKILL.md`.
+4. Garanta que o commit no Git siga a convenção de Conventional Commits (`feat:`, `fix:`, `chore(release):`) para manter o repositório no GitHub impecável e organizado.

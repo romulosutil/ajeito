@@ -1,12 +1,15 @@
 /**
- * Ajeito — Floating HUD (Inspector Visual estilo Figma/Linear)
+ * Ajeito — Floating HUD (Inspector Visual estilo Figma UI3 / Linear Dark)
  * Exibe os controles contextuais ao lado do elemento selecionado:
- * 1. Seletor de Escopo de Aplicação (`📍 Só nesta tela`, `🧩 Componente Base`, `🎨 DS + DESIGN.md`)
- * 2. Seletor de Escopo de Lista (`Todos os itens (N)` vs `Só este item (#X)`)
- * 3. Color Pickers (Fundo, Texto, Borda) + EyeDropper + Pílula de Contraste WCAG 2.1 ao vivo
- * 4. Espaçamento (Padding / Gap) e Border Radius com Presets do Grid 4pt/8pt + Input Numérico Livre
- *    (digitar qualquer número como `13px` marca automaticamente `exactValueRequested: true`).
- * 5. Edição de texto inline ao dar duplo clique.
+ * 1. Abas de Modo: `Design` vs `Dev Mode`
+ * 2. Trilha de Navegação Hierárquica (Breadcrumbs DOM: `ul > li > div.card > a`)
+ * 3. Seletor de Escopo de Aplicação (`Só na Tela`, `Comp. Base`, `DS + Docs`)
+ * 4. Seletor de Escopo de Lista (`Todos os itens` vs `Só este item`)
+ * 5. CASCATA CSS: Estados e Comportamentos (`Padrão`, `Hover`, `Foco`, `Aberto`)
+ *    + Ação explícita `+ Adicionar Foco (Borda / Ring)` para novos comportamentos
+ * 6. Swatches de Cor Profissionais com Hex em fonte monoespaçada + EyeDropper + WCAG 2.1 ao vivo
+ * 7. Scrubber Inputs Estilo Figma (arraste horizontal no label P, R, G, S com snap 4pt/8pt e Shift livre)
+ * 8. Edição de texto inline ao dar duplo clique
  */
 
 import type {
@@ -16,28 +19,34 @@ import type {
   TargetScopeMode,
 } from '../types/schema';
 import { EventShield } from '../core/event-shield';
+import { SelectionEngine } from '../core/selection-engine';
 import { SessionStore } from '../core/session-store';
+import { AjeitoIcons } from './icons';
 
 export class FloatingHUD {
   private uiLayer: HTMLElement;
   private store: SessionStore;
   private shield: EventShield;
   private onUpdateOverlay: () => void;
+  private onSelectElement?: (el: HTMLElement) => void;
 
   private hudEl: HTMLElement;
   private activeElement: HTMLElement | null = null;
   private userDraggedPosition: { x: number; y: number } | null = null;
+  private currentTab: 'design' | 'dev' = 'design';
 
   constructor(
     uiLayer: HTMLElement,
     store: SessionStore,
     shield: EventShield,
-    onUpdateOverlay: () => void
+    onUpdateOverlay: () => void,
+    onSelectElement?: (el: HTMLElement) => void
   ) {
     this.uiLayer = uiLayer;
     this.store = store;
     this.shield = shield;
     this.onUpdateOverlay = onUpdateOverlay;
+    this.onSelectElement = onSelectElement;
 
     this.hudEl = document.createElement('div');
     this.hudEl.className = 'ajeito-hud';
@@ -139,8 +148,15 @@ export class FloatingHUD {
     if (!el) return;
 
     const record = this.store.ensureRecord(el);
-    const primaryFrame = record.componentStack[0];
+    const primaryFrame = record.componentStack[0] || {
+      componentName: `<${record.tagName}>`,
+      atomicRole: 'atom',
+      fileName: null,
+    };
     const activeTarget = record.behaviorContext.activeStateTarget || 'default';
+
+    // Borda temática por escopo no HUD
+    this.hudEl.dataset.scope = record.targetScope;
 
     // Lê estilos efetivos com base na cascata CSS (Base -> Pseudo-classes/Estados)
     const bgStyle = this.store.getEffectiveStyle(el, 'backgroundColor', activeTarget);
@@ -166,7 +182,7 @@ export class FloatingHUD {
     const contrast = SessionStore.computeElementContrast(el, fgHex, bgHex);
     const wcagPass = contrast.wcagLevel !== 'FAIL';
     const wcagClass = wcagPass ? 'ajeito-wcag-badge--pass' : 'ajeito-wcag-badge--fail';
-    const wcagIcon = wcagPass ? '✅' : '⚠️';
+    const wcagIcon = wcagPass ? AjeitoIcons.checkCircle2(11) : AjeitoIcons.alertTriangle(11);
 
     const currentPadding = Math.round(parseFloat(paddingStyle.value || '0'));
     const currentRadius = Math.round(parseFloat(radiusStyle.value || '0'));
@@ -204,16 +220,97 @@ export class FloatingHUD {
     const borderStatusHtml = renderInheritanceBadge(!borderWidthStyle.isInherited || !borderColorStyle.isInherited || !radiusStyle.isInherited, 'borders');
     const spacingStatusHtml = renderInheritanceBadge(!paddingStyle.isInherited || !gapStyle.isInherited, 'spacing');
 
+    // Trilha hierárquica (Breadcrumbs DOM)
+    const hierarchy = SelectionEngine.getElementHierarchy(el, 5);
+    const breadcrumbsHtml = hierarchy
+      .slice()
+      .reverse()
+      .map((ancestor) => {
+        const isCurrent = ancestor === el;
+        const tag = ancestor.tagName.toLowerCase();
+        const firstCls = ancestor.classList[0] ? `.${ancestor.classList[0]}` : '';
+        const name = `${tag}${firstCls}`;
+        const cls = isCurrent ? 'ajeito-crumb-pill ajeito-crumb-pill--current' : 'ajeito-crumb-pill';
+        return `<button class="${cls}" data-ancestor-idx="${hierarchy.indexOf(ancestor)}" title="Selecionar <${tag}>">${name}</button>`;
+      })
+      .join('<span style="color:#64748b;font-size:10px;">›</span>');
+
+    // Verifica se elemento possui estado de foco
+    const hasFocusState =
+      record.behaviorContext.detectedStates.includes('focus') ||
+      record.behaviorContext.detectedStates.includes('focus-visible') ||
+      (record.cascadeDiffs && record.cascadeDiffs.focus && Object.keys(record.cascadeDiffs.focus).length > 0);
+
+    // Lista de classes do Tailwind compiladas para o Dev Mode
+    const compiledTailwindClasses: string[] = [];
+    if (record.cascadeDiffs) {
+      for (const [st, branch] of Object.entries(record.cascadeDiffs)) {
+        if (!branch) continue;
+        for (const diff of Object.values(branch)) {
+          if (diff?.tailwindIntent) {
+            compiledTailwindClasses.push(diff.tailwindIntent);
+          }
+        }
+      }
+    }
+
     this.hudEl.innerHTML = `
-      <!-- Cabeçalho Arrastável -->
+      <!-- Cabeçalho Arrastável com Ícones SVG -->
       <div class="ajeito-hud-header" id="ajeito-hud-drag">
         <div class="ajeito-hud-title">
           <span class="ajeito-role-pill ajeito-role-pill--${primaryFrame.atomicRole}">${primaryFrame.atomicRole}</span>
-          <span>${primaryFrame.componentName}</span>
-          <span style="color:#64748b;font-weight:400;">${primaryFrame.fileName ? primaryFrame.fileName.split('/').pop() : `<${record.tagName}>`}</span>
+          <span style="font-weight:700;">${primaryFrame.componentName}</span>
+          <span style="color:#64748b;font-weight:400;font-size:11px;">${primaryFrame.fileName ? primaryFrame.fileName.split('/').pop() : `<${record.tagName}>`}</span>
         </div>
-        <button class="ajeito-chip-btn" id="ajeito-hud-close" title="Fechar (Esc)">✕</button>
+        <button class="ajeito-chip-btn" id="ajeito-hud-close" title="Fechar (Esc)">${AjeitoIcons.x(13)}</button>
       </div>
+
+      <!-- Abas de Modo: Design vs Dev Mode -->
+      <div class="ajeito-hud-tabs">
+        <button class="ajeito-hud-tab ${this.currentTab === 'design' ? 'ajeito-hud-tab--active' : ''}" data-hud-tab="design">
+          ${AjeitoIcons.sliders(12)} Design
+        </button>
+        <button class="ajeito-hud-tab ${this.currentTab === 'dev' ? 'ajeito-hud-tab--active' : ''}" data-hud-tab="dev">
+          ${AjeitoIcons.code(12)} Dev Mode
+        </button>
+      </div>
+
+      <!-- Trilha de Navegação Ancestral (Breadcrumbs) -->
+      <div class="ajeito-breadcrumbs-trail">
+        <span style="font-size:10px;color:#64748b;margin-right:2px;">DOM:</span>
+        ${breadcrumbsHtml}
+      </div>
+
+      ${
+        this.currentTab === 'dev'
+          ? `
+      <!-- ================= DEV MODE ================= -->
+      <div class="ajeito-devmode-container">
+        <div class="ajeito-section-label">
+          <span>Classes Tailwind Geradas</span>
+          <button class="ajeito-chip-btn" id="ajeito-copy-tw" title="Copiar classes">${AjeitoIcons.copy(11)} Copiar</button>
+        </div>
+        <div class="ajeito-code-snippet" id="ajeito-tw-classes-preview">
+          ${compiledTailwindClasses.length > 0 ? compiledTailwindClasses.join(' ') : '/* Nenhuma classe utilitária alterada ainda */'}
+        </div>
+
+        <div class="ajeito-section-label" style="margin-top:6px;">
+          <span>Arquivo de Origem</span>
+        </div>
+        <div class="ajeito-code-snippet" style="color:#a78bfa;">
+          ${primaryFrame.fileName || 'Layout / HTML Estático'}
+        </div>
+
+        <div class="ajeito-section-label" style="margin-top:6px;">
+          <span>Seletor Determinístico</span>
+        </div>
+        <div class="ajeito-code-snippet" style="color:#94a3b8;font-size:9px;">
+          ${record.selectorPath}
+        </div>
+      </div>
+      `
+          : `
+      <!-- ================= DESIGN MODE ================= -->
 
       <!-- 1. Seletor de Escopo de Aplicação (Tela vs Componente Base vs DESIGN.md) -->
       <div class="ajeito-section">
@@ -222,13 +319,13 @@ export class FloatingHUD {
         </div>
         <div class="ajeito-segmented">
           <button class="ajeito-seg-btn ${record.targetScope === 'instance-only' ? 'ajeito-seg-btn--active' : ''}" data-scope="instance-only" title="Aplica override apenas nesta tela/página">
-            📍 Só na Tela
+            ${AjeitoIcons.mapPin(11)} Só na Tela
           </button>
           <button class="ajeito-seg-btn ${record.targetScope === 'component-definition' ? 'ajeito-seg-btn--active' : ''}" data-scope="component-definition" title="Edita o arquivo base do Átomo/Molécula para todo o app">
-            🧩 Comp. Base
+            ${AjeitoIcons.component(11)} Comp. Base
           </button>
           <button class="ajeito-seg-btn ${record.targetScope === 'design-system-and-docs' ? 'ajeito-seg-btn--active' : ''}" data-scope="design-system-and-docs" title="Atualiza Componente, Tokens CSS e documenta no DESIGN.md">
-            🎨 DS + Docs
+            ${AjeitoIcons.bookOpen(11)} DS + Docs
           </button>
         </div>
       </div>
@@ -243,7 +340,7 @@ export class FloatingHUD {
         </div>
         <div class="ajeito-segmented" style="grid-template-columns: 1fr 1fr;">
           <button class="ajeito-seg-btn ${record.listContext.listScope === 'all-items' ? 'ajeito-seg-btn--active' : ''}" data-list-scope="all-items">
-            🔁 Todos (${record.listContext.siblingCount})
+            ${AjeitoIcons.layers(11)} Todos (${record.listContext.siblingCount})
           </button>
           <button class="ajeito-seg-btn ${record.listContext.listScope === 'single-item' ? 'ajeito-seg-btn--active' : ''}" data-list-scope="single-item">
             1️⃣ Só item #${record.listContext.itemIndex + 1}
@@ -254,12 +351,11 @@ export class FloatingHUD {
           : ''
       }
 
-      <!-- 3. CASCATA CSS: Comportamentos & Estados (Subordina Cores, Peso, Borda, Tamanho, Espaçamento, Usabilidade e Responsividade) -->
+      <!-- 3. CASCATA CSS: Comportamentos & Estados -->
       <div class="ajeito-section ajeito-section--behaviors">
-        <!-- Cabeçalho da Cascata -->
         <div class="ajeito-section-label">
           <div class="ajeito-cascade-breadcrumb">
-            <span>⚡ Cascata: ${activeTarget === 'default' ? 'Base (Padrão)' : `Base ➔ :${activeTarget}`}</span>
+            <span>Cascata: ${activeTarget === 'default' ? 'Base (Padrão)' : `Base ➔ :${activeTarget}`}</span>
           </div>
           <span class="ajeito-behavior-status-badge">
             ${
@@ -278,17 +374,17 @@ export class FloatingHUD {
         <div class="ajeito-behavior-chips">
           ${record.behaviorContext.types
             .map((t) => {
-              const icons: Record<string, string> = {
-                clickable: '🖱️ Click',
-                hoverable: '✨ Hover',
-                focusable: '🎯 Foco',
-                toggleable: '🔄 Toggle',
-                collapsible: '📂 Expansível',
-                stateful: '🧠 State',
-                'form-control': '📝 Form',
-                animated: '⚡ Motion',
+              const iconsMap: Record<string, string> = {
+                clickable: `${AjeitoIcons.mousePointer(10)} Click`,
+                hoverable: `${AjeitoIcons.sparkles(10)} Hover`,
+                focusable: `${AjeitoIcons.focus(10)} Foco`,
+                toggleable: `${AjeitoIcons.rotateCcw(10)} Toggle`,
+                collapsible: `${AjeitoIcons.layers(10)} Expansível`,
+                stateful: `${AjeitoIcons.activity(10)} State`,
+                'form-control': `${AjeitoIcons.sliders(10)} Form`,
+                animated: `${AjeitoIcons.zap(10)} Motion`,
               };
-              return `<span class="ajeito-behavior-chip ajeito-behavior-chip--${t}">${icons[t] || t}</span>`;
+              return `<span class="ajeito-behavior-chip ajeito-behavior-chip--${t}">${iconsMap[t] || t}</span>`;
             })
             .join('')}
           ${record.behaviorContext.eventHandlers
@@ -311,22 +407,33 @@ export class FloatingHUD {
         </div>
         <div class="ajeito-segmented ajeito-segmented--states">
           <button class="ajeito-seg-btn ${activeTarget === 'default' ? 'ajeito-seg-btn--active' : ''}" data-state-target="default" title="Edita classes base/padrão">
-            🟢 Padrão
+            Padrão
           </button>
           <button class="ajeito-seg-btn ${activeTarget === 'hover' ? 'ajeito-seg-btn--active' : ''}" data-state-target="hover" title="Edita variante hover:*">
-            ✨ Hover
+            Hover
           </button>
           <button class="ajeito-seg-btn ${activeTarget === 'focus' ? 'ajeito-seg-btn--active' : ''}" data-state-target="focus" title="Edita variante focus:* / focus-visible:*">
-            🎯 Foco
+            Foco
           </button>
           <button class="ajeito-seg-btn ${activeTarget === 'open' ? 'ajeito-seg-btn--active' : ''}" data-state-target="open" title="Edita variante de estado ativo/aberto (data-[state=open] / active:*)">
-            📂 Aberto
+            Aberto
           </button>
         </div>
 
+        <!-- Se o componente não possui foco configurado, oferece adicionar comportamento -->
+        ${
+          !hasFocusState
+            ? `
+        <button class="ajeito-btn-add-focus" id="ajeito-action-add-focus" title="Adiciona estado de foco acessível (:focus / :focus-visible) com anel/borda">
+          ${AjeitoIcons.plus(12)} Adicionar Estado de Foco (Borda / Ring)
+        </button>
+        `
+            : ''
+        }
+
         <!-- Barra de Contexto: Responsividade & Usabilidade subordinadas ao estado -->
         <div class="ajeito-cascade-context-bar">
-          <span title="Breakpoint de tela ativo na cascata">📱 ${bpName} (${winW}px)</span>
+          <span title="Breakpoint de tela ativo na cascata">${bpName} (${winW}px)</span>
           <span class="ajeito-wcag-badge ${wcagClass}" title="Contraste WCAG 2.1 entre texto (${contrast.foregroundHex}) e fundo (${contrast.backgroundHex}) no estado ${activeTarget}">
             ${contrast.wcagLevel} ${contrast.contrastRatio}:1 ${wcagIcon}
           </span>
@@ -346,32 +453,36 @@ export class FloatingHUD {
 
         <!-- A. CORES (Fundo & Texto) -->
         <div class="ajeito-cascade-subhead">
-          <span>🎨 Cores (${activeTarget === 'default' ? 'Base' : `:${activeTarget}`})</span>
+          <span>${AjeitoIcons.palette(12)} Cores (${activeTarget === 'default' ? 'Base' : `:${activeTarget}`})</span>
           <div>${colorsStatusHtml}</div>
         </div>
         <div class="ajeito-row">
-          <label class="ajeito-color-chip" title="Cor de Fundo (backgroundColor)">
+          <div class="ajeito-color-chip" id="ajeito-chip-bg" title="Cor de Fundo (backgroundColor)">
+            <div class="ajeito-swatch-preview" style="background:${bgHex};"></div>
+            <span class="ajeito-swatch-hex">${bgHex.toUpperCase()}</span>
+            <span class="ajeito-swatch-label">Fundo</span>
             <input type="color" class="ajeito-color-input" id="ajeito-color-bg" value="${bgHex}" />
-            <span>Fundo</span>
-          </label>
-          <label class="ajeito-color-chip" title="Cor do Texto (color)">
+          </div>
+          <div class="ajeito-color-chip" id="ajeito-chip-fg" title="Cor do Texto (color)">
+            <div class="ajeito-swatch-preview" style="background:${fgHex};"></div>
+            <span class="ajeito-swatch-hex">${fgHex.toUpperCase()}</span>
+            <span class="ajeito-swatch-label">Texto</span>
             <input type="color" class="ajeito-color-input" id="ajeito-color-fg" value="${fgHex}" />
-            <span>Texto</span>
-          </label>
+          </div>
           ${
             'EyeDropper' in window
-              ? `<button class="ajeito-chip-btn" id="ajeito-eyedropper" title="Capturar cor da tela (EyeDropper)">💧</button>`
+              ? `<button class="ajeito-chip-btn" id="ajeito-eyedropper" title="Capturar cor da tela (EyeDropper)">${AjeitoIcons.pipette(13)}</button>`
               : ''
           }
         </div>
 
         <!-- B. TIPOGRAFIA: PESO & TAMANHO -->
         <div class="ajeito-cascade-subhead">
-          <span>🔤 Tipografia: Peso & Tamanho</span>
+          <span>Tipografia</span>
           <div>${typoStatusHtml}</div>
         </div>
         <div class="ajeito-row" style="flex-direction:column;align-items:flex-start;gap:4px;">
-          <!-- Peso da Fonte (fontWeight) -->
+          <!-- Peso da Fonte -->
           <div class="ajeito-row" style="justify-content:space-between;">
             <span style="font-size:10px;color:#94a3b8;width:34px;">Peso:</span>
             <div class="ajeito-preset-chips">
@@ -388,7 +499,7 @@ export class FloatingHUD {
                 .join('')}
             </div>
           </div>
-          <!-- Tamanho da Fonte (fontSize) -->
+          <!-- Tamanho da Fonte com Scrubber -->
           <div class="ajeito-row" style="justify-content:space-between;">
             <span style="font-size:10px;color:#94a3b8;width:34px;">Tam:</span>
             <div class="ajeito-preset-chips">
@@ -399,17 +510,21 @@ export class FloatingHUD {
                 )
                 .join('')}
             </div>
-            <input type="number" class="ajeito-num-input" id="ajeito-input-font-size" value="${currentFontSize}" title="Tamanho da fonte em px" />
+            <div class="ajeito-scrubber-field" id="ajeito-scrubber-font-size">
+              <span class="ajeito-scrubber-label" title="Arraste para ajustar tamanho">S</span>
+              <input type="number" class="ajeito-num-input" id="ajeito-input-font-size" value="${currentFontSize}" title="Tamanho da fonte em px" />
+              <span class="ajeito-scrubber-unit">px</span>
+            </div>
           </div>
         </div>
 
         <!-- C. BORDAS & ARREDONDAMENTO -->
         <div class="ajeito-cascade-subhead">
-          <span>🔲 Bordas & Raio</span>
+          <span>Bordas & Raio</span>
           <div>${borderStatusHtml}</div>
         </div>
         <div class="ajeito-row" style="flex-direction:column;align-items:flex-start;gap:4px;">
-          <!-- Espessura da Borda (borderWidth) e Cor da Borda -->
+          <!-- Espessura da Borda e Cor -->
           <div class="ajeito-row" style="justify-content:space-between;">
             <span style="font-size:10px;color:#94a3b8;width:34px;">Borda:</span>
             <div class="ajeito-preset-chips">
@@ -420,11 +535,12 @@ export class FloatingHUD {
                 )
                 .join('')}
             </div>
-            <label class="ajeito-color-chip" style="flex:0 0 auto;padding:2px 4px;" title="Cor da Borda">
+            <div class="ajeito-color-chip" id="ajeito-chip-border" style="flex:0 0 auto;padding:2px 6px;" title="Cor da Borda">
+              <div class="ajeito-swatch-preview" style="background:${borderHex};width:14px;height:14px;"></div>
               <input type="color" class="ajeito-color-input" id="ajeito-color-border" value="${borderHex}" />
-            </label>
+            </div>
           </div>
-          <!-- Raio (Border Radius) -->
+          <!-- Raio (Border Radius) com Scrubber -->
           <div class="ajeito-row" style="justify-content:space-between;">
             <span style="font-size:10px;color:#94a3b8;width:34px;">Raio:</span>
             <div class="ajeito-preset-chips">
@@ -435,17 +551,21 @@ export class FloatingHUD {
                 )
                 .join('')}
             </div>
-            <input type="number" class="ajeito-num-input" id="ajeito-input-radius" value="${currentRadius}" title="Raio em px" />
+            <div class="ajeito-scrubber-field" id="ajeito-scrubber-radius">
+              <span class="ajeito-scrubber-label" title="Arraste para ajustar radius">R</span>
+              <input type="number" class="ajeito-num-input" id="ajeito-input-radius" value="${currentRadius}" title="Raio em px" />
+              <span class="ajeito-scrubber-unit">px</span>
+            </div>
           </div>
         </div>
 
         <!-- D. ESPAÇAMENTO & LAYOUT (Padding, Gap, Flex) -->
         <div class="ajeito-cascade-subhead">
-          <span>📐 Espaçamento & Layout</span>
+          <span>Espaçamento & Layout</span>
           <div>${spacingStatusHtml}</div>
         </div>
         <div class="ajeito-row" style="flex-direction:column;align-items:flex-start;gap:4px;">
-          <!-- Padding -->
+          <!-- Padding com Scrubber -->
           <div class="ajeito-row" style="justify-content:space-between;">
             <span style="font-size:10px;color:#94a3b8;width:34px;">Pad:</span>
             <div class="ajeito-preset-chips">
@@ -456,34 +576,86 @@ export class FloatingHUD {
                 )
                 .join('')}
             </div>
-            <input type="number" class="ajeito-num-input" id="ajeito-input-padding" value="${currentPadding}" title="Padding em px" />
+            <div class="ajeito-scrubber-field" id="ajeito-scrubber-padding">
+              <span class="ajeito-scrubber-label" title="Arraste para ajustar padding">P</span>
+              <input type="number" class="ajeito-num-input" id="ajeito-input-padding" value="${currentPadding}" title="Padding em px" />
+              <span class="ajeito-scrubber-unit">px</span>
+            </div>
           </div>
-          <!-- Flex & Gap -->
+          <!-- Flex & Gap com Scrubber -->
           <div class="ajeito-row" style="justify-content:space-between;">
             <div class="ajeito-preset-chips">
-              <button class="ajeito-chip-btn" data-flex-dir="row" title="Flex Row">↔ Row</button>
-              <button class="ajeito-chip-btn" data-flex-dir="column" title="Flex Column">↕ Col</button>
-              <button class="ajeito-chip-btn" data-flex-center="true" title="Centralizar itens">🎯 Center</button>
+              <button class="ajeito-chip-btn" data-flex-dir="row" title="Flex Row">${AjeitoIcons.arrowRight(11)} Row</button>
+              <button class="ajeito-chip-btn" data-flex-dir="column" title="Flex Column">${AjeitoIcons.arrowDown(11)} Col</button>
+              <button class="ajeito-chip-btn" data-flex-center="true" title="Centralizar itens">${AjeitoIcons.alignCenter(11)} Center</button>
             </div>
-            <input type="number" class="ajeito-num-input" id="ajeito-input-gap" value="${currentGap}" placeholder="Gap" title="Espaçamento entre filhos (gap em px)" />
+            <div class="ajeito-scrubber-field" id="ajeito-scrubber-gap">
+              <span class="ajeito-scrubber-label" title="Arraste para ajustar gap">G</span>
+              <input type="number" class="ajeito-num-input" id="ajeito-input-gap" value="${currentGap}" placeholder="Gap" title="Espaçamento entre filhos (gap em px)" />
+              <span class="ajeito-scrubber-unit">px</span>
+            </div>
           </div>
         </div>
       </div>
+      `
+      }
     `;
 
     this.bindHUDListeners(el);
   }
 
   private bindHUDListeners(el: HTMLElement): void {
+    const record = this.store.ensureRecord(el);
+
     // Fechar HUD
     this.hudEl.querySelector('#ajeito-hud-close')?.addEventListener('click', () => {
       this.showForElement(null);
     });
 
+    // Alternar Abas (Design vs Dev Mode)
+    this.hudEl.querySelectorAll<HTMLButtonElement>('[data-hud-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.currentTab = (btn.dataset.hudTab as 'design' | 'dev') || 'design';
+        this.renderContent();
+      });
+    });
+
+    // Copiar classes Tailwind no Dev Mode
+    this.hudEl.querySelector('#ajeito-copy-tw')?.addEventListener('click', async () => {
+      const snippet = this.hudEl.querySelector('#ajeito-tw-classes-preview')?.textContent?.trim() || '';
+      try {
+        if (navigator.clipboard) {
+          await navigator.clipboard.writeText(snippet);
+        }
+      } catch {}
+    });
+
+    // Cliques nos Breadcrumbs DOM
+    const hierarchy = SelectionEngine.getElementHierarchy(el, 5);
+    this.hudEl.querySelectorAll<HTMLButtonElement>('[data-ancestor-idx]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = parseInt(btn.dataset.ancestorIdx || '0', 10);
+        const targetAncestor = hierarchy[idx];
+        if (targetAncestor && this.onSelectElement) {
+          this.onSelectElement(targetAncestor);
+        }
+      });
+    });
+
+    // Ação: Adicionar Estado de Foco (Borda / Ring)
+    this.hudEl.querySelector('#ajeito-action-add-focus')?.addEventListener('click', () => {
+      this.store.setElementStateTarget(el, 'focus');
+      this.store.recordStyleChange(el, 'borderWidth', '2px', { stateTarget: 'focus' });
+      this.store.recordStyleChange(el, 'borderColor', '#38bdf8', { stateTarget: 'focus' });
+      this.store.recordStyleChange(el, 'borderStyle', 'solid', { stateTarget: 'focus' });
+      this.renderContent();
+      this.onUpdateOverlay();
+    });
+
     // Arrastar HUD pela barra de título
     const dragHeader = this.hudEl.querySelector('#ajeito-hud-drag') as HTMLElement | null;
     dragHeader?.addEventListener('mousedown', (e) => {
-      if ((e.target as HTMLElement).id === 'ajeito-hud-close') return;
+      if ((e.target as HTMLElement).closest('#ajeito-hud-close')) return;
       e.preventDefault();
       const rect = this.hudEl.getBoundingClientRect();
       const offsetX = e.clientX - rect.left;
@@ -533,7 +705,7 @@ export class FloatingHUD {
       });
     });
 
-    // Função de atualização em tempo real do badge de acessibilidade WCAG (sem destruir o DOM do HUD)
+    // Função de atualização em tempo real do badge de acessibilidade WCAG
     const updateWCAGBadge = () => {
       const bgVal = bgInput?.value;
       const fgVal = fgInput?.value;
@@ -542,18 +714,27 @@ export class FloatingHUD {
       if (badge) {
         const wcagPass = contrast.wcagLevel !== 'FAIL';
         const wcagClass = wcagPass ? 'ajeito-wcag-badge--pass' : 'ajeito-wcag-badge--fail';
-        const wcagIcon = wcagPass ? '✅' : '⚠️';
+        const wcagIcon = wcagPass ? AjeitoIcons.checkCircle2(11) : AjeitoIcons.alertTriangle(11);
         badge.className = `ajeito-wcag-badge ${wcagClass}`;
         badge.title = `Contraste WCAG 2.1 entre texto (${contrast.foregroundHex}) e fundo (${contrast.backgroundHex})`;
-        badge.textContent = `${contrast.wcagLevel} ${contrast.contrastRatio}:1 ${wcagIcon}`;
+        badge.innerHTML = `${contrast.wcagLevel} ${contrast.contrastRatio}:1 ${wcagIcon}`;
       }
     };
 
-    // Pickers de Cor (atualiza em tempo real sem destruir os inputs para permitir arrastar na paleta)
+    // Pickers de Cor com Swatches
     const bgInput = this.hudEl.querySelector('#ajeito-color-bg') as HTMLInputElement | null;
+    const bgChip = this.hudEl.querySelector('#ajeito-chip-bg');
+    bgChip?.addEventListener('click', (e) => {
+      if (e.target !== bgInput) bgInput?.click();
+    });
+
     const handleBgColorChange = () => {
       if (!bgInput) return;
       this.store.recordStyleChange(el, 'backgroundColor', bgInput.value);
+      const preview = bgChip?.querySelector('.ajeito-swatch-preview') as HTMLElement | null;
+      const hexSpan = bgChip?.querySelector('.ajeito-swatch-hex');
+      if (preview) preview.style.background = bgInput.value;
+      if (hexSpan) hexSpan.textContent = bgInput.value.toUpperCase();
       updateWCAGBadge();
       this.onUpdateOverlay();
     };
@@ -561,9 +742,18 @@ export class FloatingHUD {
     bgInput?.addEventListener('change', handleBgColorChange);
 
     const fgInput = this.hudEl.querySelector('#ajeito-color-fg') as HTMLInputElement | null;
+    const fgChip = this.hudEl.querySelector('#ajeito-chip-fg');
+    fgChip?.addEventListener('click', (e) => {
+      if (e.target !== fgInput) fgInput?.click();
+    });
+
     const handleFgColorChange = () => {
       if (!fgInput) return;
       this.store.recordStyleChange(el, 'color', fgInput.value);
+      const preview = fgChip?.querySelector('.ajeito-swatch-preview') as HTMLElement | null;
+      const hexSpan = fgChip?.querySelector('.ajeito-swatch-hex');
+      if (preview) preview.style.background = fgInput.value;
+      if (hexSpan) hexSpan.textContent = fgInput.value.toUpperCase();
       updateWCAGBadge();
       this.onUpdateOverlay();
     };
@@ -572,10 +762,17 @@ export class FloatingHUD {
 
     // Cor da Borda (borderColor)
     const borderInput = this.hudEl.querySelector('#ajeito-color-border') as HTMLInputElement | null;
+    const borderChip = this.hudEl.querySelector('#ajeito-chip-border');
+    borderChip?.addEventListener('click', (e) => {
+      if (e.target !== borderInput) borderInput?.click();
+    });
+
     const handleBorderColorChange = () => {
       if (!borderInput) return;
       this.store.recordStyleChange(el, 'borderColor', borderInput.value);
       this.store.recordStyleChange(el, 'borderStyle', 'solid');
+      const preview = borderChip?.querySelector('.ajeito-swatch-preview') as HTMLElement | null;
+      if (preview) preview.style.background = borderInput.value;
       this.onUpdateOverlay();
     };
     borderInput?.addEventListener('input', handleBorderColorChange);
@@ -591,11 +788,15 @@ export class FloatingHUD {
             exactValueRequested: true,
           });
           if (bgInput) bgInput.value = result.sRGBHex;
+          const preview = bgChip?.querySelector('.ajeito-swatch-preview') as HTMLElement | null;
+          const hexSpan = bgChip?.querySelector('.ajeito-swatch-hex');
+          if (preview) preview.style.background = result.sRGBHex;
+          if (hexSpan) hexSpan.textContent = result.sRGBHex.toUpperCase();
           updateWCAGBadge();
           this.onUpdateOverlay();
         }
       } catch {
-        // Usuário cancelou o EyeDropper com Esc
+        // Cancelado pelo usuário
       }
     });
 
@@ -643,10 +844,20 @@ export class FloatingHUD {
       });
     });
 
-    // Inputs numéricos livres (qualquer valor digitado manualmente, mesmo fora de múltiplo de 8, marca exactValueRequested: true!)
-    const bindExactNumberInput = (selector: string, cssProp: string) => {
-      const input = this.hudEl.querySelector(selector) as HTMLInputElement | null;
-      input?.addEventListener('change', () => {
+    // Helper: Scrubber Inputs Estilo Figma (arrastar horizontal no label ou digitar)
+    const bindScrubberField = (
+      containerSelector: string,
+      inputSelector: string,
+      cssProp: string,
+      gridStep: number
+    ) => {
+      const container = this.hudEl.querySelector(containerSelector) as HTMLElement | null;
+      const input = this.hudEl.querySelector(inputSelector) as HTMLInputElement | null;
+      const label = container?.querySelector('.ajeito-scrubber-label') as HTMLElement | null;
+      if (!input) return;
+
+      // Evento de digitação direta (atualiza instantaneamente em 'input' e em 'change')
+      const handleInputOrChange = () => {
         const num = parseFloat(input.value);
         if (!Number.isNaN(num)) {
           this.store.recordStyleChange(el, cssProp, `${num}px`, {
@@ -654,13 +865,51 @@ export class FloatingHUD {
           });
           this.onUpdateOverlay();
         }
+      };
+      input.addEventListener('input', handleInputOrChange);
+      input.addEventListener('change', handleInputOrChange);
+
+      // Micro-interação de Arraste Horizontal no Label
+      label?.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+
+        const startX = e.clientX;
+        const initialVal = parseFloat(input.value) || 0;
+        let lastApplied = initialVal;
+
+        const onMove = (moveEvt: MouseEvent) => {
+          const dx = moveEvt.clientX - startX;
+          const isExact = moveEvt.shiftKey || this.store.getDesignFidelity() === 'exact-pixel';
+          const step = isExact ? 1 : gridStep;
+          const rawNext = initialVal + Math.round(dx / 3) * step;
+          const nextVal = Math.max(0, rawNext);
+
+          if (nextVal !== lastApplied) {
+            lastApplied = nextVal;
+            input.value = String(nextVal);
+            this.store.recordStyleChange(el, cssProp, `${nextVal}px`, {
+              exactValueRequested: isExact,
+            });
+            this.onUpdateOverlay();
+          }
+        };
+
+        const onUp = () => {
+          window.removeEventListener('mousemove', onMove, true);
+          window.removeEventListener('mouseup', onUp, true);
+          this.renderContent();
+        };
+
+        window.addEventListener('mousemove', onMove, true);
+        window.addEventListener('mouseup', onUp, true);
       });
     };
 
-    bindExactNumberInput('#ajeito-input-padding', 'padding');
-    bindExactNumberInput('#ajeito-input-radius', 'borderRadius');
-    bindExactNumberInput('#ajeito-input-gap', 'gap');
-    bindExactNumberInput('#ajeito-input-font-size', 'fontSize');
+    bindScrubberField('#ajeito-scrubber-padding', '#ajeito-input-padding', 'padding', 4);
+    bindScrubberField('#ajeito-scrubber-radius', '#ajeito-input-radius', 'borderRadius', 2);
+    bindScrubberField('#ajeito-scrubber-gap', '#ajeito-input-gap', 'gap', 4);
+    bindScrubberField('#ajeito-scrubber-font-size', '#ajeito-input-font-size', 'fontSize', 2);
 
     // Botões rápidos de Flexbox
     this.hudEl.querySelectorAll<HTMLButtonElement>('[data-flex-dir]').forEach((btn) => {

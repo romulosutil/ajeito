@@ -1,13 +1,14 @@
 /**
  * Ajeito — Bootstrapper Principal do Canvas Interativo (`src-canvas/index.ts`)
  * Orquestra a inicialização de todos os módulos no Main World da aplicação em `localhost`:
- * - `ShadowHost` (isolamento visual em `#ajeito-root`)
+ * - `ShadowHost` (isolamento visual em `#ajeito-root` com tokens "Ajeito UI Pro")
  * - `SessionStore` (histórico Before/After, TargetScope, DesignFidelity e cálculo WCAG 2.1)
- * - `EventShield` (bloqueio de cliques nativos durante a prototipação + Ctrl+Z + Setas)
- * - `SelectionEngine` (hover/click sem DevTools, Alt+Scroll drill-down e detecção de listas)
- * - `SelectionOverlay` (caixa de seleção estilo Figma + pílula atômica + 8 alças de resize)
- * - `FloatingHUD` (inspector contextual com escopo, cores + WCAG, presets 8pt e input livre)
- * - `TopBarBridge` (barra superior e envio via `POST http://localhost:4747/apply`)
+ * - `EventShield` (bloqueio de cliques nativos durante a prototipação + Shift+Enter + Ctrl+Z + Setas)
+ * - `SelectionEngine` (hover/click sem DevTools, Alt+Scroll drill-down e navegação em containers)
+ * - `SelectionOverlay` (caixa de seleção estilo Figma + pílula atômica + cor dinâmica + 8 alças)
+ * - `FloatingHUD` (inspector contextual Figma UI3 com abas Design/Dev Mode, breadcrumbs e scrubbers)
+ * - `TopBarBridge` (barra superior flutuante e envio via `POST http://localhost:4747/apply`)
+ * - Supressão do Astro Dev Toolbar (`<astro-dev-toolbar>`)
  */
 
 import { EventShield } from './core/event-shield';
@@ -38,6 +39,9 @@ export class AjeitoCanvasApp {
   private topbar: TopBarBridge;
 
   constructor() {
+    // 0. Supressão transparente do Astro Dev Toolbar para não interferir na interface do Ajeito
+    AjeitoCanvasApp.suppressAstroDevToolbar();
+
     this.shadowHost = new ShadowHost();
     this.store = new SessionStore();
 
@@ -45,6 +49,12 @@ export class AjeitoCanvasApp {
       onUndoShortcut: () => this.handleUndo(),
       onEscapePressed: () => this.clearSelection(),
       onArrowNudge: (dx, dy, isShiftHeld) => this.handleKeyboardNudge(dx, dy, isShiftHeld),
+      onSelectParentShortcut: () => {
+        const parent = this.selectionEngine.selectParentElement();
+        if (parent) {
+          this.shadowHost.showToast(`Subiu para container <${parent.tagName.toLowerCase()}>`, 'info', 1800);
+        }
+      },
     });
 
     this.overlay = new SelectionOverlay(
@@ -53,6 +63,9 @@ export class AjeitoCanvasApp {
       (resizedEl) => {
         this.gizmos.syncPositions();
         this.hud.showForElement(resizedEl);
+      },
+      (ancestorEl) => {
+        this.selectionEngine.selectElementProgrammatically(ancestorEl);
       }
     );
 
@@ -82,6 +95,9 @@ export class AjeitoCanvasApp {
       () => {
         this.overlay.scheduleSync();
         this.gizmos.syncPositions();
+      },
+      (ancestorEl) => {
+        this.selectionEngine.selectElementProgrammatically(ancestorEl);
       }
     );
 
@@ -119,9 +135,37 @@ export class AjeitoCanvasApp {
 
     this.setEditMode(true);
     this.shadowHost.showToast(
-      '✨ Bora ajeitar! Clique em qualquer elemento (Alt + Scroll navega entre Átomo e Molécula).',
+      '✨ Bora ajeitar! Clique em qualquer elemento (Shift+Enter ou clique repetido sobe para o Card pai).',
       'info'
     );
+  }
+
+  /**
+   * Suprime o Astro Dev Toolbar injetando regra CSS global no Light DOM
+   * para que ele nunca sobreponha nem capture ponteiros durante a sessão de design.
+   */
+  public static suppressAstroDevToolbar(): void {
+    if (typeof document === 'undefined') return;
+    if (document.getElementById('ajeito-suppress-astro')) return;
+
+    const style = document.createElement('style');
+    style.id = 'ajeito-suppress-astro';
+    style.textContent = `
+      astro-dev-toolbar,
+      [data-astro-dev-toolbar] {
+        display: none !important;
+        visibility: hidden !important;
+        pointer-events: none !important;
+        opacity: 0 !important;
+        position: absolute !important;
+        top: -99999px !important;
+        left: -99999px !important;
+        width: 0 !important;
+        height: 0 !important;
+        z-index: -99999 !important;
+      }
+    `;
+    (document.head || document.documentElement).appendChild(style);
   }
 
   public setEditMode(enabled: boolean): void {
@@ -158,43 +202,48 @@ export class AjeitoCanvasApp {
     if (!el) return;
 
     const computed = window.getComputedStyle(el);
-    if (dx !== 0) {
-      const currentMl = parseFloat(computed.marginLeft || '0') || 0;
-      const nextMl = Math.round(currentMl + dx);
-      this.store.recordStyleChange(el, 'marginLeft', `${nextMl}px`, {
-        actionType: 'drag-nudged',
-        exactValueRequested: !isShiftHeld,
+    const parentDisplay = el.parentElement ? window.getComputedStyle(el.parentElement).display : '';
+
+    if (parentDisplay.includes('flex')) {
+      const currentPadding = parseFloat(computed.paddingLeft) || 0;
+      const nextPadding = Math.max(0, currentPadding + dx);
+      this.store.recordStyleChange(el, 'paddingLeft', `${nextPadding}px`, {
+        actionType: 'nudged',
+        exactValueRequested: isShiftHeld,
       });
-    }
-    if (dy !== 0) {
-      const currentMt = parseFloat(computed.marginTop || '0') || 0;
-      const nextMt = Math.round(currentMt + dy);
-      this.store.recordStyleChange(el, 'marginTop', `${nextMt}px`, {
-        actionType: 'drag-nudged',
-        exactValueRequested: !isShiftHeld,
+    } else {
+      const currentLeft = parseFloat(computed.left) || 0;
+      const currentTop = parseFloat(computed.top) || 0;
+      if (computed.position === 'static') {
+        this.store.recordStyleChange(el, 'position', 'relative');
+      }
+      this.store.recordStyleChange(el, 'left', `${currentLeft + dx}px`, {
+        actionType: 'nudged',
+        exactValueRequested: isShiftHeld,
+      });
+      this.store.recordStyleChange(el, 'top', `${currentTop + dy}px`, {
+        actionType: 'nudged',
+        exactValueRequested: isShiftHeld,
       });
     }
 
     this.overlay.scheduleSync();
+    this.gizmos.syncPositions();
     this.hud.refresh();
   }
 }
 
-export function bootstrapAjeitoCanvas(): void {
-  if (typeof window === 'undefined') return;
-  if (window.__AJEITO_INSTANCE__) return;
-
-  const mount = () => {
+// Inicialização automática caso carregado diretamente como módulo no navegador
+if (typeof window !== 'undefined' && !window.__AJEITO_INSTANCE__) {
+  const initApp = () => {
     if (!window.__AJEITO_INSTANCE__) {
       window.__AJEITO_INSTANCE__ = new AjeitoCanvasApp();
     }
   };
 
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', mount, { once: true });
+    document.addEventListener('DOMContentLoaded', initApp);
   } else {
-    mount();
+    initApp();
   }
 }
-
-bootstrapAjeitoCanvas();

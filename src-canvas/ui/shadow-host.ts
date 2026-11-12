@@ -2,6 +2,7 @@
  * Ajeito — Shadow DOM Host (`#ajeito-root`)
  * Isola 100% dos estilos da interface visual do Ajeito (Caixa de Seleção, Alças, HUD e TopBar)
  * para nunca sofrer interferência do CSS da aplicação do usuário e nunca vazar estilos.
+ * Implementa os tokens de Design System "Ajeito UI Pro" (Linear / Figma UI3 Dark).
  */
 
 export class ShadowHost {
@@ -92,11 +93,52 @@ export class ShadowHost {
     this.hostElement.remove();
   }
 
-  private static getIsolatedStylesheet(): string {
+  public static getIsolatedStylesheet(): string {
     return `
+      :host {
+        /* Surfaces (Dark Glassmorphism estilo Linear / Figma UI3) */
+        --ajeito-bg-surface: rgba(13, 17, 23, 0.92);
+        --ajeito-bg-elevated: rgba(22, 27, 34, 0.95);
+        --ajeito-bg-control: #090d11;
+        --ajeito-bg-hover: rgba(255, 255, 255, 0.06);
+        --ajeito-bg-active: rgba(56, 189, 248, 0.14);
+
+        /* Borders & Hairlines (Bordas internas sutis de 1px) */
+        --ajeito-border-subtle: rgba(255, 255, 255, 0.08);
+        --ajeito-border-default: rgba(255, 255, 255, 0.14);
+        --ajeito-border-focus: #38bdf8;
+        --ajeito-shadow-elevation: 0 20px 45px -10px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.08);
+
+        /* Brand & Accents */
+        --ajeito-accent-primary: #2563eb;
+        --ajeito-accent-glow: #38bdf8;
+        --ajeito-accent-gradient: linear-gradient(135deg, #2563eb 0%, #4f46e5 100%);
+
+        /* Papéis do Design Atômico (Atomic Roles) */
+        --ajeito-atom-bg: rgba(59, 130, 246, 0.2);
+        --ajeito-atom-fg: #60a5fa;
+        --ajeito-molecule-bg: rgba(139, 92, 246, 0.2);
+        --ajeito-molecule-fg: #a78bfa;
+        --ajeito-organism-bg: rgba(236, 72, 153, 0.2);
+        --ajeito-organism-fg: #f472b6;
+        --ajeito-page-bg: rgba(16, 185, 129, 0.2);
+        --ajeito-page-fg: #34d399;
+
+        /* Tipografia */
+        --ajeito-font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        --ajeito-font-mono: 'JetBrains Mono', 'Fira Code', 'SFMono-Regular', Consolas, ui-monospace, monospace;
+
+        /* Raios e Transições */
+        --ajeito-radius-sm: 6px;
+        --ajeito-radius-md: 8px;
+        --ajeito-radius-lg: 12px;
+        --ajeito-radius-pill: 9999px;
+        --ajeito-ease: cubic-bezier(0.16, 1, 0.3, 1);
+      }
+
       :host, * {
         box-sizing: border-box;
-        font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Roboto, sans-serif;
+        font-family: var(--ajeito-font-sans, -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Roboto, sans-serif);
         -webkit-font-smoothing: antialiased;
         user-select: none;
       }
@@ -114,8 +156,8 @@ export class ShadowHost {
         pointer-events: none;
         border: 1.5px dashed #38bdf8;
         background: rgba(56, 189, 248, 0.04);
-        border-radius: 3px;
-        transition: all 0.04s cubic-bezier(0.16, 1, 0.3, 1);
+        border-radius: 4px;
+        transition: all 0.04s var(--ajeito-ease, cubic-bezier(0.16, 1, 0.3, 1));
         display: none;
       }
 
@@ -123,8 +165,8 @@ export class ShadowHost {
         position: absolute;
         top: -22px;
         left: -1.5px;
-        background: #0f172a;
-        color: #38bdf8;
+        background: var(--ajeito-bg-surface, #0f172a);
+        color: var(--ajeito-accent-glow, #38bdf8);
         font-size: 10px;
         font-weight: 600;
         padding: 2px 6px;
@@ -132,6 +174,9 @@ export class ShadowHost {
         white-space: nowrap;
         border: 1px solid rgba(56, 189, 248, 0.35);
         box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
       }
 
       /* Caixa de Seleção Ativa (estilo Figma) */
@@ -141,6 +186,15 @@ export class ShadowHost {
         border: 2px solid #2563eb;
         background: rgba(37, 99, 235, 0.03);
         display: none;
+        transition: border-color 0.15s ease, background-color 0.15s ease;
+      }
+      .ajeito-select-box--component {
+        border-color: #8b5cf6 !important;
+        background: rgba(139, 92, 246, 0.04) !important;
+      }
+      .ajeito-select-box--instance {
+        border-color: #2563eb !important;
+        background: rgba(37, 99, 235, 0.03) !important;
       }
 
       .ajeito-select-badge {
@@ -150,7 +204,8 @@ export class ShadowHost {
         display: inline-flex;
         align-items: center;
         gap: 6px;
-        background: #1e293b;
+        background: var(--ajeito-bg-surface, #1e293b);
+        backdrop-filter: blur(8px);
         color: #f8fafc;
         font-size: 11px;
         font-weight: 600;
@@ -158,7 +213,7 @@ export class ShadowHost {
         border-radius: 5px;
         white-space: nowrap;
         border: 1px solid rgba(59, 130, 246, 0.5);
-        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+        box-shadow: var(--ajeito-shadow-elevation, 0 4px 12px rgba(0, 0, 0, 0.3));
         pointer-events: auto;
       }
 
@@ -169,11 +224,14 @@ export class ShadowHost {
         padding: 1px 5px;
         border-radius: 3px;
         font-weight: 700;
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
       }
-      .ajeito-role-pill--atom { background: #3b82f6; color: #fff; }
-      .ajeito-role-pill--molecule { background: #8b5cf6; color: #fff; }
-      .ajeito-role-pill--organism { background: #ec4899; color: #fff; }
-      .ajeito-role-pill--page { background: #10b981; color: #fff; }
+      .ajeito-role-pill--atom { background: var(--ajeito-atom-bg, rgba(59, 130, 246, 0.2)); color: var(--ajeito-atom-fg, #60a5fa); border: 1px solid rgba(59, 130, 246, 0.4); }
+      .ajeito-role-pill--molecule { background: var(--ajeito-molecule-bg, rgba(139, 92, 246, 0.2)); color: var(--ajeito-molecule-fg, #a78bfa); border: 1px solid rgba(139, 92, 246, 0.4); }
+      .ajeito-role-pill--organism { background: var(--ajeito-organism-bg, rgba(236, 72, 153, 0.2)); color: var(--ajeito-organism-fg, #f472b6); border: 1px solid rgba(236, 72, 153, 0.4); }
+      .ajeito-role-pill--page { background: var(--ajeito-page-bg, rgba(16, 185, 129, 0.2)); color: var(--ajeito-page-fg, #34d399); border: 1px solid rgba(16, 185, 129, 0.4); }
 
       .ajeito-behavior-pill {
         font-size: 9px;
@@ -184,6 +242,9 @@ export class ShadowHost {
         background: #f59e0b;
         color: #0f172a;
         box-shadow: 0 1px 3px rgba(245, 158, 11, 0.4);
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
       }
 
       /* 8 Alças de Redimensionamento (Handles) */
@@ -225,6 +286,8 @@ export class ShadowHost {
         border-radius: 4px;
         white-space: nowrap;
         box-shadow: 0 2px 6px rgba(0,0,0,0.25);
+        font-variant-numeric: tabular-nums;
+        font-family: var(--ajeito-font-mono, monospace);
       }
 
       /* HUD Flutuante (Inspector Visual) */
@@ -233,30 +296,40 @@ export class ShadowHost {
         width: 320px;
         max-width: 320px;
         box-sizing: border-box;
-        background: rgba(15, 23, 42, 0.96);
-        backdrop-filter: blur(14px);
+        background: rgba(13, 17, 23, 0.94);
+        backdrop-filter: blur(16px);
         color: #f8fafc;
-        border: 1px solid rgba(148, 163, 184, 0.22);
-        border-radius: 12px;
-        box-shadow: 0 20px 40px -10px rgba(0, 0, 0, 0.55);
-        padding: 12px;
+        border: 1px solid var(--ajeito-border-default, rgba(148, 163, 184, 0.22));
+        border-radius: var(--ajeito-radius-lg, 12px);
+        box-shadow: var(--ajeito-shadow-elevation, 0 20px 45px -10px rgba(0, 0, 0, 0.65));
+        padding: 10px 12px;
         pointer-events: auto;
         display: none;
         flex-direction: column !important;
-        gap: 10px;
+        gap: 8px;
         font-size: 12px;
         z-index: 10;
         max-height: calc(100vh - 40px);
         overflow-y: auto;
         overflow-x: hidden;
+        transition: border-top-color 0.2s ease;
+      }
+      .ajeito-hud[data-scope="component-definition"] {
+        border-top: 2.5px solid #8b5cf6;
+      }
+      .ajeito-hud[data-scope="design-system-and-docs"] {
+        border-top: 2.5px solid #10b981;
+      }
+      .ajeito-hud[data-scope="instance-only"] {
+        border-top: 2.5px solid #38bdf8;
       }
 
       .ajeito-hud-header {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        border-bottom: 1px solid rgba(148, 163, 184, 0.15);
-        padding-bottom: 8px;
+        border-bottom: 1px solid var(--ajeito-border-subtle, rgba(255, 255, 255, 0.08));
+        padding-bottom: 6px;
         cursor: grab;
         width: 100%;
         flex-shrink: 0;
@@ -273,6 +346,78 @@ export class ShadowHost {
         text-overflow: ellipsis;
         white-space: nowrap;
         min-width: 0;
+      }
+
+      /* Inspector Tabs (Design vs Dev Mode) */
+      .ajeito-hud-tabs {
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        background: var(--ajeito-bg-control, #090d11);
+        border: 1px solid var(--ajeito-border-subtle, rgba(255, 255, 255, 0.08));
+        border-radius: var(--ajeito-radius-md, 8px);
+        padding: 2px;
+        width: 100%;
+        flex-shrink: 0;
+      }
+      .ajeito-hud-tab {
+        flex: 1;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        background: transparent;
+        border: none;
+        color: #94a3b8;
+        font-size: 11px;
+        font-weight: 600;
+        padding: 4px 6px;
+        border-radius: 6px;
+        cursor: pointer;
+        transition: all 0.12s ease;
+      }
+      .ajeito-hud-tab:hover {
+        color: #e2e8f0;
+      }
+      .ajeito-hud-tab--active {
+        background: rgba(255, 255, 255, 0.08);
+        color: #ffffff;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+      }
+
+      /* Trilha Hierárquica de Breadcrumbs (Navegação Ancestral) */
+      .ajeito-breadcrumbs-trail {
+        display: flex;
+        align-items: center;
+        gap: 3px;
+        flex-wrap: wrap;
+        width: 100%;
+        padding: 3px 0;
+      }
+      .ajeito-crumb-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        background: var(--ajeito-bg-control, #090d11);
+        border: 1px solid var(--ajeito-border-subtle, rgba(255, 255, 255, 0.08));
+        border-radius: 4px;
+        padding: 2px 6px;
+        font-size: 10px;
+        font-family: var(--ajeito-font-mono, monospace);
+        color: #94a3b8;
+        cursor: pointer;
+        transition: all 0.1s ease;
+      }
+      .ajeito-crumb-pill:hover {
+        background: rgba(56, 189, 248, 0.16);
+        border-color: #38bdf8;
+        color: #ffffff;
+      }
+      .ajeito-crumb-pill--current {
+        background: rgba(37, 99, 235, 0.25);
+        border-color: #38bdf8;
+        color: #ffffff;
+        font-weight: 700;
       }
 
       .ajeito-section {
@@ -300,10 +445,10 @@ export class ShadowHost {
         display: grid;
         grid-template-columns: repeat(3, 1fr);
         gap: 4px;
-        background: #090d16;
+        background: var(--ajeito-bg-control, #090d11);
         padding: 3px;
         border-radius: 7px;
-        border: 1px solid rgba(148, 163, 184, 0.14);
+        border: 1px solid var(--ajeito-border-subtle, rgba(255, 255, 255, 0.08));
         width: 100%;
         box-sizing: border-box;
       }
@@ -322,24 +467,28 @@ export class ShadowHost {
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
       }
       .ajeito-seg-btn:hover {
         color: #f1f5f9;
-        background: rgba(255, 255, 255, 0.05);
+        background: var(--ajeito-bg-hover, rgba(255, 255, 255, 0.06));
       }
       .ajeito-seg-btn--active {
-        background: #2563eb;
+        background: var(--ajeito-accent-primary, #2563eb);
         color: #ffffff;
         box-shadow: 0 1px 4px rgba(37, 99, 235, 0.4);
       }
 
       /* Seção de Comportamentos & Estados (Cascata CSS) */
       .ajeito-section--behaviors {
-        background: rgba(30, 41, 59, 0.55);
-        border: 1px solid rgba(59, 130, 246, 0.3);
-        border-radius: 9px;
-        padding: 9px;
-        gap: 8px;
+        background: rgba(22, 27, 34, 0.7);
+        border: 1px solid rgba(59, 130, 246, 0.25);
+        border-radius: var(--ajeito-radius-md, 8px);
+        padding: 8px;
+        gap: 7px;
         box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
       }
 
@@ -360,8 +509,8 @@ export class ShadowHost {
         justify-content: space-between;
         font-size: 10px;
         color: #94a3b8;
-        background: rgba(15, 23, 42, 0.65);
-        border: 1px solid rgba(148, 163, 184, 0.15);
+        background: var(--ajeito-bg-control, #090d11);
+        border: 1px solid var(--ajeito-border-subtle, rgba(255, 255, 255, 0.08));
         border-radius: 6px;
         padding: 4px 6px;
         width: 100%;
@@ -375,9 +524,9 @@ export class ShadowHost {
         font-size: 10px;
         font-weight: 700;
         color: #e2e8f0;
-        border-top: 1px solid rgba(148, 163, 184, 0.15);
-        padding-top: 7px;
-        margin-top: 3px;
+        border-top: 1px solid var(--ajeito-border-subtle, rgba(255, 255, 255, 0.08));
+        padding-top: 6px;
+        margin-top: 2px;
         letter-spacing: 0.02em;
       }
 
@@ -447,17 +596,20 @@ export class ShadowHost {
         font-weight: 600;
         padding: 2px 6px;
         border-radius: 4px;
-        background: rgba(15, 23, 42, 0.8);
-        border: 1px solid rgba(148, 163, 184, 0.2);
+        background: var(--ajeito-bg-control, #090d11);
+        border: 1px solid var(--ajeito-border-subtle, rgba(255, 255, 255, 0.08));
         color: #cbd5e1;
         white-space: nowrap;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
       }
       .ajeito-behavior-chip--clickable { border-color: rgba(59, 130, 246, 0.4); color: #93c5fd; }
       .ajeito-behavior-chip--hoverable { border-color: rgba(236, 72, 153, 0.4); color: #f472b6; }
       .ajeito-behavior-chip--focusable { border-color: rgba(16, 185, 129, 0.4); color: #6ee7b7; }
       .ajeito-behavior-chip--collapsible { border-color: rgba(245, 158, 11, 0.4); color: #fcd34d; }
       .ajeito-behavior-chip--stateful { border-color: rgba(139, 92, 246, 0.4); color: #c4b5fd; }
-      .ajeito-behavior-chip--handler { border-color: rgba(100, 116, 139, 0.4); color: #94a3b8; font-family: monospace; font-size: 9px; }
+      .ajeito-behavior-chip--handler { border-color: rgba(100, 116, 139, 0.4); color: #94a3b8; font-family: var(--ajeito-font-mono, monospace); font-size: 9px; }
 
       .ajeito-state-selector-label {
         font-size: 10px;
@@ -483,6 +635,29 @@ export class ShadowHost {
         border-radius: 0 4px 4px 0;
       }
 
+      /* Botão para Adicionar Comportamento de Foco */
+      .ajeito-btn-add-focus {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        width: 100%;
+        background: rgba(14, 165, 233, 0.1);
+        border: 1px dashed rgba(56, 189, 248, 0.45);
+        color: #38bdf8;
+        border-radius: var(--ajeito-radius-sm, 6px);
+        padding: 5px 8px;
+        font-size: 10px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.12s ease;
+      }
+      .ajeito-btn-add-focus:hover {
+        background: rgba(14, 165, 233, 0.22);
+        border-color: #38bdf8;
+        color: #ffffff;
+      }
+
       .ajeito-row {
         display: flex;
         align-items: center;
@@ -491,25 +666,53 @@ export class ShadowHost {
         min-width: 0;
       }
 
+      /* Color Swatches Profissionais estilo Figma */
       .ajeito-color-chip {
         display: flex;
         align-items: center;
-        gap: 5px;
-        background: #090d16;
-        border: 1px solid rgba(148, 163, 184, 0.2);
-        border-radius: 6px;
+        gap: 6px;
+        background: var(--ajeito-bg-control, #090d11);
+        border: 1px solid var(--ajeito-border-default, rgba(255, 255, 255, 0.14));
+        border-radius: var(--ajeito-radius-sm, 6px);
         padding: 3px 6px;
         flex: 1;
         cursor: pointer;
+        position: relative;
+        overflow: hidden;
+      }
+      .ajeito-swatch-preview {
+        width: 18px;
+        height: 18px;
+        border-radius: 4px;
+        border: 1px solid rgba(255, 255, 255, 0.25);
+        flex-shrink: 0;
+        box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.35);
+        transition: transform 0.1s ease;
+      }
+      .ajeito-swatch-preview:hover {
+        transform: scale(1.1);
+      }
+      .ajeito-swatch-hex {
+        font-size: 11px;
+        color: #e2e8f0;
+        font-weight: 500;
+        letter-spacing: 0.02em;
+        font-variant-numeric: tabular-nums;
+        font-family: var(--ajeito-font-mono, monospace);
+      }
+      .ajeito-swatch-label {
+        font-size: 9px;
+        color: #94a3b8;
+        text-transform: uppercase;
+        font-weight: 600;
       }
 
       .ajeito-color-input {
-        width: 20px;
-        height: 20px;
-        border: none;
-        padding: 0;
-        background: transparent;
-        cursor: pointer;
+        position: absolute;
+        opacity: 0;
+        pointer-events: none;
+        width: 0;
+        height: 0;
       }
       .ajeito-color-input::-webkit-color-swatch-wrapper {
         padding: 0;
@@ -526,6 +729,11 @@ export class ShadowHost {
         border-radius: 999px;
         white-space: nowrap;
         flex-shrink: 0;
+        font-variant-numeric: tabular-nums;
+        font-family: var(--ajeito-font-mono, monospace);
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
       }
       .ajeito-wcag-badge--pass {
         background: rgba(16, 185, 129, 0.18);
@@ -541,44 +749,104 @@ export class ShadowHost {
       .ajeito-preset-chips {
         display: flex;
         flex-wrap: wrap;
-        gap: 4px;
+        gap: 3px;
         flex: 1;
         min-width: 0;
       }
 
       .ajeito-chip-btn {
-        background: #1e293b;
-        border: 1px solid rgba(148, 163, 184, 0.2);
+        background: var(--ajeito-bg-control, #090d11);
+        border: 1px solid var(--ajeito-border-default, rgba(255, 255, 255, 0.14));
         color: #cbd5e1;
         font-size: 10px;
         font-weight: 600;
         padding: 3px 6px;
-        border-radius: 5px;
+        border-radius: var(--ajeito-radius-sm, 6px);
         cursor: pointer;
         white-space: nowrap;
         flex-shrink: 0;
+        transition: all 0.1s ease;
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
       }
       .ajeito-chip-btn:hover {
-        background: #334155;
+        background: var(--ajeito-bg-hover, rgba(255, 255, 255, 0.08));
         color: #ffffff;
+        border-color: rgba(255, 255, 255, 0.25);
+      }
+
+      /* Scrubber Inputs estilo Figma */
+      .ajeito-scrubber-field {
+        display: inline-flex;
+        align-items: center;
+        background: var(--ajeito-bg-control, #090d11);
+        border: 1px solid var(--ajeito-border-default, rgba(255, 255, 255, 0.14));
+        border-radius: var(--ajeito-radius-sm, 6px);
+        padding: 0 4px;
+        height: 24px;
+        box-sizing: border-box;
+        transition: border-color 0.12s ease;
+      }
+      .ajeito-scrubber-field:focus-within {
+        border-color: var(--ajeito-border-focus, #38bdf8);
+      }
+      .ajeito-scrubber-label {
+        font-size: 10px;
+        font-weight: 700;
+        color: #94a3b8;
+        cursor: ew-resize;
+        padding: 2px 4px;
+        user-select: none;
+        border-radius: 3px;
+        transition: color 0.1s ease, background 0.1s ease;
+      }
+      .ajeito-scrubber-label:hover {
+        color: #38bdf8;
+        background: rgba(56, 189, 248, 0.15);
+      }
+      .ajeito-scrubber-unit {
+        font-size: 10px;
+        color: #64748b;
+        font-family: var(--ajeito-font-mono, monospace);
+        padding-right: 2px;
       }
 
       .ajeito-num-input {
-        width: 58px;
-        min-width: 58px;
+        width: 44px;
+        min-width: 44px;
         flex-shrink: 0;
-        background: #090d16;
-        border: 1px solid rgba(148, 163, 184, 0.28);
+        background: transparent;
+        border: none;
         color: #f8fafc;
         font-size: 11px;
-        padding: 4px 6px;
-        border-radius: 5px;
+        padding: 2px 4px;
         text-align: right;
         user-select: text;
+        font-variant-numeric: tabular-nums;
+        font-family: var(--ajeito-font-mono, monospace);
       }
       .ajeito-num-input:focus {
         outline: none;
-        border-color: #38bdf8;
+      }
+
+      /* Dev Mode Code Block */
+      .ajeito-devmode-container {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        width: 100%;
+      }
+      .ajeito-code-snippet {
+        background: var(--ajeito-bg-control, #090d11);
+        border: 1px solid var(--ajeito-border-default, rgba(255, 255, 255, 0.14));
+        border-radius: var(--ajeito-radius-sm, 6px);
+        padding: 6px 8px;
+        font-family: var(--ajeito-font-mono, monospace);
+        font-size: 10px;
+        color: #38bdf8;
+        word-break: break-all;
+        user-select: text;
       }
 
       /* TopBar Principal */
@@ -587,27 +855,49 @@ export class ShadowHost {
         top: 12px;
         left: 50%;
         transform: translateX(-50%);
-        background: rgba(15, 23, 42, 0.95);
-        backdrop-filter: blur(14px);
-        border: 1px solid rgba(148, 163, 184, 0.25);
-        border-radius: 999px;
-        padding: 6px 12px;
+        background: var(--ajeito-bg-surface, rgba(13, 17, 23, 0.94));
+        backdrop-filter: blur(16px);
+        border: 1px solid var(--ajeito-border-default, rgba(255, 255, 255, 0.14));
+        border-radius: var(--ajeito-radius-pill, 9999px);
+        padding: 5px 10px;
         display: flex;
         align-items: center;
-        gap: 8px;
-        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+        gap: 6px;
+        box-shadow: var(--ajeito-shadow-elevation, 0 20px 45px -10px rgba(0, 0, 0, 0.65));
         pointer-events: auto;
         z-index: 20;
         color: #f8fafc;
         font-size: 12px;
       }
 
-      .ajeito-btn {
-        background: #1e293b;
-        color: #e2e8f0;
-        border: 1px solid rgba(148, 163, 184, 0.22);
+      .ajeito-divider {
+        width: 1px;
+        height: 18px;
+        background: var(--ajeito-border-subtle, rgba(255, 255, 255, 0.08));
+        margin: 0 2px;
+        flex-shrink: 0;
+      }
+
+      .ajeito-led-dot {
+        width: 6px;
+        height: 6px;
         border-radius: 999px;
-        padding: 5px 10px;
+        display: inline-block;
+        background: #10b981;
+        box-shadow: 0 0 6px #10b981;
+        margin-right: 2px;
+      }
+      .ajeito-led-dot--inactive {
+        background: #64748b;
+        box-shadow: none;
+      }
+
+      .ajeito-btn {
+        background: var(--ajeito-bg-control, #090d11);
+        color: #e2e8f0;
+        border: 1px solid var(--ajeito-border-subtle, rgba(255, 255, 255, 0.12));
+        border-radius: var(--ajeito-radius-pill, 9999px);
+        padding: 4px 9px;
         font-size: 11px;
         font-weight: 600;
         cursor: pointer;
@@ -615,34 +905,56 @@ export class ShadowHost {
         align-items: center;
         gap: 5px;
         transition: all 0.12s ease;
+        white-space: nowrap;
       }
       .ajeito-btn:hover {
-        background: #334155;
+        background: var(--ajeito-bg-hover, rgba(255, 255, 255, 0.08));
+        border-color: rgba(255, 255, 255, 0.25);
       }
 
       .ajeito-btn--primary {
-        background: linear-gradient(135deg, #2563eb, #4f46e5);
+        background: var(--ajeito-accent-gradient, linear-gradient(135deg, #2563eb, #4f46e5));
         color: #ffffff;
         border: none;
         box-shadow: 0 2px 10px rgba(37, 99, 235, 0.45);
       }
       .ajeito-btn--primary:hover {
-        filter: brightness(1.1);
+        filter: brightness(1.12);
+      }
+      .ajeito-btn--pulse {
+        animation: ajeito-pulse 2s infinite ease-in-out;
+      }
+      @keyframes ajeito-pulse {
+        0%, 100% { box-shadow: 0 2px 10px rgba(37, 99, 235, 0.45); }
+        50% { box-shadow: 0 0 16px rgba(56, 189, 248, 0.65); }
+      }
+
+      .ajeito-badge-counter {
+        background: rgba(255, 255, 255, 0.18);
+        color: #ffffff;
+        padding: 1px 6px;
+        border-radius: 999px;
+        font-size: 10px;
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+        font-family: var(--ajeito-font-mono, monospace);
+        margin-left: 2px;
       }
 
       .ajeito-notes-input {
-        background: #090d16;
-        border: 1px solid rgba(148, 163, 184, 0.22);
+        background: var(--ajeito-bg-control, #090d11);
+        border: 1px solid var(--ajeito-border-subtle, rgba(255, 255, 255, 0.12));
         color: #f8fafc;
-        border-radius: 999px;
-        padding: 5px 10px;
+        border-radius: var(--ajeito-radius-pill, 9999px);
+        padding: 4px 10px;
         font-size: 11px;
-        width: 170px;
+        width: 160px;
         user-select: text;
+        transition: border-color 0.12s ease;
       }
       .ajeito-notes-input:focus {
         outline: none;
-        border-color: #38bdf8;
+        border-color: var(--ajeito-border-focus, #38bdf8);
       }
 
       /* Toasts */
@@ -657,11 +969,11 @@ export class ShadowHost {
         z-index: 30;
       }
       .ajeito-toast {
-        background: #0f172a;
+        background: var(--ajeito-bg-surface, #0f172a);
         color: #f8fafc;
-        border: 1px solid rgba(148, 163, 184, 0.25);
+        border: 1px solid var(--ajeito-border-default, rgba(255, 255, 255, 0.14));
         padding: 8px 14px;
-        border-radius: 8px;
+        border-radius: var(--ajeito-radius-md, 8px);
         font-size: 12px;
         font-weight: 500;
         box-shadow: 0 10px 25px rgba(0, 0, 0, 0.4);
@@ -677,7 +989,7 @@ export class ShadowHost {
       .ajeito-toast--warning { border-left: 4px solid #f59e0b; }
       .ajeito-toast--info    { border-left: 4px solid #38bdf8; }
 
-      /* Pós-MVP: Gizmo Handles Internos (Border Radius & Padding) */
+      /* Gizmo Handles Internos (Border Radius & Padding) */
       .ajeito-gizmo-layer {
         position: fixed;
         pointer-events: none;
@@ -744,9 +1056,11 @@ export class ShadowHost {
         white-space: nowrap;
         display: none;
         box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+        font-variant-numeric: tabular-nums;
+        font-family: var(--ajeito-font-mono, monospace);
       }
 
-      /* Pós-MVP: Smart Drag & Drop Line e Réguas Vermelhas estilo Figma */
+      /* Smart Drag & Drop Line e Réguas Vermelhas estilo Figma */
       .ajeito-drop-line {
         position: fixed;
         background: #38bdf8;
@@ -782,6 +1096,8 @@ export class ShadowHost {
         padding: 1px 5px;
         border-radius: 4px;
         white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+        font-family: var(--ajeito-font-mono, monospace);
       }
     `;
   }

@@ -1,0 +1,165 @@
+# 🛡️ Manual Geral de Guardrails de Edição do Ajeito
+
+> **Manual Mestre de Arquitetura e Guardrails de Código**  
+> **Nível de Aplicação:** Documento de referência primário para a tradução de modificações visuais do Canvas para o código-fonte.  
+> **Objetivo:** Estabelecer as fundações conceituais e operacionais para que qualquer edição visual reflita com máxima fidelidade e zero degradação técnica.
+
+---
+
+## 1. Visão Geral da Arquitetura do Ajeito
+
+O **Ajeito** é uma Agent Skill que conecta o navegador do desenvolvedor diretamente ao agente de IA através de um micro-servidor local de baixa latência (`localhost:4747`).
+
+```
+┌─────────────────────────────────┐           ┌─────────────────────────────────┐
+│     NAVEGADOR (Main World)      │           │      AGENTE (Claude / Cursor)   │
+│ ┌─────────────────────────────┐ │  HTTP     │ ┌─────────────────────────────┐ │
+│ │ Canvas Visual (Shadow DOM)  │ │  /apply   │ │ Skill Ajeito (SKILL.md)     │ │
+│ │ - Gizmo Handles             │ ├──────────►│ │ - Fast-Path / Deep-Path     │ │
+│ │ - Floating HUD Pro          │ │  Payload  │ │ - Leitura Cirúrgica AST/JSX │ │
+│ │ - TopBar Bridge             │ │           │ │ - Guardrails de Engenharia  │ │
+│ └─────────────────────────────┘ │           │ └──────────────┬──────────────┘ │
+└─────────────────────────────────┘           └────────────────┼────────────────┘
+                                                               │ Grava Edição
+                                                               ▼
+                                              ┌─────────────────────────────────┐
+                                              │ CÓDIGO-FONTE DO PROJETO         │
+                                              │ - Páginas / Telas (JSX/TSX)     │
+                                              │ - Componentes Base (UI / CVA)   │
+                                              │ - Tokens (CSS / DESIGN.md)      │
+                                              └─────────────────────────────────┘
+```
+
+O agente nunca edita o código "às cegas". Cada elemento modificado no Canvas gera um registro tipado (`ElementModificationRecord`) com metadados exatos sobre:
+* `componentStack`: Cadeia hierárquica do componente (do átomo até a página).
+* `targetScope`: Onde o usuário escolheu aplicar a mudança (`instance-only`, `component-definition`, `design-system-and-docs`).
+* `atomicRole`: Papel em Design Atômico (`atom`, `molecule`, `organism`, `page`).
+* `designFidelity`: Snap to System (Grid 8pt) vs. Exact Pixel.
+* `behaviorContext`: Estados e comportamentos detectados (`clickable`, `hoverable`, `collapsible`, etc.).
+* `accessibilityCheck`: Contraste de cores WCAG 2.1 calculado em tempo real.
+
+---
+
+## 2. Matriz dos 3 Escopos de Aplicação (`targetScope`)
+
+A decisão mais crítica que o agente toma é **onde gravar a alteração**:
+
+```
+                                  [targetScope]
+                                        │
+        ┌───────────────────────────────┼───────────────────────────────┐
+        ▼                               ▼                               ▼
+  instance-only                component-definition           design-system-and-docs
+ 📍 Só nesta tela               🧩 Comp. Base Global           🎨 DS + Tokens + Docs
+        │                               │                               │
+Edita o Call-Site no           Edita o arquivo primitivo       Edita o componente base,
+arquivo da página ou           em `src/components/ui/`         atualiza tokens globais
+organismo pai via              (afeta todas as instâncias      em `globals.css` ou
+`className` ou props.          do aplicativo inteiro).         `tailwind.config` E atualiza
+                                                               tabelas no `DESIGN.md`.
+```
+
+### 2.1 `instance-only` (📍 Só nesta tela — Padrão de Segurança)
+* **Comportamento:** O usuário quer testar ou ajustar apenas aquela instância na página atual.
+* **Ação do Agente:**
+  - NUNCA edite o arquivo base em `src/components/ui/` se o elemento for um primitivo reutilizável.
+  - Suba a pilha `componentStack` até o arquivo da página (`src/app/...`) ou componente consumidor.
+  - Altere a chamada passando classes adicionais ou ajustando props semânticas.
+
+### 2.2 `component-definition` (🧩 Componente Base Global)
+* **Comportamento:** O usuário escolheu padronizar o visual do componente para todo o produto.
+* **Ação do Agente:**
+  - Abra o arquivo de definição do componente (`componentStack[0].fileName`).
+  - Se o componente utilizar `cva` ou `tailwind-variants`, edite exclusivamente as classes da variante correspondente.
+
+### 2.3 `design-system-and-docs` (🎨 Design System + `DESIGN.md`)
+* **Comportamento:** A alteração representa uma nova decisão de Design System.
+* **Ação do Agente:**
+  - Atualize a definição do componente e o arquivo de tokens central (`globals.css`, `tokens.css` ou `tailwind.config`).
+  - Localize o arquivo `DESIGN.md` (ou `docs/design-system.md`) e sincronize as tabelas de tokens, raios e cores para manter a documentação viva e verdadeira.
+
+---
+
+## 3. Matriz dos 4 Papéis Atômicos (`atomicRole`)
+
+O Ajeito classifica os componentes automaticamente com base no caminho de arquivo e árvore semântica:
+
+| Papel Atômico | Exemplos de Componentes | Regra para Altura (`height`) | Regra para Largura (`width`) |
+| :--- | :--- | :--- | :--- |
+| **`atom`** | `Button`, `Input`, `Badge`, `Avatar`, `Icon` | Altura fixa da escala permitida (`h-8`, `h-10`, `h-12`). | Largura da escala ou `w-full` se for botão de bloco. |
+| **`molecule`** | `SearchBar`, `FormField`, `StatCard`, `NavItem` | Preferir `py-*` e `gap-*` a `h-[...px]` fixo. | Largura responsiva ou alinhada ao grid pai. |
+| **`organism`** | `Header`, `PricingTable`, `Sidebar`, `HeroSection` | **PROIBIDO `h-[...px]` fixo.** Usar `min-h-[...]` ou espaçamento interno. | Adaptar colunas de grid (`col-span-*`) ou `w-full max-w-[...]`. |
+| **`page`** | Templates de rota (`page.tsx`, `App.vue`) | Fluida com altura controlada pelo conteúdo. | `max-w-7xl mx-auto px-4 sm:px-6 lg:px-8`. |
+
+---
+
+## 4. Filosofia de Fidelidade: Grid 8pt vs. Pixels Arbitrários
+
+O Ajeito resolve a tensão clássica entre a rigidez dos Design Systems e a liberdade do desenvolvedor:
+
+### Modo 1: `snap-to-system` (Padrão)
+* Ativado quando `designFidelity === "snap-to-system"` e `exactValueRequested !== true`.
+* Movimentos imprecisos de mouse são arredondados para múltiplos de `4px`/`8px` da escala Tailwind:
+  - `15px` $\rightarrow$ `16px` (`p-4`)
+  - `23px` $\rightarrow$ `24px` (`p-6`)
+  - `31px` $\rightarrow$ `32px` (`p-8`)
+
+### Modo 2: `exact-pixel` e `exactValueRequested: true`
+* Ativado quando o usuário clica no toggle da TopBar, segura `Shift` ao arrastar ou digita manualmente no HUD:
+* **REGRA: RESPEITE O VALOR EXATO!**
+  - Se coincidir com frações da escala Tailwind (`6px` = `1.5`, `10px` = `2.5`, `14px` = `3.5`), use a classe nativa (`p-1.5`, `gap-2.5`).
+  - Se for arbitrário (`13px`, `19px`, `42px`), utilize arbitrary value limpo: `p-[13px]`, `gap-[19px]`, `rounded-[14px]`.
+
+---
+
+## 5. Validação de Acessibilidade WCAG 2.1
+
+O Ajeito calcula a luminância relativa e a razão de contraste entre cor de texto e cor de fundo em tempo real:
+
+$$\text{Contrast Ratio} = \frac{L_1 + 0.05}{L_2 + 0.05}$$
+
+* **Normal Text:** Razão mínima de `4.5:1` para conformidade WCAG AA.
+* **Large Text:** Razão mínima de `3.0:1` para conformidade WCAG AA.
+
+### Protocolo do Agente perante o Contraste:
+1. **Regra Padrão (Consultiva):** O agente aplica a cor desejada pelo usuário no código para não interromper sua experimentação visual, mas **obrigatoriamente inclui um alerta no resumo final**, indicando a razão alcançada e sugerindo o token mais próximo aprovado.
+2. **Regra Estrita (Projetos com Cláusula WCAG no `DESIGN.md` / `CLAUDE.md`):** Se o projeto possuir exigência explícita de acessibilidade estrita, o agente ajusta a cor para o tom mais próximo da escala que atinja $\ge 4.5:1$ e documenta a decisão.
+
+---
+
+## 6. Guardrails para Projetos com CSS Puro, BEM e Tokens Nativos
+
+Quando o projeto não utiliza Tailwind CSS, mas sim folhas de estilo nativas com variáveis CSS (`var(--...)`):
+
+```css
+/* Exemplo de tokens nativos em css/tokens.css */
+:root {
+  --sheet: #ffffff;
+  --pen: #2340c8;
+  --ink-950: #0d1117;
+  --s-4: 16px;
+  --r-2: 8px;
+}
+```
+
+1. **Mapeamento de Tokens:** Identifique se o valor editado no Canvas coincide com uma variável existente no `:root`. Prefira utilizar `var(--pen)` a hexadecimais hardcoded `#2340c8`.
+2. **Respeito aos Seletores BEM:** Atualize a regra correspondente ao bloco (`.card`), elemento (`.card__title`) ou modificador (`.card--featured`).
+3. **Escopo por Alvo:**
+   - `instance-only`: Aplique via atributo `style="..."` no elemento ou adicione classe de variação existente.
+   - `component-definition`: Edite o arquivo do componente (ex: `css/components.css`).
+   - `design-system-and-docs`: Edite a definição da variável em `css/tokens.css`.
+
+---
+
+## 7. Preservação de Comportamentos e Estados Interativos (`behaviorContext`)
+
+Quando um componente é identificado como interativo (`hasBehaviors: true`):
+
+1. **Alvo de Estado (`activeStateTarget`):**
+   - Se `activeStateTarget === "hover"`: Edite exclusivamente a variante `hover:*` no Tailwind ou `:hover` no CSS.
+   - Se `activeStateTarget === "focus"`: Edite `focus:*` / `focus-visible:*`.
+   - Se `activeStateTarget === "open"`: Edite `data-[state=open]:*` ou `[data-open="true"]`.
+2. **Preservação de Classes de Acessibilidade:**
+   - **NUNCA apague** `focus-visible:ring-2`, `focus-visible:outline-none` ou `disabled:opacity-50`.
+3. **Harmonização de Estados Dependentes:**
+   - Toda alteração substancial na cor base deve harmonizar a cor de hover para evitar saltos visuais estranhos ao passar o cursor.

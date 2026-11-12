@@ -163,11 +163,18 @@ export class SessionStore {
   }
 
   /**
-   * Aplica a cascata CSS no inline style do elemento para simulação ao vivo do estado ativo.
+   * Aplica a cascata CSS no inline style do elemento para simulação ao vivo do estado ativo
+   * e sincroniza as regras de :hover / :focus / :active na folha de estilo de preview
+   * para não destruir o comportamento interativo nativo do componente.
    */
   public applyStatePreview(el: HTMLElement, target: InteractiveStateTarget): void {
     const record = this.records.get(el);
     if (!record) return;
+
+    // Atribui ID determinístico para escopo da folha dinâmica
+    if (typeof el.setAttribute === 'function' && !el.getAttribute('data-ajeito-id')) {
+      el.setAttribute('data-ajeito-id', record.id);
+    }
 
     // Propriedades registradas em qualquer nível da cascata
     const propsToApply = new Set<string>();
@@ -198,6 +205,52 @@ export class SessionStore {
         (el.style as any)[prop] = diff.after;
       }
     }
+
+    // 3. Sincroniza a folha de estilo de simulação dinâmica para preservar :hover e :focus reais
+    this.syncDynamicPreviewStylesheet(el, record);
+  }
+
+  private syncDynamicPreviewStylesheet(el: HTMLElement, record: ElementModificationRecord): void {
+    if (typeof document === 'undefined') return;
+    let sheet = document.getElementById('ajeito-preview-sheet') as HTMLStyleElement | null;
+    if (!sheet) {
+      sheet = document.createElement('style');
+      sheet.id = 'ajeito-preview-sheet';
+      document.head?.appendChild(sheet);
+    }
+
+    const id = el.getAttribute ? el.getAttribute('data-ajeito-id') || record.id : record.id;
+    const cssRules: string[] = [];
+
+    if (record.cascadeDiffs?.hover && Object.keys(record.cascadeDiffs.hover).length > 0) {
+      const hoverProps = Object.entries(record.cascadeDiffs.hover)
+        .map(([p, d]) => `${p.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}: ${d.after} !important;`)
+        .join(' ');
+      cssRules.push(`[data-ajeito-id="${id}"]:hover { ${hoverProps} }`);
+    }
+
+    if (record.cascadeDiffs?.focus && Object.keys(record.cascadeDiffs.focus).length > 0) {
+      const focusProps = Object.entries(record.cascadeDiffs.focus)
+        .map(([p, d]) => `${p.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}: ${d.after} !important;`)
+        .join(' ');
+      cssRules.push(`[data-ajeito-id="${id}"]:focus, [data-ajeito-id="${id}"]:focus-visible { ${focusProps} }`);
+    }
+
+    if (record.cascadeDiffs?.active && Object.keys(record.cascadeDiffs.active).length > 0) {
+      const activeProps = Object.entries(record.cascadeDiffs.active)
+        .map(([p, d]) => `${p.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}: ${d.after} !important;`)
+        .join(' ');
+      cssRules.push(`[data-ajeito-id="${id}"]:active { ${activeProps} }`);
+    }
+
+    (this as any)._previewCssMap = (this as any)._previewCssMap || new Map<string, string>();
+    (this as any)._previewCssMap.set(id, cssRules.join('\n'));
+
+    let fullCss = '';
+    for (const r of (this as any)._previewCssMap.values()) {
+      fullCss += r + '\n';
+    }
+    sheet.textContent = fullCss;
   }
 
   /**
@@ -459,6 +512,28 @@ export class SessionStore {
       record.styleDiff[`${stateTarget}:${cssProperty}`] = diffEntry;
       if (!record.styleDiff[cssProperty]) {
         record.styleDiff[cssProperty] = diffEntry;
+      }
+    }
+
+    // Se o elemento for display: inline e estiver recebendo padding/margin/width/height,
+    // converte para inline-block para que a edição manual tenha impacto visual real imediato
+    if (
+      ['padding', 'paddingTop', 'paddingBottom', 'margin', 'marginTop', 'marginBottom', 'width', 'height'].includes(cssProperty) &&
+      typeof window !== 'undefined' &&
+      typeof window.getComputedStyle === 'function'
+    ) {
+      try {
+        const compDisplay = window.getComputedStyle(el).display;
+        if (compDisplay === 'inline') {
+          (el.style as any).display = 'inline-block';
+        }
+      } catch {}
+    }
+
+    // Se estiver definindo borderWidth > 0, garante borderStyle: solid caso não haja
+    if (cssProperty === 'borderWidth' && newValue !== '0px' && newValue !== '0') {
+      if (!record.cascadeDiffs[stateTarget]?.borderStyle && !(el.style as any).borderStyle) {
+        (el.style as any).borderStyle = 'solid';
       }
     }
 

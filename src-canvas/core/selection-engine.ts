@@ -1,8 +1,8 @@
 /**
- * Ajeito — Selection Engine (Raycasting, Alt+Scroll Drill-down e Detecção de `.map()`)
+ * Ajeito — Selection Engine (Raycasting, Alt+Scroll Drill-down, Stretched Links e Detecção de `.map()`)
  * Permite selecionar qualquer elemento sem abrir o DevTools, navegar entre
- * Átomo <-> Molécula <-> Organismo girando a roda do mouse com `Alt` pressionado
- * e detectar automaticamente se o elemento faz parte de uma lista repetida.
+ * Átomo <-> Molécula <-> Organismo girando a roda do mouse com `Alt` pressionado,
+ * subir para containers pais (Cards, Listas, Sections) e detectar listas repetidas.
  */
 
 import type { ListContextInfo } from '../types/schema';
@@ -14,7 +14,17 @@ export interface SelectionEngineCallbacks {
   onDoubleClickInlineEdit: (el: HTMLElement) => void;
 }
 
-const IGNORED_TAGS = new Set(['HTML', 'HEAD', 'SCRIPT', 'STYLE', 'META', 'LINK', 'NOSCRIPT', 'BR']);
+const IGNORED_TAGS = new Set([
+  'HTML',
+  'HEAD',
+  'SCRIPT',
+  'STYLE',
+  'META',
+  'LINK',
+  'NOSCRIPT',
+  'BR',
+  'ASTRO-DEV-TOOLBAR',
+]);
 
 export class SelectionEngine {
   private enabled = false;
@@ -73,7 +83,31 @@ export class SelectionEngine {
   }
 
   /**
-   * Sobe um nível na árvore DOM (ex: do Átomo `<button>` para a Molécula `.card` pai).
+   * Obtém a hierarquia de ancestrais visíveis de um elemento até o document.body
+   * para exibição na barra de breadcrumbs.
+   */
+  public static getElementHierarchy(el: HTMLElement, maxDepth = 6): HTMLElement[] {
+    const hierarchy: HTMLElement[] = [el];
+    let parent = el.parentElement;
+    while (
+      parent &&
+      parent !== document.body &&
+      parent !== document.documentElement &&
+      hierarchy.length < maxDepth
+    ) {
+      if (parent.id !== 'ajeito-root' && !parent.hasAttribute('data-ajeito-ignore')) {
+        const rect = parent.getBoundingClientRect();
+        if (rect.width > 2 && rect.height > 2) {
+          hierarchy.push(parent);
+        }
+      }
+      parent = parent.parentElement;
+    }
+    return hierarchy;
+  }
+
+  /**
+   * Sobe um nível na árvore DOM (ex: do Átomo `<button>` ou link `<a>` para a Molécula `.card` pai).
    */
   public selectParentElement(): HTMLElement | null {
     const base = this.selectedElement || this.hoveredElement;
@@ -81,6 +115,10 @@ export class SelectionEngine {
 
     let parent = base.parentElement;
     while (parent && parent !== document.body && parent !== document.documentElement) {
+      if (parent.id === 'ajeito-root' || parent.hasAttribute('data-ajeito-ignore')) {
+        parent = parent.parentElement;
+        continue;
+      }
       const rect = parent.getBoundingClientRect();
       // Pula wrappers invisíveis de 0px
       if (rect.width > 2 && rect.height > 2) {
@@ -100,7 +138,7 @@ export class SelectionEngine {
     if (!base) return null;
 
     for (const child of Array.from(base.children)) {
-      if (child instanceof HTMLElement && child.id !== 'ajeito-root') {
+      if (child instanceof HTMLElement && child.id !== 'ajeito-root' && !child.hasAttribute('data-ajeito-ignore')) {
         const rect = child.getBoundingClientRect();
         if (rect.width > 2 && rect.height > 2) {
           this.selectElementProgrammatically(child);
@@ -179,7 +217,28 @@ export class SelectionEngine {
 
     if (!(rawEl instanceof HTMLElement)) return null;
     if (rawEl.id === 'ajeito-root' || rawEl.closest('#ajeito-root')) return null;
+    if (rawEl.closest('astro-dev-toolbar')) return null;
+    if (rawEl.tagName.startsWith('ASTRO-')) return null;
     if (IGNORED_TAGS.has(rawEl.tagName)) return null;
+
+    // Tratamento de Stretched Link (Tailwind card pattern: <a class="absolute inset-0">)
+    // Se o elemento clicado for um link <a> cujo tamanho cobre quase 100% do pai, o usuário clicou no card!
+    if (rawEl.tagName === 'A' && rawEl.parentElement) {
+      const parent = rawEl.parentElement;
+      if (parent !== document.body && parent !== document.documentElement) {
+        const aRect = rawEl.getBoundingClientRect();
+        const pRect = parent.getBoundingClientRect();
+        const isStretchedOverlay =
+          pRect.width > 24 &&
+          pRect.height > 24 &&
+          Math.abs(aRect.width - pRect.width) <= 8 &&
+          Math.abs(aRect.height - pRect.height) <= 8;
+
+        if (isStretchedOverlay && this.selectedElement !== parent) {
+          return parent;
+        }
+      }
+    }
 
     return rawEl;
   }
@@ -209,6 +268,13 @@ export class SelectionEngine {
     if (target) {
       e.preventDefault();
       e.stopPropagation();
+
+      // Clique no elemento já selecionado: sobe para o container pai (Card / List / Div)
+      if (this.selectedElement && (target === this.selectedElement || this.selectedElement.contains(target))) {
+        const parent = this.selectParentElement();
+        if (parent) return;
+      }
+
       this.selectElementProgrammatically(target);
     }
   }

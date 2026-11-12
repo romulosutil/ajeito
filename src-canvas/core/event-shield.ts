@@ -10,6 +10,7 @@ export interface EventShieldCallbacks {
   onUndoShortcut?: () => void;
   onEscapePressed?: () => void;
   onArrowNudge?: (dx: number, dy: number, isShiftHeld: boolean) => void;
+  onSelectParentShortcut?: () => void;
 }
 
 export class EventShield {
@@ -101,6 +102,14 @@ export class EventShield {
       if (e.key === 'Escape' && this.callbacks.onEscapePressed) {
         this.callbacks.onEscapePressed();
       }
+      return;
+    }
+
+    // Atalho Global: Shift+Enter para subir na hierarquia para o container Pai (estilo Figma)
+    if (e.key === 'Enter' && e.shiftKey && this.callbacks.onSelectParentShortcut) {
+      e.preventDefault();
+      e.stopPropagation();
+      this.callbacks.onSelectParentShortcut();
       return;
     }
 

@@ -1,12 +1,13 @@
 /**
  * Ajeito — Selection Overlay & 8 Alças de Resize (Com Snap 4pt/8pt e Shift Livre)
  * Renderiza a caixa de hover, a caixa de seleção ativa estilo Figma com a pílula
- * de classificação atômica (`[Átomo] Button`) e 8 alças interativas para redimensionar
- * qualquer elemento na tela sem abrir o DevTools.
+ * de classificação atômica (`[Átomo] Button`), ícones SVG inline (`AjeitoIcons`),
+ * cor dinâmica (Azul vs Violeta de Componente Base) e 8 alças interativas para redimensionar.
  */
 
 import { detectComponentBehaviors, extractComponentStack } from '../core/fiber-inspector';
 import { SessionStore } from '../core/session-store';
+import { AjeitoIcons } from './icons';
 
 type ResizeDirection = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
 
@@ -14,6 +15,7 @@ export class SelectionOverlay {
   private overlayLayer: HTMLElement;
   private store: SessionStore;
   private onAfterResize?: (el: HTMLElement) => void;
+  private onSelectAncestor?: (el: HTMLElement) => void;
 
   private hoverBox: HTMLElement;
   private hoverBadge: HTMLElement;
@@ -37,11 +39,13 @@ export class SelectionOverlay {
   constructor(
     overlayLayer: HTMLElement,
     store: SessionStore,
-    onAfterResize?: (el: HTMLElement) => void
+    onAfterResize?: (el: HTMLElement) => void,
+    onSelectAncestor?: (el: HTMLElement) => void
   ) {
     this.overlayLayer = overlayLayer;
     this.store = store;
     this.onAfterResize = onAfterResize;
+    this.onSelectAncestor = onSelectAncestor;
 
     // 1. Constrói Hover Box
     this.hoverBox = document.createElement('div');
@@ -115,11 +119,11 @@ export class SelectionOverlay {
       const stack = extractComponentStack(this.currentHovered, 1);
       const topFrame = stack[0];
       const hoverBehavior = detectComponentBehaviors(this.currentHovered);
-      const hoverBehaviorIcon = hoverBehavior.hasBehaviors ? ' ⚡' : '';
+      const hoverBehaviorIcon = hoverBehavior.hasBehaviors ? ` ${AjeitoIcons.zap(11)}` : '';
       const label = topFrame
         ? `${topFrame.componentName} <${this.currentHovered.tagName.toLowerCase()}>${hoverBehaviorIcon}`
         : `<${this.currentHovered.tagName.toLowerCase()}>${hoverBehaviorIcon}`;
-      this.hoverBadge.textContent = label;
+      this.hoverBadge.innerHTML = label;
     } else {
       this.hoverBox.style.display = 'none';
     }
@@ -134,7 +138,12 @@ export class SelectionOverlay {
       this.selectBox.style.height = `${rect.height}px`;
 
       const stack = extractComponentStack(this.currentSelected, 2);
-      const primary = stack[0];
+      const primary = stack[0] || {
+        componentName: `<${this.currentSelected.tagName.toLowerCase()}>`,
+        atomicRole: 'atom',
+        fileName: null,
+      };
+
       const roleLabels: Record<string, string> = {
         atom: 'Átomo',
         molecule: 'Molécula',
@@ -144,18 +153,25 @@ export class SelectionOverlay {
       const roleText = roleLabels[primary.atomicRole] || 'Elemento';
 
       const rec = this.store.getRecordForElement(this.currentSelected);
+      const isComponentScope =
+        rec?.targetScope === 'component-definition' || rec?.targetScope === 'design-system-and-docs';
+
+      // Cor Dinâmica estilo Figma: Violeta para Componente Mestre/DS e Azul para Instância
+      this.selectBox.classList.toggle('ajeito-select-box--component', isComponentScope);
+      this.selectBox.classList.toggle('ajeito-select-box--instance', !isComponentScope);
+
       const scopeIcon =
         rec?.targetScope === 'component-definition'
-          ? '🧩 Global'
+          ? `${AjeitoIcons.component(12)} Global`
           : rec?.targetScope === 'design-system-and-docs'
-            ? '🎨 DS+Docs'
-            : '📍 Tela';
+            ? `${AjeitoIcons.bookOpen(12)} DS+Docs`
+            : `${AjeitoIcons.mapPin(12)} Tela`;
 
       const behaviorInfo = rec?.behaviorContext;
       const behaviorPill = behaviorInfo?.hasBehaviors
         ? `<span class="ajeito-behavior-pill" title="Comportamentos detectados: ${behaviorInfo.types.join(', ')}${
             behaviorInfo.detectedStates.length > 0 ? ` (${behaviorInfo.detectedStates.join(', ')})` : ''
-          }">⚡ ${
+          }">${AjeitoIcons.zap(10)} ${
             behaviorInfo.activeStateTarget !== 'default'
               ? behaviorInfo.activeStateTarget.toUpperCase()
               : behaviorInfo.types.includes('clickable')
@@ -164,12 +180,31 @@ export class SelectionOverlay {
           }</span>`
         : '';
 
+      // Botão rápido para subir para o Pai direto na Badge
+      const parentEl = this.currentSelected.parentElement;
+      const parentBtnHtml =
+        parentEl && parentEl !== document.body && parentEl !== document.documentElement
+          ? `<button class="ajeito-crumb-pill" id="ajeito-badge-parent" title="Subir para container Pai (${parentEl.tagName.toLowerCase()})">${AjeitoIcons.cornerLeftUp(11)} ${parentEl.tagName.toLowerCase()}</button>`
+          : '';
+
       this.selectBadge.innerHTML = `
         <span class="ajeito-role-pill ajeito-role-pill--${primary.atomicRole}">${roleText}</span>
-        <span>${primary.componentName}</span>
+        <span style="font-weight:700;">${primary.componentName}</span>
         ${behaviorPill}
-        <span style="opacity:0.65;font-weight:400;">${scopeIcon}</span>
+        <span style="opacity:0.75;font-weight:500;display:inline-flex;align-items:center;gap:3px;">${scopeIcon}</span>
+        ${parentBtnHtml}
       `;
+
+      // Listener para o botão de subir nível
+      if (parentBtnHtml) {
+        this.selectBadge.querySelector('#ajeito-badge-parent')?.addEventListener('click', (e) => {
+          e.stopPropagation();
+          e.preventDefault();
+          if (parentEl && this.onSelectAncestor) {
+            this.onSelectAncestor(parentEl);
+          }
+        });
+      }
 
       // Ajusta badge se o elemento estiver colado no topo da viewport
       this.selectBadge.style.top = rect.top < 32 ? '4px' : '-26px';
