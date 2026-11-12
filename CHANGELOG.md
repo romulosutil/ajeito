@@ -24,6 +24,46 @@ A cada novo lançamento, o assistente atualiza:
 
 ---
 
+## [1.12.0] - 2026-11-12
+
+### ✨ Adicionado
+- **Motor de Validação de Sintaxe AST Pré-Gravação em Disco (`scripts/ast-validator.mjs`):**
+  - Motor de validação estrutural zero-dependências que inspeciona alterações de código na memória antes que qualquer escrita no disco aconteça.
+  - Suporte abrangente e resiliente a **JSX, TSX, TypeScript, JavaScript, CSS, HTML5 e Vue SFC (`.vue`)**.
+  - **JSX/TSX AST:** Validação de balanceamento de tags abertas vs. fechadas, detecção de tags incompatíveis (`mismatched closing tags`) com apontamento de linha/coluna da abertura e do fechamento, fragmentos `<>...</>`, tags auto-fecháveis (`/>`), comentários `{/* */}` e balanceamento estrito de expressões JSX em atributos (`onClick`, `className`).
+  - **Desambiguação Inteligente de Generics TypeScript vs. Tags JSX:** Diferenciação de tipos genéricos complexos (`Array<string>`, `WeakSet<object>()`, `useState<boolean>()`, `interface Foo<T = any>`) sem confundi-los com tags JSX.
+  - **Suporte Robusto a Expressões Regulares (`/pattern/flags`):** Reconhecimento de barras literais de regex e classes de caracteres (`/[...]/`) diferenciando-as de operadores de divisão.
+  - **CSS Puro e Tokens:** Validação de blocos `{}` de regras e media queries, parênteses em funções `var()`, `calc()`, `min()`, `rgb()` e detecção de declarações vazias (`margin: ;` ou `color: }`).
+  - **HTML5 Nativo:** Reconhecimento de tags void padrão (`input`, `img`, `br`, `hr`, `meta`, `link`) que não exigem tag de fechamento, prevenindo falsos positivos.
+  - **Vue SFC:** Validação isolada e balanceamento dos blocos raiz `<template>`, `<script>` e `<style>`.
+  - **Gravação Segura Atômica (`safeWriteFile`):** Se a validação AST falhar, a escrita é 100% BLOQUEADA no disco, prevenindo que código corrompido quebre o servidor de desenvolvimento (Vite, Next.js, Remix) ou derrube o HMR. Suporte a backup automático (`.bak`).
+  - **Relatórios Diagnósticos com Snippet e Cursor (`^`):** Em caso de falha de validação, emite relatório visual no terminal com numeração de linhas, regra violada e indicador `^` no ponto exato do erro.
+- **Novos Comandos na CLI (`npx ajeito check-ast` e `npx ajeito safe-write`):**
+  - `check-ast`: Valida arquivos existentes no disco ou trechos de código na memória via flag `--content` ou pipe via `stdin`.
+  - `safe-write`: Persiste arquivos no disco garantindo que só sejam gravados após validação AST bem-sucedida.
+  - Injeção e limpeza de tags (`inject` e `clean`) no `scripts/ajeito-cli.mjs` agora utilizam `safeWriteFile` para garantir a integridade dos arquivos raiz do projeto.
+- **Atualização dos Protocolos de Handoff e Fast-Path com IA:**
+  - `SKILL.md` e `.claude/skills/ajeito/SKILL.md`: Inclusão da regra obrigatória de validação AST pré-gravação no Fast-Path (Passo 0) e relatório no fechamento (Passo 4).
+  - `reference/handoff-and-verification-checklist.md`: Expansão do Ponto 4 do checklist mental com critérios de falha de AST, ações corretivas e tabela de decisão pré-commit.
+  - `reference/editing-guardrails.md`: Nova Seção 8 com o diagrama de fluxo de validação e guardrails contra corrupção de disco.
+  - 24 novos testes automatizados dedicados cobrindo todos os cenários de AST, CSS, HTML, Vue, gravação segura e CLI em `tests/ast-validation.test.mjs`.
+
+## [1.11.0] - 2026-11-12
+
+### ✨ Adicionado
+- **Multi-seleção com Shift+Click no Canvas e na Árvore de Camadas:**
+  - `SelectionEngine`: suporte completo a seleções múltiplas (`selectedElements`), toggle inteligente de seleção com `Shift+Click` no Canvas e na árvore, isolamento com clique normal e métodos `getSelectedElements()`, `isElementSelected()`, `selectMultipleElements()` e `clearSelection()`.
+  - `SelectionOverlay`: renderização de caixas secundárias isoladas (`.ajeito-select-box--secondary`) para todos os elementos secundários da seleção e badge de contagem de resumo (`.ajeito-multi-badge`).
+  - `FloatingHUD`: novo banner de multi-seleção `.ajeito-hud-multi-banner` quando múltiplos itens estão ativos e mutação de estilo em lote (`applyStyleToSelection`) aplicando cores, padding, radius, border e flex simultaneamente em todos os elementos selecionados.
+  - `EventShield`: atalho global `Escape` para limpar multi-seleção e Nudge com setas do teclado aplicado em lote para todos os elementos selecionados simultaneamente.
+- **Gaveta de Árvore de Camadas (Layers Drawer estilo Figma UI3 / Linear Dark):**
+  - Novo componente `LayersDrawer` (`src-canvas/ui/layers-drawer.ts`) montado dentro do Shadow DOM (`#ajeito-root`).
+  - Hierarquia visual completa do DOM e Componentes React/Vue com indentação proporcional, expand/collapse com carets, ícones semânticos para cada tag e badges de classificação atômica (`[A]`, `[M]`, `[O]`, `[P]`).
+  - Ações rápidas por camada: ocultar/exibir elemento com Eye Toggle (`display: none` / restauração) e travar/destravar elemento para edição com Lock Toggle (`data-ajeito-ignore="true"`).
+  - Campo de busca instantânea (`#ajeito-layers-search`) para filtrar camadas por tag, ID, classe ou nome de componente.
+  - Sincronização bidirecional: clicar no canvas rola a camada em vista expandindo ancestrais; passar o mouse na camada destaca o elemento no canvas; Shift+Click na camada seleciona múltiplos nós.
+  - Botão dedicado **"Camadas"** (`#ajeito-btn-layers`) na TopBar e atalho global `Alt+L`.
+
 ## [1.10.0] - 2026-11-12
 
 ### ✨ Adicionado

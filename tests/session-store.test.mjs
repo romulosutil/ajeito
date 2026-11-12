@@ -10,9 +10,9 @@ const inferTailwindIntent = new Function(
   `${inferTailwindMatch[0].replace(/static inferTailwindIntent\([\s\S]*?\)/, 'function inferTailwindIntent(cssProperty, value, stateTarget, options = {})')}; return inferTailwindIntent;`
 )();
 
-const isNonGridMatch = bundleContent.match(/static isNonGridPixelValue\([^)]*\)\s*\{[\s\S]*?\n    \}/);
+const isNonGridMatch = bundleContent.match(/static isNonGridPixelValue\s*\([^)]*\)\s*\{[\s\S]*?\n\s*\}/);
 const isNonGridPixelValue = new Function(
-  `${isNonGridMatch[0].replace(/static isNonGridPixelValue\([^)]*\)/, 'function isNonGridPixelValue(val)')}; return isNonGridPixelValue;`
+  `${isNonGridMatch[0].replace(/static isNonGridPixelValue\s*\([^)]*\)/, 'function isNonGridPixelValue(val)')}; return isNonGridPixelValue;`
 )();
 
 const parseCssColorMatch = bundleContent.match(/static parseCssColorToRgb\([^)]*\)\s*\{[\s\S]*?\n    \}/);

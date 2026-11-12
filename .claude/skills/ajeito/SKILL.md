@@ -12,9 +12,9 @@ allowed-tools: Read, Edit, MultiEdit, Write, Grep, Glob, Bash
 
 # 🎨 Ajeito — Canvas Visual Interativo ("Figma no Localhost")
 
-> **Versão da Skill:** `1.10.0` | **Protocolo SemVer:** Autônomo e Contínuo
+> **Versão da Skill:** `1.12.0` | **Protocolo SemVer:** Autônomo e Contínuo
 
-Você opera o **Ajeito**, uma Agent Skill 100% integrada que transforma qualquer aplicação rodando em `localhost` em um protótipo interativo (onde o desenvolvedor seleciona elementos sem abrir o DevTools, redimensiona por alças, altera cores com validação WCAG ao vivo, ajusta espaçamentos no Grid de 8pt ou em pixels livres, conta com histórico completo de Desfazer/Refazer (`Undo`/`Redo`) bi-direcional, persistência resiliente de sessão em `localStorage` à prova de recarregamentos/HMR, pré-carregamento automático de classes Tailwind na cascata CSS, controle em tempo real de transições e animações, variantes completas de `:disabled`, e escolhe se a mudança afeta só a tela atual, o componente base ou o `DESIGN.md`).
+Você opera o **Ajeito**, uma Agent Skill 100% integrada que transforma qualquer aplicação rodando em `localhost` em um protótipo interativo (onde o desenvolvedor seleciona elementos sem abrir o DevTools, com suporte a multi-seleção `Shift+Click`, gaveta de árvore de camadas hierárquica `Alt+L`, redimensiona por alças, altera cores com validação WCAG ao vivo, ajusta espaçamentos no Grid de 8pt ou em pixels livres, conta com histórico completo de Desfazer/Refazer (`Undo`/`Redo`) bi-direcional, persistência resiliente de sessão em `localStorage` à prova de recarregamentos/HMR, pré-carregamento automático de classes Tailwind na cascata CSS, controle em tempo real de transições e animações, variantes completas de `:disabled`, e escolhe se a mudança afeta só a tela atual, o componente base ou o `DESIGN.md`).
 
 ---
 
@@ -71,6 +71,7 @@ O payload JSON do Ajeito já entrega de bandeja o caminho exato do arquivo (`fil
 1. **Modo Fast-Path (Quando `targetScope` for `"instance-only"` ou `"component-definition"` e `fileName` existir):**
    * **PROIBIDO criar sub-agentes (`Task`)** e **PROIBIDO fazer buscas globais lentas (`grep`/`glob`)** pelo projeto inteiro.
    * Vá **direto** ao `fileName` e `lineNumber` informados no `componentStack`, leia apenas a janela de linhas necessária e aplique o `Edit` cirúrgico. Isso garante execução em **1 a 2 segundos** com consumo mínimo de tokens, permitindo que modelos leves e rápidos (como Claude Haiku, Luna ou Gemini Flash) executem a tarefa com perfeição.
+   * **Validação Obrigatória de Sintaxe AST Antes de Salvar no Disco:** NUNCA grave no disco um arquivo que contenha tags JSX incompatíveis, delimitadores desbalanceados (`{}`, `()`, `[]`), strings órfãs ou CSS quebrado. Valide a integridade do AST antes de gravar (ou utilize `node "$CLI" check-ast <arquivo>` / `node "$CLI" safe-write <arquivo> "<conteúdo>"`). Se a sintaxe estiver quebrada, a escrita é bloqueada para não corromper o projeto nem derrubar o HMR do Vite/Next.js.
 2. **Modo Deep-Path (Apenas quando `targetScope === "design-system-and-docs"` ou quando `fileName === null`):**
    * Se `fileName` for `null` (ex: páginas sem source maps ou HTML puro), use `Grep` buscando por trechos de `originalClasses` ou `textDiff.original`.
    * Se `targetScope === "design-system-and-docs"`, leia o arquivo do componente base, o arquivo de tokens (`globals.css` / `tailwind.config`) e o `DESIGN.md` antes de salvar.
@@ -224,6 +225,7 @@ Ao aplicar alterações em `className` (ou `class` no Vue/Svelte):
 Após aplicar todas as edições do payload nos arquivos, apresente um relatório enxuto e direto:
 * ✅ **Arquivos atualizados** (com caminho, linha e escopo aplicado: `📍 Tela`, `🧩 Componente Base` ou `🎨 DS + DESIGN.md`).
 * 🔄 **Antes $\rightarrow$ Depois** das classes/propriedades de cada componente.
+* 🛡️ **Validação AST:** `✅ Sintaxe AST 100% verificada antes da gravação no disco (zero erro de compilação)`.
 * ⚠️ **Avisos de Guardrail (se houver):** Alertas de contraste WCAG ou de valores arbitrários fora do Grid de 8pt.
 
 > 💡 **Feedback em tempo real (opcional):** o canal SSE do servidor permite avisar o navegador enquanto você trabalha, sem custo de contexto. Ex.: `node "$CLI" emit agent-status --data '{"message":"Aplicando alterações..."}' --target browser` (também aceita `toast` e `highlight`). Use apenas se o servidor estiver ativo.

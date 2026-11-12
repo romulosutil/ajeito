@@ -172,3 +172,45 @@ Quando um componente é identificado como interativo (`hasBehaviors: true`):
    - **NUNCA apague** `focus-visible:ring-2`, `focus-visible:outline-none` ou `disabled:opacity-50`.
 3. **Harmonização de Estados Dependentes:**
    - Toda alteração substancial na cor base deve harmonizar a cor de hover para evitar saltos visuais estranhos ao passar o cursor.
+
+---
+
+## 8. Validação de Sintaxe AST e Gravação Segura em Disco (Handoff & Fast-Path)
+
+Antes de qualquer modificação ser persistida no disco pelo agente de IA (via `Edit`, `Write` ou `MultiEdit`), deve ser realizada uma validação estrutural da sintaxe AST:
+
+```
+┌─────────────────────────────────┐
+│ Modificação Gerada pela IA      │
+└────────────────┬────────────────┘
+                 │
+                 ▼
+┌─────────────────────────────────┐
+│ Validação de Sintaxe AST        │
+│ - Balanceamento de tags JSX     │
+│ - Delimitadores {}, (), []      │
+│ - Declarações CSS íntegras      │
+└────────────────┬────────────────┘
+                 │
+        ┌────────┴────────┐
+        ▼                 ▼
+   [ VÁLIDO ✅ ]     [ INVÁLIDO ❌ ]
+        │                 │
+        ▼                 ▼
+┌───────────────┐ ┌───────────────────────────┐
+│ Grava no      │ │ BLOQUEIA gravação em disco│
+│ Disco         │ │ Reporta erro diagnóstico  │
+└───────────────┘ │ IA corrige antes de salvar│
+                  └───────────────────────────┘
+```
+
+1. **Blindagem Contra Corrupção de Disco:**
+   - O disco nunca deve receber arquivos com fechamento de tag incorreto (`</Button>` fechando `<div>`), delimitadores órfãos em callbacks (`onClick={() => { ...` sem fechar) ou declarações CSS truncadas.
+2. **Uso da CLI para Validação e Escrita Segura:**
+   - Para verificar arquivos ou trechos antes da gravação:
+     ```bash
+     node scripts/ajeito-cli.mjs check-ast <arquivo>
+     # ou gravar de forma atômica com bloqueio se inválido:
+     node scripts/ajeito-cli.mjs safe-write <arquivo> "<novo-conteúdo>"
+     ```
+   - Em caso de falha de validação, a CLI emite um relatório com a linha, coluna e trecho de código formatado com cursor `^`, bloqueando a escrita com código de saída `1`.

@@ -1,7 +1,7 @@
 # 🎨 Ajeito — Canvas Visual Interativo no Localhost ("Figma no Localhost")
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.10.0-blue.svg?style=flat-square" alt="Version 1.10.0" />
+  <img src="https://img.shields.io/badge/version-1.12.0-blue.svg?style=flat-square" alt="Version 1.12.0" />
   <img src="https://img.shields.io/badge/license-MIT-green.svg?style=flat-square" alt="License MIT" />
   <img src="https://img.shields.io/badge/node-%3E%3D18-brightgreen.svg?style=flat-square" alt="Node >= 18" />
   <img src="https://img.shields.io/badge/dependencies-0-success.svg?style=flat-square" alt="Zero Dependencies" />
@@ -247,6 +247,8 @@ Para encerrar e deixar o repositório 100% limpo:
 | Ação | Como Fazer | Descrição |
 | :--- | :--- | :--- |
 | **Hover & Seleção** | Passe o mouse e dê um clique | Destaca o elemento e abre a caixa delimitadora azul. Cliques nativos da página são bloqueados com segurança. |
+| **Multi-seleção** | `Shift + Clique` no canvas ou na árvore | Seleciona múltiplos elementos simultaneamente com caixas secundárias e badge de contagem. Permite aplicar estilos e Nudge em lote. |
+| **Árvore de Camadas (Layers)** | Botão `Camadas` na TopBar ou `Alt + L` | Abre a gaveta de camadas hierárquica estilo Figma UI3 com busca instantânea, toggle de visibilidade (Eye), trava de seleção (Lock) e navegação sincronizada. |
 | **Drill-down na Árvore** | `Alt + Scroll` (para cima / baixo) | Navega diretamente entre elementos filhos, pais e componentes React/Vue na árvore hierárquica. |
 | **Dev Mode: Diff JSX ao Vivo & CSS Modules** | Aba `Dev Mode` do HUD | Mostra o snippet JSX com diff `-`/`+` atualizado a cada ajuste (className, texto, reordenação de `.map()`), em formato **Tailwind CSS** ou **CSS Modules** (`styles.classe` + regra `.module.css` com estados). Botões **Copiar JSX** e **Copiar CSS** de 1 clique. |
 | **Salto Hierárquico (Breadcrumbs)** | `Enter` (descer) / `Shift + Enter` (subir) ou pílulas da trilha `React:` / `DOM:` no HUD | Salta diretamente entre **componentes React** (ignorando `div`/`span` wrappers intermediários, via React Fiber ou `data-component`); sem componente distinto, cai para o próximo nó DOM. Desativado durante edição inline de texto e em campos do HUD. |
@@ -326,7 +328,7 @@ Você também pode utilizar o Ajeito manualmente pelo terminal, sem agente de IA
 1. **Acesso Direto ao Main World:** Extensões de navegador rodam em Content Scripts isolados. O Ajeito é carregado pela própria aplicação em `localhost`, tendo acesso direto às propriedades internas do runtime: `element.__reactFiber$`, `_debugSource`, `_debugStack` (React 19) e `__vueParentComponent`.
 2. **Encapsulamento Total com Shadow DOM:** Todo o visual do canvas é renderizado dentro de uma Shadow Root fechada (`#ajeito-root`), impedindo que o CSS da sua aplicação (Tailwind, CSS Modules, Styled Components) quebre a interface do Ajeito e vice-versa.
 3. **Zero Dependências Externas:** O micro-servidor HTTP local é escrito com os módulos nativos do Node.js (`node:http`, `node:fs`, `node:path`), garantindo inicialização instantânea e funcionamento garantido sem precisar de `npm install`.
-4. **Otimização Fast-Path:** O canvas já envia o arquivo exato (`fileName`), linha (`lineNumber`), sugestão de utilitário Tailwind (`tailwindIntent`) e conformidade de acessibilidade (`accessibilityCheck`). O agente não precisa gastar tokens fazendo buscas lentas (`grep`/`glob`) pelo repositório.
+4. **Otimização Fast-Path & Validação AST:** O canvas já envia o arquivo exato (`fileName`), linha (`lineNumber`), sugestão de utilitário Tailwind (`tailwindIntent`) e conformidade de acessibilidade (`accessibilityCheck`). Antes de salvar no disco, o motor do Ajeito valida a integridade do AST (tags JSX balanceadas, delimitadores fechados, CSS íntegro), bloqueando gravações corrompidas e protegendo o HMR do Vite/Next.js.
 
 ---
 
@@ -339,6 +341,8 @@ node --test tests/**/*.test.mjs
 ```
 
 ### Módulos cobertos pela suíte:
+
+- **`tests/ast-validation.test.mjs`:** Validação de sintaxe AST e gravação segura (JSX, TSX, CSS, HTML5, Vue SFC, balanceamento de tags e delimitadores, desambiguação de generics TS e comandos CLI `check-ast` e `safe-write`).
 
 - **`tests/fiber-inspector.test.mjs`:** Normalização de caminhos (Linux, macOS e Windows com unidades `C:\`), parser de stack trace do React 19 em SSR/Vite, classificação de Design Atômico (`atom`, `molecule`, `organism`, `page`), higienização de props (`memoizedProps`) e detecção RSC/Client.
 - **`tests/dev-mode-jsx-diff.test.mjs`:** Diff JSX ao vivo e CSS Modules no Dev Mode (`generateJsxDiffSnippet`, `generateCssModuleRule`, `detectCssModuleClass`, `mergeTailwindClasses`) e integração com HUD/Shadow DOM.

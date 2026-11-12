@@ -24,9 +24,10 @@ Antes de declarar que as edições do Ajeito foram aplicadas no código-fonte, o
  ↳ O fundo/borda mudou e deixou o `hover:` ou `focus:` órfão com a cor antiga?
    Se SIM: Harmonize a variante `hover:*` ou `focus:*` proporcionalmente.
 
-[4. INTEGRIDADE DO JSX / AST]
+[4. INTEGRIDADE DO JSX / AST & VALIDAÇÃO PRÉ-GRAVAÇÃO]
+ ↳ A sintaxe AST está 100% íntegra (tags JSX balanceadas, delimitadores {}, (), [] fechados, sem quebra no CSS)?
  ↳ Algum ícone `<Icon />`, `key={...}`, `onClick` ou condicional foi apagado na edição de texto?
-   Se SIM: Restaure imediatamente a estrutura e altere apenas o nó de texto.
+   Se NÃO estiver válido: Corrija a sintaxe na memória; NUNCA grave código corrompido no disco!
 
 [5. FORMATO DE RESPOSTA CONCISO]
  ↳ O relatório para o desenvolvedor tem menos de 10 linhas, com escopo e alertas WCAG?
@@ -62,13 +63,20 @@ Antes de declarar que as edições do Ajeito foram aplicadas no código-fonte, o
   - Atualize o hover proporcionalmente: troque `hover:bg-slate-800` por `hover:bg-blue-700` ou `hover:bg-blue-500`.
   - Garanta que aneis de foco (`focus:ring-blue-500`) acompanhem a paleta da nova cor de destaque.
 
-### Ponto 4: Integridade do JSX / AST
-* **Critério de Falha:** O diff do agente apagou nós filhos ou propriedades semânticas durante a alteração de texto ou reordenação:
-  - Ícone `<Sparkles className="mr-2 h-4 w-4" />` desapareceu.
-  - Atributo `key={item.id}` em um `.map()` foi removido.
-  - Callback `onClick={handleSubmit}` foi acidentalmente truncado.
+### Ponto 4: Integridade do JSX / AST & Validação Pré-Gravação em Disco
+* **Critério de Falha:**
+  - Sintaxe de JSX/TSX inválida gerada pela IA (tags desbalanceadas como `<Card><Button></Card></Button>`, tag não fechada no final, delimitadores órfãos `{`, `(`, `[` em expressões ou callbacks, strings ou template literals não fechados).
+  - Folha de estilos CSS corrompida (chaves `{}` ou parênteses `()` desbalanceados, declarações vazias como `margin: ;`).
+  - Remoção acidental de nós filhos ou propriedades semânticas durante a edição (`<Icon />` apagado, `key={item.id}` perdido, callback `onClick` truncado).
+* **Por que falha:** Gravar código com sintaxe quebrada corrompe o arquivo no disco, derruba o servidor de desenvolvimento (Vite, Next.js, Remix), quebra o Hot Module Replacement (HMR) e exige intervenção manual do usuário para reverter o arquivo.
 * **Ação Corretiva:**
-  - Restaure os nós JSX vizinhos e certifique-se de que a alteração seja cirúrgica e estritamente restrita ao nó alvo.
+  - Execute a validação mental ou via CLI antes de qualquer gravação no disco:
+    ```bash
+    node scripts/ajeito-cli.mjs check-ast <arquivo>
+    # ou validação na memória antes de escrever:
+    node scripts/ajeito-cli.mjs safe-write <arquivo> "<novo-conteúdo>"
+    ```
+  - Se a validação AST reportar qualquer erro, a gravação em disco é BLOQUEADA. Corrija imediatamente a sintaxe ou restaure a estrutura original do AST antes de persistir o arquivo.
 
 ### Ponto 5: Resposta Concisa e Padronizada (< 10 linhas)
 O desenvolvedor está em ritmo de fluxo com a janela do navegador aberta. Ele não quer ler uma dissertação acadêmica da IA; ele precisa de confirmação imediata do que foi gravado e avisos críticos.
@@ -88,6 +96,9 @@ A resposta final da skill ao aplicar um payload deve seguir estritamente o model
 - **`src/components/ui/badge.tsx:16`** (`🧩 Comp. Base`):
   - `badgeVariants`: `px-2 py-0.5` $\rightarrow$ `px-3 py-1`
 
+🛡️ **Integridade do Código:**
+- ✅ Validação AST: 100% aprovada (JSX/TSX íntegro antes da gravação no disco).
+
 ⚠️ **Avisos de Guardrail:**
 - ℹ️ Contraste WCAG AA: `4.6:1` (Aprovado).
 - ℹ️ Valor arbitrário `p-[13px]` mantido por solicitação de pixel exato.
@@ -103,5 +114,8 @@ A resposta final da skill ao aplicar um payload deve seguir estritamente o model
 | **String com `p-6 pt-10`** | Decompor para padding vertical/horizontal explícito. | `pt-10 px-6 pb-6` |
 | **String com `bg-slate-100 bg-emerald-500`** | Apagar a classe de fundo anterior (`bg-slate-100`). | `bg-emerald-500` |
 | **Botão escureceu para `bg-zinc-950` mas tinha `text-slate-900`** | Ajustar cor do texto para manter contraste WCAG AA. | `bg-zinc-950 text-white` |
+| **Tag JSX fechada incorretamente (`</Card>` em vez de `</Button>`)** | Corrigir aninhamento de tags JSX antes de salvar no disco. | `<Button>...</Button></Card>` |
+| **Delimitador `(` ou `{` não fechado em callback `onClick`** | Fechar parênteses e chaves da função antes da gravação. | `onClick={() => handleSave()}` |
+| **Declaração CSS com valor vazio (`color: ;`)** | Preencher token válido ou remover propriedade incompleta. | `color: var(--pen);` |
 | **Elemento perdeu `key={item.id}` durante reordenação** | Recolocar `key={item.id}` na tag raiz do elemento movido. | `<Card key={item.id} ...>` |
 | **Tag `<script data-ajeito="true">` permaneceu no arquivo após clean** | Executar rotina de limpeza de strings residuais. | Arquivo raiz 100% limpo. |

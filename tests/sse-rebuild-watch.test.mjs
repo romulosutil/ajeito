@@ -141,7 +141,7 @@ describe('Servidor — rebuild sob demanda do bundle (zero-config)', () => {
   it('recompila e regrava o bundle quando está mais velho que as fontes', async () => {
     const bundlePath = path.join(root, 'scripts', 'ajeito-canvas.js');
     fs.writeFileSync(bundlePath, '/* BUNDLE_OBSOLETO */');
-    const past = new Date(Date.now() - 60 * 60 * 1000);
+    const past = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
     fs.utimesSync(bundlePath, past, past);
 
     const res = await fetch(`${server.baseUrl}/ajeito-canvas.js`);
