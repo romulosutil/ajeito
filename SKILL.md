@@ -5,7 +5,8 @@ description: >
   "ajeita isso", "abrir o ajeito", "modo ajeito", "/ajeito" ou pedir para ajustar
   visualmente a interface no navegador como um protótipo estilo Figma. Também
   ative automaticamente quando receber um payload JSON contendo "sessionId"
-  iniciado por "ajeito-" ou quando o usuário disser "fechar o ajeito" / "limpar o ajeito".
+  iniciado por "ajeito-", quando o usuário disser "fechar o ajeito" / "limpar o ajeito"
+  ou quando pedir para "atualizar o ajeito" / "atualizar a skill".
 allowed-tools: Read, Edit, MultiEdit, Write, Grep, Glob, Bash
 ---
 
@@ -160,3 +161,22 @@ $cli = @("scripts/ajeito-cli.mjs", ".agents/skills/ajeito/scripts/ajeito-cli.mjs
 node $cli clean
 ```
 Isso remove a tag `<script data-ajeito="true">` do arquivo raiz do projeto, apaga os arquivos temporários `.ajeito-*` e desliga o micro-servidor da porta `4747`, deixando o `git status` 100% limpo.
+
+---
+
+## 🔄 Fluxo D: Quando o usuário diz **"atualizar o ajeito"** (ou *"atualizar a skill"*, *"update ajeito"*)
+
+Sempre que o usuário pedir para atualizar o Ajeito para a versão mais recente do GitHub, execute:
+
+**Linux / macOS (Bash / Zsh):**
+```bash
+CLI=$(for p in "scripts/ajeito-cli.mjs" ".agents/skills/ajeito/scripts/ajeito-cli.mjs" ".agent/skills/ajeito/scripts/ajeito-cli.mjs" ".claude/skills/ajeito/scripts/ajeito-cli.mjs" "$HOME/.gemini/config/skills/ajeito/scripts/ajeito-cli.mjs" "$HOME/.claude/skills/ajeito/scripts/ajeito-cli.mjs"; do [ -f "$p" ] && echo "$p" && break; done)
+node "$CLI" update
+```
+
+**Windows (PowerShell):**
+```powershell
+$cli = @("scripts/ajeito-cli.mjs", ".agents/skills/ajeito/scripts/ajeito-cli.mjs", ".agent/skills/ajeito/scripts/ajeito-cli.mjs", ".claude/skills/ajeito/scripts/ajeito-cli.mjs", "$HOME\.gemini\config\skills\ajeito\scripts\ajeito-cli.mjs", "$HOME\.claude\skills\ajeito\scripts\ajeito-cli.mjs") | Where-Object { Test-Path $_ } | Select-Object -First 1
+node $cli update
+```
+O comando busca automaticamente todas as instalações locais e globais do Ajeito e executa `git pull origin main` em cada uma delas.

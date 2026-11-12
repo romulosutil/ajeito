@@ -18,12 +18,13 @@ Compatível com **Claude Code**, **Google Antigravity**, **Gemini CLI**, **Curso
 ## 📑 Sumário
 
 - [🌟 O que é o Ajeito?](#-o-que-é-o-ajeito)
-- [📦 Instalação pelo GitHub](#-instalação-pelo-github)
+- [⚡ Instalação & Atualização com 1 Comando (NPX)](#-instalação--atualização-com-1-comando-npx)
+- [📦 Instalação Manual pelo Git](#-instalação-manual-pelo-git)
   - [Claude Code (Global ou Projeto)](#1-claude-code)
   - [Google Antigravity / Gemini CLI](#2-google-antigravity--gemini-cli)
   - [Cursor & Windsurf](#3-cursor--windsurf)
   - [Como Submódulo Git (Para Equipes)](#4-como-submódulo-git-recomendado-para-equipes)
-  - [Como Atualizar](#5-como-atualizar-a-skill)
+  - [Como Atualizar Manualmente](#5-como-atualizar-a-skill-manualmente)
 - [🚀 Como Usar no Dia a Dia](#-como-usar-no-dia-a-dia)
   - [Fluxo com Agente de IA ("Bora ajeitar")](#fluxo-com-agente-de-ia)
   - [Controles Visuais & Atalhos do Canvas](#controles-visuais--atalhos-do-canvas)
@@ -53,9 +54,61 @@ O **Ajeito** elimina o ciclo cansativo de inspecionar elementos pelo DevTools, a
 
 ---
 
-## 📦 Instalação pelo GitHub
+## ⚡ Instalação & Atualização com 1 Comando (NPX)
 
-Você pode instalar o Ajeito diretamente do repositório GitHub para o seu agente de IA preferido:
+Você não precisa decorar caminhos de pastas nem dar `cd` manualmente. O Ajeito possui instalador e atualizador integrados que você roda direto pelo terminal:
+
+### 📥 1. Como Instalar
+
+#### No repositório do seu projeto atual (ex: `silmer-web`):
+```bash
+npx ajeito install
+```
+*(Cria automaticamente a pasta `.agents/skills/ajeito` configurada para o Google Antigravity e agentes universais).*
+
+> **💡 Agente específico no projeto?**
+> - Claude Code: `npx ajeito install --claude` *(salva em `.claude/skills/ajeito`)*
+> - Cursor: `npx ajeito install --cursor` *(salva em `.cursor/skills/ajeito`)*
+> - Windsurf: `npx ajeito install --windsurf` *(salva em `.windsurf/skills/ajeito`)*
+
+#### Globalmente na sua máquina (disponível em todos os projetos):
+```bash
+npx ajeito install --global
+```
+*(Configura automaticamente em `~/.gemini/config/skills/ajeito` e `~/.claude/skills/ajeito` sem precisar criar pastas manualmente).*
+
+---
+
+### 🔄 2. Como Atualizar (Puxar tudo do GitHub)
+
+Sempre que sair uma versão nova ou você quiser sincronizar melhorias:
+
+```bash
+npx ajeito update
+```
+
+O comando busca automaticamente todas as instalações locais e globais do Ajeito no seu computador, executa `git pull origin main` em cada uma e exibe um relatório visual do que foi atualizado!
+
+* Se quiser atualizar apenas a instalação global:
+  ```bash
+  npx ajeito update --global
+  ```
+* Se quiser atualizar apenas o projeto atual:
+  ```bash
+  npx ajeito update --local
+  ```
+
+> **Nota:** Caso ainda não tenha publicado o pacote no npm oficial, você pode rodar os mesmos comandos diretamente pelo repositório GitHub do projeto:
+> ```bash
+> npx github:romulosutil/ajeito install
+> npx github:romulosutil/ajeito update
+> ```
+
+---
+
+## 📦 Instalação Manual pelo Git
+
+Se preferir fazer a instalação manual utilizando o Git tradicional:
 
 ```text
 https://github.com/romulosutil/ajeito.git
@@ -151,13 +204,13 @@ git submodule add https://github.com/romulosutil/ajeito.git .claude/skills/ajeit
 
 ---
 
-### 5. Como Atualizar a Skill
+### 5. Como Atualizar a Skill Manualmente
 
-Para obter melhorias, novos recursos e correções:
+Para obter melhorias, novos recursos e correções manualmente:
 
 ```bash
 # Vá até a pasta onde clonou a skill:
-cd ~/.claude/skills/ajeito   # ou o caminho correspondente
+cd ~/.claude/skills/ajeito   # ou .agents/skills/ajeito no projeto
 git pull origin main
 ```
 

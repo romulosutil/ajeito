@@ -7,7 +7,8 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import os from 'node:os';
+import { spawn, execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -266,10 +267,245 @@ async function waitForBrowserApply() {
   });
 }
 
+const REPO_URL = 'https://github.com/romulosutil/ajeito.git';
+
+function checkGitInstalled() {
+  try {
+    execSync('git --version', { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function handleInstall(args = []) {
+  if (!checkGitInstalled()) {
+    console.error('❌ [Ajeito] Erro: O comando "git" não foi encontrado no seu PATH.');
+    console.error('   Por favor, instale o Git antes de prosseguir: https://git-scm.com');
+    process.exit(1);
+  }
+
+  const isGlobal = args.includes('--global') || args.includes('-g');
+  const isClaude = args.includes('--claude');
+  const isCursor = args.includes('--cursor');
+  const isWindsurf = args.includes('--windsurf');
+  const linkIndex = args.findIndex((a) => a === '--link' || a === '--symlink');
+  const isLink = linkIndex !== -1;
+  const explicitLinkTarget =
+    isLink && args[linkIndex + 1] && !args[linkIndex + 1].startsWith('-') ? args[linkIndex + 1] : null;
+
+  const pathIndex = args.indexOf('--path');
+  const customPath = pathIndex !== -1 && args[pathIndex + 1] ? args[pathIndex + 1] : null;
+
+  const home = os.homedir();
+
+  console.log(`\n🎨 [Ajeito] Instalador Automático de Skill\n`);
+
+  const targets = [];
+
+  if (customPath) {
+    targets.push({
+      name: 'Diretório Personalizado',
+      path: path.resolve(process.cwd(), customPath),
+    });
+  } else if (isGlobal) {
+    targets.push({
+      name: 'Google Antigravity (Global)',
+      path: path.join(home, '.gemini', 'config', 'skills', 'ajeito'),
+    });
+    if (isClaude || fs.existsSync(path.join(home, '.claude'))) {
+      targets.push({
+        name: 'Claude Code (Global)',
+        path: path.join(home, '.claude', 'skills', 'ajeito'),
+      });
+    }
+  } else {
+    // Local no projeto atual
+    if (isClaude) {
+      targets.push({
+        name: 'Claude Code (Local no Projeto)',
+        path: path.join(process.cwd(), '.claude', 'skills', 'ajeito'),
+      });
+    } else if (isCursor) {
+      targets.push({
+        name: 'Cursor (Local no Projeto)',
+        path: path.join(process.cwd(), '.cursor', 'skills', 'ajeito'),
+      });
+    } else if (isWindsurf) {
+      targets.push({
+        name: 'Windsurf (Local no Projeto)',
+        path: path.join(process.cwd(), '.windsurf', 'skills', 'ajeito'),
+      });
+    } else {
+      // Padrão Antigravity / Universal (.agents/skills/ajeito)
+      targets.push({
+        name: 'Google Antigravity (Local no Projeto)',
+        path: path.join(process.cwd(), '.agents', 'skills', 'ajeito'),
+      });
+    }
+  }
+
+  for (const target of targets) {
+    console.log(`📦 Configurando para ${target.name}...`);
+    console.log(`   Destino: ${target.path}`);
+
+    // Se a pasta já existir:
+    if (fs.existsSync(target.path)) {
+      console.log(`   ℹ️ Pasta já existe em ${target.path}.`);
+      const gitDir = path.join(target.path, '.git');
+      if (fs.existsSync(gitDir)) {
+        console.log(`   🔄 Sincronizando com a versão mais recente do GitHub...`);
+        try {
+          const out = execSync('git pull origin main', { cwd: target.path, encoding: 'utf8' });
+          console.log(`   ${out.trim()}`);
+          console.log(`   ✅ Sincronizado com sucesso!\n`);
+        } catch (err) {
+          console.warn(`   ⚠️ Não foi possível atualizar agora: ${err.message}\n`);
+        }
+      } else {
+        console.log(`   ⚠️ A pasta existe mas não é um repositório git.\n`);
+      }
+      continue;
+    }
+
+    const parentDir = path.dirname(target.path);
+    if (!fs.existsSync(parentDir)) {
+      fs.mkdirSync(parentDir, { recursive: true });
+    }
+
+    if (isLink) {
+      const sourceDir = explicitLinkTarget
+        ? path.resolve(process.cwd(), explicitLinkTarget)
+        : path.resolve(__dirname, '..');
+
+      try {
+        const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+        fs.symlinkSync(sourceDir, target.path, linkType);
+        console.log(`   🔗 Link simbólico criado apontando para: ${sourceDir}\n`);
+      } catch (err) {
+        console.warn(`   ⚠️ Não foi possível criar link simbólico (${err.message}).`);
+        console.log(`   📥 Clonando diretamente do repositório (${REPO_URL})...`);
+        try {
+          execSync(`git clone ${REPO_URL} "${target.path}"`, { stdio: 'inherit' });
+          console.log(`   ✅ Clonado com sucesso!\n`);
+        } catch (cloneErr) {
+          console.error(`   ❌ Falha ao clonar repositório: ${cloneErr.message}\n`);
+        }
+      }
+    } else {
+      console.log(`   📥 Clonando do repositório (${REPO_URL})...`);
+      try {
+        execSync(`git clone ${REPO_URL} "${target.path}"`, { stdio: 'inherit' });
+        console.log(`   ✅ Clonado com sucesso!\n`);
+      } catch (err) {
+        console.error(`   ❌ Falha ao clonar repositório: ${err.message}\n`);
+      }
+    }
+  }
+
+  console.log(`✨ Instalação concluída!
+No seu projeto, basta abrir o assistente e dizer: "bora ajeitar" (ou "/ajeito").
+Para atualizar no futuro: npx ajeito update
+`);
+}
+
+async function handleUpdate(args = []) {
+  if (!checkGitInstalled()) {
+    console.error('❌ [Ajeito] Erro: O comando "git" não foi encontrado no seu PATH.');
+    process.exit(1);
+  }
+
+  const isGlobalOnly = args.includes('--global') || args.includes('-g');
+  const isLocalOnly = args.includes('--local') || args.includes('-l');
+  const home = os.homedir();
+
+  console.log(`\n🔄 [Ajeito] Buscando instalações para atualizar...\n`);
+
+  const candidates = [];
+
+  if (!isGlobalOnly) {
+    candidates.push(
+      { label: 'Local (.agents/skills/ajeito)', path: path.join(process.cwd(), '.agents', 'skills', 'ajeito') },
+      { label: 'Local (.agent/skills/ajeito)', path: path.join(process.cwd(), '.agent', 'skills', 'ajeito') },
+      { label: 'Local (.claude/skills/ajeito)', path: path.join(process.cwd(), '.claude', 'skills', 'ajeito') },
+      { label: 'Local (.cursor/skills/ajeito)', path: path.join(process.cwd(), '.cursor', 'skills', 'ajeito') },
+      { label: 'Local (.windsurf/skills/ajeito)', path: path.join(process.cwd(), '.windsurf', 'skills', 'ajeito') }
+    );
+  }
+
+  if (!isLocalOnly) {
+    candidates.push(
+      { label: 'Global Antigravity (~/.gemini)', path: path.join(home, '.gemini', 'config', 'skills', 'ajeito') },
+      { label: 'Global Claude (~/.claude)', path: path.join(home, '.claude', 'skills', 'ajeito') }
+    );
+  }
+
+  let foundCount = 0;
+  let updatedCount = 0;
+
+  for (const item of candidates) {
+    if (!fs.existsSync(item.path)) continue;
+
+    foundCount++;
+    console.log(`📍 Encontrada instalação [${item.label}]:`);
+    console.log(`   Caminho: ${item.path}`);
+
+    try {
+      const stat = fs.lstatSync(item.path);
+      if (stat.isSymbolicLink()) {
+        const real = fs.realpathSync(item.path);
+        console.log(`   🔗 É um link simbólico para: ${real}`);
+        console.log(`   💡 Suas alterações no código-fonte já são refletidas automaticamente.\n`);
+        continue;
+      }
+    } catch {}
+
+    const gitDir = path.join(item.path, '.git');
+    if (fs.existsSync(gitDir)) {
+      try {
+        console.log(`   Puxando atualizações do GitHub (git pull origin main)...`);
+        const out = execSync('git pull origin main', { cwd: item.path, encoding: 'utf8' });
+        const trimmed = out.trim();
+        console.log(`   ${trimmed}`);
+        if (
+          trimmed.toLowerCase().includes('already up to date') ||
+          trimmed.toLowerCase().includes('já está atualizado')
+        ) {
+          console.log(`   ✅ Já está na versão mais recente!\n`);
+        } else {
+          console.log(`   ✨ Atualizado com sucesso!\n`);
+          updatedCount++;
+        }
+      } catch (err) {
+        console.error(`   ❌ Falha ao atualizar: ${err.message}\n`);
+      }
+    } else {
+      console.log(`   ⚠️ Pasta encontrada, mas não é um repositório git.\n`);
+    }
+  }
+
+  if (foundCount === 0) {
+    console.log(`⚠️ Nenhuma instalação do Ajeito encontrada.`);
+    console.log(`   Para instalar neste projeto: npx ajeito install`);
+    console.log(`   Para instalar globalmente:   npx ajeito install --global\n`);
+  } else {
+    console.log(`🎉 Verificação concluída!`);
+  }
+}
+
 // Roteador de subcomandos da CLI
-const [, , command, arg] = process.argv;
+const [, , command, ...rawArgs] = process.argv;
+const arg = rawArgs[0];
 
 switch (command) {
+  case 'install':
+  case 'setup':
+    await handleInstall(rawArgs);
+    break;
+  case 'update':
+  case 'upgrade':
+    await handleUpdate(rawArgs);
+    break;
   case 'start':
     await startServer();
     break;
@@ -283,13 +519,35 @@ switch (command) {
   case 'stop':
     cleanInjectedScript();
     break;
+  case '--help':
+  case '-h':
+  case 'help':
   default:
     console.log(`
-Uso do Ajeito CLI:
-  node ajeito-cli.mjs start    Inicia o servidor local na porta ${PORT}
-  node ajeito-cli.mjs inject   Injeta a tag <script data-ajeito> no layout/HTML do projeto
-  node ajeito-cli.mjs wait     Aguarda o clique em "Ajeitar Código" no navegador e imprime o JSON
-  node ajeito-cli.mjs clean    Remove a tag <script data-ajeito> e encerra o servidor
+🎨 Ajeito — Canvas Visual Interativo no Localhost ("Figma no Localhost")
+
+Uso:
+  npx ajeito <comando> [opções]
+
+Comandos principais:
+  install             Instala a skill no projeto atual (.agents/skills/ajeito)
+  update              Busca instalações e sincroniza a versão mais recente do GitHub
+  start               Inicia o servidor local na porta ${PORT}
+  inject              Injeta a tag do canvas no layout/HTML do projeto
+  wait                Aguarda o clique em "Ajeitar Código" no navegador
+  clean               Remove a tag injetada e encerra o servidor
+
+Opções de instalação (npx ajeito install):
+  --global, -g        Instala globalmente (~/.gemini/config/skills/ajeito)
+  --claude            Instala na pasta do Claude Code (.claude/skills/ajeito)
+  --cursor            Instala na pasta do Cursor (.cursor/skills/ajeito)
+  --windsurf          Instala na pasta do Windsurf (.windsurf/skills/ajeito)
+  --link [caminho]    Cria atalho simbólico da pasta de desenvolvimento (ideal para dev)
+  --path <caminho>    Instala em um diretório personalizado
+
+Opções de atualização (npx ajeito update):
+  --global, -g        Atualiza apenas as instalações globais
+  --local, -l         Atualiza apenas as instalações do projeto atual
 `.trim());
     break;
 }
