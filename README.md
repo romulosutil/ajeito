@@ -1,7 +1,7 @@
 # 🎨 Ajeito — Canvas Visual Interativo no Localhost ("Figma no Localhost")
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.13.0-blue.svg?style=flat-square" alt="Version 1.13.0" />
+  <img src="https://img.shields.io/badge/version-1.14.0-blue.svg?style=flat-square" alt="Version 1.14.0" />
   <img src="https://img.shields.io/badge/license-MIT-green.svg?style=flat-square" alt="License MIT" />
   <img src="https://img.shields.io/badge/node-%3E%3D18-brightgreen.svg?style=flat-square" alt="Node >= 18" />
   <img src="https://img.shields.io/badge/dependencies-0-success.svg?style=flat-square" alt="Zero Dependencies" />
@@ -265,7 +265,8 @@ Para encerrar e deixar o repositório 100% limpo:
 | **Medição de Distância Figma** | Segure `Alt` com elemento selecionado | Exibe réguas vermelhas tracejadas nos 4 lados (`top`, `bottom`, `left`, `right`) com a distância exata em pixels para as bordas do pai ou irmãos mais próximos, destacando o irmão medido. |
 | **Desfazer (Undo)** | `Ctrl + Z` ou `Cmd + Z` | Reverte a última modificação visual realizada no canvas. |
 | **Alternar Interação** | Botão `Modo: Editar / Interagir` | Permite interagir normalmente com formulários, dropdowns e menus da sua página sem desativar a skill. |
-| **Seletor de Escopo** | Botões no HUD Flutuante | **📍 Só na Tela** (`instance-only`), **🧩 Comp. Base** (`component-definition`) ou **🎨 DS + Docs** (`design-system-and-docs`). |
+| **Seletor de Escopo & Fidelidade** | Botões no HUD Flutuante | **📍 Só na Tela** (`instance-only`), **🧩 Comp. Base** (`component-definition`) ou **🎨 DS + Docs** (`design-system-and-docs`) integrados a **Grid 8pt** vs. **Pixel Exato**. |
+| **Paleta Tailwind Oficial** | Ícone de paleta no Color Picker & HUD | Painel expansível com **22 famílias oficiais** completas (tons `50-950` + `white` e `black`, 244 cores), `<datalist>` nativo acoplado ao color picker do navegador, seletor de alvo (`Fundo`, `Texto`, `Borda`), badges de fidelidade (`exactValueRequested: false`) e tokens semânticos (`bg-blue-500`, etc.) integrados ao Seletor de Escopo. |
 | **Acessibilidade WCAG 2.1** | Badge colorido no Color Picker & HUD | Calcula o contraste em tempo real com conformidade matemática **WCAG 2.1 (AAA, AA ou FAIL)**. Suporta **amostragem de múltiplos pontos em gradientes CSS e imagens** (pior caso WCAG SC 1.4.3) e botão de **Auto-correção para 4.5:1** em 1 clique preservando o tom do design. |
 | **Comportamentos & Cascata CSS** | HUD Flutuante Hierárquico | Subordina **Cores**, **Tipografia & Peso**, **Bordas & Raio**, **Espaçamento**, **Usabilidade (WCAG)** e **Responsividade** à cascata do estado ativo (`🟢 Padrão`, `✨ :hover`, `🎯 :focus`, `📂 :open`). Suporta preview ao vivo e herança com 1 clique. |
 

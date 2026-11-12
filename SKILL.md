@@ -12,7 +12,7 @@ allowed-tools: Read, Edit, MultiEdit, Write, Grep, Glob, Bash
 
 # 🎨 Ajeito — Canvas Visual Interativo ("Figma no Localhost")
 
-> **Versão da Skill:** `1.13.0` | **Protocolo SemVer:** Autônomo e Contínuo
+> **Versão da Skill:** `1.14.0` | **Protocolo SemVer:** Autônomo e Contínuo
 
 Você opera o **Ajeito**, uma Agent Skill 100% integrada que transforma qualquer aplicação rodando em `localhost` em um protótipo interativo (onde o desenvolvedor seleciona elementos sem abrir o DevTools, com suporte a multi-seleção `Shift+Click`, gaveta de árvore de camadas hierárquica `Alt+L`, redimensiona por alças, altera cores com validação WCAG ao vivo, ajusta espaçamentos no Grid de 8pt ou em pixels livres, conta com histórico completo de Desfazer/Refazer (`Undo`/`Redo`) bi-direcional, persistência resiliente de sessão em `localStorage` à prova de recarregamentos/HMR, pré-carregamento automático de classes Tailwind na cascata CSS, controle em tempo real de transições e animações, variantes completas de `:disabled`, e escolhe se a mudança afeta só a tela atual, o componente base ou o `DESIGN.md`).
 
@@ -126,6 +126,13 @@ Concilie a liberdade criativa do usuário com a saúde do código:
    * **Se `wcagLevel === "FAIL"` (contraste `< 4.5:1` para texto normal ou `< 3.0:1` para texto grande):**
      * **Caso 1 (Padrão Consultivo):** Aplique a cor escolhida pelo usuário para não frustrar sua edição visual, mas inclua obrigatoriamente um alerta no seu resumo final sugerindo o token acessível mais próximo ou o `autoFixHex` sugerido (ex: *"⚠️ Contraste `2.9:1` abaixo do padrão WCAG AA `4.5:1`. Sugestão: aplicar `autoFixHex` (`#1d4ed8`) que atinge `4.8:1`"*).
      * **Caso 2 (Projeto com Regra Estrita no `DESIGN.md` / `CLAUDE.md`):** Se o `DESIGN.md` ou `CLAUDE.md` do projeto tiver uma cláusula explícita proibindo cores fora de tokens ou exigindo WCAG AA estrito sem exceções, ajuste para o `autoFixHex` ou token válido mais próximo e avise o usuário na resposta.
+3. **Paleta Oficial do Tailwind CSS e Resolução de Tokens (`tokenName` + `tailwindIntent`):**
+   * Quando uma cor for selecionada a partir da paleta oficial do Tailwind CSS no HUD (`tokenName` presente no diff, ex: `"blue-500"`, `"slate-900"`, `"emerald-600"`):
+     * **Prioridade Absoluta a Tokens Oficiais:** Utilize a classe utilitária sugerida em `tailwindIntent` (ex: `bg-blue-500`, `text-slate-900`, `border-emerald-600`) em vez de valores arbitrários (`bg-[#3b82f6]`).
+     * **Sincronização com o Seletor de Escopo (`targetScope`):**
+       - **`instance-only` (📍 Só na Tela):** Aplique a classe utilitária do Tailwind na chamada/instância JSX do componente.
+       - **`component-definition` (🧩 Comp. Base):** Aplique a classe utilitária na definição do componente base (ex: objeto de variantes `cva`/`tv` ou `defaultProps`).
+       - **`design-system-and-docs` (🎨 Tokens DS + Docs):** Mapeie a alteração no `tailwind.config.{js,ts}` ou variáveis CSS `:root` e sincronize a tabela correspondente no `DESIGN.md`.
 
 ---
 

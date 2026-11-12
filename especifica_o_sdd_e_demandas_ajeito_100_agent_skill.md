@@ -272,3 +272,27 @@ O projeto está dividido em **4 Demandas de MVP** (para colocar o ciclo completo
      * Estilos encapsulados para barra de formatação inline, botões de ação e badges de status.
   7. `tests/inline-text-editing.test.mjs`:
      * 22 testes unitários automatizados cobrindo detecção de filhos, interpolações, rich-text, undo/redo de HTML e atalhos.
+
+---
+
+### Demanda 12 (Pós-MVP): Paleta de Cores Oficial do Tailwind CSS & Integração com Seletor de Escopo & Fidelidade
+* **Status:** ✅ Concluída.
+* **Escopo:**
+  1. `src-canvas/core/session-store.ts`:
+     * Catálogo canônico `TAILWIND_PALETTE` com todas as 22 famílias oficiais completas (`slate`, `gray`, `zinc`, `neutral`, `stone`, `red`, `orange`, `amber`, `yellow`, `lime`, `green`, `emerald`, `teal`, `cyan`, `sky`, `blue`, `indigo`, `violet`, `purple`, `fuchsia`, `pink`, `rose`) e seus 11 tons (`50-950`) + `white` e `black` (244 cores).
+     * Métodos `getTailwindPalette()`, `resolveTailwindColor(name)`, `findTailwindToken(hex)` e gerador de HTML5 `generateTailwindColorDatalistHtml(id)`.
+     * Integração de fidelidade em `recordStyleChange`: sob `designFidelity === 'snap-to-system'`, tokens do Tailwind forçam `exactValueRequested: false`, preservam conformidade com o Design System e gravam o metadado `tokenName`.
+  2. `src-canvas/types/schema.ts`:
+     * Extensão de `StyleValueDiff` com `tokenName?: string`.
+  3. `src-canvas/ui/shadow-host.ts`:
+     * Injeção de `<datalist id="ajeito-tailwind-palette">` no interior da Shadow Root para integração semântica com os seletores nativos do navegador.
+     * Estilização isolada com design Figma UI3 / Linear para o painel de paleta, seletor de alvo, barra de famílias com indicadores coloridos, grid de swatches e badge de escopo temático.
+  4. `src-canvas/ui/floating-hud.ts`:
+     * Botão toggle com ícone de paleta (`#ajeito-btn-toggle-palette`) na linha de cores do HUD.
+     * Painel expansível `.ajeito-tailwind-palette-panel` com seletor de alvo (`Fundo`, `Texto`, `Borda`), barra de famílias e grid de tons 6x2 sem transbordamento visual (<320px).
+     * Associação dos inputs nativos `#ajeito-color-bg`, `#ajeito-color-fg` e `#ajeito-color-border` ao datalist via `list="ajeito-tailwind-palette"`.
+     * Pílula de token reconhecido (`.ajeito-token-pill`), feedback em toast e recálculo dinâmico de WCAG 2.1.
+  5. `scripts/ajeito-server.mjs`:
+     * Endpoints HTTP `GET /tailwind-config` e `GET /tokens` servindo as cores oficiais e realizando merge dinâmico com arquivos locais de configuração (`tailwind.config.{js,cjs,mjs,ts}`).
+  6. `tests/tailwind-color-palette.test.mjs` & `tests/cli-server.test.mjs`:
+     * 17 testes unitários automatizados validando integridade da paleta (244 cores), datalist HTML5, painel do HUD, contratos de Escopo & Fidelidade e rotas HTTP do servidor.

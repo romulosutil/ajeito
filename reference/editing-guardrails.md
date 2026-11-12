@@ -110,6 +110,18 @@ O Ajeito resolve a tensão clássica entre a rigidez dos Design Systems e a libe
   - Se coincidir com frações da escala Tailwind (`6px` = `1.5`, `10px` = `2.5`, `14px` = `3.5`), use a classe nativa (`p-1.5`, `gap-2.5`).
   - Se for arbitrário (`13px`, `19px`, `42px`), utilize arbitrary value limpo: `p-[13px]`, `gap-[19px]`, `rounded-[14px]`.
 
+### Modo 3: Paleta Oficial Tailwind CSS & Design Tokens (`tokenName`)
+* Ativado quando uma cor é escolhida pelo usuário a partir do painel de paleta expansível do HUD ou do `<datalist id="ajeito-tailwind-palette">` acoplado ao seletor nativo do navegador.
+* **Comportamento sob `snap-to-system` (Padrão do Design System):**
+  - O Ajeito marca a mutação com `exactValueRequested: false` e preenche o campo `tokenName` (ex: `"blue-500"`, `"slate-900"`, `"emerald-600"`).
+  - O Agente traduz a cor diretamente para a classe utilitária canônica do Tailwind (`bg-blue-500`, `text-slate-900`, `border-emerald-600`) sugerida em `tailwindIntent`.
+  - O escopo selecionado (`targetScope`) direciona a aplicação:
+    * **`instance-only` (📍 Só na Tela):** Chamada local no JSX da página ou organismo.
+    * **`component-definition` (🧩 Comp. Base):** Objeto de variantes do componente (`cva`/`tv` ou props padrão).
+    * **`design-system-and-docs` (🎨 Tokens DS + Docs):** Mapeamento do token no `tailwind.config.{js,ts}` ou variáveis CSS `:root` e sincronização da tabela correspondente no `DESIGN.md`.
+* **Comportamento sob `exact-pixel`:**
+  - Se o usuário estiver no modo `exact-pixel` e aplicar um hexadecimal customizado no input livre, o Agente respeita o valor arbitrário pontual (ex: `bg-[#2563eb]`).
+
 ---
 
 ## 5. Validação de Acessibilidade WCAG 2.1

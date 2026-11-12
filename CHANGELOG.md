@@ -24,6 +24,30 @@ A cada novo lançamento, o assistente atualiza:
 
 ---
 
+## [1.14.0] - 2026-11-12
+
+### ✨ Adicionado
+- **Paleta de Cores Oficial do Tailwind CSS & Integração com Seletor de Escopo & Fidelidade:**
+  - **Catálogo Oficial Completo (22 Famílias + 244 Cores):** Inclusão de todas as famílias oficiais do Tailwind CSS (`slate`, `gray`, `zinc`, `neutral`, `stone`, `red`, `orange`, `amber`, `yellow`, `lime`, `green`, `emerald`, `teal`, `cyan`, `sky`, `blue`, `indigo`, `violet`, `purple`, `fuchsia`, `pink`, `rose`) com todos os 11 tons (`50`, `100`, `200`, `300`, `400`, `500`, `600`, `700`, `800`, `900`, `950`) além de `white` (`#ffffff`) e `black` (`#000000`).
+  - **Datalist HTML5 Integrado ao Shadow DOM (`#ajeito-tailwind-palette`):** Associação dos inputs nativos `<input type="color">` de Fundo, Texto e Borda ao `<datalist>` oficial do Tailwind via atributo `list="ajeito-tailwind-palette"`, permitindo pré-visualização e seleção direta da paleta oficial dentro do color picker nativo do sistema operacional e navegador.
+  - **Painel Interativo Expansível no HUD Flutuante (`.ajeito-tailwind-palette-panel`):**
+    - Botão toggle com ícone de paleta de cores (`#ajeito-btn-toggle-palette`) na linha de cores do HUD.
+    - Seletor de alvo com abas (`Fundo`, `Texto`, `Borda`) sincronizado dinamicamente com o elemento ativo.
+    - Barra horizontal de famílias com mini-indicadores coloridos (`.ajeito-family-dot`) e rolagem horizontal suave.
+    - Grid responsivo de swatches (`.ajeito-palette-shades-grid`) em 6 colunas acomodando perfeitamente os 11 tons numéricos sem transbordar o limite de 320px do HUD.
+    - Pill de token reconhecido (`.ajeito-token-pill`) exibindo o nome canônico do token ativo (ex: `blue-500`, `slate-900`) e feedback em toast (`🎨 Cor aplicada: blue-500`).
+  - **Integração Profunda com Seletor de Escopo & Fidelidade:**
+    - Ao selecionar um token oficial, o Ajeito marca a mutação com `exactValueRequested: false` quando o modo estiver em `snap-to-system`, garantindo total conformidade com o Design System.
+    - Geração prioritária de `tailwindIntent` semântico (`bg-blue-500`, `text-slate-900`, `border-indigo-600`) e registro do campo `tokenName` na mutação de estilo.
+    - Badge temático no topo da paleta (`.ajeito-palette-scope-badge`) refletindo o escopo ativo selecionado (`📍 Só na Tela`, `🧩 Comp. Base` ou `🎨 Tokens DS`).
+    - Recálculo dinâmico de contraste e acessibilidade WCAG 2.1 em tempo real a cada clique em swatch.
+  - **Endpoints HTTP no Micro-Servidor Local (`GET /tailwind-config` & `GET /tokens`):**
+    - Endpoint `/tailwind-config` servindo a paleta oficial em JSON e mesclando dinamicamente com cores e tokens customizados caso o projeto local contenha `tailwind.config.{js,cjs,mjs,ts}`.
+    - Endpoint `/tokens` como alias universal para consumo por agentes e ferramentas de Design System.
+  - **Suíte de Testes Automatizados (`tests/tailwind-color-palette.test.mjs`):** 17 testes de regressão rigorosos cobrindo integridade da paleta (244 cores), datalist HTML5, painel interativo, contratos de escopo/fidelidade e CSS isolado no Shadow DOM.
+
+---
+
 ## [1.13.0] - 2026-11-12
 
 ### ✨ Adicionado

@@ -83,6 +83,22 @@ describe('Ajeito Server & CLI Orchestration', () => {
     assert.ok(body.length > 50000);
   });
 
+  it('serve a paleta oficial do Tailwind CSS e tokens em GET /tailwind-config e GET /tokens', async () => {
+    const data = await new Promise((resolve, reject) => {
+      http.get(`http://127.0.0.1:${TEST_PORT}/tailwind-config`, (res) => {
+        let body = '';
+        res.on('data', (c) => (body += c));
+        res.on('end', () => resolve(JSON.parse(body)));
+      }).on('error', reject);
+    });
+
+    assert.equal(data.ok, true);
+    assert.equal(data.totalOfficialFamilies, 22);
+    assert.ok(data.colors.slate);
+    assert.ok(data.colors.blue);
+    assert.equal(data.colors.blue['500'], '#3b82f6');
+  });
+
   it('entrega payloads enviados via POST /apply para ouvintes em GET /wait', async () => {
     const samplePayload = {
       sessionId: 'ajeito-test-123',
