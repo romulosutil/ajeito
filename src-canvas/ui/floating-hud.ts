@@ -9,7 +9,12 @@
  * 5. Edição de texto inline ao dar duplo clique.
  */
 
-import type { ListContextInfo, ListScopeMode, TargetScopeMode } from '../types/schema';
+import type {
+  InteractiveStateTarget,
+  ListContextInfo,
+  ListScopeMode,
+  TargetScopeMode,
+} from '../types/schema';
 import { EventShield } from '../core/event-shield';
 import { SessionStore } from '../core/session-store';
 
@@ -182,6 +187,92 @@ export class FloatingHUD {
         </div>
       </div>
 
+      <!-- 2. Seção: Comportamentos & Estados Interativos (Impacto CSS) -->
+      ${
+        record.behaviorContext?.hasBehaviors
+          ? `
+      <div class="ajeito-section ajeito-section--behaviors">
+        <div class="ajeito-section-label">
+          <span>⚡ Comportamentos & Estados</span>
+          <span class="ajeito-behavior-status-badge">
+            ${
+              record.behaviorContext.detectedStates.length > 0
+                ? record.behaviorContext.detectedStates[0]
+                : record.behaviorContext.isInteractive
+                  ? 'Interativo'
+                  : 'Comportamento'
+            }
+          </span>
+        </div>
+
+        <div class="ajeito-behavior-chips">
+          ${record.behaviorContext.types
+            .map((t) => {
+              const icons: Record<string, string> = {
+                clickable: '🖱️ Click',
+                hoverable: '✨ Hover',
+                focusable: '🎯 Foco',
+                toggleable: '🔄 Toggle',
+                collapsible: '📂 Expansível',
+                stateful: '🧠 State',
+                'form-control': '📝 Form',
+                animated: '⚡ Motion',
+              };
+              return `<span class="ajeito-behavior-chip ajeito-behavior-chip--${t}">${icons[t] || t}</span>`;
+            })
+            .join('')}
+          ${record.behaviorContext.eventHandlers
+            .slice(0, 3)
+            .map((h) => `<span class="ajeito-behavior-chip ajeito-behavior-chip--handler">${h}</span>`)
+            .join('')}
+        </div>
+
+        <!-- Seletor de Estado Alvo (Base vs Hover vs Foco vs Aberto) -->
+        <div class="ajeito-state-selector-label">
+          <span>Modificar Estado:</span>
+          ${
+            record.behaviorContext.activeStateTarget !== 'default'
+              ? `<span style="color:#60a5fa;font-weight:700;">${record.behaviorContext.activeStateTarget.toUpperCase()}</span>`
+              : '<span style="color:#94a3b8;">BASE</span>'
+          }
+        </div>
+        <div class="ajeito-segmented ajeito-segmented--states">
+          <button class="ajeito-seg-btn ${record.behaviorContext.activeStateTarget === 'default' ? 'ajeito-seg-btn--active' : ''}" data-state-target="default" title="Edita classes base/padrão">
+            🟢 Padrão
+          </button>
+          <button class="ajeito-seg-btn ${record.behaviorContext.activeStateTarget === 'hover' ? 'ajeito-seg-btn--active' : ''}" data-state-target="hover" title="Edita variante hover:*">
+            ✨ Hover
+          </button>
+          <button class="ajeito-seg-btn ${record.behaviorContext.activeStateTarget === 'focus' ? 'ajeito-seg-btn--active' : ''}" data-state-target="focus" title="Edita variante focus:* / focus-visible:*">
+            🎯 Foco
+          </button>
+          ${
+            record.behaviorContext.detectedStates.some(
+              (s) => s.includes('open') || s.includes('expanded') || s.includes('active')
+            )
+              ? `
+          <button class="ajeito-seg-btn ${record.behaviorContext.activeStateTarget === 'open' ? 'ajeito-seg-btn--active' : ''}" data-state-target="open" title="Edita variante de estado aberto (data-[state=open])">
+            📂 Aberto
+          </button>
+          `
+              : ''
+          }
+        </div>
+
+        ${
+          record.behaviorContext.cssImpactNotes.length > 0
+            ? `
+        <div class="ajeito-behavior-warning" title="${record.behaviorContext.cssImpactNotes.join('\n')}">
+          💡 <strong>Impacto CSS:</strong> ${record.behaviorContext.cssImpactNotes[0]}
+        </div>
+        `
+            : ''
+        }
+      </div>
+      `
+          : ''
+      }
+
       <!-- 2. Seletor de Lista (.map) se detectado -->
       ${
         record.listContext.isLikelyListItem
@@ -327,6 +418,16 @@ export class FloatingHUD {
         const listScope = btn.dataset.listScope as ListScopeMode;
         this.store.setElementListScope(el, listScope);
         this.renderContent();
+      });
+    });
+
+    // Botões de Estado Alvo (InteractiveStateTarget: default, hover, focus, active, open)
+    this.hudEl.querySelectorAll<HTMLButtonElement>('[data-state-target]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = btn.dataset.stateTarget as InteractiveStateTarget;
+        this.store.setElementStateTarget(el, target);
+        this.renderContent();
+        this.onUpdateOverlay();
       });
     });
 

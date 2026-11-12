@@ -5,7 +5,7 @@
  * qualquer elemento na tela sem abrir o DevTools.
  */
 
-import { extractComponentStack } from '../core/fiber-inspector';
+import { detectComponentBehaviors, extractComponentStack } from '../core/fiber-inspector';
 import { SessionStore } from '../core/session-store';
 
 type ResizeDirection = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
@@ -114,9 +114,11 @@ export class SelectionOverlay {
 
       const stack = extractComponentStack(this.currentHovered, 1);
       const topFrame = stack[0];
+      const hoverBehavior = detectComponentBehaviors(this.currentHovered);
+      const hoverBehaviorIcon = hoverBehavior.hasBehaviors ? ' ⚡' : '';
       const label = topFrame
-        ? `${topFrame.componentName} <${this.currentHovered.tagName.toLowerCase()}>`
-        : `<${this.currentHovered.tagName.toLowerCase()}>`;
+        ? `${topFrame.componentName} <${this.currentHovered.tagName.toLowerCase()}>${hoverBehaviorIcon}`
+        : `<${this.currentHovered.tagName.toLowerCase()}>${hoverBehaviorIcon}`;
       this.hoverBadge.textContent = label;
     } else {
       this.hoverBox.style.display = 'none';
@@ -149,9 +151,23 @@ export class SelectionOverlay {
             ? '🎨 DS+Docs'
             : '📍 Tela';
 
+      const behaviorInfo = rec?.behaviorContext;
+      const behaviorPill = behaviorInfo?.hasBehaviors
+        ? `<span class="ajeito-behavior-pill" title="Comportamentos detectados: ${behaviorInfo.types.join(', ')}${
+            behaviorInfo.detectedStates.length > 0 ? ` (${behaviorInfo.detectedStates.join(', ')})` : ''
+          }">⚡ ${
+            behaviorInfo.activeStateTarget !== 'default'
+              ? behaviorInfo.activeStateTarget.toUpperCase()
+              : behaviorInfo.types.includes('clickable')
+                ? 'Interativo'
+                : 'Comportamento'
+          }</span>`
+        : '';
+
       this.selectBadge.innerHTML = `
         <span class="ajeito-role-pill ajeito-role-pill--${primary.atomicRole}">${roleText}</span>
         <span>${primary.componentName}</span>
+        ${behaviorPill}
         <span style="opacity:0.65;font-weight:400;">${scopeIcon}</span>
       `;
 

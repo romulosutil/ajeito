@@ -120,6 +120,25 @@ Concilie a liberdade criativa do usuário com a saúde do código:
 
 ---
 
+### ⚡ Passo 2.5: Resolução de Comportamentos e Impacto em Regras CSS (`behaviorContext`)
+
+Quando um componente possui comportamentos (`behaviorContext.hasBehaviors === true`), as mudanças visuais impactam diretamente pseudo-classes (`:hover`, `:focus`, `:active`), atributos de estado (Radix `data-state="open"`, ARIA `aria-expanded="true"`) e transições. Siga estas diretrizes:
+
+1. **Harmonização de Estados Interativos (`hover:*`, `focus:*`):**
+   * Se o estilo base (cor de fundo ou texto) foi alterado no modo padrão (`activeStateTarget === "default"`) e o elemento possui classes em `behaviorContext.behavioralClasses` (ex: `hover:bg-slate-800`, `focus:ring-2`):
+     * **NUNCA deixe o estado hover órfão ou com contraste quebrado!** Se o fundo mudou de `bg-slate-900` para `bg-blue-600`, harmonize a classe hover proporcionalmente (ex: substitua `hover:bg-slate-800` por `hover:bg-blue-700`).
+     * Se a cor do texto foi invertida (ex: texto claro para escuro), verifique se o `hover:text-...` precisa de ajuste para manter a legibilidade.
+2. **Edições Direcionadas a Estados Específicos (`stateTarget`):**
+   * Se a modificação contiver `stateTarget: "hover"` (ou `tailwindIntent` iniciando com `hover:`):
+     * **NÃO altere a classe base!** Substitua cirurgicamente apenas a classe `hover:*` correspondente (ex: `hover:bg-blue-600` $\rightarrow$ `hover:bg-indigo-600`).
+   * Se contiver `stateTarget: "focus"`: atualize apenas as classes `focus:*` ou `focus-visible:*`.
+   * Se contiver `stateTarget: "open"`: aplique na variante condicional de estado aberto (ex: `data-[state=open]:...`).
+3. **Proteção de Estados Condicionais e Feedback Visual:**
+   * Se `behaviorContext.stateAttributes['data-state'] === 'open'` ou `'aria-expanded' === 'true'`, o elemento foi capturado na tela durante o estado expandido (ex: menu móvel ou dropdown aberto). Garanta que os estilos não sejam gravados como estado inicial fechado por engano.
+   * **NUNCA apague** classes de acessibilidade (`focus-visible:ring-2`, `disabled:opacity-50`) ou classes de transição (`transition-colors`, `duration-200`).
+
+---
+
 ### 🧹 Passo 3: Protocolo de Deduplicação de Classes Tailwind (Zero Conflito)
 
 Ao aplicar alterações em `className` (ou `class` no Vue/Svelte):

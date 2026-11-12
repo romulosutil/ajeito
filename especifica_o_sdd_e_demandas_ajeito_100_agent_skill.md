@@ -175,3 +175,26 @@ O projeto está dividido em **4 Demandas de MVP** (para colocar o ciclo completo
      * **Modo B (Smart Reorder em Flex/Grid):** Identifica orientação de linha/coluna, calcula o irmão mais próximo via distância Euclidiana e exibe o indicador de inserção azul (`.ajeito-drop-line`), registrando `recordReorderInParent`.
      * Ciclo de vida estrito via `enable()` / `disable()` com captura prioritária de eventos do mouse.
   2. `tests/drag-engine.test.mjs`: Testes de regressão validando cálculo de réguas estilo Figma, limiar de arraste (6px) e reordenação em containers flex/grid.
+
+---
+
+### Demanda 7 (Pós-MVP): Reconhecimento de Comportamentos e Impacto em Regras CSS (`behaviorContext`)
+* **Status:** ✅ Concluída.
+* **Escopo:**
+  1. `src-canvas/core/fiber-inspector.ts` (`detectComponentBehaviors`):
+     * Detecta semântica nativa e roles ARIA (`button`, `a`, `role="button"`, `role="tab"`).
+     * Lê atributos de estado Radix / ARIA (`data-state="open"|"checked"`, `aria-expanded`, `aria-selected`).
+     * Inspeciona React Fiber (`onClick`, `onMouseEnter`, `onFocus`, `useState` / `useReducer` em `memoizedState`).
+     * Extrai classes utilitárias ativas de pseudo-classes (`hover:*`, `focus:*`, `data-[state=...]:*`, `transition-*`).
+     * Gera avisos contextuais de impacto no CSS (`cssImpactNotes`).
+  2. `src-canvas/core/session-store.ts` & `src-canvas/types/schema.ts`:
+     * Incorpora `behaviorContext` no `ElementModificationRecord`.
+     * Adiciona `InteractiveStateTarget` (`default`, `hover`, `focus`, `active`, `open`) e método `setElementStateTarget`.
+     * `inferTailwindIntent` aplica prefixos adequados para estados (`hover:bg-...`, `focus:ring-...`, `data-[state=open]:...`).
+  3. `src-canvas/ui/selection-overlay.ts` & `src-canvas/ui/floating-hud.ts`:
+     * Renderiza pílula `.ajeito-behavior-pill` no badge de seleção.
+     * Renderiza seção `.ajeito-section--behaviors` no HUD com chips de comportamento, seletor de estado alvo (`🟢 Padrão`, `✨ Hover`, `🎯 Foco`, `📂 Aberto`) e alerta de impacto CSS.
+  4. `SKILL.md`:
+     * Adiciona o Passo 2.5 orientando o Agente a harmonizar estados interativos ao modificar o estilo base, proteger variantes condicionais e direcionar classes a estados específicos.
+  5. `tests/behavior-detection.test.mjs`:
+     * Testes unitários completos cobrindo semântica DOM, ARIA, Fiber, classes utilitárias, direcionamento por estado alvo e integração UI.

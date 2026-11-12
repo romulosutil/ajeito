@@ -5,9 +5,9 @@ import fs from 'node:fs';
 const bundleContent = fs.readFileSync('scripts/ajeito-canvas.js', 'utf8');
 
 // Extrai SessionStore e métodos de contraste do bundle
-const inferTailwindMatch = bundleContent.match(/static inferTailwindIntent\(cssProperty, value\) \{[\s\S]*?\n    \}/);
+const inferTailwindMatch = bundleContent.match(/static inferTailwindIntent\(cssProperty, value(?:,\s*stateTarget[^)]*)?\) \{[\s\S]*?\n    \}/);
 const inferTailwindIntent = new Function(
-  `${inferTailwindMatch[0].replace('static inferTailwindIntent', 'function inferTailwindIntent')}; return inferTailwindIntent;`
+  `${inferTailwindMatch[0].replace(/static inferTailwindIntent\([^)]*\)/, 'function inferTailwindIntent(cssProperty, value, stateTarget)')}; return inferTailwindIntent;`
 )();
 
 const isNonGridMatch = bundleContent.match(/static isNonGridPixelValue\(val\) \{[\s\S]*?\n    \}/);

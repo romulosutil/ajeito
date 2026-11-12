@@ -10,11 +10,16 @@ import type {
   CanvasActionType,
   DesignFidelityMode,
   ElementModificationRecord,
+  InteractiveStateTarget,
   ListContextInfo,
   ListScopeMode,
   TargetScopeMode,
 } from '../types/schema';
-import { buildDeterministicSelector, extractComponentStack } from './fiber-inspector';
+import {
+  buildDeterministicSelector,
+  detectComponentBehaviors,
+  extractComponentStack,
+} from './fiber-inspector';
 import { SelectionEngine } from './selection-engine';
 
 interface UndoEntry {
@@ -88,6 +93,7 @@ export class SessionStore {
     const parentComputed = parent ? window.getComputedStyle(parent) : null;
     const stack = extractComponentStack(el);
     const listContext = listContextOverride || SelectionEngine.detectListContext(el);
+    const behaviorContext = detectComponentBehaviors(el);
 
     const record: ElementModificationRecord = {
       id: `ajeito-${this.counter}`,
@@ -96,6 +102,7 @@ export class SessionStore {
       componentStack: stack,
       targetScope: 'instance-only',
       listContext,
+      behaviorContext,
       originalClasses: typeof el.className === 'string' ? el.className : '',
       computedContext: {
         parentDisplay: parentComputed?.display || 'block',
@@ -138,6 +145,15 @@ export class SessionStore {
   }
 
   /**
+   * Atualiza o estado interativo alvo da edição no HUD ('default', 'hover', 'focus', 'active', 'open').
+   */
+  public setElementStateTarget(el: HTMLElement, target: InteractiveStateTarget): void {
+    const record = this.ensureRecord(el);
+    record.behaviorContext.activeStateTarget = target;
+    this.emitChange();
+  }
+
+  /**
    * Verifica se uma medida em pixels foge do Grid padrão de 4pt/8pt (ex: 13px, 19px).
    */
   public static isNonGridPixelValue(val: string): boolean {
@@ -149,9 +165,16 @@ export class SessionStore {
   }
 
   /**
-   * Infere a classe utilitária do Tailwind para valores de espaçamento, borda e cores.
+   * Infere a classe utilitária do Tailwind para valores de espaçamento, borda e cores,
+   * aplicando o modificador do estado alvo quando aplicável (ex: hover:bg-slate-800).
    */
-  public static inferTailwindIntent(cssProperty: string, value: string): string | undefined {
+  public static inferTailwindIntent(
+    cssProperty: string,
+    value: string,
+    stateTarget: InteractiveStateTarget = 'default'
+  ): string | undefined {
+    let baseIntent: string | undefined;
+
     const numMatch = value.trim().match(/^(\d+(?:\.\d+)?)px$/);
     if (numMatch) {
       const px = parseFloat(numMatch[1]);
@@ -185,30 +208,34 @@ export class SessionStore {
           16: 'rounded-2xl',
           24: 'rounded-3xl',
         };
-        if (px >= 9990) return 'rounded-full';
-        if (radiusMap[px]) return radiusMap[px];
-        return `rounded-[${px}px]`;
+        if (px >= 9990) baseIntent = 'rounded-full';
+        else if (radiusMap[px]) baseIntent = radiusMap[px];
+        else baseIntent = `rounded-[${px}px]`;
+      } else {
+        const prefix = prefixMap[cssProperty];
+        if (prefix) {
+          baseIntent = isScale && scaleUnit > 0 ? `${prefix}-${scaleUnit}` : `${prefix}-[${px}px]`;
+        }
       }
-
-      const prefix = prefixMap[cssProperty];
-      if (prefix) {
-        return isScale && scaleUnit > 0 ? `${prefix}-${scaleUnit}` : `${prefix}-[${px}px]`;
-      }
+    } else if (cssProperty === 'backgroundColor' && value.startsWith('#')) {
+      if (value.toLowerCase() === '#ffffff') baseIntent = 'bg-white';
+      else if (value.toLowerCase() === '#000000') baseIntent = 'bg-black';
+      else baseIntent = `bg-[${value}]`;
+    } else if (cssProperty === 'color' && value.startsWith('#')) {
+      if (value.toLowerCase() === '#ffffff') baseIntent = 'text-white';
+      else if (value.toLowerCase() === '#000000') baseIntent = 'text-black';
+      else baseIntent = `text-[${value}]`;
     }
 
-    if (cssProperty === 'backgroundColor' && value.startsWith('#')) {
-      if (value.toLowerCase() === '#ffffff') return 'bg-white';
-      if (value.toLowerCase() === '#000000') return 'bg-black';
-      return `bg-[${value}]`;
-    }
+    if (!baseIntent) return undefined;
 
-    if (cssProperty === 'color' && value.startsWith('#')) {
-      if (value.toLowerCase() === '#ffffff') return 'text-white';
-      if (value.toLowerCase() === '#000000') return 'text-black';
-      return `text-[${value}]`;
-    }
+    // Aplica o modificador correspondente ao estado alvo ativo
+    if (stateTarget === 'hover') return `hover:${baseIntent}`;
+    if (stateTarget === 'focus') return `focus:${baseIntent}`;
+    if (stateTarget === 'active') return `active:${baseIntent}`;
+    if (stateTarget === 'open') return `data-[state=open]:${baseIntent}`;
 
-    return undefined;
+    return baseIntent;
   }
 
   /**
@@ -223,6 +250,7 @@ export class SessionStore {
       actionType?: CanvasActionType;
       exactValueRequested?: boolean;
       tailwindIntent?: string;
+      stateTarget?: InteractiveStateTarget;
     } = {}
   ): void {
     const computedBefore = window.getComputedStyle(el).getPropertyValue(
@@ -237,17 +265,21 @@ export class SessionStore {
     // Aplica visualmente no elemento DOM em tempo real
     (el.style as any)[cssProperty] = newValue;
 
+    const stateTarget = options.stateTarget || record.behaviorContext?.activeStateTarget || 'default';
+
     const isExact =
       options.exactValueRequested ??
       (this.designFidelity === 'exact-pixel' || SessionStore.isNonGridPixelValue(newValue));
 
-    const twIntent = options.tailwindIntent || SessionStore.inferTailwindIntent(cssProperty, newValue);
+    const twIntent =
+      options.tailwindIntent || SessionStore.inferTailwindIntent(cssProperty, newValue, stateTarget);
 
     record.styleDiff[cssProperty] = {
       before: originalBefore,
       after: newValue,
       tailwindIntent: twIntent,
       exactValueRequested: isExact,
+      stateTarget: stateTarget !== 'default' ? stateTarget : undefined,
     };
 
     this.addActionFlag(record, options.actionType || 'style-changed');

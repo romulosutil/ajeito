@@ -322,6 +322,285 @@
     return segments.join(' > ');
   }
 
+  const NATIVE_INTERACTIVE_TAGS = new Set([
+    'button',
+    'a',
+    'input',
+    'select',
+    'textarea',
+    'details',
+    'summary',
+    'dialog',
+    'form',
+  ]);
+
+  const INTERACTIVE_ARIA_ROLES = new Set([
+    'button',
+    'link',
+    'tab',
+    'menuitem',
+    'menuitemcheckbox',
+    'menuitemradio',
+    'checkbox',
+    'radio',
+    'switch',
+    'combobox',
+    'option',
+    'dialog',
+    'alertdialog',
+    'slider',
+    'spinbutton',
+    'searchbox',
+    'treeitem',
+  ]);
+
+  const KNOWN_EVENT_HANDLERS = [
+    'onClick',
+    'onDoubleClick',
+    'onMouseEnter',
+    'onMouseLeave',
+    'onMouseDown',
+    'onMouseUp',
+    'onFocus',
+    'onBlur',
+    'onKeyDown',
+    'onKeyUp',
+    'onChange',
+    'onInput',
+    'onSubmit',
+    'onToggle',
+    'onSelect',
+    'onPointerDown',
+    'onPointerUp',
+    'onOpenChange',
+    'onValueChange',
+  ];
+
+  function detectComponentBehaviors(el, startFiber) {
+    const tagName = el && el.tagName ? el.tagName.toLowerCase() : '';
+    const role = el && typeof el.getAttribute === 'function' ? el.getAttribute('role')?.toLowerCase() || null : null;
+
+    const eventHandlers = [];
+    const stateAttributes = {};
+    const detectedStates = [];
+    const typesSet = new Set();
+    let hasStateHooks = false;
+
+    // 1. Semântica Nativa e Roles ARIA
+    const isNativeInteractive = NATIVE_INTERACTIVE_TAGS.has(tagName);
+    const isAriaRoleInteractive = role ? INTERACTIVE_ARIA_ROLES.has(role) : false;
+
+    if (isNativeInteractive || isAriaRoleInteractive) {
+      if (tagName === 'button' || tagName === 'a' || role === 'button' || role === 'link') {
+        typesSet.add('clickable');
+        typesSet.add('focusable');
+      }
+      if (['input', 'textarea', 'select', 'form'].includes(tagName)) {
+        typesSet.add('form-control');
+        typesSet.add('focusable');
+      }
+    }
+
+    // 2. Leitura de Atributos de Estado (Radix, ARIA, Headless)
+    const stateAttrNames = [
+      'data-state',
+      'data-disabled',
+      'data-highlighted',
+      'data-orientation',
+      'data-active',
+      'data-expanded',
+      'aria-expanded',
+      'aria-selected',
+      'aria-checked',
+      'aria-pressed',
+      'aria-haspopup',
+      'aria-current',
+      'aria-disabled',
+    ];
+
+    if (el && typeof el.getAttribute === 'function') {
+      for (const attr of stateAttrNames) {
+        const val = el.getAttribute(attr);
+        if (val !== null && val !== '') {
+          stateAttributes[attr] = val;
+        }
+      }
+    }
+
+    if (stateAttributes['data-state']) {
+      detectedStates.push(`data-state=${stateAttributes['data-state']}`);
+      const ds = String(stateAttributes['data-state']).toLowerCase();
+      if (ds === 'open' || ds === 'closed') typesSet.add('collapsible');
+      if (ds === 'checked' || ds === 'unchecked' || ds === 'on' || ds === 'off') typesSet.add('toggleable');
+    }
+
+    if (stateAttributes['aria-expanded'] !== undefined) {
+      detectedStates.push(`aria-expanded=${stateAttributes['aria-expanded']}`);
+      typesSet.add('collapsible');
+    }
+
+    if (stateAttributes['aria-selected'] !== undefined) {
+      detectedStates.push(`aria-selected=${stateAttributes['aria-selected']}`);
+      typesSet.add('toggleable');
+    }
+
+    if (stateAttributes['aria-checked'] !== undefined || stateAttributes['aria-pressed'] !== undefined) {
+      const val = stateAttributes['aria-checked'] || stateAttributes['aria-pressed'];
+      detectedStates.push(`checked=${val}`);
+      typesSet.add('toggleable');
+    }
+
+    if (
+      stateAttributes['aria-disabled'] === 'true' ||
+      stateAttributes['data-disabled'] !== undefined ||
+      (el && typeof el.hasAttribute === 'function' && el.hasAttribute('disabled'))
+    ) {
+      detectedStates.push('disabled');
+    }
+
+    // 3. Inspeção React Fiber
+    const fiber = startFiber || (el ? findReactFiberOnElement(el) : null);
+    if (fiber) {
+      let curr = fiber;
+      let depth = 0;
+      while (curr && depth < 3) {
+        const props = curr.memoizedProps || curr.pendingProps;
+        if (props && typeof props === 'object') {
+          for (const handlerName of KNOWN_EVENT_HANDLERS) {
+            if (typeof props[handlerName] === 'function' && !eventHandlers.includes(handlerName)) {
+              eventHandlers.push(handlerName);
+            }
+          }
+          if (props.disabled !== undefined && !detectedStates.includes('disabled')) {
+            if (props.disabled) detectedStates.push('disabled');
+          }
+          if (props.open !== undefined || props.isOpen !== undefined || props.defaultOpen !== undefined) {
+            typesSet.add('collapsible');
+          }
+        }
+        if (typeof curr.type === 'function' && curr.memoizedState !== null) {
+          hasStateHooks = true;
+          typesSet.add('stateful');
+        }
+        curr = curr.return;
+        depth++;
+      }
+    }
+
+    if (eventHandlers.some((h) => h === 'onClick' || h === 'onPointerDown')) {
+      typesSet.add('clickable');
+    }
+    if (eventHandlers.some((h) => h === 'onMouseEnter' || h === 'onMouseLeave')) {
+      typesSet.add('hoverable');
+    }
+    if (eventHandlers.some((h) => h === 'onFocus' || h === 'onBlur')) {
+      typesSet.add('focusable');
+    }
+
+    // 4. Detecção de Classes Utilitárias Comportamentais
+    const rawClassString = el && typeof el.className === 'string' ? el.className : '';
+    const classTokens = rawClassString.split(/\s+/).filter(Boolean);
+    const behavioralClasses = classTokens.filter((cls) =>
+      /^(hover|focus|focus-visible|focus-within|active|disabled|data-\[|group-hover|peer-hover|group-data|aria-expanded|aria-selected):/.test(
+        cls
+      ) || /^(cursor-pointer|cursor-not-allowed|transition|duration-|ease-|animate-)/.test(cls)
+    );
+
+    const hasHoverClasses = behavioralClasses.some((c) => c.startsWith('hover:') || c.startsWith('group-hover:'));
+    const hasFocusClasses = behavioralClasses.some((c) => c.startsWith('focus:') || c.startsWith('focus-visible:') || c.startsWith('focus-within:'));
+    const hasActiveClasses = behavioralClasses.some((c) => c.startsWith('active:'));
+    const hasTransitionClasses = behavioralClasses.some((c) => /^(transition|duration-|ease-|animate-)/.test(c));
+
+    if (hasHoverClasses) {
+      typesSet.add('hoverable');
+      if (!detectedStates.includes('hover')) detectedStates.push('hover');
+    }
+    if (hasFocusClasses) {
+      typesSet.add('focusable');
+      if (!detectedStates.includes('focus-visible')) detectedStates.push('focus-visible');
+    }
+    if (hasActiveClasses) {
+      if (!detectedStates.includes('active')) detectedStates.push('active');
+    }
+    if (hasTransitionClasses) {
+      typesSet.add('animated');
+    }
+
+    // 5. Cursor e TabIndex
+    const computedCursor =
+      el && typeof el.style?.cursor === 'string' && el.style.cursor
+        ? el.style.cursor
+        : typeof window !== 'undefined' && typeof window.getComputedStyle === 'function' && el
+          ? window.getComputedStyle(el)?.cursor
+          : '';
+
+    if (computedCursor === 'pointer' || behavioralClasses.includes('cursor-pointer')) {
+      typesSet.add('clickable');
+    }
+    if (el && el.tabIndex !== undefined && el.tabIndex >= 0) {
+      typesSet.add('focusable');
+    }
+
+    const types = Array.from(typesSet);
+    const hasBehaviors =
+      types.length > 0 ||
+      eventHandlers.length > 0 ||
+      detectedStates.length > 0 ||
+      behavioralClasses.length > 0;
+
+    const isInteractive =
+      types.includes('clickable') ||
+      types.includes('focusable') ||
+      types.includes('toggleable') ||
+      types.includes('collapsible') ||
+      types.includes('form-control');
+
+    // 6. Avisos de Impacto no CSS
+    const cssImpactNotes = [];
+    const hoverCls = behavioralClasses.filter((c) => c.startsWith('hover:'));
+    if (hoverCls.length > 0) {
+      cssImpactNotes.push(
+        `Possui regras de :hover (${hoverCls.slice(0, 3).join(', ')}). Ao alterar a cor de fundo ou texto base, certifique-se de harmonizar o hover para não gerar contraste incoerente.`
+      );
+    }
+    const focusCls = behavioralClasses.filter((c) => c.startsWith('focus'));
+    if (focusCls.length > 0) {
+      cssImpactNotes.push(
+        `Possui regras de foco (${focusCls.slice(0, 3).join(', ')}). Mantenha ou ajuste o anel de foco (ring) para conformidade de acessibilidade.`
+      );
+    }
+    if (stateAttributes['data-state'] === 'open' || stateAttributes['aria-expanded'] === 'true') {
+      const stateLabel = stateAttributes['data-state'] ? 'data-state=open' : 'aria-expanded=true';
+      cssImpactNotes.push(
+        `Elemento atualmente no estado aberto/expandido (${stateLabel}). Modificações visuais podem refletir o estado condicional aberto em vez do container recolhido inicial.`
+      );
+    }
+    if (stateAttributes['data-state'] === 'checked' || stateAttributes['aria-checked'] === 'true') {
+      const stateLabel = stateAttributes['data-state'] ? 'data-state=checked' : 'aria-checked=true';
+      cssImpactNotes.push(
+        `Elemento atualmente marcado/selecionado (${stateLabel}). Mudanças de estilo podem afetar a variante ativa.`
+      );
+    }
+    if (isInteractive && hoverCls.length === 0 && !hasTransitionClasses) {
+      cssImpactNotes.push(
+        `Componente interativo sem variante explícita de hover ou transição. Recomenda-se fornecer feedback tátil ou visual.`
+      );
+    }
+
+    return {
+      hasBehaviors,
+      isInteractive,
+      types,
+      eventHandlers,
+      detectedStates,
+      stateAttributes,
+      behavioralClasses,
+      hasStateHooks,
+      activeStateTarget: 'default',
+      cssImpactNotes,
+    };
+  }
+
   // ============================================================================
   // 2. EVENT SHIELD
   // ============================================================================
@@ -665,6 +944,7 @@
       const parentComputed = parent ? window.getComputedStyle(parent) : null;
       const stack = extractComponentStack(el);
       const listContext = listContextOverride || SelectionEngine.detectListContext(el);
+      const behaviorContext = detectComponentBehaviors(el);
 
       const record = {
         id: `ajeito-${this.counter}`,
@@ -673,6 +953,7 @@
         componentStack: stack,
         targetScope: 'instance-only',
         listContext,
+        behaviorContext,
         originalClasses: typeof el.className === 'string' ? el.className : '',
         computedContext: {
           parentDisplay: (parentComputed && parentComputed.display) || 'block',
@@ -708,7 +989,14 @@
       this.emitChange();
     }
 
-    static inferTailwindIntent(cssProperty, value) {
+    setElementStateTarget(el, target) {
+      const record = this.ensureRecord(el);
+      record.behaviorContext.activeStateTarget = target;
+      this.emitChange();
+    }
+
+    static inferTailwindIntent(cssProperty, value, stateTarget = 'default') {
+      let baseIntent;
       const numMatch = String(value).trim().match(/^(\d+(?:\.\d+)?)px$/);
       if (numMatch) {
         const px = parseFloat(numMatch[1]);
@@ -742,30 +1030,33 @@
             16: 'rounded-2xl',
             24: 'rounded-3xl',
           };
-          if (px >= 9990) return 'rounded-full';
-          if (radiusMap[px]) return radiusMap[px];
-          return `rounded-[${px}px]`;
+          if (px >= 9990) baseIntent = 'rounded-full';
+          else if (radiusMap[px]) baseIntent = radiusMap[px];
+          else baseIntent = `rounded-[${px}px]`;
+        } else {
+          const prefix = prefixMap[cssProperty];
+          if (prefix) {
+            baseIntent = isScale && scaleUnit > 0 ? `${prefix}-${scaleUnit}` : `${prefix}-[${px}px]`;
+          }
         }
-
-        const prefix = prefixMap[cssProperty];
-        if (prefix) {
-          return isScale && scaleUnit > 0 ? `${prefix}-${scaleUnit}` : `${prefix}-[${px}px]`;
-        }
+      } else if (cssProperty === 'backgroundColor' && String(value).startsWith('#')) {
+        if (String(value).toLowerCase() === '#ffffff') baseIntent = 'bg-white';
+        else if (String(value).toLowerCase() === '#000000') baseIntent = 'bg-black';
+        else baseIntent = `bg-[${value}]`;
+      } else if (cssProperty === 'color' && String(value).startsWith('#')) {
+        if (String(value).toLowerCase() === '#ffffff') baseIntent = 'text-white';
+        else if (String(value).toLowerCase() === '#000000') baseIntent = 'text-black';
+        else baseIntent = `text-[${value}]`;
       }
 
-      if (cssProperty === 'backgroundColor' && String(value).startsWith('#')) {
-        if (String(value).toLowerCase() === '#ffffff') return 'bg-white';
-        if (String(value).toLowerCase() === '#000000') return 'bg-black';
-        return `bg-[${value}]`;
-      }
+      if (!baseIntent) return undefined;
 
-      if (cssProperty === 'color' && String(value).startsWith('#')) {
-        if (String(value).toLowerCase() === '#ffffff') return 'text-white';
-        if (String(value).toLowerCase() === '#000000') return 'text-black';
-        return `text-[${value}]`;
-      }
+      if (stateTarget === 'hover') return `hover:${baseIntent}`;
+      if (stateTarget === 'focus') return `focus:${baseIntent}`;
+      if (stateTarget === 'active') return `active:${baseIntent}`;
+      if (stateTarget === 'open') return `data-[state=open]:${baseIntent}`;
 
-      return undefined;
+      return baseIntent;
     }
 
     static isNonGridPixelValue(val) {
@@ -788,18 +1079,22 @@
 
       el.style[cssProperty] = newValue;
 
+      const stateTarget = options.stateTarget || record.behaviorContext?.activeStateTarget || 'default';
+
       const isExact =
         options.exactValueRequested !== undefined
           ? options.exactValueRequested
           : this.designFidelity === 'exact-pixel' || SessionStore.isNonGridPixelValue(newValue);
 
-      const twIntent = options.tailwindIntent || SessionStore.inferTailwindIntent(cssProperty, newValue);
+      const twIntent =
+        options.tailwindIntent || SessionStore.inferTailwindIntent(cssProperty, newValue, stateTarget);
 
       record.styleDiff[cssProperty] = {
         before: originalBefore,
         after: newValue,
         tailwindIntent: twIntent,
         exactValueRequested: isExact,
+        stateTarget: stateTarget !== 'default' ? stateTarget : undefined,
       };
 
       this.addActionFlag(record, options.actionType || 'style-changed');
@@ -1117,6 +1412,7 @@
         .ajeito-role-pill--molecule { background: #8b5cf6; color: #fff; }
         .ajeito-role-pill--organism { background: #ec4899; color: #fff; }
         .ajeito-role-pill--page { background: #10b981; color: #fff; }
+        .ajeito-behavior-pill { font-size: 9px; letter-spacing: 0.02em; padding: 1px 6px; border-radius: 3px; font-weight: 700; background: #f59e0b; color: #0f172a; box-shadow: 0 1px 3px rgba(245, 158, 11, 0.4); }
         .ajeito-handle { position: absolute; width: 9px; height: 9px; background: #ffffff; border: 2px solid #2563eb; border-radius: 2px; pointer-events: auto; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3); transition: transform 0.1s ease, background 0.1s ease; }
         .ajeito-handle:hover { transform: scale(1.25); background: #dbeafe; }
         .ajeito-handle--nw { top: -5px; left: -5px; cursor: nwse-resize; }
@@ -1137,6 +1433,19 @@
         .ajeito-seg-btn { background: transparent; border: none; color: #94a3b8; font-size: 10px; font-weight: 600; padding: 5px 4px; border-radius: 5px; cursor: pointer; text-align: center; transition: all 0.12s ease; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .ajeito-seg-btn:hover { color: #f1f5f9; background: rgba(255, 255, 255, 0.05); }
         .ajeito-seg-btn--active { background: #2563eb; color: #ffffff; box-shadow: 0 1px 4px rgba(37, 99, 235, 0.4); }
+        .ajeito-section--behaviors { background: rgba(30, 41, 59, 0.5); border: 1px solid rgba(245, 158, 11, 0.25); border-radius: 8px; padding: 8px; gap: 6px; }
+        .ajeito-behavior-status-badge { font-size: 9px; font-weight: 700; padding: 1px 5px; border-radius: 999px; background: rgba(245, 158, 11, 0.15); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.35); text-transform: none; }
+        .ajeito-behavior-chips { display: flex; flex-wrap: wrap; gap: 4px; width: 100%; }
+        .ajeito-behavior-chip { font-size: 10px; font-weight: 600; padding: 2px 6px; border-radius: 4px; background: rgba(15, 23, 42, 0.8); border: 1px solid rgba(148, 163, 184, 0.2); color: #cbd5e1; white-space: nowrap; }
+        .ajeito-behavior-chip--clickable { border-color: rgba(59, 130, 246, 0.4); color: #93c5fd; }
+        .ajeito-behavior-chip--hoverable { border-color: rgba(236, 72, 153, 0.4); color: #f472b6; }
+        .ajeito-behavior-chip--focusable { border-color: rgba(16, 185, 129, 0.4); color: #6ee7b7; }
+        .ajeito-behavior-chip--collapsible { border-color: rgba(245, 158, 11, 0.4); color: #fcd34d; }
+        .ajeito-behavior-chip--stateful { border-color: rgba(139, 92, 246, 0.4); color: #c4b5fd; }
+        .ajeito-behavior-chip--handler { border-color: rgba(100, 116, 139, 0.4); color: #94a3b8; font-family: monospace; font-size: 9px; }
+        .ajeito-state-selector-label { font-size: 10px; font-weight: 600; color: #94a3b8; display: flex; align-items: center; justify-content: space-between; margin-top: 2px; }
+        .ajeito-segmented--states { grid-template-columns: repeat(auto-fit, minmax(60px, 1fr)); }
+        .ajeito-behavior-warning { font-size: 10px; line-height: 1.35; color: #cbd5e1; background: rgba(245, 158, 11, 0.08); border-left: 2px solid #f59e0b; padding: 4px 6px; border-radius: 0 4px 4px 0; }
         .ajeito-row { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; }
         .ajeito-color-chip { display: flex; align-items: center; gap: 5px; background: #090d16; border: 1px solid rgba(148, 163, 184, 0.2); border-radius: 6px; padding: 3px 6px; flex: 1; cursor: pointer; }
         .ajeito-color-input { width: 20px; height: 20px; border: none; padding: 0; background: transparent; cursor: pointer; }
@@ -1256,9 +1565,11 @@
         this.hoverBox.style.height = `${rect.height}px`;
         const stack = extractComponentStack(this.currentHovered, 1);
         const topFrame = stack[0];
+        const hoverBehavior = detectComponentBehaviors(this.currentHovered);
+        const hoverBehaviorIcon = hoverBehavior.hasBehaviors ? ' ⚡' : '';
         this.hoverBadge.textContent = topFrame
-          ? `${topFrame.componentName} <${this.currentHovered.tagName.toLowerCase()}>`
-          : `<${this.currentHovered.tagName.toLowerCase()}>`;
+          ? `${topFrame.componentName} <${this.currentHovered.tagName.toLowerCase()}>${hoverBehaviorIcon}`
+          : `<${this.currentHovered.tagName.toLowerCase()}>${hoverBehaviorIcon}`;
       } else {
         this.hoverBox.style.display = 'none';
       }
@@ -1283,9 +1594,23 @@
               ? '🎨 DS+Docs'
               : '📍 Tela';
 
+        const behaviorInfo = rec && rec.behaviorContext;
+        const behaviorPill = behaviorInfo && behaviorInfo.hasBehaviors
+          ? `<span class="ajeito-behavior-pill" title="Comportamentos detectados: ${behaviorInfo.types.join(', ')}${
+              behaviorInfo.detectedStates.length > 0 ? ` (${behaviorInfo.detectedStates.join(', ')})` : ''
+            }">⚡ ${
+              behaviorInfo.activeStateTarget !== 'default'
+                ? behaviorInfo.activeStateTarget.toUpperCase()
+                : behaviorInfo.types.includes('clickable')
+                  ? 'Interativo'
+                  : 'Comportamento'
+            }</span>`
+          : '';
+
         this.selectBadge.innerHTML = `
           <span class="ajeito-role-pill ajeito-role-pill--${primary.atomicRole}">${roleText}</span>
           <span>${primary.componentName}</span>
+          ${behaviorPill}
           <span style="opacity:0.65;font-weight:400;">${scopeIcon}</span>
         `;
         this.selectBadge.style.top = rect.top < 32 ? '4px' : '-26px';
@@ -1485,6 +1810,72 @@
         </div>
 
         ${
+          record.behaviorContext && record.behaviorContext.hasBehaviors
+            ? `
+        <div class="ajeito-section ajeito-section--behaviors">
+          <div class="ajeito-section-label">
+            <span>⚡ Comportamentos & Estados</span>
+            <span class="ajeito-behavior-status-badge">
+              ${
+                record.behaviorContext.detectedStates.length > 0
+                  ? record.behaviorContext.detectedStates[0]
+                  : record.behaviorContext.isInteractive
+                    ? 'Interativo'
+                    : 'Comportamento'
+              }
+            </span>
+          </div>
+          <div class="ajeito-behavior-chips">
+            ${record.behaviorContext.types
+              .map((t) => {
+                const icons = {
+                  clickable: '🖱️ Click',
+                  hoverable: '✨ Hover',
+                  focusable: '🎯 Foco',
+                  toggleable: '🔄 Toggle',
+                  collapsible: '📂 Expansível',
+                  stateful: '🧠 State',
+                  'form-control': '📝 Form',
+                  animated: '⚡ Motion',
+                };
+                return `<span class="ajeito-behavior-chip ajeito-behavior-chip--${t}">${icons[t] || t}</span>`;
+              })
+              .join('')}
+            ${record.behaviorContext.eventHandlers
+              .slice(0, 3)
+              .map((h) => `<span class="ajeito-behavior-chip ajeito-behavior-chip--handler">${h}</span>`)
+              .join('')}
+          </div>
+          <div class="ajeito-state-selector-label">
+            <span>Modificar Estado:</span>
+            ${
+              record.behaviorContext.activeStateTarget !== 'default'
+                ? `<span style="color:#60a5fa;font-weight:700;">${record.behaviorContext.activeStateTarget.toUpperCase()}</span>`
+                : '<span style="color:#94a3b8;">BASE</span>'
+            }
+          </div>
+          <div class="ajeito-segmented ajeito-segmented--states">
+            <button class="ajeito-seg-btn ${record.behaviorContext.activeStateTarget === 'default' ? 'ajeito-seg-btn--active' : ''}" data-state-target="default" title="Edita classes base/padrão">🟢 Padrão</button>
+            <button class="ajeito-seg-btn ${record.behaviorContext.activeStateTarget === 'hover' ? 'ajeito-seg-btn--active' : ''}" data-state-target="hover" title="Edita variante hover:*">✨ Hover</button>
+            <button class="ajeito-seg-btn ${record.behaviorContext.activeStateTarget === 'focus' ? 'ajeito-seg-btn--active' : ''}" data-state-target="focus" title="Edita variante focus:* / focus-visible:*">🎯 Foco</button>
+            ${
+              record.behaviorContext.detectedStates.some(
+                (s) => s.includes('open') || s.includes('expanded') || s.includes('active')
+              )
+                ? `<button class="ajeito-seg-btn ${record.behaviorContext.activeStateTarget === 'open' ? 'ajeito-seg-btn--active' : ''}" data-state-target="open" title="Edita variante de estado aberto">📂 Aberto</button>`
+                : ''
+            }
+          </div>
+          ${
+            record.behaviorContext.cssImpactNotes.length > 0
+              ? `<div class="ajeito-behavior-warning" title="${record.behaviorContext.cssImpactNotes.join('\n')}">💡 <strong>Impacto CSS:</strong> ${record.behaviorContext.cssImpactNotes[0]}</div>`
+              : ''
+          }
+        </div>`
+            : ''
+        }
+
+        ${
           record.listContext.isLikelyListItem
             ? `
         <div class="ajeito-section">
@@ -1583,6 +1974,14 @@
         btn.addEventListener('click', () => {
           this.store.setElementListScope(el, btn.dataset.listScope);
           this.renderContent();
+        });
+      });
+
+      this.hudEl.querySelectorAll('[data-state-target]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.store.setElementStateTarget(el, btn.dataset.stateTarget);
+          this.renderContent();
+          this.onUpdateOverlay();
         });
       });
 

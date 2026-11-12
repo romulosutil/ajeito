@@ -255,6 +255,7 @@ Para encerrar e deixar o repositório 100% limpo:
 | **Alternar Interação** | Botão `Modo: Editar / Interagir` | Permite interagir normalmente com formulários, dropdowns e menus da sua página sem desativar a skill. |
 | **Seletor de Escopo** | Botões no HUD Flutuante | **📍 Só na Tela** (`instance-only`), **🧩 Comp. Base** (`component-definition`) ou **🎨 DS + Docs** (`design-system-and-docs`). |
 | **Acessibilidade WCAG** | Badge colorido no Color Picker | Calcula o contraste em tempo real com conformidade matemática **WCAG 2.1 (AAA, AA ou FAIL)**. |
+| **Comportamentos & Estados** | Badges e Abas no HUD Flutuante | Reconhece interatividade (`onClick`, botões, links, `useState`), estados (`hover:*`, `focus:*`, `data-state="open"`, `aria-expanded`) e permite estilizar variantes específicas ou harmonizar regras CSS com o estado base. |
 
 ---
 
@@ -291,7 +292,7 @@ Você também pode utilizar o Ajeito manualmente pelo terminal, sem agente de IA
        ▼
 [ Navegador em localhost:3000 ]
   Carrega `ajeito-canvas.js` diretamente no Main World e monta `#ajeito-root` (Shadow DOM):
-  ├── FiberInspector     ─► Lê React Fiber 16-19 / Vue 3 e resolve arquivos e linhas
+  ├── FiberInspector     ─► Lê React Fiber 16-19 / Vue 3, resolve arquivos e detecta comportamentos (`onClick`, `hover`, `data-state`)
   ├── EventShield        ─► Bloqueia eventos nativos e isola cliques no Shadow DOM
   ├── SelectionEngine    ─► Raycasting, Alt+Scroll e detecção heurística de .map()
   ├── SessionStore       ─► Gerencia diffs, Undo/Redo e validação de contraste WCAG 2.1

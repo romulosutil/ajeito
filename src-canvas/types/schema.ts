@@ -45,6 +45,60 @@ export type AtomicDesignRole = 'atom' | 'molecule' | 'organism' | 'page';
  */
 export type ListScopeMode = 'all-items' | 'single-item';
 
+/**
+ * Categorias de comportamentos interativos detectados em um componente:
+ * - 'clickable': Elementos clicáveis (onClick, button, a[href], role="button", cursor pointer).
+ * - 'hoverable': Possui estilos ou listeners de hover (classes hover:*, onMouseEnter/Leave).
+ * - 'focusable': Recebe foco de teclado ou entrada (focus:*, focus-visible:*, tabIndex >= 0, inputs).
+ * - 'toggleable': Alterna estado marcado/desmarcado (data-state=checked, switch, checkbox, aria-pressed).
+ * - 'collapsible': Expande/recolhe conteúdo (data-state=open/closed, aria-expanded, dropdown, accordion, dialog, popover).
+ * - 'stateful': Possui gerenciamento de estado interno via hooks React (useState, useReducer) ou Vue setupState.
+ * - 'form-control': Elemento de controle de formulário nativo ou customizado (input, textarea, select, form).
+ * - 'animated': Possui transições CSS ou animações vinculadas a mudanças de estado.
+ */
+export type ComponentBehaviorType =
+  | 'clickable'
+  | 'hoverable'
+  | 'focusable'
+  | 'toggleable'
+  | 'collapsible'
+  | 'stateful'
+  | 'form-control'
+  | 'animated';
+
+/**
+ * Estado alvo ativo para edição visual no HUD:
+ * - 'default': Edita o estilo base padrão do elemento.
+ * - 'hover': Edita especificamente a variante de hover (classes hover:*).
+ * - 'focus': Edita especificamente a variante de foco (classes focus:* ou focus-visible:*).
+ * - 'active': Edita a variante pressionada/ativa (classes active:*).
+ * - 'open': Edita a variante condicional de estado aberto (classes data-[state=open]:* ou aria-expanded:*).
+ */
+export type InteractiveStateTarget =
+  | 'default'
+  | 'hover'
+  | 'focus'
+  | 'active'
+  | 'open';
+
+/**
+ * Informações completas sobre comportamentos e estados detectados em um componente.
+ * Utilizado pelo Canvas para renderizar badges e seletores de estado no HUD, e pelo
+ * Agente (Claude/Gemini/Cursor) para harmonizar regras CSS sem quebrar interatividade.
+ */
+export interface ComponentBehaviorInfo {
+  hasBehaviors: boolean;
+  isInteractive: boolean;
+  types: ComponentBehaviorType[];
+  eventHandlers: string[];
+  detectedStates: string[];
+  stateAttributes: Record<string, string>;
+  behavioralClasses: string[];
+  hasStateHooks: boolean;
+  activeStateTarget: InteractiveStateTarget;
+  cssImpactNotes: string[];
+}
+
 export interface ComponentStackFrame {
   componentName: string;            // ex: "Button" (0: atom) -> "PricingCard" (1: molecule) -> "PricingPage" (2: page)
   fileName: string | null;          // ex: "src/components/ui/button.tsx"
@@ -66,6 +120,7 @@ export interface StyleValueDiff {
   after: string;
   tailwindIntent?: string;          // Heurística do Ajeito (ex: "rounded-2xl", "gap-6", "bg-slate-900", "p-[13px]")
   exactValueRequested?: boolean;    // true se o usuário digitou manualmente um valor fora do grid 8pt ou segurou Shift no arraste
+  stateTarget?: InteractiveStateTarget; // ex: 'default', 'hover', 'focus', 'active', 'open'
 }
 
 export interface AccessibilityContrastCheck {
@@ -122,6 +177,7 @@ export interface ElementModificationRecord {
   // Escopo escolhido pelo usuário no HUD Flutuante (padrão: 'instance-only')
   targetScope: TargetScopeMode;
   listContext: ListContextInfo;
+  behaviorContext: ComponentBehaviorInfo;
   originalClasses: string;
   computedContext: ComputedLayoutContext;
   canvasActions: CanvasActionType[];

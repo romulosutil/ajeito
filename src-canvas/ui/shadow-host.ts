@@ -175,6 +175,17 @@ export class ShadowHost {
       .ajeito-role-pill--organism { background: #ec4899; color: #fff; }
       .ajeito-role-pill--page { background: #10b981; color: #fff; }
 
+      .ajeito-behavior-pill {
+        font-size: 9px;
+        letter-spacing: 0.02em;
+        padding: 1px 6px;
+        border-radius: 3px;
+        font-weight: 700;
+        background: #f59e0b;
+        color: #0f172a;
+        box-shadow: 0 1px 3px rgba(245, 158, 11, 0.4);
+      }
+
       /* 8 Alças de Redimensionamento (Handles) */
       .ajeito-handle {
         position: absolute;
@@ -320,6 +331,74 @@ export class ShadowHost {
         background: #2563eb;
         color: #ffffff;
         box-shadow: 0 1px 4px rgba(37, 99, 235, 0.4);
+      }
+
+      /* Seção de Comportamentos & Estados */
+      .ajeito-section--behaviors {
+        background: rgba(30, 41, 59, 0.5);
+        border: 1px solid rgba(245, 158, 11, 0.25);
+        border-radius: 8px;
+        padding: 8px;
+        gap: 6px;
+      }
+
+      .ajeito-behavior-status-badge {
+        font-size: 9px;
+        font-weight: 700;
+        padding: 1px 5px;
+        border-radius: 999px;
+        background: rgba(245, 158, 11, 0.15);
+        color: #fbbf24;
+        border: 1px solid rgba(245, 158, 11, 0.35);
+        text-transform: none;
+      }
+
+      .ajeito-behavior-chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        width: 100%;
+      }
+
+      .ajeito-behavior-chip {
+        font-size: 10px;
+        font-weight: 600;
+        padding: 2px 6px;
+        border-radius: 4px;
+        background: rgba(15, 23, 42, 0.8);
+        border: 1px solid rgba(148, 163, 184, 0.2);
+        color: #cbd5e1;
+        white-space: nowrap;
+      }
+      .ajeito-behavior-chip--clickable { border-color: rgba(59, 130, 246, 0.4); color: #93c5fd; }
+      .ajeito-behavior-chip--hoverable { border-color: rgba(236, 72, 153, 0.4); color: #f472b6; }
+      .ajeito-behavior-chip--focusable { border-color: rgba(16, 185, 129, 0.4); color: #6ee7b7; }
+      .ajeito-behavior-chip--collapsible { border-color: rgba(245, 158, 11, 0.4); color: #fcd34d; }
+      .ajeito-behavior-chip--stateful { border-color: rgba(139, 92, 246, 0.4); color: #c4b5fd; }
+      .ajeito-behavior-chip--handler { border-color: rgba(100, 116, 139, 0.4); color: #94a3b8; font-family: monospace; font-size: 9px; }
+
+      .ajeito-state-selector-label {
+        font-size: 10px;
+        font-weight: 600;
+        color: #94a3b8;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-top: 2px;
+      }
+
+      .ajeito-segmented--states {
+        grid-template-columns: repeat(auto-fit, minmax(60px, 1fr));
+      }
+
+      .ajeito-behavior-warning {
+        font-size: 10px;
+        line-height: 1.35;
+        color: #cbd5e1;
+        background: rgba(245, 158, 11, 0.08);
+        border-left: 2px solid #f59e0b;
+        padding: 4px 6px;
+        border-radius: 0 4px 4px 0;
       }
 
       .ajeito-row {
