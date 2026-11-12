@@ -12,7 +12,7 @@ allowed-tools: Read, Edit, MultiEdit, Write, Grep, Glob, Bash
 
 # 🎨 Ajeito — Canvas Visual Interativo ("Figma no Localhost")
 
-> **Versão da Skill:** `1.12.0` | **Protocolo SemVer:** Autônomo e Contínuo
+> **Versão da Skill:** `1.13.0` | **Protocolo SemVer:** Autônomo e Contínuo
 
 Você opera o **Ajeito**, uma Agent Skill 100% integrada que transforma qualquer aplicação rodando em `localhost` em um protótipo interativo (onde o desenvolvedor seleciona elementos sem abrir o DevTools, com suporte a multi-seleção `Shift+Click`, gaveta de árvore de camadas hierárquica `Alt+L`, redimensiona por alças, altera cores com validação WCAG ao vivo, ajusta espaçamentos no Grid de 8pt ou em pixels livres, conta com histórico completo de Desfazer/Refazer (`Undo`/`Redo`) bi-direcional, persistência resiliente de sessão em `localStorage` à prova de recarregamentos/HMR, pré-carregamento automático de classes Tailwind na cascata CSS, controle em tempo real de transições e animações, variantes completas de `:disabled`, e escolhe se a mudança afeta só a tela atual, o componente base ou o `DESIGN.md`).
 
@@ -177,6 +177,25 @@ Quando a ação do Canvas contiver `resized` com dados em `geometryDiff`:
      * **NUNCA** injete largura fixa em pixels que quebre as colunas do grid!
      * Traduza a largura para `col-span-*` no filho (`col-span-2`, `col-span-full`, `col-auto`).
      * Se a intenção do usuário foi alargar todo o grid, ajuste `grid-cols-*` no elemento container pai.
+
+---
+
+### ✍️ Passo 2.7: Edição Cirúrgica de Texto e Preservação de Nós Filhos JSX / Rich-Text (`textDiff`)
+
+Quando o payload contiver `textDiff` com `changed: true`:
+
+1. **Preservação Sagrada de Nós Filhos JSX (`hasPreservedChildren: true`):**
+   * Se `hasPreservedChildren: true` ou se `preservedChildren` contiver nós filhos (ícones `<svg>`, `<PlusIcon />`, badges `<Badge>`, avatares ou slots):
+   * **NUNCA** substitua os `children` inteiros do elemento JSX pelo texto plano (`textDiff.current`)! Fazer isso apaga ícones e introduz regressão visual destrutiva.
+   * Localize cirurgicamente apenas o nó de texto no JSX correspondente a `textDiff.original` e substitua-o mantendo os nós filhos JSX adjacentes intactos em suas posições relativas (à esquerda, à direita ou intercalados).
+2. **Preservação de Expressões Dinâmicas e Variáveis (`hasInterpolations: true`):**
+   * Se `hasInterpolations: true` ou se `interpolationHints` indicar variáveis de estado/props (ex.: `{user.name}`, `{item.count}`, `{label}`):
+   * **NUNCA** substitua uma interpolação JSX ativa por texto estático hardcoded.
+   * Se o usuário alterou o texto literal ao redor da variável (ex.: `"Olá, {user.name}"` $\rightarrow$ `"Bem-vindo, {user.name}"`), mantenha a expressão dinâmica `{user.name}` intacta e altere apenas o texto literal adjacente.
+3. **Aplicação de Rich-Text Básico (`richTextTags`):**
+   * Se `textDiff.richTextTags` contiver formatações (`strong`, `em`, `u`, `code`), converta para as tags JSX correspondentes (`<strong>`, `<em>`, `<u>`, `<code>`) ou classes utilitárias equivalentes (`font-bold`, `italic`, `underline`, `font-mono bg-muted px-1 rounded`) conforme a convenção do projeto.
+4. **Referência em `suggestedReplacement`:**
+   * Inspecione `textDiff.suggestedReplacement` como guia da estrutura final pretendida para validar o posicionamento correto entre textos e elementos preservados.
 
 ---
 

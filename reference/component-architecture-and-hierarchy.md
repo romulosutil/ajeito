@@ -155,20 +155,34 @@ Se o usuário alterou a cor do texto de um card inteiro para cinza claro (`text-
 
 ## 3. Preservação de Estruturas Internas do JSX (`children`, Ícones, Slots e `.map()`)
 
-### 3.1 Edições Cirúrgicas de Texto (`textDiff`)
-Quando o Ajeito envia uma edição de texto (`textDiff`):
+### 3.1 Edições Cirúrgicas de Texto e Preservação de Filhos JSX (`textDiff`)
+Quando o Ajeito envia uma edição de texto (`textDiff`), ele enriquece o payload com detecção profunda da árvore de nós filhos e interpolações:
 
 ```json
 {
   "textDiff": {
     "changed": true,
     "original": "Criar Projeto",
-    "current": "Novo Workspace"
+    "current": "Novo Workspace",
+    "originalHtml": "<svg class=\"mr-2 h-4 w-4\">...</svg>Criar Projeto",
+    "currentHtml": "<svg class=\"mr-2 h-4 w-4\">...</svg>Novo Workspace",
+    "hasPreservedChildren": true,
+    "preservedChildren": [
+      {
+        "type": "icon",
+        "tagName": "svg",
+        "className": "mr-2 h-4 w-4"
+      }
+    ],
+    "hasInterpolations": false,
+    "interpolationHints": [],
+    "richTextTags": [],
+    "suggestedReplacement": "<svg class=\"mr-2 h-4 w-4\">...</svg>Novo Workspace"
   }
 }
 ```
 
-O elemento no código-fonte raramente contém texto puro. Ele frequentemente contém ícones, componentes de badge ou expressões JSX dinâmicas:
+O elemento no código-fonte raramente contém texto puro. Ele frequentemente contém ícones SVG, badges ou expressões JSX dinâmicas:
 
 ```tsx
 // Código original no JSX
@@ -178,17 +192,31 @@ O elemento no código-fonte raramente contém texto puro. Ele frequentemente con
 </Button>
 ```
 
-#### Regras Obrigatórias para Edição de Texto:
+#### Regras Obrigatórias para Edição Cirúrgica de Texto:
 1. **NUNCA substitua os `children` inteiros por uma string pura:**  
    Substituir `<Button>...</Button>` por `<Button>Novo Workspace</Button>` apaga o `<PlusIcon />`, introduzindo uma regressão visual grave.
 2. **Substitua Apenas o Nó de Texto:**  
-   Localize o nó de texto exato correspondente a `textDiff.original` e substitua cirurgicamente mantendo `<PlusIcon className="mr-2 h-4 w-4" />`.
-3. **Preserve Expressões Dinâmicas e Variáveis:**  
-   Se o texto original no código for:
+   Localize o nó de texto exato correspondente a `textDiff.original` e substitua cirurgicamente mantendo `<PlusIcon className="mr-2 h-4 w-4" />` intacto antes ou depois do texto.
+3. **Preserve Filhos Detectados (`hasPreservedChildren === true`):**  
+   Inspecione `textDiff.preservedChildren`. Se contiver ícones (`type: 'icon'`), badges (`type: 'badge'`) ou slots (`type: 'slot'`), garanta que suas tags JSX originais permaneçam no código exatamente na mesma ordem estrutural.
+4. **Preserve Expressões Dinâmicas e Variáveis (`hasInterpolations === true`):**  
+   Se `hasInterpolations: true` e houver pistas em `textDiff.interpolationHints` (ou se o código contiver `{user.firstName || "Visitante"}`):
    ```tsx
+   // Original:
    <span>Bem-vindo, {user.firstName || "Visitante"}!</span>
    ```
    E o usuário alterou no Canvas para *"Bem-vindo, Rômulo!"* (porque o navegador renderizou o nome mockado), **NÃO hardcodeie** *"Bem-vindo, Rômulo!"* no código! Identifique que se tratava de uma variável `{user.firstName}` e preserve a expressão dinâmica.
+   Se a intenção foi alterar o texto de prefixo/sufixo estático (ex.: *"Olá"* para *"Bem-vindo"*), altere somente o fragmento textual literal.
+5. **Formatação Rich-Text Básico (`richTextTags`):**  
+   Quando o usuário utiliza atalhos (`Ctrl+B`, `Ctrl+I`, `Ctrl+U`, `Ctrl+` `) ou a barra de formatação flutuante do Canvas:
+   ```json
+   "richTextTags": [
+     { "tag": "strong", "text": "Novo Workspace" }
+   ]
+   ```
+   Traduza cirurgicamente para a tag JSX semântica (`<strong>Novo Workspace</strong>`) ou classe de peso/estilo equivalente conforme o design system do projeto.
+6. **Orientação por `suggestedReplacement`:**  
+   Utilize `textDiff.suggestedReplacement` como referência para conferir a ordenação correta entre os nós de texto e os nós filhos preservados.
 
 ---
 

@@ -24,6 +24,23 @@ A cada novo lançamento, o assistente atualiza:
 
 ---
 
+## [1.13.0] - 2026-11-12
+
+### ✨ Adicionado
+- **Edição Inline de Texto Pro com Preservação Cirúrgica de Nós Filhos JSX e Rich-Text:**
+  - **Preservação de Nós Filhos JSX (`detectPreservedChildren`):** Detecção automática de nós filhos estruturais (ícones `<svg>`, Lucide, Heroicons, FontAwesome, badges e slots JSX) durante o duplo clique para edição de texto.
+  - **Proteção e Isolamento Temporário com `contenteditable="false"`:** Marca elementos não-textuais filhos com `contenteditable="false"` e `user-select: none`, criando "ilhas atômicas" (void nodes) e impedindo que a digitação ou Backspace do usuário apague ícones acidentalmente.
+  - **Seleção Inteligente de Nó de Texto (`findFirstEditableTextNode`):** Em vez de selecionar o container pai inteiro (o que incluiria o `<svg>` na seleção inicial), a seleção range é posicionada cirurgicamente apenas sobre o primeiro nó de texto editável.
+  - **Detecção de Interpolações Dinâmicas JSX (`detectInterpolations`):** Inspeção de `memoizedProps.children` do React Fiber e padrões `{...}` no texto, alertando o usuário e o Agente com `hasInterpolations: true` e `interpolationHints` para manter as expressões e variáveis dinâmicas intactas no código fonte.
+  - **Barra de Ferramentas Flutuante de Rich-Text (`.ajeito-inline-toolbar`):** Toolbar com design Figma UI3 / Linear Dark ancorada sobre o texto em edição com pílulas informativas (`🛡️ X Ícone(s) preservado(s)`, `⚡ Interpolação JSX`), botões de formatação **Bold (`B`)**, *Italic (`I`)*, <u>Underline (`U`)</u>, `</>` (Código Inline), além de botões de Confirmar (Enter) e Cancelar (Esc).
+  - **Atalhos Globais de Teclado:** Suporte aos atalhos nativos `Ctrl+B` / `Cmd+B` (negrito), `Ctrl+I` / `Cmd+I` (itálico), `Ctrl+U` / `Cmd+U` (sublinhado), `Ctrl+`` (código inline), `Enter` (confirmar), `Shift+Enter` (quebra de linha) e `Escape` (cancelar).
+  - **Histórico Não-Destrutivo (Undo/Redo):** Gravação de `previousHtml` e `newHtml` no `SessionStore`, permitindo que `undoLastAction` e `redoLastAction` restaurem com 100% de fidelidade a árvore DOM com todos os nós filhos (`<svg>`, etc.) sem destruí-los via `textContent`.
+  - **Mapeamento Semântico para Tailwind:** Extração das tags de rich text geradas (`strong`/`b` $\rightarrow$ `font-bold`, `em`/`i` $\rightarrow$ `italic`, `u` $\rightarrow$ `underline`, `code` $\rightarrow$ `font-mono bg-slate-100`, `s` $\rightarrow$ `line-through`).
+  - **Contrato de Schema Estendido (`TextContentDiff`):** Inclusão de `originalHtml`, `currentHtml`, `hasPreservedChildren`, `preservedChildren`, `hasInterpolations`, `interpolationHints`, `richTextTags` e `suggestedReplacement` com instruções cirúrgicas para o Agente.
+  - **Flexibilização do SelectionEngine:** Relaxamento do limite rígido de filhos no duplo clique, permitindo editar textos em elementos com até 6 filhos ou compostos por tags inline e ícones.
+
+---
+
 ## [1.12.0] - 2026-11-12
 
 ### ✨ Adicionado

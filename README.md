@@ -1,7 +1,7 @@
 # 🎨 Ajeito — Canvas Visual Interativo no Localhost ("Figma no Localhost")
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.12.0-blue.svg?style=flat-square" alt="Version 1.12.0" />
+  <img src="https://img.shields.io/badge/version-1.13.0-blue.svg?style=flat-square" alt="Version 1.13.0" />
   <img src="https://img.shields.io/badge/license-MIT-green.svg?style=flat-square" alt="License MIT" />
   <img src="https://img.shields.io/badge/node-%3E%3D18-brightgreen.svg?style=flat-square" alt="Node >= 18" />
   <img src="https://img.shields.io/badge/dependencies-0-success.svg?style=flat-square" alt="Zero Dependencies" />
@@ -252,6 +252,7 @@ Para encerrar e deixar o repositório 100% limpo:
 | **Drill-down na Árvore** | `Alt + Scroll` (para cima / baixo) | Navega diretamente entre elementos filhos, pais e componentes React/Vue na árvore hierárquica. |
 | **Dev Mode: Diff JSX ao Vivo & CSS Modules** | Aba `Dev Mode` do HUD | Mostra o snippet JSX com diff `-`/`+` atualizado a cada ajuste (className, texto, reordenação de `.map()`), em formato **Tailwind CSS** ou **CSS Modules** (`styles.classe` + regra `.module.css` com estados). Botões **Copiar JSX** e **Copiar CSS** de 1 clique. |
 | **Salto Hierárquico (Breadcrumbs)** | `Enter` (descer) / `Shift + Enter` (subir) ou pílulas da trilha `React:` / `DOM:` no HUD | Salta diretamente entre **componentes React** (ignorando `div`/`span` wrappers intermediários, via React Fiber ou `data-component`); sem componente distinto, cai para o próximo nó DOM. Desativado durante edição inline de texto e em campos do HUD. |
+| **Edição Inline de Texto Pro** | Duplo clique no elemento de texto/botão | Edita textos in-place com **preservação cirúrgica de nós filhos JSX (ícones SVG, badges e slots)** e isolamento de ilhas `contenteditable="false"`. Inclui detecção de interpolações `{...}`, atalhos `Ctrl+B`, `Ctrl+I`, `Ctrl+U`, `Ctrl+\`` e barra flutuante de rich-text (`B`, `I`, `U`, `</>`). Desfazer/refazer restaura o DOM com 100% de fidelidade sem apagar nós filhos. |
 | **Redimensionar** | Arraste uma das **8 alças** | Redimensiona a caixa com snap magnético inteligente em múltiplos de 4pt/8pt. |
 | **Compensação de Âncora (O/N)** | Arraste alças Oeste (`w`) ou Norte (`n`) | Mantém matematicamente fixos os lados opostos (Leste e Sul) na tela via contra-compensação de margens/posição (com badge `⚓ O/N`). |
 | **Trava de Proporção** | Botão `🔒` no dimPill ou segurar `Shift` | Mantém o aspect ratio ($W/H$) travado durante o redimensionamento em cantos e laterais. |

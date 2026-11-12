@@ -4198,6 +4198,11 @@
         if (entry.type === 'style' && entry.cssProperty && entry.newValue !== undefined) {
           this.recordStyleChange(entry.element, entry.cssProperty, entry.newValue, entry.styleOptions);
         } else if (entry.type === 'text' && typeof entry.newText === 'string') {
+          if (typeof entry.newHtml === 'string') {
+            entry.element.innerHTML = entry.newHtml;
+          } else {
+            entry.element.textContent = entry.newText;
+          }
           this.recordTextChange(entry.element, entry.previousText || '', entry.newText, entry.textDetails);
         } else if (
           entry.type === 'reorder' &&

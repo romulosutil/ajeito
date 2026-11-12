@@ -248,3 +248,27 @@ O projeto está dividido em **4 Demandas de MVP** (para colocar o ciclo completo
   2. Dev Mode com abas **Tailwind CSS** / **CSS Modules**, badge `LIVE`, botões **Copiar JSX** / **Copiar CSS** e seleção automática de CSS Modules quando o elemento já usa módulo.
   3. `src-canvas/ui/shadow-host.ts`: estilos das linhas de diff e badges.
   4. `tests/dev-mode-jsx-diff.test.mjs`.
+
+---
+
+### Demanda 11 (Pós-MVP): Preservação de Filhos JSX e Rich-Text Básico na Edição Inline de Texto
+* **Status:** ✅ Concluída.
+* **Escopo:**
+  1. `src-canvas/types/schema.ts`:
+     * Contratos `PreservedChildType`, `PreservedChildNodeInfo`, `RichTextFormatTag`, `InterpolationHint`.
+     * Extensão de `TextContentDiff` com `originalHtml`, `currentHtml`, `hasPreservedChildren`, `preservedChildren`, `hasInterpolations`, `interpolationHints`, `richTextTags` e `suggestedReplacement`.
+  2. `src-canvas/core/fiber-inspector.ts`:
+     * `detectPreservedChildren(el, fiber)`: varre nós filhos preservando ícones SVG, badges, slots e elementos customizados com extração de tag, classes e HTML.
+     * `detectInterpolations(el, fiber)`: inspeciona props e estado no React Fiber para identificar interpolações dinâmicas JSX (`{user.name}`, props).
+     * `extractRichTextTags(el)`: detecta marcações semânticas ricas (`strong`, `em`, `u`, `code`).
+  3. `src-canvas/core/selection-engine.ts`:
+     * Duplo-clique refinado suportando elementos com múltiplos filhos estruturados (botões com ícones, badges, textos compostos).
+  4. `src-canvas/ui/floating-hud.ts`:
+     * `enableInlineTextEdit(el)`: isola nós filhos não-textuais como ilhas atômicas via `contenteditable="false"`, foca exclusivamente o primeiro nó de texto puro, e monta barra de formatação flutuante `.ajeito-inline-toolbar` com atalhos de rich-text (`Ctrl+B`, `Ctrl+I`, `Ctrl+U`, `Ctrl+\``), pílulas informativas de filhos/interpolações protegidos e botões de confirmação/cancelamento.
+  5. `src-canvas/core/session-store.ts`:
+     * Histórico de Undo/Redo com restauração atômica de `previousHtml`/`newHtml`, garantindo 0% de perda ou corrupção de tags SVG/JSX ao desfazer/cancelar.
+     * Síntese de `suggestedReplacement` cirúrgico orientando o agente a manter ícones e posições relativas.
+  6. `src-canvas/ui/shadow-host.ts`:
+     * Estilos encapsulados para barra de formatação inline, botões de ação e badges de status.
+  7. `tests/inline-text-editing.test.mjs`:
+     * 22 testes unitários automatizados cobrindo detecção de filhos, interpolações, rich-text, undo/redo de HTML e atalhos.
