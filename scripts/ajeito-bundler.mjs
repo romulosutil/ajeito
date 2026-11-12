@@ -237,7 +237,10 @@ export function transformModuleCode(sourceCode, filePath) {
 
   // Normaliza espaços em cabeçalhos de função específicos que os testes inspecionam
   code = code.replace(/function\s+detectComponentBehaviors\s*\(\s*el\s*,\s*startFiber\s*\)\s*\{/g, 'function detectComponentBehaviors(el, startFiber) {');
-  code = code.replace(/static\s+inferTailwindIntent\s*\(\s*cssProperty\s*,\s*value\s*,\s*stateTarget\s*=\s*'default'[^)]*?\)\s*\{/g, 'static inferTailwindIntent(cssProperty, value, stateTarget = \'default\') {');
+  code = code.replace(
+    /static\s+inferTailwindIntent\s*\(\s*cssProperty\s*,\s*value\s*,\s*stateTarget\s*=\s*'default'\s*,\s*options\s*=\s*\{\s*\}\s*\)\s*\{/g,
+    "static inferTailwindIntent(cssProperty, value, stateTarget = 'default', options = {}) {"
+  );
 
   // 6. Remove inicialização de auto-montagem no index.ts se houver, pois o bundler
   // anexa a função mount() padrão ao final do IIFE

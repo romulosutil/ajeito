@@ -337,6 +337,10 @@ export class SessionStore {
     return this.records.get(el);
   }
 
+  public getRecord(el: HTMLElement): ElementModificationRecord | undefined {
+    return this.records.get(el);
+  }
+
   /**
    * Cria ou recupera o registro de modificação para um elemento DOM.
    */
@@ -435,6 +439,22 @@ export class SessionStore {
       el.setAttribute('data-ajeito-id', record.id);
     }
 
+    if (target !== 'default') {
+      if (typeof el.setAttribute === 'function') {
+        el.setAttribute('data-ajeito-state-target', target);
+      }
+      if (typeof el.removeAttribute === 'function') {
+        el.removeAttribute('data-ajeito-editing-base');
+      }
+    } else {
+      if (typeof el.removeAttribute === 'function') {
+        el.removeAttribute('data-ajeito-state-target');
+      }
+      if (typeof el.setAttribute === 'function') {
+        el.setAttribute('data-ajeito-editing-base', 'true');
+      }
+    }
+
     // Propriedades registradas em qualquer nível da cascata
     const propsToApply = new Set<string>();
     if (record.cascadeDiffs) {
@@ -463,6 +483,9 @@ export class SessionStore {
       for (const [prop, diff] of Object.entries(record.cascadeDiffs[target])) {
         (el.style as any)[prop] = diff.after;
       }
+      if (record.cascadeDiffs[target]['backgroundColor']) {
+        (el.style as any).backgroundImage = 'none';
+      }
     }
 
     // 3. Sincroniza a folha de estilo de simulação dinâmica para preservar :hover e :focus reais
@@ -482,10 +505,12 @@ export class SessionStore {
     const cssRules: string[] = [];
 
     if (record.cascadeDiffs?.hover && Object.keys(record.cascadeDiffs.hover).length > 0) {
+      const hasBg = Boolean(record.cascadeDiffs.hover.backgroundColor);
+      const bgImageRule = hasBg ? ' background-image: none !important;' : '';
       const hoverProps = Object.entries(record.cascadeDiffs.hover)
         .map(([p, d]) => `${p.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}: ${d.after} !important;`)
         .join(' ');
-      cssRules.push(`[data-ajeito-id="${id}"]:hover { ${hoverProps} }`);
+      cssRules.push(`[data-ajeito-id="${id}"]:not([data-ajeito-editing-base="true"]):hover { ${hoverProps}${bgImageRule} }`);
     }
 
     if (record.cascadeDiffs?.focus && Object.keys(record.cascadeDiffs.focus).length > 0) {
@@ -1189,10 +1214,12 @@ export class SessionStore {
     const previousInline = (el.style as any)[cssProperty] || '';
 
     const record = this.ensureRecord(el);
-    const existingDiff = record.styleDiff[cssProperty];
-    const originalBefore = existingDiff ? existingDiff.before : computedBefore || previousInline;
-
     const stateTarget = options.stateTarget || record.behaviorContext?.activeStateTarget || 'default';
+    const existingDiff =
+      stateTarget === 'default'
+        ? record.styleDiff[cssProperty]
+        : record.cascadeDiffs?.[stateTarget]?.[cssProperty];
+    const originalBefore = existingDiff ? existingDiff.before : computedBefore || previousInline;
 
     record.cascadeDiffs = record.cascadeDiffs || {};
     record.cascadeDiffs[stateTarget] = record.cascadeDiffs[stateTarget] || {};
@@ -1209,9 +1236,13 @@ export class SessionStore {
       (this.designFidelity === 'exact-pixel' || (detectedToken ? false : SessionStore.isNonGridPixelValue(newValue)));
 
     const primaryRole = record.componentStack[0]?.atomicRole || 'atom';
-    const twIntent =
+    let twIntent =
       options.tailwindIntent ||
       SessionStore.inferTailwindIntent(cssProperty, newValue, stateTarget, { atomicRole: primaryRole });
+
+    if (twIntent && stateTarget !== 'default' && !twIntent.startsWith(`${stateTarget}:`)) {
+      twIntent = `${stateTarget}:${twIntent}`;
+    }
 
     const diffEntry: StyleValueDiff = {
       before: originalBefore,
@@ -1232,9 +1263,6 @@ export class SessionStore {
       record.styleDiff[cssProperty] = diffEntry;
     } else {
       record.styleDiff[`${stateTarget}:${cssProperty}`] = diffEntry;
-      if (!record.styleDiff[cssProperty]) {
-        record.styleDiff[cssProperty] = diffEntry;
-      }
     }
 
     // Coordena transições no inline style para pré-visualização ao vivo

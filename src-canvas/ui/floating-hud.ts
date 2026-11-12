@@ -13,6 +13,7 @@
  */
 
 import type {
+  AtomicDesignRole,
   ComponentStackFrame,
   ElementModificationRecord,
   InteractiveStateTarget,
@@ -27,6 +28,7 @@ import {
   detectInterpolations,
   detectPreservedChildren,
   extractRichTextTags,
+  inferOptimalOpenSections,
 } from '../core/fiber-inspector';
 import { SelectionEngine } from '../core/selection-engine';
 import { SessionStore } from '../core/session-store';
@@ -206,7 +208,7 @@ export function generateCssModuleRule(
   let hasStyles = false;
 
   // 1. Bloco Principal (.className)
-  const baseDiffs = record.cascadeDiffs?.default || record.styleDiff || {};
+  const baseDiffs = record.cascadeDiffs?.default || {};
   const baseEntries = Object.entries(baseDiffs).filter(([_, d]) => !d.isPreloaded);
 
   const nudge = record.geometryDiff?.nudgeOffset;
@@ -537,6 +539,77 @@ export class FloatingHUD {
     'spacing',
   ]);
 
+  // Memória de Preferências do Usuário (User Override por elemento ou por tipo)
+  public userExpandedSections: Map<HTMLElement | string, Set<string>> = new Map<HTMLElement | string, Set<string>>();
+
+  /**
+   * Infere as seções ideais para o elemento com base na semântica DOM e Design Atômico.
+   */
+  public inferOptimalOpenSections(
+    el: HTMLElement,
+    role?: AtomicDesignRole,
+    activeStateTarget?: InteractiveStateTarget
+  ): Set<string> {
+    return inferOptimalOpenSections(el, role, activeStateTarget);
+  }
+
+  /**
+   * Aplica a exibição contextual inteligente respeitando eventuais overrides manuais do usuário.
+   */
+  public applyContextualSections(
+    el: HTMLElement,
+    rec?: ElementModificationRecord
+  ): void {
+    const record = rec || this.store.ensureRecord(el);
+    const primaryFrame = record.componentStack?.[0] || {
+      componentName: `<${record.tagName || el.tagName || 'div'}>`,
+      atomicRole: 'atom' as AtomicDesignRole,
+      fileName: null,
+    };
+    const activeTarget = record.behaviorContext?.activeStateTarget || 'default';
+    const optimal = this.inferOptimalOpenSections(el, primaryFrame.atomicRole, activeTarget);
+
+    const typeKey = (el.tagName || '').toLowerCase();
+    const elementOverride = this.userExpandedSections.get(el);
+    const typeOverride = typeKey ? this.userExpandedSections.get(typeKey) : undefined;
+
+    if (elementOverride) {
+      this.openSections = new Set(elementOverride);
+    } else if (typeOverride) {
+      this.openSections = new Set(typeOverride);
+    } else {
+      this.openSections = new Set(optimal);
+    }
+
+    if (activeTarget === 'disabled') {
+      this.openSections.add('disabled');
+    }
+  }
+
+  /**
+   * Registra a preferência manual do usuário ao expandir/colapsar uma seção de accordion.
+   */
+  public recordUserSectionOverride(
+    el: HTMLElement,
+    sectionId: string,
+    willBeOpen: boolean
+  ): void {
+    if (willBeOpen) {
+      this.openSections.add(sectionId);
+    } else {
+      this.openSections.delete(sectionId);
+    }
+
+    // Grava para a instância específica do elemento
+    this.userExpandedSections.set(el, new Set(this.openSections));
+
+    // Grava também para a chave de tipo (tagName)
+    const typeKey = (el.tagName || '').toLowerCase();
+    if (typeKey) {
+      this.userExpandedSections.set(typeKey, new Set(this.openSections));
+    }
+  }
+
   private renderAccordionSection(
     sectionId: string,
     title: string,
@@ -608,6 +681,7 @@ export class FloatingHUD {
     if (detectCssModuleClass(rec.originalClasses).isExistingModule) {
       this.devModeFormat = 'css-modules';
     }
+    this.applyContextualSections(primary, rec);
     this.hudEl.style.display = 'flex';
     this.hudEl.style.flexDirection = 'column';
     this.renderContent();
@@ -976,20 +1050,30 @@ export class FloatingHUD {
     }
 
     const rect = el.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
     const hudWidth = 320;
-    const hudHeight = 380;
-    const margin = 14;
+    const hudMargin = 12;
+    const safetyMargin = 16;
 
-    // Tenta posicionar à direita do elemento; se não couber, posiciona à esquerda ou abaixo
-    let left = rect.right + margin;
-    if (left + hudWidth > window.innerWidth - 12) {
-      left = rect.left - hudWidth - margin;
-    }
-    if (left < 12) {
-      left = Math.min(window.innerWidth - hudWidth - 12, Math.max(12, rect.left));
+    const hudRect = this.hudEl.getBoundingClientRect();
+    const hudHeight = hudRect.height || this.hudEl.offsetHeight || 380;
+
+    // Eixo Horizontal (X):
+    // 1. Prioridade 1: posicionar à direita do elemento
+    let left = rect.right + hudMargin;
+    if (left + hudWidth > vw - safetyMargin || left < safetyMargin) {
+      // 2. Se transbordar a borda direita (ou estiver fora à esquerda), tentar à esquerda
+      left = rect.left - hudWidth - hudMargin;
+      if (left < safetyMargin || left + hudWidth > vw - safetyMargin) {
+        // 3. Se ambos colidirem (ex: elemento 100% da largura), alinhar à borda interna direita com margem de 16px
+        left = Math.max(safetyMargin, vw - hudWidth - safetyMargin);
+      }
     }
 
-    let top = Math.max(64, Math.min(rect.top, window.innerHeight - hudHeight - 16));
+    // Eixo Vertical (Y): alinhar topo do HUD com topo do elemento e aplicar clamp rigoroso
+    let top = rect.top;
+    top = Math.max(64, Math.min(top, vh - hudHeight - 16));
 
     this.hudEl.style.left = `${Math.round(left)}px`;
     this.hudEl.style.top = `${Math.round(top)}px`;
@@ -1209,61 +1293,64 @@ export class FloatingHUD {
       .join('');
 
     this.hudEl.innerHTML = `
-      <!-- Cabeçalho Arrastável com Ícones SVG -->
-      <div class="ajeito-hud-header" id="ajeito-hud-drag">
-        <div class="ajeito-hud-title">
-          <span class="ajeito-role-pill ajeito-role-pill--${primaryFrame.atomicRole}">${primaryFrame.atomicRole}</span>
-          ${primaryFrame.isServerComponent ? `<span class="ajeito-rsc-pill ajeito-rsc-pill--server" title="${escapeHtml(primaryFrame.rscReason || 'React Server Component')}">RSC</span>` : ''}
-          <span style="font-weight:700;">${escapeHtml(primaryFrame.componentName)}</span>
-          <span style="color:#64748b;font-weight:400;font-size:11px;">${escapeHtml(primaryFrame.fileName ? primaryFrame.fileName.split('/').pop() || '' : `<${record.tagName}>`)}</span>
+      <div class="ajeito-hud-sticky-header">
+        <!-- Cabeçalho Arrastável com Ícones SVG -->
+        <div class="ajeito-hud-header" id="ajeito-hud-drag">
+          <div class="ajeito-hud-title">
+            <span class="ajeito-role-pill ajeito-role-pill--${primaryFrame.atomicRole}">${primaryFrame.atomicRole}</span>
+            ${primaryFrame.isServerComponent ? `<span class="ajeito-rsc-pill ajeito-rsc-pill--server" title="${escapeHtml(primaryFrame.rscReason || 'React Server Component')}">RSC</span>` : ''}
+            <span style="font-weight:700;">${escapeHtml(primaryFrame.componentName)}</span>
+            <span style="color:#64748b;font-weight:400;font-size:11px;">${escapeHtml(primaryFrame.fileName ? primaryFrame.fileName.split('/').pop() || '' : `<${record.tagName}>`)}</span>
+          </div>
+          <button class="ajeito-chip-btn" id="ajeito-hud-close" title="Fechar (Esc)">${AjeitoIcons.x(13)}</button>
         </div>
-        <button class="ajeito-chip-btn" id="ajeito-hud-close" title="Fechar (Esc)">${AjeitoIcons.x(13)}</button>
-      </div>
 
-      ${
-        this.allSelectedElements.length > 1
-          ? `<div class="ajeito-hud-multi-banner">${AjeitoIcons.layers(12)} Multi-seleção ativa: <strong>${this.allSelectedElements.length} itens</strong></div>`
-          : ''
-      }
-
-      <!-- Abas de Modo: Design vs Dev Mode -->
-      <div class="ajeito-hud-tabs">
-        <button class="ajeito-hud-tab ${this.currentTab === 'design' ? 'ajeito-hud-tab--active' : ''}" data-hud-tab="design">
-          ${AjeitoIcons.sliders(12)} Design
-        </button>
-        <button class="ajeito-hud-tab ${this.currentTab === 'dev' ? 'ajeito-hud-tab--active' : ''}" data-hud-tab="dev">
-          ${AjeitoIcons.code(12)} Dev Mode
-        </button>
-      </div>
-
-      <!-- Trilha de Navegação Hierárquica (Breadcrumbs & Salto React) -->
-      <div class="ajeito-breadcrumbs-section">
         ${
-          hasReactHierarchy
-            ? `
-        <div class="ajeito-breadcrumbs-trail ajeito-breadcrumbs-trail--react">
-          <span class="ajeito-breadcrumbs-label" title="Salto entre componentes React">${AjeitoIcons.component(11)} React:</span>
-          ${reactBreadcrumbsHtml}
-        </div>`
+          this.allSelectedElements.length > 1
+            ? `<div class="ajeito-hud-multi-banner">${AjeitoIcons.layers(12)} Multi-seleção ativa: <strong>${this.allSelectedElements.length} itens</strong></div>`
             : ''
         }
-        <div class="ajeito-breadcrumbs-trail">
-          <span class="ajeito-breadcrumbs-label" title="Hierarquia DOM nativa">${AjeitoIcons.code(10)} DOM:</span>
-          ${breadcrumbsHtml}
+
+        <!-- Abas de Modo: Design vs Dev Mode -->
+        <div class="ajeito-hud-tabs">
+          <button class="ajeito-hud-tab ${this.currentTab === 'design' ? 'ajeito-hud-tab--active' : ''}" data-hud-tab="design">
+            ${AjeitoIcons.sliders(12)} Design
+          </button>
+          <button class="ajeito-hud-tab ${this.currentTab === 'dev' ? 'ajeito-hud-tab--active' : ''}" data-hud-tab="dev">
+            ${AjeitoIcons.code(12)} Dev Mode
+          </button>
         </div>
-        <div class="ajeito-breadcrumbs-toolbar">
-          <span class="ajeito-breadcrumbs-hint">Navegação Hierárquica:</span>
-          <div class="ajeito-breadcrumbs-actions">
-            <button class="ajeito-jump-btn" id="ajeito-jump-parent" title="Subir para Container / Componente Pai (Shift+Enter)">
-              ${AjeitoIcons.arrowUp(10)} <span>Subir</span> <kbd class="ajeito-mini-kbd">⇧↵</kbd>
-            </button>
-            <button class="ajeito-jump-btn" id="ajeito-jump-child" title="Descer para Filho / Componente Filho (Enter)">
-              ${AjeitoIcons.arrowDown(10)} <span>Descer</span> <kbd class="ajeito-mini-kbd">↵</kbd>
-            </button>
+
+        <!-- Trilha de Navegação Hierárquica (Breadcrumbs & Salto React) -->
+        <div class="ajeito-breadcrumbs-section">
+          ${
+            hasReactHierarchy
+              ? `
+          <div class="ajeito-breadcrumbs-trail ajeito-breadcrumbs-trail--react">
+            <span class="ajeito-breadcrumbs-label" title="Salto entre componentes React">${AjeitoIcons.component(11)} React:</span>
+            ${reactBreadcrumbsHtml}
+          </div>`
+              : ''
+          }
+          <div class="ajeito-breadcrumbs-trail">
+            <span class="ajeito-breadcrumbs-label" title="Hierarquia DOM nativa">${AjeitoIcons.code(10)} DOM:</span>
+            ${breadcrumbsHtml}
+          </div>
+          <div class="ajeito-breadcrumbs-toolbar">
+            <span class="ajeito-breadcrumbs-hint">Navegação Hierárquica:</span>
+            <div class="ajeito-breadcrumbs-actions">
+              <button class="ajeito-jump-btn" id="ajeito-jump-parent" title="Subir para Container / Componente Pai (Shift+Enter)">
+                ${AjeitoIcons.arrowUp(10)} <span>Subir</span> <kbd class="ajeito-mini-kbd">⇧↵</kbd>
+              </button>
+              <button class="ajeito-jump-btn" id="ajeito-jump-child" title="Descer para Filho / Componente Filho (Enter)">
+                ${AjeitoIcons.arrowDown(10)} <span>Descer</span> <kbd class="ajeito-mini-kbd">↵</kbd>
+              </button>
+            </div>
           </div>
         </div>
       </div>
 
+      <div class="ajeito-hud-body">
       ${
         this.currentTab === 'dev'
           ? `
@@ -1854,6 +1941,7 @@ export class FloatingHUD {
       </div>
       `
       }
+      </div>
       ${SessionStore.generateTailwindColorDatalistHtml('ajeito-tailwind-palette')}
     `;
 
@@ -1889,6 +1977,8 @@ export class FloatingHUD {
           header.setAttribute('aria-expanded', 'false');
           if (body) body.style.display = 'none';
         }
+
+        this.recordUserSectionOverride(el, sectionId, willBeOpen);
       };
 
       header.addEventListener('click', (e) => {
@@ -2162,7 +2252,10 @@ export class FloatingHUD {
 
     const handleBgColorChange = () => {
       if (!bgInput) return;
-      this.applyStyleToSelection('backgroundColor', bgInput.value);
+      const record = this.activeElement ? (this.store.getRecordForElement(this.activeElement) || this.store.ensureRecord(this.activeElement)) : null;
+      const activeTarget = record?.behaviorContext?.activeStateTarget || 'default';
+      this.applyStyleToSelection('backgroundColor', bgInput.value, { stateTarget: activeTarget });
+      this.applyStyleToSelection('backgroundImage', 'none', { stateTarget: activeTarget });
       const preview = bgChip?.querySelector('.ajeito-swatch-preview') as HTMLElement | null;
       const hexSpan = bgChip?.querySelector('.ajeito-swatch-hex');
       if (preview) preview.style.background = bgInput.value;
@@ -2182,7 +2275,9 @@ export class FloatingHUD {
 
     const handleFgColorChange = () => {
       if (!fgInput) return;
-      this.applyStyleToSelection('color', fgInput.value);
+      const record = this.activeElement ? (this.store.getRecordForElement(this.activeElement) || this.store.ensureRecord(this.activeElement)) : null;
+      const activeTarget = record?.behaviorContext?.activeStateTarget || 'default';
+      this.applyStyleToSelection('color', fgInput.value, { stateTarget: activeTarget });
       const preview = fgChip?.querySelector('.ajeito-swatch-preview') as HTMLElement | null;
       const hexSpan = fgChip?.querySelector('.ajeito-swatch-hex');
       if (preview) preview.style.background = fgInput.value;
@@ -2203,8 +2298,10 @@ export class FloatingHUD {
 
     const handleBorderColorChange = () => {
       if (!borderInput) return;
-      this.applyStyleToSelection('borderColor', borderInput.value);
-      this.applyStyleToSelection('borderStyle', 'solid');
+      const record = this.activeElement ? (this.store.getRecordForElement(this.activeElement) || this.store.ensureRecord(this.activeElement)) : null;
+      const activeTarget = record?.behaviorContext?.activeStateTarget || 'default';
+      this.applyStyleToSelection('borderColor', borderInput.value, { stateTarget: activeTarget });
+      this.applyStyleToSelection('borderStyle', 'solid', { stateTarget: activeTarget });
       const preview = borderChip?.querySelector('.ajeito-swatch-preview') as HTMLElement | null;
       if (preview) preview.style.background = borderInput.value;
       this.onUpdateOverlay();
@@ -2239,16 +2336,28 @@ export class FloatingHUD {
         const target = this.activePaletteTarget;
         const prop = target === 'bg' ? 'backgroundColor' : target === 'fg' ? 'color' : 'borderColor';
         const twPrefix = target === 'bg' ? 'bg' : target === 'fg' ? 'text' : 'border';
-        const fullTwClass = `${twPrefix}-${token}`;
+
+        const record = this.activeElement ? (this.store.getRecordForElement(this.activeElement) || this.store.ensureRecord(this.activeElement)) : null;
+        const activeTarget = record?.behaviorContext?.activeStateTarget || 'default';
+        const statePrefix = activeTarget !== 'default' ? `${activeTarget}:` : '';
+        const fullTwClass = `${statePrefix}${twPrefix}-${token}`;
 
         this.applyStyleToSelection(prop, hex, {
           tailwindIntent: fullTwClass,
           tokenName: token,
           exactValueRequested: false,
+          stateTarget: activeTarget,
         });
 
+        if (target === 'bg') {
+          // Garante que gradiente/background-image não cubra a cor sólida selecionada
+          this.applyStyleToSelection('backgroundImage', 'none', {
+            stateTarget: activeTarget,
+          });
+        }
+
         if (target === 'border') {
-          this.applyStyleToSelection('borderStyle', 'solid');
+          this.applyStyleToSelection('borderStyle', 'solid', { stateTarget: activeTarget });
         }
 
         if (target === 'bg' && bgInput) bgInput.value = hex;
@@ -2580,3 +2689,6 @@ export class FloatingHUD {
     });
   }
 }
+
+export { inferOptimalOpenSections };
+

@@ -1913,6 +1913,220 @@
     return tags;
   }
 
+  const TEXT_PURE_TAGS = new Set([
+    'H1',
+    'H2',
+    'H3',
+    'H4',
+    'H5',
+    'H6',
+    'P',
+    'SPAN',
+    'LABEL',
+    'B',
+    'STRONG',
+    'EM',
+    'I',
+    'SMALL',
+    'SUB',
+    'SUP',
+  ]);
+
+  const LAYOUT_CONTAINER_TAGS = new Set([
+    'DIV',
+    'SECTION',
+    'ARTICLE',
+    'MAIN',
+    'ASIDE',
+    'NAV',
+    'UL',
+    'OL',
+    'FORM',
+    'CARD',
+    'HEADER',
+    'FOOTER',
+  ]);
+
+  const INTERACTIVE_CONTROL_TAGS = new Set([
+    'BUTTON',
+    'INPUT',
+    'TEXTAREA',
+    'SELECT',
+  ]);
+
+  const BLOCK_LEVEL_TAGS = new Set([
+    'DIV',
+    'SECTION',
+    'ARTICLE',
+    'MAIN',
+    'ASIDE',
+    'NAV',
+    'UL',
+    'OL',
+    'LI',
+    'FORM',
+    'HEADER',
+    'FOOTER',
+    'P',
+    'H1',
+    'H2',
+    'H3',
+    'H4',
+    'H5',
+    'H6',
+    'BLOCKQUOTE',
+    'TABLE',
+    'CARD',
+  ]);
+
+  /**
+   * Verifica se um elemento possui filhos com tags de bloco.
+   */
+  function hasBlockLevelChildren(el) {
+    if (!el) return false;
+    if (el.children && el.children.length > 0) {
+      for (let i = 0; i < el.children.length; i++) {
+        const child = el.children[i];
+        const childTag = (child.tagName || '').toUpperCase();
+        if (BLOCK_LEVEL_TAGS.has(childTag)) {
+          return true;
+        }
+      }
+    }
+    if (typeof el.querySelector === 'function') {
+      try {
+        const blockSelector =
+          'div, section, article, main, aside, nav, ul, ol, li, form, header, footer, p, h1, h2, h3, h4, h5, h6, table, card';
+        if (el.querySelector(blockSelector)) {
+          return true;
+        }
+      } catch {
+        // Ignora erro de seletor se mock ou seletor inválido
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Verifica se um elemento interativo (como botão) possui texto direto.
+   */
+  function hasDirectTextContent(el) {
+    if (!el) return false;
+    if (el.childNodes && el.childNodes.length > 0) {
+      for (let i = 0; i < el.childNodes.length; i++) {
+        const node = el.childNodes[i];
+        if (node && (node.nodeType === 3 || (node).nodeType === 'text')) {
+          const text = (node.textContent || (node).nodeValue || '').trim();
+          if (text.length > 0) {
+            return true;
+          }
+        }
+      }
+    }
+    const textContent = (el.textContent || '').trim();
+    if (textContent.length > 0) {
+      if (!el.children || el.children.length === 0) {
+        return true;
+      }
+      if (!hasBlockLevelChildren(el)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Heurística de Classificação de Conteúdo para o Floating HUD (Exibição Contextual Inteligente).
+   * Determina quais seções de accordion devem abrir por padrão para reduzir ruído visual:
+   * - Texto Puro (H1-H6, P, SPAN, LABEL, B, STRONG, EM, A sem filhos de bloco):
+   *     Abre por padrão: ['colors', 'typography']
+   *     Mantém fechado por padrão: spacing, borders, motion, disabled
+   * - Containers de Layout (DIV, SECTION, ARTICLE, MAIN, ASIDE, NAV, UL, FORM, CARD):
+   *     Abre por padrão: ['spacing', 'borders', 'colors']
+   *     Mantém fechado por padrão: typography, disabled
+   * - Controles Interativos (BUTTON, INPUT, TEXTAREA, SELECT, nós com role button):
+   *     Abre por padrão: ['colors', 'borders', 'spacing']
+   *     Se o botão tiver texto direto, abre também 'typography'
+   * - Elementos com Estados Específicos:
+   *     Se activeStateTarget === 'disabled' ou elemento disabled, abre automaticamente a seção 'disabled'
+   */
+  function inferOptimalOpenSections(el, role, activeStateTarget) {
+    const sections = new Set();
+    if (!el) {
+      sections.add('colors');
+      sections.add('typography');
+      sections.add('borders');
+      sections.add('spacing');
+      return sections;
+    }
+
+    const rawTag = (el.tagName || '').toUpperCase();
+    const ariaRole =
+      typeof el.getAttribute === 'function' ? el.getAttribute('role') : (el).role || null;
+    const isButtonRole = ariaRole === 'button';
+
+    // 1. Controles Interativos (BUTTON, INPUT, TEXTAREA, SELECT, nós com role button)
+    if (INTERACTIVE_CONTROL_TAGS.has(rawTag) || isButtonRole) {
+      sections.add('colors');
+      sections.add('borders');
+      sections.add('spacing');
+      if (rawTag === 'BUTTON' || isButtonRole) {
+        if (hasDirectTextContent(el)) {
+          sections.add('typography');
+        }
+      }
+    }
+    // 2. Texto Puro (H1-H6, P, SPAN, LABEL, B, STRONG, EM, A sem filhos de bloco)
+    else if (
+      TEXT_PURE_TAGS.has(rawTag) ||
+      (rawTag === 'A' && !hasBlockLevelChildren(el))
+    ) {
+      sections.add('colors');
+      sections.add('typography');
+    }
+    // 3. Containers de Layout (DIV, SECTION, ARTICLE, MAIN, ASIDE, NAV, UL, FORM, CARD, ou A com filhos de bloco)
+    else if (
+      LAYOUT_CONTAINER_TAGS.has(rawTag) ||
+      (rawTag === 'A' && hasBlockLevelChildren(el)) ||
+      role === 'organism' ||
+      role === 'page'
+    ) {
+      sections.add('spacing');
+      sections.add('borders');
+      sections.add('colors');
+    }
+    // 4. Fallback semântico para outros elementos
+    else {
+      if (role === 'atom') {
+        const hasText = (el.textContent || '').trim().length > 0;
+        if (hasText) {
+          sections.add('colors');
+          sections.add('typography');
+        } else {
+          sections.add('spacing');
+          sections.add('borders');
+          sections.add('colors');
+        }
+      } else {
+        sections.add('spacing');
+        sections.add('borders');
+        sections.add('colors');
+      }
+    }
+
+    // 5. Elementos com Estados Específicos: se activeStateTarget === 'disabled', abre automaticamente 'disabled'
+    const isDisabledAttr =
+      (typeof el.hasAttribute === 'function' &&
+        (el.hasAttribute('disabled') || el.getAttribute('aria-disabled') === 'true')) ||
+      (el).disabled === true;
+
+    if (activeStateTarget === 'disabled' || isDisabledAttr) {
+      sections.add('disabled');
+    }
+
+    return sections;
+  }
+
   // ============================================================================
   // MÓDULO: src-canvas/core/selection-engine.ts
   // ============================================================================
@@ -2691,6 +2905,10 @@
       return this.records.get(el);
     }
 
+    getRecord(el) {
+      return this.records.get(el);
+    }
+
     /**
      * Cria ou recupera o registro de modificação para um elemento DOM.
      */
@@ -2789,6 +3007,22 @@
         el.setAttribute('data-ajeito-id', record.id);
       }
 
+      if (target !== 'default') {
+        if (typeof el.setAttribute === 'function') {
+          el.setAttribute('data-ajeito-state-target', target);
+        }
+        if (typeof el.removeAttribute === 'function') {
+          el.removeAttribute('data-ajeito-editing-base');
+        }
+      } else {
+        if (typeof el.removeAttribute === 'function') {
+          el.removeAttribute('data-ajeito-state-target');
+        }
+        if (typeof el.setAttribute === 'function') {
+          el.setAttribute('data-ajeito-editing-base', 'true');
+        }
+      }
+
       // Propriedades registradas em qualquer nível da cascata
       const propsToApply = new Set();
       if (record.cascadeDiffs) {
@@ -2817,6 +3051,9 @@
         for (const [prop, diff] of Object.entries(record.cascadeDiffs[target])) {
           el.style[prop] = diff.after;
         }
+        if (record.cascadeDiffs[target]['backgroundColor']) {
+          el.style.backgroundImage = 'none';
+        }
       }
 
       // 3. Sincroniza a folha de estilo de simulação dinâmica para preservar :hover e :focus reais
@@ -2836,10 +3073,12 @@
       const cssRules = [];
 
       if (record.cascadeDiffs?.hover && Object.keys(record.cascadeDiffs.hover).length > 0) {
+        const hasBg = Boolean(record.cascadeDiffs.hover.backgroundColor);
+        const bgImageRule = hasBg ? ' background-image: none !important;' : '';
         const hoverProps = Object.entries(record.cascadeDiffs.hover)
           .map(([p, d]) => `${p.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}: ${d.after} !important;`)
           .join(' ');
-        cssRules.push(`[data-ajeito-id="${id}"]:hover { ${hoverProps} }`);
+        cssRules.push(`[data-ajeito-id="${id}"]:not([data-ajeito-editing-base="true"]):hover { ${hoverProps}${bgImageRule} }`);
       }
 
       if (record.cascadeDiffs?.focus && Object.keys(record.cascadeDiffs.focus).length > 0) {
@@ -3233,7 +3472,7 @@
      * aplicando o modificador do estado alvo quando aplicável (ex: hover:bg-slate-800)
      * e guards responsivos/grid (ex: col-span-2, col-span-full, min-h-*, w-full max-w-*).
      */
-    static inferTailwindIntent(cssProperty, value, stateTarget = 'default') {
+    static inferTailwindIntent(cssProperty, value, stateTarget = 'default', options = {}) {
       let baseIntent;
 
       // 1. Suporte a CSS Grid Columns e Rows
@@ -3512,10 +3751,12 @@
       const previousInline = el.style[cssProperty] || '';
 
       const record = this.ensureRecord(el);
-      const existingDiff = record.styleDiff[cssProperty];
-      const originalBefore = existingDiff ? existingDiff.before : computedBefore || previousInline;
-
       const stateTarget = options.stateTarget || record.behaviorContext?.activeStateTarget || 'default';
+      const existingDiff =
+        stateTarget === 'default'
+          ? record.styleDiff[cssProperty]
+          : record.cascadeDiffs?.[stateTarget]?.[cssProperty];
+      const originalBefore = existingDiff ? existingDiff.before : computedBefore || previousInline;
 
       record.cascadeDiffs = record.cascadeDiffs || {};
       record.cascadeDiffs[stateTarget] = record.cascadeDiffs[stateTarget] || {};
@@ -3532,9 +3773,13 @@
         (this.designFidelity === 'exact-pixel' || (detectedToken ? false : SessionStore.isNonGridPixelValue(newValue)));
 
       const primaryRole = record.componentStack[0]?.atomicRole || 'atom';
-      const twIntent =
+      let twIntent =
         options.tailwindIntent ||
         SessionStore.inferTailwindIntent(cssProperty, newValue, stateTarget, { atomicRole: primaryRole });
+
+      if (twIntent && stateTarget !== 'default' && !twIntent.startsWith(`${stateTarget}:`)) {
+        twIntent = `${stateTarget}:${twIntent}`;
+      }
 
       const diffEntry = {
         before: originalBefore,
@@ -3555,9 +3800,6 @@
         record.styleDiff[cssProperty] = diffEntry;
       } else {
         record.styleDiff[`${stateTarget}:${cssProperty}`] = diffEntry;
-        if (!record.styleDiff[cssProperty]) {
-          record.styleDiff[cssProperty] = diffEntry;
-        }
       }
 
       // Coordena transições no inline style para pré-visualização ao vivo
@@ -5587,7 +5829,7 @@
     let hasStyles = false;
 
     // 1. Bloco Principal (.className)
-    const baseDiffs = record.cascadeDiffs?.default || record.styleDiff || {};
+    const baseDiffs = record.cascadeDiffs?.default || {};
     const baseEntries = Object.entries(baseDiffs).filter(([_, d]) => !d.isPreloaded);
 
     const nudge = record.geometryDiff?.nudgeOffset;
@@ -5913,6 +6155,66 @@
       'spacing',
     ]);
 
+    // Memória de Preferências do Usuário (User Override por elemento ou por tipo)
+    userExpandedSections = new Map();
+
+    /**
+     * Infere as seções ideais para o elemento com base na semântica DOM e Design Atômico.
+     */
+    inferOptimalOpenSections(el, role, activeStateTarget) {
+      return inferOptimalOpenSections(el, role, activeStateTarget);
+    }
+
+    /**
+     * Aplica a exibição contextual inteligente respeitando eventuais overrides manuais do usuário.
+     */
+    applyContextualSections(el, rec) {
+      const record = rec || this.store.ensureRecord(el);
+      const primaryFrame = record.componentStack?.[0] || {
+        componentName: `<${record.tagName || el.tagName || 'div'}>`,
+        atomicRole: 'atom',
+        fileName: null,
+      };
+      const activeTarget = record.behaviorContext?.activeStateTarget || 'default';
+      const optimal = this.inferOptimalOpenSections(el, primaryFrame.atomicRole, activeTarget);
+
+      const typeKey = (el.tagName || '').toLowerCase();
+      const elementOverride = this.userExpandedSections.get(el);
+      const typeOverride = typeKey ? this.userExpandedSections.get(typeKey) : undefined;
+
+      if (elementOverride) {
+        this.openSections = new Set(elementOverride);
+      } else if (typeOverride) {
+        this.openSections = new Set(typeOverride);
+      } else {
+        this.openSections = new Set(optimal);
+      }
+
+      if (activeTarget === 'disabled') {
+        this.openSections.add('disabled');
+      }
+    }
+
+    /**
+     * Registra a preferência manual do usuário ao expandir/colapsar uma seção de accordion.
+     */
+    recordUserSectionOverride(el, sectionId, willBeOpen) {
+      if (willBeOpen) {
+        this.openSections.add(sectionId);
+      } else {
+        this.openSections.delete(sectionId);
+      }
+
+      // Grava para a instância específica do elemento
+      this.userExpandedSections.set(el, new Set(this.openSections));
+
+      // Grava também para a chave de tipo (tagName)
+      const typeKey = (el.tagName || '').toLowerCase();
+      if (typeKey) {
+        this.userExpandedSections.set(typeKey, new Set(this.openSections));
+      }
+    }
+
     renderAccordionSection(sectionId, title, iconSvg, statusHtml, bodyHtml) {
       const isOpen = this.openSections.has(sectionId);
       return `
@@ -5965,6 +6267,7 @@
       if (detectCssModuleClass(rec.originalClasses).isExistingModule) {
         this.devModeFormat = 'css-modules';
       }
+      this.applyContextualSections(primary, rec);
       this.hudEl.style.display = 'flex';
       this.hudEl.style.flexDirection = 'column';
       this.renderContent();
@@ -6318,20 +6621,30 @@
       }
 
       const rect = el.getBoundingClientRect();
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
       const hudWidth = 320;
-      const hudHeight = 380;
-      const margin = 14;
+      const hudMargin = 12;
+      const safetyMargin = 16;
 
-      // Tenta posicionar à direita do elemento; se não couber, posiciona à esquerda ou abaixo
-      let left = rect.right + margin;
-      if (left + hudWidth > window.innerWidth - 12) {
-        left = rect.left - hudWidth - margin;
-      }
-      if (left < 12) {
-        left = Math.min(window.innerWidth - hudWidth - 12, Math.max(12, rect.left));
+      const hudRect = this.hudEl.getBoundingClientRect();
+      const hudHeight = hudRect.height || this.hudEl.offsetHeight || 380;
+
+      // Eixo Horizontal (X):
+      // 1. Prioridade 1: posicionar à direita do elemento
+      let left = rect.right + hudMargin;
+      if (left + hudWidth > vw - safetyMargin || left < safetyMargin) {
+        // 2. Se transbordar a borda direita (ou estiver fora à esquerda), tentar à esquerda
+        left = rect.left - hudWidth - hudMargin;
+        if (left < safetyMargin || left + hudWidth > vw - safetyMargin) {
+          // 3. Se ambos colidirem (ex: elemento 100% da largura), alinhar à borda interna direita com margem de 16px
+          left = Math.max(safetyMargin, vw - hudWidth - safetyMargin);
+        }
       }
 
-      let top = Math.max(64, Math.min(rect.top, window.innerHeight - hudHeight - 16));
+      // Eixo Vertical (Y): alinhar topo do HUD com topo do elemento e aplicar clamp rigoroso
+      let top = rect.top;
+      top = Math.max(64, Math.min(top, vh - hudHeight - 16));
 
       this.hudEl.style.left = `${Math.round(left)}px`;
       this.hudEl.style.top = `${Math.round(top)}px`;
@@ -6551,61 +6864,64 @@
         .join('');
 
       this.hudEl.innerHTML = `
-        <!-- Cabeçalho Arrastável com Ícones SVG -->
-        <div class="ajeito-hud-header" id="ajeito-hud-drag">
-          <div class="ajeito-hud-title">
-            <span class="ajeito-role-pill ajeito-role-pill--${primaryFrame.atomicRole}">${primaryFrame.atomicRole}</span>
-            ${primaryFrame.isServerComponent ? `<span class="ajeito-rsc-pill ajeito-rsc-pill--server" title="${escapeHtml(primaryFrame.rscReason || 'React Server Component')}">RSC</span>` : ''}
-            <span style="font-weight:700;">${escapeHtml(primaryFrame.componentName)}</span>
-            <span style="color:#64748b;font-weight:400;font-size:11px;">${escapeHtml(primaryFrame.fileName ? primaryFrame.fileName.split('/').pop() || '' : `<${record.tagName}>`)}</span>
+        <div class="ajeito-hud-sticky-header">
+          <!-- Cabeçalho Arrastável com Ícones SVG -->
+          <div class="ajeito-hud-header" id="ajeito-hud-drag">
+            <div class="ajeito-hud-title">
+              <span class="ajeito-role-pill ajeito-role-pill--${primaryFrame.atomicRole}">${primaryFrame.atomicRole}</span>
+              ${primaryFrame.isServerComponent ? `<span class="ajeito-rsc-pill ajeito-rsc-pill--server" title="${escapeHtml(primaryFrame.rscReason || 'React Server Component')}">RSC</span>` : ''}
+              <span style="font-weight:700;">${escapeHtml(primaryFrame.componentName)}</span>
+              <span style="color:#64748b;font-weight:400;font-size:11px;">${escapeHtml(primaryFrame.fileName ? primaryFrame.fileName.split('/').pop() || '' : `<${record.tagName}>`)}</span>
+            </div>
+            <button class="ajeito-chip-btn" id="ajeito-hud-close" title="Fechar (Esc)">${AjeitoIcons.x(13)}</button>
           </div>
-          <button class="ajeito-chip-btn" id="ajeito-hud-close" title="Fechar (Esc)">${AjeitoIcons.x(13)}</button>
-        </div>
 
-        ${
-          this.allSelectedElements.length > 1
-            ? `<div class="ajeito-hud-multi-banner">${AjeitoIcons.layers(12)} Multi-seleção ativa: <strong>${this.allSelectedElements.length} itens</strong></div>`
-            : ''
-        }
-
-        <!-- Abas de Modo: Design vs Dev Mode -->
-        <div class="ajeito-hud-tabs">
-          <button class="ajeito-hud-tab ${this.currentTab === 'design' ? 'ajeito-hud-tab--active' : ''}" data-hud-tab="design">
-            ${AjeitoIcons.sliders(12)} Design
-          </button>
-          <button class="ajeito-hud-tab ${this.currentTab === 'dev' ? 'ajeito-hud-tab--active' : ''}" data-hud-tab="dev">
-            ${AjeitoIcons.code(12)} Dev Mode
-          </button>
-        </div>
-
-        <!-- Trilha de Navegação Hierárquica (Breadcrumbs & Salto React) -->
-        <div class="ajeito-breadcrumbs-section">
           ${
-            hasReactHierarchy
-              ? `
-          <div class="ajeito-breadcrumbs-trail ajeito-breadcrumbs-trail--react">
-            <span class="ajeito-breadcrumbs-label" title="Salto entre componentes React">${AjeitoIcons.component(11)} React:</span>
-            ${reactBreadcrumbsHtml}
-          </div>`
+            this.allSelectedElements.length > 1
+              ? `<div class="ajeito-hud-multi-banner">${AjeitoIcons.layers(12)} Multi-seleção ativa: <strong>${this.allSelectedElements.length} itens</strong></div>`
               : ''
           }
-          <div class="ajeito-breadcrumbs-trail">
-            <span class="ajeito-breadcrumbs-label" title="Hierarquia DOM nativa">${AjeitoIcons.code(10)} DOM:</span>
-            ${breadcrumbsHtml}
+
+          <!-- Abas de Modo: Design vs Dev Mode -->
+          <div class="ajeito-hud-tabs">
+            <button class="ajeito-hud-tab ${this.currentTab === 'design' ? 'ajeito-hud-tab--active' : ''}" data-hud-tab="design">
+              ${AjeitoIcons.sliders(12)} Design
+            </button>
+            <button class="ajeito-hud-tab ${this.currentTab === 'dev' ? 'ajeito-hud-tab--active' : ''}" data-hud-tab="dev">
+              ${AjeitoIcons.code(12)} Dev Mode
+            </button>
           </div>
-          <div class="ajeito-breadcrumbs-toolbar">
-            <span class="ajeito-breadcrumbs-hint">Navegação Hierárquica:</span>
-            <div class="ajeito-breadcrumbs-actions">
-              <button class="ajeito-jump-btn" id="ajeito-jump-parent" title="Subir para Container / Componente Pai (Shift+Enter)">
-                ${AjeitoIcons.arrowUp(10)} <span>Subir</span> <kbd class="ajeito-mini-kbd">⇧↵</kbd>
-              </button>
-              <button class="ajeito-jump-btn" id="ajeito-jump-child" title="Descer para Filho / Componente Filho (Enter)">
-                ${AjeitoIcons.arrowDown(10)} <span>Descer</span> <kbd class="ajeito-mini-kbd">↵</kbd>
-              </button>
+
+          <!-- Trilha de Navegação Hierárquica (Breadcrumbs & Salto React) -->
+          <div class="ajeito-breadcrumbs-section">
+            ${
+              hasReactHierarchy
+                ? `
+            <div class="ajeito-breadcrumbs-trail ajeito-breadcrumbs-trail--react">
+              <span class="ajeito-breadcrumbs-label" title="Salto entre componentes React">${AjeitoIcons.component(11)} React:</span>
+              ${reactBreadcrumbsHtml}
+            </div>`
+                : ''
+            }
+            <div class="ajeito-breadcrumbs-trail">
+              <span class="ajeito-breadcrumbs-label" title="Hierarquia DOM nativa">${AjeitoIcons.code(10)} DOM:</span>
+              ${breadcrumbsHtml}
+            </div>
+            <div class="ajeito-breadcrumbs-toolbar">
+              <span class="ajeito-breadcrumbs-hint">Navegação Hierárquica:</span>
+              <div class="ajeito-breadcrumbs-actions">
+                <button class="ajeito-jump-btn" id="ajeito-jump-parent" title="Subir para Container / Componente Pai (Shift+Enter)">
+                  ${AjeitoIcons.arrowUp(10)} <span>Subir</span> <kbd class="ajeito-mini-kbd">⇧↵</kbd>
+                </button>
+                <button class="ajeito-jump-btn" id="ajeito-jump-child" title="Descer para Filho / Componente Filho (Enter)">
+                  ${AjeitoIcons.arrowDown(10)} <span>Descer</span> <kbd class="ajeito-mini-kbd">↵</kbd>
+                </button>
+              </div>
             </div>
           </div>
         </div>
 
+        <div class="ajeito-hud-body">
         ${
           this.currentTab === 'dev'
             ? `
@@ -7196,6 +7512,7 @@
         </div>
         `
         }
+        </div>
         ${SessionStore.generateTailwindColorDatalistHtml('ajeito-tailwind-palette')}
       `;
 
@@ -7231,6 +7548,8 @@
             header.setAttribute('aria-expanded', 'false');
             if (body) body.style.display = 'none';
           }
+
+          this.recordUserSectionOverride(el, sectionId, willBeOpen);
         };
 
         header.addEventListener('click', (e) => {
@@ -7504,7 +7823,10 @@
 
       const handleBgColorChange = () => {
         if (!bgInput) return;
-        this.applyStyleToSelection('backgroundColor', bgInput.value);
+        const record = this.activeElement ? (this.store.getRecordForElement(this.activeElement) || this.store.ensureRecord(this.activeElement)) : null;
+        const activeTarget = record?.behaviorContext?.activeStateTarget || 'default';
+        this.applyStyleToSelection('backgroundColor', bgInput.value, { stateTarget: activeTarget });
+        this.applyStyleToSelection('backgroundImage', 'none', { stateTarget: activeTarget });
         const preview = bgChip?.querySelector('.ajeito-swatch-preview');
         const hexSpan = bgChip?.querySelector('.ajeito-swatch-hex');
         if (preview) preview.style.background = bgInput.value;
@@ -7524,7 +7846,9 @@
 
       const handleFgColorChange = () => {
         if (!fgInput) return;
-        this.applyStyleToSelection('color', fgInput.value);
+        const record = this.activeElement ? (this.store.getRecordForElement(this.activeElement) || this.store.ensureRecord(this.activeElement)) : null;
+        const activeTarget = record?.behaviorContext?.activeStateTarget || 'default';
+        this.applyStyleToSelection('color', fgInput.value, { stateTarget: activeTarget });
         const preview = fgChip?.querySelector('.ajeito-swatch-preview');
         const hexSpan = fgChip?.querySelector('.ajeito-swatch-hex');
         if (preview) preview.style.background = fgInput.value;
@@ -7545,8 +7869,10 @@
 
       const handleBorderColorChange = () => {
         if (!borderInput) return;
-        this.applyStyleToSelection('borderColor', borderInput.value);
-        this.applyStyleToSelection('borderStyle', 'solid');
+        const record = this.activeElement ? (this.store.getRecordForElement(this.activeElement) || this.store.ensureRecord(this.activeElement)) : null;
+        const activeTarget = record?.behaviorContext?.activeStateTarget || 'default';
+        this.applyStyleToSelection('borderColor', borderInput.value, { stateTarget: activeTarget });
+        this.applyStyleToSelection('borderStyle', 'solid', { stateTarget: activeTarget });
         const preview = borderChip?.querySelector('.ajeito-swatch-preview');
         if (preview) preview.style.background = borderInput.value;
         this.onUpdateOverlay();
@@ -7581,16 +7907,28 @@
           const target = this.activePaletteTarget;
           const prop = target === 'bg' ? 'backgroundColor' : target === 'fg' ? 'color' : 'borderColor';
           const twPrefix = target === 'bg' ? 'bg' : target === 'fg' ? 'text' : 'border';
-          const fullTwClass = `${twPrefix}-${token}`;
+
+          const record = this.activeElement ? (this.store.getRecordForElement(this.activeElement) || this.store.ensureRecord(this.activeElement)) : null;
+          const activeTarget = record?.behaviorContext?.activeStateTarget || 'default';
+          const statePrefix = activeTarget !== 'default' ? `${activeTarget}:` : '';
+          const fullTwClass = `${statePrefix}${twPrefix}-${token}`;
 
           this.applyStyleToSelection(prop, hex, {
             tailwindIntent: fullTwClass,
             tokenName: token,
             exactValueRequested: false,
+            stateTarget: activeTarget,
           });
 
+          if (target === 'bg') {
+            // Garante que gradiente/background-image não cubra a cor sólida selecionada
+            this.applyStyleToSelection('backgroundImage', 'none', {
+              stateTarget: activeTarget,
+            });
+          }
+
           if (target === 'border') {
-            this.applyStyleToSelection('borderStyle', 'solid');
+            this.applyStyleToSelection('borderStyle', 'solid', { stateTarget: activeTarget });
           }
 
           if (target === 'bg' && bgInput) bgInput.value = hex;
@@ -9000,6 +9338,48 @@
           overflow-y: auto;
           overflow-x: hidden;
           transition: border-top-color 0.2s ease;
+          scrollbar-width: thin;
+          scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+        }
+        .ajeito-hud-sticky-header {
+          position: sticky;
+          top: 0;
+          z-index: 10;
+          background: var(--ajeito-bg-surface);
+          display: flex;
+          flex-direction: column;
+          gap: 8px;
+          width: 100%;
+          flex-shrink: 0;
+        }
+        .ajeito-hud-body {
+          display: flex;
+          flex-direction: column;
+          gap: 8px;
+          width: 100%;
+          max-height: calc(100vh - 84px);
+          overflow-y: auto;
+          overflow-x: hidden;
+          overscroll-behavior: contain;
+          scrollbar-width: thin;
+          scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+        }
+        .ajeito-hud::-webkit-scrollbar,
+        .ajeito-hud-body::-webkit-scrollbar {
+          width: 4px;
+        }
+        .ajeito-hud::-webkit-scrollbar-track,
+        .ajeito-hud-body::-webkit-scrollbar-track {
+          background: transparent;
+        }
+        .ajeito-hud::-webkit-scrollbar-thumb,
+        .ajeito-hud-body::-webkit-scrollbar-thumb {
+          background: rgba(255, 255, 255, 0.16);
+          border-radius: 9999px;
+        }
+        .ajeito-hud::-webkit-scrollbar-thumb:hover,
+        .ajeito-hud-body::-webkit-scrollbar-thumb:hover {
+          background: rgba(255, 255, 255, 0.3);
         }
         .ajeito-hud[data-scope="component-definition"] {
           border-top: 2.5px solid #8b5cf6;

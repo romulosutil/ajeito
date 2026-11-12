@@ -20,7 +20,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.AJEITO_PORT || 4747);
-const HOST = '127.0.0.1';
+const HOST = process.env.AJEITO_HOST || '0.0.0.0';
 
 const CANVAS_BUNDLE_PATH = path.join(__dirname, 'ajeito-canvas.js');
 const LAST_PAYLOAD_FILE = path.join(process.cwd(), '.ajeito-last-payload.json');

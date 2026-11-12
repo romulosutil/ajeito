@@ -24,6 +24,54 @@ A cada novo lançamento, o assistente atualiza:
 
 ---
 
+## [1.16.2] - 2026-11-12
+
+### 🐛 Correções & Refinamentos
+- **Feedback Visual & Modificadores de Estado (`:hover`, `:focus`, `:disabled`):**
+  - **Prefixação Automática de Modificadores Tailwind:** Ao aplicar cores ou propriedades na paleta ou inputs durante a edição de um estado interativo (ex: `:hover`), o Ajeito agora prefixa as classes corretamente (ex: `hover:bg-emerald-500`) em vez de gravar classes base não prefixadas.
+  - **Resolução de Conflito com Gradientes (`bg-gradient-*`):** Ao aplicar uma cor de fundo sólida num elemento que possui gradiente ativo, o canvas aplica `background-image: none !important` tanto no preview quanto na regra de hover dinâmica, impedindo que a nova cor fique oculta sob a camada do gradiente.
+  - **Simulação Fiel da Pseudo-classe:** A folha de estilo dinâmica `<style id="ajeito-preview-sheet">` agora sincroniza perfeitamente a regra de hover real, permitindo transição nativa ao mover o cursor para dentro e fora do elemento.
+  - **Alias de Compatibilidade:** Adicionado `getRecord` no `SessionStore` como alias direto para `getRecordForElement`.
+
+---
+
+## [1.16.1] - 2026-11-12
+
+### 🧪 Testes & Qualidade
+- **Suíte E2E de Stress Test (`tests/e2e-figma-refinement.test.mjs`):**
+  - Simulação ponta a ponta da jornada de refinamento sobre `prototype/index.html` com `SessionStore` real do bundle, servidor HTTP/SSE (`scripts/ajeito-server.mjs`) e escudo AST (`scripts/ast-validator.mjs`):
+    * Mutações simultâneas em 3 elementos distintos (Título com preservação de ícone `<svg>`, token `text-slate-900` e `fontSize`; Card com `p-6`, `border border-slate-200`, `rounded-tl-2xl` e guarda responsiva `max-w` / `min-h`; Botão com ramos `cascadeDiffs.default`, `cascadeDiffs.hover` e `cascadeDiffs.focus` com `focus:ring-2 focus:ring-blue-500`).
+    * Validação do contrato `AjeitoPayload` via `POST /apply` + `GET /wait` + SSE (`apply`), garantindo ausência de colisão de IDs e respeito a `isPreloaded` sem duplicação de classes utilitárias.
+    * Validação pré-gravação com `safeWriteFile` para TSX/HTML5 válidos e bloqueio de tags desbalanceadas.
+  - **Cobertura total da suíte:** `435` testes passando (`124` suítes, `0` falhas via `npm test`).
+
+### 🐛 Corrigido
+- **Bundler (`scripts/ajeito-bundler.mjs`):**
+  - Preservado o 4º parâmetro `options = {}` na normalização da assinatura de `SessionStore.inferTailwindIntent`, corrigindo `ReferenceError: options is not defined` no bundle compilado (`scripts/ajeito-canvas.js`) durante redimensionamentos com guarda responsiva (`max-w-*` / `min-h-*`).
+
+---
+
+## [1.16.0] - 2026-11-12
+
+### ✨ Adicionado
+- **Exibição Contextual Inteligente & Memória do Usuário no Floating HUD:**
+  - **Heurística de Classificação de Conteúdo (`inferOptimalOpenSections`):**
+    - Redução drástica de ruído visual abrindo automaticamente apenas as seções relevantes para o tipo de elemento inspecionado:
+      * **Texto Puro (`H1-H6`, `P`, `SPAN`, `LABEL`, `B`, `STRONG`, `EM`, `A` sem filhos de bloco):** Abre `['colors', 'typography']` por padrão. Mantém `spacing`, `borders`, `motion` e `disabled` fechados.
+      * **Containers de Layout (`DIV`, `SECTION`, `ARTICLE`, `MAIN`, `ASIDE`, `NAV`, `UL`, `FORM`, `CARD`, ou `A` com filhos de bloco):** Abre `['spacing', 'borders', 'colors']` por padrão. Mantém `typography`, `motion` e `disabled` fechados.
+      * **Controles Interativos (`BUTTON`, `INPUT`, `TEXTAREA`, `SELECT`, nós com role `button`):** Abre `['colors', 'borders', 'spacing']` por padrão. Se o botão contiver texto direto, abre também `typography`.
+      * **Estados Específicos:** Abre automaticamente a seção `disabled` quando `activeStateTarget === 'disabled'` ou quando o elemento possuir o atributo/propriedade `disabled`.
+  - **Respeito à Memória do Usuário (`userExpandedSections`):**
+    - Memorização bidirecional (por instância e por tagName) de qualquer expansão ou fechamento manual feito pelo usuário.
+    - Seleções repetidas ou alternância entre elementos preservam fielmente as escolhas do usuário sem forçar fechamento contra a vontade.
+  - **Compatibilidade Completa e Acessibilidade:**
+    - Zero seções ocultadas permanentemente no DOM: todas as seções continuam disponíveis e expansíveis com 1 clique.
+    - Total compatibilidade com a aba `Dev Mode` e atalhos de teclado.
+  - **Suíte de Testes Automatizados:**
+    - Cobertura em `tests/floating-hud.test.mjs` validando contratos de inferência contextual de texto, containers, botões e controles interativos, estado disabled e persistência de override.
+
+---
+
 ## [1.15.0] - 2026-11-12
 
 ### ✨ Adicionado

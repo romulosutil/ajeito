@@ -386,6 +386,48 @@ export class ShadowHost {
         overflow-y: auto;
         overflow-x: hidden;
         transition: border-top-color 0.2s ease;
+        scrollbar-width: thin;
+        scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+      }
+      .ajeito-hud-sticky-header {
+        position: sticky;
+        top: 0;
+        z-index: 10;
+        background: var(--ajeito-bg-surface);
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        width: 100%;
+        flex-shrink: 0;
+      }
+      .ajeito-hud-body {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        width: 100%;
+        max-height: calc(100vh - 84px);
+        overflow-y: auto;
+        overflow-x: hidden;
+        overscroll-behavior: contain;
+        scrollbar-width: thin;
+        scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+      }
+      .ajeito-hud::-webkit-scrollbar,
+      .ajeito-hud-body::-webkit-scrollbar {
+        width: 4px;
+      }
+      .ajeito-hud::-webkit-scrollbar-track,
+      .ajeito-hud-body::-webkit-scrollbar-track {
+        background: transparent;
+      }
+      .ajeito-hud::-webkit-scrollbar-thumb,
+      .ajeito-hud-body::-webkit-scrollbar-thumb {
+        background: rgba(255, 255, 255, 0.16);
+        border-radius: 9999px;
+      }
+      .ajeito-hud::-webkit-scrollbar-thumb:hover,
+      .ajeito-hud-body::-webkit-scrollbar-thumb:hover {
+        background: rgba(255, 255, 255, 0.3);
       }
       .ajeito-hud[data-scope="component-definition"] {
         border-top: 2.5px solid #8b5cf6;

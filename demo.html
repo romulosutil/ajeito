@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ajeito Demo · Canvas Visual no Localhost</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              50: '#eef2ff',
+              100: '#e0e7ff',
+              500: '#6366f1',
+              600: '#4f46e5',
+              700: '#4338ca',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <!-- Injeção do Ajeito Canvas -->
+  <script src="http://127.0.0.1:4747/ajeito-canvas.js" defer data-ajeito="true"></script>
+</head>
+<body class="bg-slate-900 text-slate-100 min-h-screen flex flex-col font-sans antialiased">
+  <!-- Navbar -->
+  <header class="border-b border-slate-800 bg-slate-900/80 backdrop-blur sticky top-0 z-10 px-6 py-4 flex items-center justify-between">
+    <div class="flex items-center space-x-3">
+      <div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-indigo-500 to-purple-500 flex items-center justify-center font-bold text-white shadow-lg shadow-indigo-500/30">
+        ✨
+      </div>
+      <span class="text-xl font-bold tracking-tight bg-gradient-to-r from-white to-slate-400 bg-clip-text text-transparent">
+        Ajeito Studio
+      </span>
+      <span class="text-xs px-2.5 py-0.5 rounded-full bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 font-medium">
+        Figma no Localhost
+      </span>
+    </div>
+    <div class="flex items-center space-x-4">
+      <button class="text-sm text-slate-400 hover:text-white transition">Documentação</button>
+      <button class="text-sm text-slate-400 hover:text-white transition">Tokens</button>
+      <button id="cta-btn" class="text-sm font-semibold px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white shadow-md shadow-indigo-600/30 transition-all hover:scale-105 active:scale-95">
+        Começar Agora
+      </button>
+    </div>
+  </header>
+
+  <!-- Hero Section -->
+  <main class="flex-1 max-w-6xl w-full mx-auto px-6 py-12 flex flex-col gap-12">
+    <div class="text-center space-y-4 max-w-2xl mx-auto">
+      <h1 class="text-4xl sm:text-5xl font-extrabold tracking-tight text-white leading-tight">
+        Ajuste visual direto no seu navegador.
+      </h1>
+      <p class="text-lg text-slate-400">
+        Clique em qualquer elemento para inspecionar, redimensionar, alterar cores, testar contraste WCAG e ver o Floating HUD em ação!
+      </p>
+    </div>
+
+    <!-- Cards Grid -->
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+      <!-- Card 1 -->
+      <div class="p-6 rounded-2xl bg-slate-800/60 border border-slate-700/60 hover:border-indigo-500/50 transition-all shadow-xl group">
+        <div class="w-12 h-12 rounded-xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400 text-2xl mb-4 group-hover:scale-110 transition-transform">
+          🎯
+        </div>
+        <h2 class="text-lg font-bold text-white mb-2">Seleção Visual Precisa</h2>
+        <p class="text-sm text-slate-400 leading-relaxed">
+          Selecione qualquer elemento sem abrir as DevTools. Suporta multiseleção com Shift+Click e navegação em camadas.
+        </p>
+      </div>
+
+      <!-- Card 2 -->
+      <div class="p-6 rounded-2xl bg-slate-800/60 border border-slate-700/60 hover:border-purple-500/50 transition-all shadow-xl group">
+        <div class="w-12 h-12 rounded-xl bg-purple-500/10 border border-purple-500/20 flex items-center justify-center text-purple-400 text-2xl mb-4 group-hover:scale-110 transition-transform">
+          🎨
+        </div>
+        <h2 class="text-lg font-bold text-white mb-2">Paleta Tailwind Oficial</h2>
+        <p class="text-sm text-slate-400 leading-relaxed">
+          Paleta completa com 22 famílias e tons 50-950 integrados diretamente ao color picker e ao FloatingHUD.
+        </p>
+      </div>
+
+      <!-- Card 3 -->
+      <div class="p-6 rounded-2xl bg-slate-800/60 border border-slate-700/60 hover:border-emerald-500/50 transition-all shadow-xl group">
+        <div class="w-12 h-12 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400 text-2xl mb-4 group-hover:scale-110 transition-transform">
+          ⚡
+        </div>
+        <h2 class="text-lg font-bold text-white mb-2">Undo / Redo e Sessão</h2>
+        <p class="text-sm text-slate-400 leading-relaxed">
+          Histórico bidirecional (Ctrl+Z / Ctrl+Shift+Z), persistência no localStorage e aplicação direta no código.
+        </p>
+      </div>
+    </div>
+
+    <!-- Interactive Component Box -->
+    <div class="p-8 rounded-2xl bg-gradient-to-r from-slate-800/80 to-slate-800/40 border border-slate-700 flex flex-col sm:flex-row items-center justify-between gap-6 shadow-2xl">
+      <div class="space-y-1">
+        <span class="text-xs uppercase tracking-wider font-semibold text-indigo-400">Componente Interativo</span>
+        <h3 class="text-2xl font-bold text-white">Experimente ajeitar este botão ou texto</h3>
+        <p class="text-sm text-slate-400">Selecione, mude a cor ou edite o texto diretamente no canvas visual.</p>
+      </div>
+      <div class="flex items-center space-x-3">
+        <button class="px-5 py-2.5 rounded-xl border border-slate-600 bg-slate-700/50 text-slate-200 font-medium hover:bg-slate-700 hover:text-white transition">
+          Cancelar
+        </button>
+        <button id="main-action-btn" class="px-6 py-2.5 rounded-xl bg-gradient-to-r from-indigo-500 to-purple-600 text-white font-semibold shadow-lg shadow-indigo-500/25 hover:brightness-110 transition active:scale-95">
+          ✨ Ação Principal
+        </button>
+      </div>
+    </div>
+  </main>
+
+  <footer class="border-t border-slate-800 py-6 text-center text-sm text-slate-500">
+    Ajeito — Canvas Visual para Agentes de IA e Desenvolvedores
+  </footer>
+</body>
+</html>

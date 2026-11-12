@@ -153,3 +153,292 @@ describe('Floating HUD Accordions (Figma UI3 Collapsible Sections)', () => {
     assert.match(bundleContent, /\.ajeito-accordion-item--open \.ajeito-accordion-chevron\s*\{/);
   });
 });
+
+describe('Exibição Contextual Inteligente & Memória do Usuário (Smart Contextual HUD)', () => {
+  // Extrai a função inferOptimalOpenSections e helpers diretamente do bundle
+  const inferOptimalCode = (() => {
+    const start = bundleContent.indexOf('const TEXT_PURE_TAGS');
+    const end = bundleContent.indexOf('return sections;\n  }');
+    if (start === -1 || end === -1) {
+      throw new Error('Não foi possível encontrar inferOptimalOpenSections e dependências no bundle');
+    }
+    return bundleContent.slice(start, end + 20);
+  })();
+  const inferOptimalOpenSections = new Function(`${inferOptimalCode}; return inferOptimalOpenSections;`)();
+
+  it('1. Contratos no TypeScript e no Bundle: inferOptimalOpenSections e userExpandedSections declarados', () => {
+    // Declarações no TypeScript
+    assert.match(floatingHudTs, /inferOptimalOpenSections/);
+    assert.match(floatingHudTs, /public userExpandedSections:\s*Map<HTMLElement\s*\|\s*string,\s*Set<string>>/);
+    assert.match(floatingHudTs, /public applyContextualSections\(/);
+    assert.match(floatingHudTs, /this\.applyContextualSections\(primary,\s*rec\)/);
+    assert.match(floatingHudTs, /this\.recordUserSectionOverride\(el,\s*sectionId,\s*willBeOpen\)/);
+
+    // Presença no bundle compilado
+    assert.match(bundleContent, /function inferOptimalOpenSections/);
+    assert.match(bundleContent, /userExpandedSections/);
+    assert.match(bundleContent, /applyContextualSections/);
+  });
+
+  it('2. Elementos de Texto Puro (H1-H6, P, SPAN, LABEL, B, STRONG, EM) abrem Tipografia e Cores por padrão', () => {
+    const textTags = ['H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'P', 'SPAN', 'LABEL', 'B', 'STRONG', 'EM'];
+
+    for (const tag of textTags) {
+      const el = {
+        tagName: tag,
+        textContent: 'Texto de Exemplo',
+        children: [],
+        childNodes: [{ nodeType: 3, textContent: 'Texto de Exemplo' }],
+        getAttribute: () => null,
+      };
+
+      const sections = inferOptimalOpenSections(el, 'atom');
+
+      // Abre por padrão
+      assert.equal(sections.has('colors'), true, `Tag <${tag}> deve abrir 'colors' por padrão`);
+      assert.equal(sections.has('typography'), true, `Tag <${tag}> deve abrir 'typography' por padrão`);
+
+      // Mantém fechado por padrão
+      assert.equal(sections.has('spacing'), false, `Tag <${tag}> deve manter 'spacing' fechado por padrão`);
+      assert.equal(sections.has('borders'), false, `Tag <${tag}> deve manter 'borders' fechado por padrão`);
+      assert.equal(sections.has('motion'), false, `Tag <${tag}> deve manter 'motion' fechado por padrão`);
+      assert.equal(sections.has('disabled'), false, `Tag <${tag}> deve manter 'disabled' fechado por padrão`);
+    }
+  });
+
+  it('3. Containers de Layout (DIV, SECTION, ARTICLE, MAIN, ASIDE, NAV, UL, FORM, CARD) abrem Espaçamento e Bordas por padrão', () => {
+    const containerTags = ['DIV', 'SECTION', 'ARTICLE', 'MAIN', 'ASIDE', 'NAV', 'UL', 'FORM', 'CARD'];
+
+    for (const tag of containerTags) {
+      const el = {
+        tagName: tag,
+        children: [],
+        childNodes: [],
+        getAttribute: () => null,
+      };
+
+      const sections = inferOptimalOpenSections(el, 'molecule');
+
+      // Abre por padrão
+      assert.equal(sections.has('spacing'), true, `Tag <${tag}> deve abrir 'spacing' por padrão`);
+      assert.equal(sections.has('borders'), true, `Tag <${tag}> deve abrir 'borders' por padrão`);
+      assert.equal(sections.has('colors'), true, `Tag <${tag}> deve abrir 'colors' por padrão`);
+
+      // Mantém fechado por padrão
+      assert.equal(sections.has('typography'), false, `Tag <${tag}> deve manter 'typography' fechado por padrão`);
+      assert.equal(sections.has('disabled'), false, `Tag <${tag}> deve manter 'disabled' fechado por padrão`);
+      assert.equal(sections.has('motion'), false, `Tag <${tag}> deve manter 'motion' fechado por padrão`);
+    }
+  });
+
+  it('4. Elementos de Link (<a>): texto puro abre Tipografia, enquanto link com filhos de bloco abre Espaçamento/Bordas', () => {
+    // <a> sem filhos de bloco (Texto Puro)
+    const linkText = {
+      tagName: 'A',
+      textContent: 'Clique aqui',
+      children: [],
+      childNodes: [{ nodeType: 3, textContent: 'Clique aqui' }],
+      getAttribute: () => null,
+    };
+    const sectionsText = inferOptimalOpenSections(linkText, 'atom');
+    assert.equal(sectionsText.has('typography'), true);
+    assert.equal(sectionsText.has('colors'), true);
+    assert.equal(sectionsText.has('spacing'), false);
+    assert.equal(sectionsText.has('borders'), false);
+
+    // <a> contendo elementos de bloco como <div> ou <section> (Container)
+    const linkBlock = {
+      tagName: 'A',
+      textContent: '',
+      children: [{ tagName: 'DIV' }],
+      childNodes: [],
+      getAttribute: () => null,
+    };
+    const sectionsBlock = inferOptimalOpenSections(linkBlock, 'molecule');
+    assert.equal(sectionsBlock.has('spacing'), true);
+    assert.equal(sectionsBlock.has('borders'), true);
+    assert.equal(sectionsBlock.has('colors'), true);
+    assert.equal(sectionsBlock.has('typography'), false);
+  });
+
+  it('5. Controles Interativos (BUTTON, INPUT, TEXTAREA, SELECT, role="button"): abrem Cores, Bordas e Espaçamento (+ Tipografia se houver texto direto)', () => {
+    // Botão com texto direto: abre colors, borders, spacing E typography
+    const btnWithText = {
+      tagName: 'BUTTON',
+      textContent: 'Salvar Alterações',
+      children: [],
+      childNodes: [{ nodeType: 3, textContent: 'Salvar Alterações' }],
+      getAttribute: () => null,
+    };
+    const sectionsBtnText = inferOptimalOpenSections(btnWithText, 'atom');
+    assert.equal(sectionsBtnText.has('colors'), true);
+    assert.equal(sectionsBtnText.has('borders'), true);
+    assert.equal(sectionsBtnText.has('spacing'), true);
+    assert.equal(sectionsBtnText.has('typography'), true);
+
+    // Botão com role="button" e texto
+    const divRoleBtn = {
+      tagName: 'DIV',
+      textContent: 'Ação Personalizada',
+      children: [],
+      childNodes: [{ nodeType: 3, textContent: 'Ação Personalizada' }],
+      getAttribute: (k) => (k === 'role' ? 'button' : null),
+    };
+    const sectionsRoleBtn = inferOptimalOpenSections(divRoleBtn, 'atom');
+    assert.equal(sectionsRoleBtn.has('colors'), true);
+    assert.equal(sectionsRoleBtn.has('borders'), true);
+    assert.equal(sectionsRoleBtn.has('spacing'), true);
+    assert.equal(sectionsRoleBtn.has('typography'), true);
+
+    // Botão puramente de ícone (sem texto direto): abre colors, borders, spacing mas mantém typography fechado
+    const btnIconOnly = {
+      tagName: 'BUTTON',
+      textContent: '',
+      children: [{ tagName: 'SVG' }],
+      childNodes: [],
+      getAttribute: () => null,
+    };
+    const sectionsBtnIcon = inferOptimalOpenSections(btnIconOnly, 'atom');
+    assert.equal(sectionsBtnIcon.has('colors'), true);
+    assert.equal(sectionsBtnIcon.has('borders'), true);
+    assert.equal(sectionsBtnIcon.has('spacing'), true);
+    assert.equal(sectionsBtnIcon.has('typography'), false);
+
+    // Inputs e Selects
+    for (const ctrlTag of ['INPUT', 'TEXTAREA', 'SELECT']) {
+      const ctrl = {
+        tagName: ctrlTag,
+        children: [],
+        childNodes: [],
+        getAttribute: () => null,
+      };
+      const sectionsCtrl = inferOptimalOpenSections(ctrl, 'atom');
+      assert.equal(sectionsCtrl.has('colors'), true);
+      assert.equal(sectionsCtrl.has('borders'), true);
+      assert.equal(sectionsCtrl.has('spacing'), true);
+    }
+  });
+
+  it('6. Elementos com Estados Específicos: se activeStateTarget === "disabled" ou atributo disabled, abre a seção disabled', () => {
+    // Via argumento activeStateTarget === 'disabled'
+    const normalBtn = {
+      tagName: 'BUTTON',
+      textContent: 'Desativado',
+      children: [],
+      childNodes: [{ nodeType: 3, textContent: 'Desativado' }],
+      getAttribute: () => null,
+    };
+    const sectionsDisabledTarget = inferOptimalOpenSections(normalBtn, 'atom', 'disabled');
+    assert.equal(sectionsDisabledTarget.has('disabled'), true);
+
+    // Via atributo HTML disabled / disabled property
+    const disabledAttrBtn = {
+      tagName: 'BUTTON',
+      textContent: 'Desativado',
+      children: [],
+      childNodes: [{ nodeType: 3, textContent: 'Desativado' }],
+      hasAttribute: (a) => a === 'disabled',
+      getAttribute: () => null,
+      disabled: true,
+    };
+    const sectionsDisabledAttr = inferOptimalOpenSections(disabledAttrBtn, 'atom');
+    assert.equal(sectionsDisabledAttr.has('disabled'), true);
+  });
+
+  it('7. Respeito à Memória do Usuário (User Override): userExpandedSections preserva customizações e cliques repetidos não forçam fechamento', () => {
+    const userExpandedSections = new Map();
+    const mockH1 = {
+      tagName: 'H1',
+      textContent: 'Título Principal',
+      children: [],
+      childNodes: [{ nodeType: 3, textContent: 'Título Principal' }],
+      getAttribute: () => null,
+    };
+
+    // 1ª Seleção: abre apenas colors e typography
+    const defaultSections = new Set(inferOptimalOpenSections(mockH1, 'atom'));
+    assert.equal(defaultSections.has('typography'), true);
+    assert.equal(defaultSections.has('spacing'), false);
+
+    // Usuário expande manualmente a seção 'spacing'
+    defaultSections.add('spacing');
+    userExpandedSections.set(mockH1, new Set(defaultSections));
+    userExpandedSections.set('h1', new Set(defaultSections));
+
+    // Simulação do applyContextualSections no 2º clique (clique repetido no mesmo elemento)
+    const typeKey = mockH1.tagName.toLowerCase();
+    const elementOverride = userExpandedSections.get(mockH1);
+    const typeOverride = userExpandedSections.get(typeKey);
+
+    let resolvedSections;
+    if (elementOverride) {
+      resolvedSections = new Set(elementOverride);
+    } else if (typeOverride) {
+      resolvedSections = new Set(typeOverride);
+    } else {
+      resolvedSections = new Set(inferOptimalOpenSections(mockH1, 'atom'));
+    }
+
+    // Garante que a preferência do usuário foi preservada (spacing continua aberto!)
+    assert.equal(resolvedSections.has('spacing'), true);
+    assert.equal(resolvedSections.has('typography'), true);
+    assert.equal(resolvedSections.has('colors'), true);
+
+    // Usuário agora fecha manualmente 'typography'
+    resolvedSections.delete('typography');
+    userExpandedSections.set(mockH1, new Set(resolvedSections));
+    userExpandedSections.set('h1', new Set(resolvedSections));
+
+    // Novo clique no elemento: typography NÃO deve forçar reabertura
+    const reopened = userExpandedSections.get(mockH1);
+    assert.equal(reopened.has('typography'), false);
+    assert.equal(reopened.has('spacing'), true);
+  });
+});
+
+describe('Floating HUD Anti-Collision, Sticky Header & Scrollbar', () => {
+  it('implementa algoritmo de anti-colisão em positionNearElement com hudWidth=320, hudMargin=12 e safetyMargin=16', () => {
+    assert.match(floatingHudTs, /const hudWidth = 320;/);
+    assert.match(floatingHudTs, /const hudMargin = 12;/);
+    assert.match(floatingHudTs, /const safetyMargin = 16;/);
+    assert.match(floatingHudTs, /Math\.max\(64,\s*Math\.min\(top,\s*vh - hudHeight - 16\)\)/);
+    assert.match(floatingHudTs, /if\s*\(this\.userDraggedPosition\)/);
+
+    assert.match(bundleContent, /const hudWidth = 320;/);
+    assert.match(bundleContent, /const hudMargin = 12;/);
+    assert.match(bundleContent, /Math\.max\(64,\s*Math\.min\(top,\s*vh - hudHeight - 16\)\)/);
+  });
+
+  it('garante cabeçalho sticky (.ajeito-hud-sticky-header) e corpo com scroll isolado (.ajeito-hud-body)', () => {
+    assert.match(floatingHudTs, /<div class="ajeito-hud-sticky-header">/);
+    assert.match(floatingHudTs, /<div class="ajeito-hud-body">/);
+    assert.match(bundleContent, /ajeito-hud-sticky-header/);
+    assert.match(bundleContent, /ajeito-hud-body/);
+
+    for (const src of [shadowHostTs, bundleContent]) {
+      assert.match(src, /\.ajeito-hud-sticky-header\s*\{[^}]*position:\s*sticky/);
+      assert.match(src, /\.ajeito-hud-sticky-header\s*\{[^}]*top:\s*0/);
+      assert.match(src, /\.ajeito-hud-sticky-header\s*\{[^}]*z-index:\s*10/);
+      assert.match(src, /\.ajeito-hud-sticky-header\s*\{[^}]*background:\s*var\(--ajeito-bg-surface\)/);
+
+      assert.match(src, /\.ajeito-hud-body\s*\{[^}]*max-height:\s*calc\(100vh - 84px\)/);
+      assert.match(src, /\.ajeito-hud-body\s*\{[^}]*overflow-y:\s*auto/);
+      assert.match(src, /\.ajeito-hud-body\s*\{[^}]*overscroll-behavior:\s*contain/);
+    }
+  });
+
+  it('aplica estilização minimalista de scrollbar (4px, track transparente, thumb 0.16 / 0.3 hover) no Shadow DOM', () => {
+    for (const src of [shadowHostTs, bundleContent]) {
+      assert.match(src, /\.ajeito-hud-body::-webkit-scrollbar\s*\{[^}]*width:\s*4px/);
+      assert.match(src, /\.ajeito-hud-body::-webkit-scrollbar-track\s*\{[^}]*background:\s*transparent/);
+      assert.match(
+        src,
+        /\.ajeito-hud-body::-webkit-scrollbar-thumb\s*\{[^}]*background:\s*rgba\(255,\s*255,\s*255,\s*0\.16\)[^}]*border-radius:\s*9999px/
+      );
+      assert.match(
+        src,
+        /\.ajeito-hud-body::-webkit-scrollbar-thumb:hover\s*\{[^}]*background:\s*rgba\(255,\s*255,\s*255,\s*0\.3\)/
+      );
+    }
+  });
+});
