@@ -979,6 +979,13 @@
         },
         canvasActions: [],
         styleDiff: {},
+        cascadeDiffs: {
+          default: {},
+          hover: {},
+          focus: {},
+          active: {},
+          open: {},
+        },
       };
 
       this.records.set(el, record);
@@ -1006,7 +1013,77 @@
     setElementStateTarget(el, target) {
       const record = this.ensureRecord(el);
       record.behaviorContext.activeStateTarget = target;
+      this.applyStatePreview(el, target);
       this.emitChange();
+    }
+
+    applyStatePreview(el, target) {
+      const record = this.records.get(el);
+      if (!record) return;
+
+      const propsToApply = new Set();
+      if (record.cascadeDiffs) {
+        for (const st of ['default', 'hover', 'focus', 'active', 'open']) {
+          const branch = record.cascadeDiffs[st];
+          if (branch) {
+            for (const k of Object.keys(branch)) {
+              propsToApply.add(k);
+            }
+          }
+        }
+      }
+
+      for (const prop of propsToApply) {
+        const baseDiff = record.cascadeDiffs && record.cascadeDiffs.default && record.cascadeDiffs.default[prop];
+        if (baseDiff) {
+          el.style[prop] = baseDiff.after;
+        } else {
+          el.style[prop] = '';
+        }
+      }
+
+      if (target !== 'default' && record.cascadeDiffs && record.cascadeDiffs[target]) {
+        for (const [prop, diff] of Object.entries(record.cascadeDiffs[target])) {
+          el.style[prop] = diff.after;
+        }
+      }
+    }
+
+    removeStateStyleOverride(el, cssProperty, target) {
+      const record = this.records.get(el);
+      if (!record || !record.cascadeDiffs || !record.cascadeDiffs[target]) return;
+
+      delete record.cascadeDiffs[target][cssProperty];
+      delete record.styleDiff[`${target}:${cssProperty}`];
+
+      this.applyStatePreview(el, record.behaviorContext.activeStateTarget);
+      this.emitChange();
+    }
+
+    getEffectiveStyle(el, cssProperty, target) {
+      const record = this.records.get(el);
+      const activeTarget = target || (record && record.behaviorContext && record.behaviorContext.activeStateTarget) || 'default';
+
+      if (activeTarget !== 'default' && record && record.cascadeDiffs && record.cascadeDiffs[activeTarget] && record.cascadeDiffs[activeTarget][cssProperty]) {
+        const diff = record.cascadeDiffs[activeTarget][cssProperty];
+        return { value: diff.after, isInherited: false, tailwindIntent: diff.tailwindIntent };
+      }
+
+      if (record && record.cascadeDiffs && record.cascadeDiffs.default && record.cascadeDiffs.default[cssProperty]) {
+        const diff = record.cascadeDiffs.default[cssProperty];
+        return {
+          value: diff.after,
+          isInherited: activeTarget !== 'default',
+          tailwindIntent: diff.tailwindIntent,
+        };
+      }
+
+      const computed = window.getComputedStyle(el);
+      const val = computed[cssProperty] || el.style[cssProperty] || '';
+      return {
+        value: val,
+        isInherited: activeTarget !== 'default',
+      };
     }
 
     static inferTailwindIntent(cssProperty, value, stateTarget = 'default') {
@@ -1047,12 +1124,75 @@
           if (px >= 9990) baseIntent = 'rounded-full';
           else if (radiusMap[px]) baseIntent = radiusMap[px];
           else baseIntent = `rounded-[${px}px]`;
+        } else if (cssProperty === 'fontSize') {
+          const fontMap = {
+            12: 'text-xs',
+            14: 'text-sm',
+            16: 'text-base',
+            18: 'text-lg',
+            20: 'text-xl',
+            24: 'text-2xl',
+            30: 'text-3xl',
+            36: 'text-4xl',
+          };
+          if (fontMap[px]) baseIntent = fontMap[px];
+          else baseIntent = `text-[${px}px]`;
+        } else if (cssProperty === 'borderWidth') {
+          const borderMap = {
+            0: 'border-0',
+            1: 'border',
+            2: 'border-2',
+            4: 'border-4',
+            8: 'border-8',
+          };
+          if (borderMap[px]) baseIntent = borderMap[px];
+          else baseIntent = `border-[${px}px]`;
         } else {
           const prefix = prefixMap[cssProperty];
           if (prefix) {
             baseIntent = isScale && scaleUnit > 0 ? `${prefix}-${scaleUnit}` : `${prefix}-[${px}px]`;
           }
         }
+      } else if (cssProperty === 'fontWeight') {
+        const weightMap = {
+          '400': 'font-normal',
+          '500': 'font-medium',
+          '600': 'font-semibold',
+          '700': 'font-bold',
+          '800': 'font-extrabold',
+          normal: 'font-normal',
+          medium: 'font-medium',
+          semibold: 'font-semibold',
+          bold: 'font-bold',
+        };
+        baseIntent = weightMap[String(value).toLowerCase()] || `font-[${value}]`;
+      } else if (cssProperty === 'borderWidth') {
+        const borderMap = {
+          '0': 'border-0',
+          '0px': 'border-0',
+          '1': 'border',
+          '1px': 'border',
+          '2': 'border-2',
+          '2px': 'border-2',
+          '4': 'border-4',
+          '4px': 'border-4',
+          '8': 'border-8',
+          '8px': 'border-8',
+        };
+        baseIntent = borderMap[String(value).toLowerCase()] || `border-[${value}]`;
+      } else if (cssProperty === 'borderStyle') {
+        const styleMap = {
+          solid: 'border-solid',
+          dashed: 'border-dashed',
+          dotted: 'border-dotted',
+          double: 'border-double',
+          none: 'border-none',
+        };
+        baseIntent = styleMap[String(value).toLowerCase()] || `border-${value}`;
+      } else if (cssProperty === 'borderColor' && String(value).startsWith('#')) {
+        if (String(value).toLowerCase() === '#ffffff') baseIntent = 'border-white';
+        else if (String(value).toLowerCase() === '#000000') baseIntent = 'border-black';
+        else baseIntent = `border-[${value}]`;
       } else if (cssProperty === 'backgroundColor' && String(value).startsWith('#')) {
         if (String(value).toLowerCase() === '#ffffff') baseIntent = 'bg-white';
         else if (String(value).toLowerCase() === '#000000') baseIntent = 'bg-black';
@@ -1088,12 +1228,13 @@
       const previousInline = el.style[cssProperty] || '';
 
       const record = this.ensureRecord(el);
-      const existingDiff = record.styleDiff[cssProperty];
+      const stateTarget = options.stateTarget || (record.behaviorContext && record.behaviorContext.activeStateTarget) || 'default';
+
+      record.cascadeDiffs = record.cascadeDiffs || {};
+      record.cascadeDiffs[stateTarget] = record.cascadeDiffs[stateTarget] || {};
+
+      const existingDiff = record.cascadeDiffs[stateTarget][cssProperty] || record.styleDiff[cssProperty];
       const originalBefore = existingDiff ? existingDiff.before : computedBefore || previousInline;
-
-      el.style[cssProperty] = newValue;
-
-      const stateTarget = options.stateTarget || record.behaviorContext?.activeStateTarget || 'default';
 
       const isExact =
         options.exactValueRequested !== undefined
@@ -1103,13 +1244,27 @@
       const twIntent =
         options.tailwindIntent || SessionStore.inferTailwindIntent(cssProperty, newValue, stateTarget);
 
-      record.styleDiff[cssProperty] = {
+      const diffEntry = {
         before: originalBefore,
         after: newValue,
         tailwindIntent: twIntent,
         exactValueRequested: isExact,
         stateTarget: stateTarget !== 'default' ? stateTarget : undefined,
+        inheritedFromBase: false,
       };
+
+      record.cascadeDiffs[stateTarget][cssProperty] = diffEntry;
+
+      if (stateTarget === 'default') {
+        record.styleDiff[cssProperty] = diffEntry;
+      } else {
+        record.styleDiff[`${stateTarget}:${cssProperty}`] = diffEntry;
+        if (!record.styleDiff[cssProperty]) {
+          record.styleDiff[cssProperty] = diffEntry;
+        }
+      }
+
+      this.applyStatePreview(el, record.behaviorContext.activeStateTarget);
 
       this.addActionFlag(record, options.actionType || 'style-changed');
 
@@ -1243,10 +1398,14 @@
       return last.element;
     }
 
-    static computeElementContrast(el) {
+    static computeElementContrast(el, customFgHex, customBgHex) {
       const computed = window.getComputedStyle(el);
-      const fgRgb = SessionStore.parseCssColorToRgb(computed.color) || [15, 23, 42];
-      const bgRgb = SessionStore.resolveEffectiveBackgroundRgb(el);
+      const fgRgb =
+        (customFgHex ? SessionStore.parseCssColorToRgb(customFgHex) : null) ||
+        SessionStore.parseCssColorToRgb(computed.color) || [15, 23, 42];
+      const bgRgb =
+        (customBgHex ? SessionStore.parseCssColorToRgb(customBgHex) : null) ||
+        SessionStore.resolveEffectiveBackgroundRgb(el);
 
       const fgHex = SessionStore.rgbToHex(fgRgb[0], fgRgb[1], fgRgb[2]);
       const bgHex = SessionStore.rgbToHex(bgRgb[0], bgRgb[1], bgRgb[2]);
@@ -1447,7 +1606,16 @@
         .ajeito-seg-btn { background: transparent; border: none; color: #94a3b8; font-size: 10px; font-weight: 600; padding: 5px 4px; border-radius: 5px; cursor: pointer; text-align: center; transition: all 0.12s ease; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .ajeito-seg-btn:hover { color: #f1f5f9; background: rgba(255, 255, 255, 0.05); }
         .ajeito-seg-btn--active { background: #2563eb; color: #ffffff; box-shadow: 0 1px 4px rgba(37, 99, 235, 0.4); }
-        .ajeito-section--behaviors { background: rgba(30, 41, 59, 0.5); border: 1px solid rgba(245, 158, 11, 0.25); border-radius: 8px; padding: 8px; gap: 6px; }
+        .ajeito-section--behaviors { background: rgba(30, 41, 59, 0.55); border: 1px solid rgba(59, 130, 246, 0.3); border-radius: 9px; padding: 9px; gap: 8px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05); }
+        .ajeito-cascade-breadcrumb { font-size: 10px; font-weight: 700; color: #60a5fa; display: flex; align-items: center; gap: 4px; letter-spacing: 0.02em; text-transform: uppercase; }
+        .ajeito-cascade-context-bar { display: flex; align-items: center; justify-content: space-between; font-size: 10px; color: #94a3b8; background: rgba(15, 23, 42, 0.65); border: 1px solid rgba(148, 163, 184, 0.15); border-radius: 6px; padding: 4px 6px; width: 100%; box-sizing: border-box; }
+        .ajeito-cascade-subhead { display: flex; align-items: center; justify-content: space-between; font-size: 10px; font-weight: 700; color: #e2e8f0; border-top: 1px solid rgba(148, 163, 184, 0.15); padding-top: 7px; margin-top: 3px; letter-spacing: 0.02em; }
+        .ajeito-inheritance-tag { font-size: 9px; font-weight: 600; padding: 1px 5px; border-radius: 4px; display: inline-flex; align-items: center; gap: 3px; }
+        .ajeito-inheritance-tag--inherited { background: rgba(148, 163, 184, 0.12); color: #94a3b8; border: 1px dashed rgba(148, 163, 184, 0.35); }
+        .ajeito-inheritance-tag--overridden { background: rgba(59, 130, 246, 0.2); color: #93c5fd; border: 1px solid rgba(59, 130, 246, 0.45); }
+        .ajeito-revert-btn { background: transparent; border: none; color: #fb7185; font-size: 9px; font-weight: 600; cursor: pointer; padding: 0 4px; text-decoration: underline; opacity: 0.85; }
+        .ajeito-revert-btn:hover { opacity: 1; color: #f43f5e; }
+        .ajeito-chip-btn--active { background: #2563eb !important; color: #ffffff !important; border-color: #60a5fa !important; box-shadow: 0 1px 3px rgba(37, 99, 235, 0.4); }
         .ajeito-behavior-status-badge { font-size: 9px; font-weight: 700; padding: 1px 5px; border-radius: 999px; background: rgba(245, 158, 11, 0.15); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.35); text-transform: none; }
         .ajeito-behavior-chips { display: flex; flex-wrap: wrap; gap: 4px; width: 100%; }
         .ajeito-behavior-chip { font-size: 10px; font-weight: 600; padding: 2px 6px; border-radius: 4px; background: rgba(15, 23, 42, 0.8); border: 1px solid rgba(148, 163, 184, 0.2); color: #cbd5e1; white-space: nowrap; }
@@ -1785,24 +1953,67 @@
       const el = this.activeElement;
       if (!el) return;
       const record = this.store.ensureRecord(el);
-      const computed = window.getComputedStyle(el);
       const primaryFrame = record.componentStack[0];
-      const contrast = SessionStore.computeElementContrast(el);
+      const activeTarget = (record.behaviorContext && record.behaviorContext.activeStateTarget) || 'default';
+
+      const bgStyle = this.store.getEffectiveStyle(el, 'backgroundColor', activeTarget);
+      const fgStyle = this.store.getEffectiveStyle(el, 'color', activeTarget);
+      const weightStyle = this.store.getEffectiveStyle(el, 'fontWeight', activeTarget);
+      const sizeStyle = this.store.getEffectiveStyle(el, 'fontSize', activeTarget);
+      const borderWidthStyle = this.store.getEffectiveStyle(el, 'borderWidth', activeTarget);
+      const borderColorStyle = this.store.getEffectiveStyle(el, 'borderColor', activeTarget);
+      const radiusStyle = this.store.getEffectiveStyle(el, 'borderRadius', activeTarget);
+      const paddingStyle = this.store.getEffectiveStyle(el, 'paddingTop', activeTarget);
+      const gapStyle = this.store.getEffectiveStyle(el, 'gap', activeTarget);
 
       const bgHex = SessionStore.rgbToHex(
-        ...(SessionStore.parseCssColorToRgb(computed.backgroundColor, true) || [255, 255, 255])
+        ...(SessionStore.parseCssColorToRgb(bgStyle.value, true) || [255, 255, 255])
       );
       const fgHex = SessionStore.rgbToHex(
-        ...(SessionStore.parseCssColorToRgb(computed.color) || [15, 23, 42])
+        ...(SessionStore.parseCssColorToRgb(fgStyle.value) || [15, 23, 42])
+      );
+      const borderHex = SessionStore.rgbToHex(
+        ...(SessionStore.parseCssColorToRgb(borderColorStyle.value, true) || [203, 213, 225])
       );
 
-      const currentPadding = Math.round(parseFloat(computed.paddingTop || '0'));
-      const currentRadius = Math.round(parseFloat(computed.borderRadius || '0'));
-      const currentGap = Math.round(parseFloat(computed.gap || '0')) || 0;
-
+      const contrast = SessionStore.computeElementContrast(el, fgHex, bgHex);
       const wcagPass = contrast.wcagLevel !== 'FAIL';
       const wcagClass = wcagPass ? 'ajeito-wcag-badge--pass' : 'ajeito-wcag-badge--fail';
       const wcagIcon = wcagPass ? '✅' : '⚠️';
+
+      const currentPadding = Math.round(parseFloat(paddingStyle.value || '0'));
+      const currentRadius = Math.round(parseFloat(radiusStyle.value || '0'));
+      const currentGap = Math.round(parseFloat(gapStyle.value || '0')) || 0;
+      const currentFontSize = Math.round(parseFloat(sizeStyle.value || '16'));
+      const currentFontWeight = weightStyle.value ? String(weightStyle.value).toLowerCase() : '400';
+      const currentBorderWidth = Math.round(parseFloat(borderWidthStyle.value || '0'));
+
+      const winW = window.innerWidth;
+      const bpName =
+        winW < 640
+          ? 'Mobile (xs)'
+          : winW < 768
+            ? 'sm (<768px)'
+            : winW < 1024
+              ? 'md (Tablet)'
+              : winW < 1280
+                ? 'lg (Desktop)'
+                : 'xl (Wide)';
+
+      const renderInheritanceBadge = (isOverridden, revertKey) => {
+        if (activeTarget === 'default') {
+          return '<span class="ajeito-inheritance-tag ajeito-inheritance-tag--inherited">Base</span>';
+        }
+        if (isOverridden) {
+          return `<span class="ajeito-inheritance-tag ajeito-inheritance-tag--overridden">Sobrescrito em :${activeTarget}</span> <button class="ajeito-revert-btn" data-revert="${revertKey}" title="Voltar a herdar o valor da base">↩ Herdar</button>`;
+        }
+        return `<span class="ajeito-inheritance-tag ajeito-inheritance-tag--inherited" title="Herdado do estado padrão (Base)">Herdado da Base</span>`;
+      };
+
+      const colorsStatusHtml = renderInheritanceBadge(!bgStyle.isInherited || !fgStyle.isInherited, 'colors');
+      const typoStatusHtml = renderInheritanceBadge(!weightStyle.isInherited || !sizeStyle.isInherited, 'typography');
+      const borderStatusHtml = renderInheritanceBadge(!borderWidthStyle.isInherited || !borderColorStyle.isInherited || !radiusStyle.isInherited, 'borders');
+      const spacingStatusHtml = renderInheritanceBadge(!paddingStyle.isInherited || !gapStyle.isInherited, 'spacing');
 
       this.hudEl.innerHTML = `
         <div class="ajeito-hud-header" id="ajeito-hud-drag">
@@ -1824,21 +2035,38 @@
         </div>
 
         ${
-          record.behaviorContext && record.behaviorContext.hasBehaviors
+          record.listContext && record.listContext.isLikelyListItem
             ? `
+        <div class="ajeito-section">
+          <div class="ajeito-section-label"><span>Item de Lista (${record.listContext.siblingCount} irmãos)</span></div>
+          <div class="ajeito-segmented" style="grid-template-columns: 1fr 1fr;">
+            <button class="ajeito-seg-btn ${record.listContext.listScope === 'all-items' ? 'ajeito-seg-btn--active' : ''}" data-list-scope="all-items">🔁 Todos (${record.listContext.siblingCount})</button>
+            <button class="ajeito-seg-btn ${record.listContext.listScope === 'single-item' ? 'ajeito-seg-btn--active' : ''}" data-list-scope="single-item">1️⃣ Só item #${record.listContext.itemIndex + 1}</button>
+          </div>
+        </div>`
+            : ''
+        }
+
+        <!-- CASCATA CSS: Comportamentos & Estados -->
         <div class="ajeito-section ajeito-section--behaviors">
           <div class="ajeito-section-label">
-            <span>⚡ Comportamentos & Estados</span>
+            <div class="ajeito-cascade-breadcrumb">
+              <span>⚡ Cascata: ${activeTarget === 'default' ? 'Base (Padrão)' : `Base ➔ :${activeTarget}`}</span>
+            </div>
             <span class="ajeito-behavior-status-badge">
               ${
-                record.behaviorContext.detectedStates.length > 0
+                record.behaviorContext && record.behaviorContext.detectedStates.length > 0
                   ? record.behaviorContext.detectedStates[0]
-                  : record.behaviorContext.isInteractive
+                  : record.behaviorContext && record.behaviorContext.isInteractive
                     ? 'Interativo'
-                    : 'Comportamento'
+                    : 'CSS Cascade'
               }
             </span>
           </div>
+
+          ${
+            record.behaviorContext && (record.behaviorContext.types.length > 0 || record.behaviorContext.eventHandlers.length > 0)
+              ? `
           <div class="ajeito-behavior-chips">
             ${record.behaviorContext.types
               .map((t) => {
@@ -1859,88 +2087,138 @@
               .slice(0, 3)
               .map((h) => `<span class="ajeito-behavior-chip ajeito-behavior-chip--handler">${h}</span>`)
               .join('')}
-          </div>
+          </div>`
+              : ''
+          }
+
           <div class="ajeito-state-selector-label">
             <span>Modificar Estado:</span>
             ${
-              record.behaviorContext.activeStateTarget !== 'default'
-                ? `<span style="color:#60a5fa;font-weight:700;">${record.behaviorContext.activeStateTarget.toUpperCase()}</span>`
+              activeTarget !== 'default'
+                ? `<span style="color:#60a5fa;font-weight:700;">:${activeTarget.toUpperCase()}</span>`
                 : '<span style="color:#94a3b8;">BASE</span>'
             }
           </div>
           <div class="ajeito-segmented ajeito-segmented--states">
-            <button class="ajeito-seg-btn ${record.behaviorContext.activeStateTarget === 'default' ? 'ajeito-seg-btn--active' : ''}" data-state-target="default" title="Edita classes base/padrão">🟢 Padrão</button>
-            <button class="ajeito-seg-btn ${record.behaviorContext.activeStateTarget === 'hover' ? 'ajeito-seg-btn--active' : ''}" data-state-target="hover" title="Edita variante hover:*">✨ Hover</button>
-            <button class="ajeito-seg-btn ${record.behaviorContext.activeStateTarget === 'focus' ? 'ajeito-seg-btn--active' : ''}" data-state-target="focus" title="Edita variante focus:* / focus-visible:*">🎯 Foco</button>
-            ${
-              record.behaviorContext.detectedStates.some(
-                (s) => s.includes('open') || s.includes('expanded') || s.includes('active')
-              )
-                ? `<button class="ajeito-seg-btn ${record.behaviorContext.activeStateTarget === 'open' ? 'ajeito-seg-btn--active' : ''}" data-state-target="open" title="Edita variante de estado aberto">📂 Aberto</button>`
-                : ''
-            }
+            <button class="ajeito-seg-btn ${activeTarget === 'default' ? 'ajeito-seg-btn--active' : ''}" data-state-target="default" title="Edita classes base/padrão">🟢 Padrão</button>
+            <button class="ajeito-seg-btn ${activeTarget === 'hover' ? 'ajeito-seg-btn--active' : ''}" data-state-target="hover" title="Edita variante hover:*">✨ Hover</button>
+            <button class="ajeito-seg-btn ${activeTarget === 'focus' ? 'ajeito-seg-btn--active' : ''}" data-state-target="focus" title="Edita variante focus:* / focus-visible:*">🎯 Foco</button>
+            <button class="ajeito-seg-btn ${activeTarget === 'open' ? 'ajeito-seg-btn--active' : ''}" data-state-target="open" title="Edita variante de estado aberto">📂 Aberto</button>
           </div>
+
+          <div class="ajeito-cascade-context-bar">
+            <span title="Breakpoint ativo">📱 ${bpName} (${winW}px)</span>
+            <span class="ajeito-wcag-badge ${wcagClass}" title="Contraste WCAG 2.1">${contrast.wcagLevel} ${contrast.contrastRatio}:1 ${wcagIcon}</span>
+          </div>
+
           ${
-            record.behaviorContext.cssImpactNotes.length > 0
+            record.behaviorContext && record.behaviorContext.cssImpactNotes.length > 0
               ? `<div class="ajeito-behavior-warning" title="${record.behaviorContext.cssImpactNotes.join('\n')}">💡 <strong>Impacto CSS:</strong> ${record.behaviorContext.cssImpactNotes[0]}</div>`
               : ''
           }
-        </div>`
-            : ''
-        }
 
-        ${
-          record.listContext.isLikelyListItem
-            ? `
-        <div class="ajeito-section">
-          <div class="ajeito-section-label"><span>Item de Lista (${record.listContext.siblingCount} irmãos)</span></div>
-          <div class="ajeito-segmented" style="grid-template-columns: 1fr 1fr;">
-            <button class="ajeito-seg-btn ${record.listContext.listScope === 'all-items' ? 'ajeito-seg-btn--active' : ''}" data-list-scope="all-items">🔁 Todos (${record.listContext.siblingCount})</button>
-            <button class="ajeito-seg-btn ${record.listContext.listScope === 'single-item' ? 'ajeito-seg-btn--active' : ''}" data-list-scope="single-item">1️⃣ Só item #${record.listContext.itemIndex + 1}</button>
-          </div>
-        </div>`
-            : ''
-        }
-
-        <div class="ajeito-section">
-          <div class="ajeito-section-label">
-            <span>Cores (Fundo & Texto)</span>
-            <span class="ajeito-wcag-badge ${wcagClass}">${contrast.wcagLevel} ${contrast.contrastRatio}:1 ${wcagIcon}</span>
+          <!-- A. CORES -->
+          <div class="ajeito-cascade-subhead">
+            <span>🎨 Cores (${activeTarget === 'default' ? 'Base' : `:${activeTarget}`})</span>
+            <div>${colorsStatusHtml}</div>
           </div>
           <div class="ajeito-row">
             <label class="ajeito-color-chip"><input type="color" class="ajeito-color-input" id="ajeito-color-bg" value="${bgHex}" /><span>Fundo</span></label>
             <label class="ajeito-color-chip"><input type="color" class="ajeito-color-input" id="ajeito-color-fg" value="${fgHex}" /><span>Texto</span></label>
             ${'EyeDropper' in window ? `<button class="ajeito-chip-btn" id="ajeito-eyedropper" title="Capturar cor da tela">💧</button>` : ''}
           </div>
-        </div>
 
-        <div class="ajeito-section">
-          <div class="ajeito-section-label"><span>Padding (Grid 4/8pt ou Valor Exato)</span></div>
-          <div class="ajeito-row">
-            <div class="ajeito-preset-chips">
-              ${[0, 8, 12, 16, 24, 32].map((v) => `<button class="ajeito-chip-btn" data-prop="padding" data-val="${v}px">${v}</button>`).join('')}
-            </div>
-            <input type="number" class="ajeito-num-input" id="ajeito-input-padding" value="${currentPadding}" />
+          <!-- B. TIPOGRAFIA -->
+          <div class="ajeito-cascade-subhead">
+            <span>🔤 Tipografia: Peso & Tamanho</span>
+            <div>${typoStatusHtml}</div>
           </div>
-        </div>
-
-        <div class="ajeito-section">
-          <div class="ajeito-section-label"><span>Arredondamento (Radius)</span></div>
-          <div class="ajeito-row">
-            <div class="ajeito-preset-chips">
-              ${[0, 4, 8, 12, 16, 9999].map((v) => `<button class="ajeito-chip-btn" data-prop="borderRadius" data-val="${v}px">${v === 9999 ? 'Full' : v}</button>`).join('')}
+          <div class="ajeito-row" style="flex-direction:column;align-items:flex-start;gap:4px;">
+            <div class="ajeito-row" style="justify-content:space-between;">
+              <span style="font-size:10px;color:#94a3b8;width:34px;">Peso:</span>
+              <div class="ajeito-preset-chips">
+                ${[
+                  { val: '400', label: 'Regular' },
+                  { val: '500', label: 'Médio' },
+                  { val: '600', label: 'Semi' },
+                  { val: '700', label: 'Bold' },
+                ]
+                  .map(
+                    (w) =>
+                      `<button class="ajeito-chip-btn ${currentFontWeight === w.val ? 'ajeito-chip-btn--active' : ''}" data-prop="fontWeight" data-val="${w.val}">${w.label}</button>`
+                  )
+                  .join('')}
+              </div>
             </div>
-            <input type="number" class="ajeito-num-input" id="ajeito-input-radius" value="${currentRadius}" />
+            <div class="ajeito-row" style="justify-content:space-between;">
+              <span style="font-size:10px;color:#94a3b8;width:34px;">Tam:</span>
+              <div class="ajeito-preset-chips">
+                ${[12, 14, 16, 18, 20, 24]
+                  .map(
+                    (s) =>
+                      `<button class="ajeito-chip-btn ${currentFontSize === s ? 'ajeito-chip-btn--active' : ''}" data-prop="fontSize" data-val="${s}px">${s}</button>`
+                  )
+                  .join('')}
+              </div>
+              <input type="number" class="ajeito-num-input" id="ajeito-input-font-size" value="${currentFontSize}" />
+            </div>
           </div>
-        </div>
 
-        <div class="ajeito-section">
-          <div class="ajeito-section-label"><span>Layout Flex & Gap (px)</span></div>
-          <div class="ajeito-row">
-            <button class="ajeito-chip-btn" data-flex-dir="row">↔ Row</button>
-            <button class="ajeito-chip-btn" data-flex-dir="column">↕ Col</button>
-            <button class="ajeito-chip-btn" data-flex-center="true">🎯 Center</button>
-            <input type="number" class="ajeito-num-input" id="ajeito-input-gap" value="${currentGap}" placeholder="Gap" />
+          <!-- C. BORDAS -->
+          <div class="ajeito-cascade-subhead">
+            <span>🔲 Bordas & Raio</span>
+            <div>${borderStatusHtml}</div>
+          </div>
+          <div class="ajeito-row" style="flex-direction:column;align-items:flex-start;gap:4px;">
+            <div class="ajeito-row" style="justify-content:space-between;">
+              <span style="font-size:10px;color:#94a3b8;width:34px;">Borda:</span>
+              <div class="ajeito-preset-chips">
+                ${[0, 1, 2, 4]
+                  .map(
+                    (bw) =>
+                      `<button class="ajeito-chip-btn ${currentBorderWidth === bw ? 'ajeito-chip-btn--active' : ''}" data-prop="borderWidth" data-val="${bw}px">${bw === 0 ? '0' : bw + 'px'}</button>`
+                  )
+                  .join('')}
+              </div>
+              <label class="ajeito-color-chip" style="flex:0 0 auto;padding:2px 4px;" title="Cor da Borda">
+                <input type="color" class="ajeito-color-input" id="ajeito-color-border" value="${borderHex}" />
+              </label>
+            </div>
+            <div class="ajeito-row" style="justify-content:space-between;">
+              <span style="font-size:10px;color:#94a3b8;width:34px;">Raio:</span>
+              <div class="ajeito-preset-chips">
+                ${[0, 4, 8, 12, 16, 9999]
+                  .map(
+                    (v) =>
+                      `<button class="ajeito-chip-btn ${currentRadius === (v === 9999 ? 9999 : v) ? 'ajeito-chip-btn--active' : ''}" data-prop="borderRadius" data-val="${v}px">${v === 9999 ? 'Full' : v}</button>`
+                  )
+                  .join('')}
+              </div>
+              <input type="number" class="ajeito-num-input" id="ajeito-input-radius" value="${currentRadius}" />
+            </div>
+          </div>
+
+          <!-- D. ESPAÇAMENTO -->
+          <div class="ajeito-cascade-subhead">
+            <span>📐 Espaçamento & Layout</span>
+            <div>${spacingStatusHtml}</div>
+          </div>
+          <div class="ajeito-row" style="flex-direction:column;align-items:flex-start;gap:4px;">
+            <div class="ajeito-row" style="justify-content:space-between;">
+              <span style="font-size:10px;color:#94a3b8;width:34px;">Pad:</span>
+              <div class="ajeito-preset-chips">
+                ${[0, 8, 12, 16, 24, 32].map((v) => `<button class="ajeito-chip-btn ${currentPadding === v ? 'ajeito-chip-btn--active' : ''}" data-prop="padding" data-val="${v}px">${v}</button>`).join('')}
+              </div>
+              <input type="number" class="ajeito-num-input" id="ajeito-input-padding" value="${currentPadding}" />
+            </div>
+            <div class="ajeito-row" style="justify-content:space-between;">
+              <div class="ajeito-preset-chips">
+                <button class="ajeito-chip-btn" data-flex-dir="row">↔ Row</button>
+                <button class="ajeito-chip-btn" data-flex-dir="column">↕ Col</button>
+                <button class="ajeito-chip-btn" data-flex-center="true">🎯 Center</button>
+              </div>
+              <input type="number" class="ajeito-num-input" id="ajeito-input-gap" value="${currentGap}" placeholder="Gap" />
+            </div>
           </div>
         </div>
       `;
@@ -2000,7 +2278,9 @@
       });
 
       const updateWCAGBadge = () => {
-        const contrast = SessionStore.computeElementContrast(el);
+        const bgVal = bgInput ? bgInput.value : undefined;
+        const fgVal = fgInput ? fgInput.value : undefined;
+        const contrast = SessionStore.computeElementContrast(el, fgVal, bgVal);
         const badge = this.hudEl.querySelector('.ajeito-wcag-badge');
         if (badge) {
           const wcagPass = contrast.wcagLevel !== 'FAIL';
@@ -2034,6 +2314,17 @@
         fgInput.addEventListener('change', handleFgColorChange);
       }
 
+      const borderInput = this.hudEl.querySelector('#ajeito-color-border');
+      if (borderInput) {
+        const handleBorderColorChange = () => {
+          this.store.recordStyleChange(el, 'borderColor', borderInput.value);
+          this.store.recordStyleChange(el, 'borderStyle', 'solid');
+          this.onUpdateOverlay();
+        };
+        borderInput.addEventListener('input', handleBorderColorChange);
+        borderInput.addEventListener('change', handleBorderColorChange);
+      }
+
       const eyeBtn = this.hudEl.querySelector('#ajeito-eyedropper');
       if (eyeBtn) {
         eyeBtn.addEventListener('click', async () => {
@@ -2050,9 +2341,41 @@
         });
       }
 
+      this.hudEl.querySelectorAll('[data-revert]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const section = btn.dataset.revert;
+          const target = record.behaviorContext.activeStateTarget;
+          if (target === 'default') return;
+
+          if (section === 'colors') {
+            this.store.removeStateStyleOverride(el, 'backgroundColor', target);
+            this.store.removeStateStyleOverride(el, 'color', target);
+          } else if (section === 'typography') {
+            this.store.removeStateStyleOverride(el, 'fontWeight', target);
+            this.store.removeStateStyleOverride(el, 'fontSize', target);
+          } else if (section === 'borders') {
+            this.store.removeStateStyleOverride(el, 'borderWidth', target);
+            this.store.removeStateStyleOverride(el, 'borderColor', target);
+            this.store.removeStateStyleOverride(el, 'borderRadius', target);
+          } else if (section === 'spacing') {
+            this.store.removeStateStyleOverride(el, 'padding', target);
+            this.store.removeStateStyleOverride(el, 'paddingTop', target);
+            this.store.removeStateStyleOverride(el, 'gap', target);
+          }
+
+          this.renderContent();
+          this.onUpdateOverlay();
+        });
+      });
+
       this.hudEl.querySelectorAll('[data-prop]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          this.store.recordStyleChange(el, btn.dataset.prop, btn.dataset.val, { exactValueRequested: false });
+          const prop = btn.dataset.prop;
+          const val = btn.dataset.val;
+          this.store.recordStyleChange(el, prop, val, { exactValueRequested: false });
+          if (prop === 'borderWidth' && val !== '0px') {
+            this.store.recordStyleChange(el, 'borderStyle', 'solid');
+          }
           this.renderContent();
           this.onUpdateOverlay();
         });
@@ -2074,6 +2397,7 @@
       bindExactNumberInput('#ajeito-input-padding', 'padding');
       bindExactNumberInput('#ajeito-input-radius', 'borderRadius');
       bindExactNumberInput('#ajeito-input-gap', 'gap');
+      bindExactNumberInput('#ajeito-input-font-size', 'fontSize');
 
       this.hudEl.querySelectorAll('[data-flex-dir]').forEach((btn) => {
         btn.addEventListener('click', () => {

@@ -121,6 +121,7 @@ export interface StyleValueDiff {
   tailwindIntent?: string;          // Heurística do Ajeito (ex: "rounded-2xl", "gap-6", "bg-slate-900", "p-[13px]")
   exactValueRequested?: boolean;    // true se o usuário digitou manualmente um valor fora do grid 8pt ou segurou Shift no arraste
   stateTarget?: InteractiveStateTarget; // ex: 'default', 'hover', 'focus', 'active', 'open'
+  inheritedFromBase?: boolean;      // true se o valor é herdado da base na cascata CSS
 }
 
 export interface AccessibilityContrastCheck {
@@ -188,6 +189,8 @@ export interface ElementModificationRecord {
   };
   layoutAction?: ReorderLayoutAction;
   styleDiff: Record<string, StyleValueDiff>;
+  // Estrutura hierárquica da cascata CSS: propriedades subordinadas a cada comportamento/estado
+  cascadeDiffs?: Partial<Record<InteractiveStateTarget, Record<string, StyleValueDiff>>>;
   accessibilityCheck?: AccessibilityContrastCheck;
   textDiff?: TextContentDiff;
 }

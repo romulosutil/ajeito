@@ -24,6 +24,25 @@ A cada novo lançamento, o assistente atualiza:
 
 ---
 
+## [1.3.0] - 2026-11-12
+
+### ✨ Adicionado
+- **Arquitetura de Subordinação da Cascata CSS & HTML no HUD e SessionStore:**
+  - Todas as propriedades de estilo (**Cores**, **Tipografia & Peso**, **Bordas & Raio**, **Espaçamento & Layout**) agora são estruturalmente **subordinadas ao comportamento e estado ativo** (`🟢 Padrão/Base`, `✨ :hover`, `🎯 :focus`, `📂 :open / :active`), refletindo fielmente a cascata do CSS/HTML.
+  - **Novos Controles de Tipografia no HUD:** Presets rápidos de peso da fonte (`Regular 400`, `Médio 500`, `Semi 600`, `Bold 700`) e tamanho de fonte (`12`, `14`, `16`, `18`, `20`, `24px` + input numérico livre) com mapeamento automático no Tailwind (`font-medium`, `text-lg`, `hover:font-bold`, etc.).
+  - **Novos Controles de Bordas no HUD:** Espessura da borda (`0`, `1px`, `2px`, `4px`), cor da borda via color picker e raio de arredondamento integrados com herança de cascata.
+  - **Simulação e Live Preview de Estados no Canvas:** Ao alternar o estado alvo no HUD (ex: clicar em `✨ Hover` ou `🎯 Foco`), o elemento no canvas renderiza instantaneamente os estilos correspondentes daquele estado sem corromper o estado base.
+  - **Consciência de Herança na Cascata:** Tags visuais indicando se cada grupo de propriedades é `Herdado da Base` ou `Sobrescrito em :hover/:focus`, acompanhadas de botões `↩ Herdar` para reverter sobrescritas pontuais com um único clique.
+  - **Subordinação de Usabilidade & Responsividade:** Contextualização do breakpoint ativo (`📱 Mobile`, `💻 Desktop`) e recálculo da auditoria de contraste WCAG 2.1 especificamente para as cores do estado ativo na cascata.
+  - **Suporte Hierárquico no Payload (`cascadeDiffs`):** Contrato retrocompatível em `schema.ts` preservando `styleDiff` e expondo o detalhamento completo por ramos de estado (`cascadeDiffs.default`, `cascadeDiffs.hover`, `cascadeDiffs.focus`, etc.).
+
+### 🐛 Corrigido
+- Corrigido o bug onde comportamentos e estados ficavam isolados em uma caixa separada no topo enquanto cores, espaçamento e raios permaneciam planos e desconectados do estado ativo.
+- Corrigida a perda de estilos base ao editar variantes de hover ou foco (que anteriormente aplicavam inline styles indiscriminadamente sobre o elemento base).
+- Adicionados testes automatizados cobrindo inferência de Tailwind para tipografia, bordas e subordinação de cascata (`tests/cascade-subordination.test.mjs`).
+
+---
+
 ## [1.2.0] - 2026-11-12
 
 ### ✨ Adicionado

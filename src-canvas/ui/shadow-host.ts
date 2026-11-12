@@ -333,13 +333,95 @@ export class ShadowHost {
         box-shadow: 0 1px 4px rgba(37, 99, 235, 0.4);
       }
 
-      /* Seção de Comportamentos & Estados */
+      /* Seção de Comportamentos & Estados (Cascata CSS) */
       .ajeito-section--behaviors {
-        background: rgba(30, 41, 59, 0.5);
-        border: 1px solid rgba(245, 158, 11, 0.25);
-        border-radius: 8px;
-        padding: 8px;
-        gap: 6px;
+        background: rgba(30, 41, 59, 0.55);
+        border: 1px solid rgba(59, 130, 246, 0.3);
+        border-radius: 9px;
+        padding: 9px;
+        gap: 8px;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+      }
+
+      .ajeito-cascade-breadcrumb {
+        font-size: 10px;
+        font-weight: 700;
+        color: #60a5fa;
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        letter-spacing: 0.02em;
+        text-transform: uppercase;
+      }
+
+      .ajeito-cascade-context-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 10px;
+        color: #94a3b8;
+        background: rgba(15, 23, 42, 0.65);
+        border: 1px solid rgba(148, 163, 184, 0.15);
+        border-radius: 6px;
+        padding: 4px 6px;
+        width: 100%;
+        box-sizing: border-box;
+      }
+
+      .ajeito-cascade-subhead {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 10px;
+        font-weight: 700;
+        color: #e2e8f0;
+        border-top: 1px solid rgba(148, 163, 184, 0.15);
+        padding-top: 7px;
+        margin-top: 3px;
+        letter-spacing: 0.02em;
+      }
+
+      .ajeito-inheritance-tag {
+        font-size: 9px;
+        font-weight: 600;
+        padding: 1px 5px;
+        border-radius: 4px;
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+      }
+      .ajeito-inheritance-tag--inherited {
+        background: rgba(148, 163, 184, 0.12);
+        color: #94a3b8;
+        border: 1px dashed rgba(148, 163, 184, 0.35);
+      }
+      .ajeito-inheritance-tag--overridden {
+        background: rgba(59, 130, 246, 0.2);
+        color: #93c5fd;
+        border: 1px solid rgba(59, 130, 246, 0.45);
+      }
+
+      .ajeito-revert-btn {
+        background: transparent;
+        border: none;
+        color: #fb7185;
+        font-size: 9px;
+        font-weight: 600;
+        cursor: pointer;
+        padding: 0 4px;
+        text-decoration: underline;
+        opacity: 0.85;
+      }
+      .ajeito-revert-btn:hover {
+        opacity: 1;
+        color: #f43f5e;
+      }
+
+      .ajeito-chip-btn--active {
+        background: #2563eb !important;
+        color: #ffffff !important;
+        border-color: #60a5fa !important;
+        box-shadow: 0 1px 3px rgba(37, 99, 235, 0.4);
       }
 
       .ajeito-behavior-status-badge {

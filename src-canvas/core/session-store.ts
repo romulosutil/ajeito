@@ -114,6 +114,13 @@ export class SessionStore {
       },
       canvasActions: [],
       styleDiff: {},
+      cascadeDiffs: {
+        default: {},
+        hover: {},
+        focus: {},
+        active: {},
+        open: {},
+      },
     };
 
     this.records.set(el, record);
@@ -146,11 +153,107 @@ export class SessionStore {
 
   /**
    * Atualiza o estado interativo alvo da edição no HUD ('default', 'hover', 'focus', 'active', 'open').
+   * Aplica preview em tempo real no elemento conforme a cascata CSS.
    */
   public setElementStateTarget(el: HTMLElement, target: InteractiveStateTarget): void {
     const record = this.ensureRecord(el);
     record.behaviorContext.activeStateTarget = target;
+    this.applyStatePreview(el, target);
     this.emitChange();
+  }
+
+  /**
+   * Aplica a cascata CSS no inline style do elemento para simulação ao vivo do estado ativo.
+   */
+  public applyStatePreview(el: HTMLElement, target: InteractiveStateTarget): void {
+    const record = this.records.get(el);
+    if (!record) return;
+
+    // Propriedades registradas em qualquer nível da cascata
+    const propsToApply = new Set<string>();
+    if (record.cascadeDiffs) {
+      for (const st of ['default', 'hover', 'focus', 'active', 'open'] as InteractiveStateTarget[]) {
+        const branch = record.cascadeDiffs[st];
+        if (branch) {
+          for (const k of Object.keys(branch)) {
+            propsToApply.add(k);
+          }
+        }
+      }
+    }
+
+    // 1. Aplica o nível base (default)
+    for (const prop of propsToApply) {
+      const baseDiff = record.cascadeDiffs?.default?.[prop];
+      if (baseDiff) {
+        (el.style as any)[prop] = baseDiff.after;
+      } else {
+        (el.style as any)[prop] = '';
+      }
+    }
+
+    // 2. Se o estado selecionado for uma pseudo-classe (hover, focus, active, open), aplica seus overrides subordinados
+    if (target !== 'default' && record.cascadeDiffs?.[target]) {
+      for (const [prop, diff] of Object.entries(record.cascadeDiffs[target])) {
+        (el.style as any)[prop] = diff.after;
+      }
+    }
+  }
+
+  /**
+   * Remove uma sobrescrita específica de um estado subordinado, fazendo a propriedade
+   * voltar a herdar o valor da base na cascata CSS.
+   */
+  public removeStateStyleOverride(
+    el: HTMLElement,
+    cssProperty: string,
+    target: InteractiveStateTarget
+  ): void {
+    const record = this.records.get(el);
+    if (!record || !record.cascadeDiffs?.[target]) return;
+
+    delete record.cascadeDiffs[target][cssProperty];
+    delete record.styleDiff[`${target}:${cssProperty}`];
+
+    this.applyStatePreview(el, record.behaviorContext.activeStateTarget);
+    this.emitChange();
+  }
+
+  /**
+   * Obtém o estilo efetivo considerando a cascata CSS (Base -> Estado Ativo)
+   * e indica se o valor exibido é herdado da base ou sobrescrito no estado.
+   */
+  public getEffectiveStyle(
+    el: HTMLElement,
+    cssProperty: string,
+    target?: InteractiveStateTarget
+  ): { value: string; isInherited: boolean; tailwindIntent?: string } {
+    const record = this.records.get(el);
+    const activeTarget = target || record?.behaviorContext?.activeStateTarget || 'default';
+
+    // 1. Se estiver em estado pseudo-classe e houver override específico para esse estado
+    if (activeTarget !== 'default' && record?.cascadeDiffs?.[activeTarget]?.[cssProperty]) {
+      const diff = record.cascadeDiffs[activeTarget][cssProperty];
+      return { value: diff.after, isInherited: false, tailwindIntent: diff.tailwindIntent };
+    }
+
+    // 2. Herança da Base (default)
+    if (record?.cascadeDiffs?.default?.[cssProperty]) {
+      const diff = record.cascadeDiffs.default[cssProperty];
+      return {
+        value: diff.after,
+        isInherited: activeTarget !== 'default',
+        tailwindIntent: diff.tailwindIntent,
+      };
+    }
+
+    // 3. Fallback do ComputedStyle original do navegador
+    const computed = window.getComputedStyle(el);
+    const val = (computed as any)[cssProperty] || (el.style as any)[cssProperty] || '';
+    return {
+      value: val,
+      isInherited: activeTarget !== 'default',
+    };
   }
 
   /**
@@ -211,12 +314,75 @@ export class SessionStore {
         if (px >= 9990) baseIntent = 'rounded-full';
         else if (radiusMap[px]) baseIntent = radiusMap[px];
         else baseIntent = `rounded-[${px}px]`;
+      } else if (cssProperty === 'fontSize') {
+        const fontMap: Record<number, string> = {
+          12: 'text-xs',
+          14: 'text-sm',
+          16: 'text-base',
+          18: 'text-lg',
+          20: 'text-xl',
+          24: 'text-2xl',
+          30: 'text-3xl',
+          36: 'text-4xl',
+        };
+        if (fontMap[px]) baseIntent = fontMap[px];
+        else baseIntent = `text-[${px}px]`;
+      } else if (cssProperty === 'borderWidth') {
+        const borderMap: Record<number, string> = {
+          0: 'border-0',
+          1: 'border',
+          2: 'border-2',
+          4: 'border-4',
+          8: 'border-8',
+        };
+        if (borderMap[px]) baseIntent = borderMap[px];
+        else baseIntent = `border-[${px}px]`;
       } else {
         const prefix = prefixMap[cssProperty];
         if (prefix) {
           baseIntent = isScale && scaleUnit > 0 ? `${prefix}-${scaleUnit}` : `${prefix}-[${px}px]`;
         }
       }
+    } else if (cssProperty === 'fontWeight') {
+      const weightMap: Record<string, string> = {
+        '400': 'font-normal',
+        '500': 'font-medium',
+        '600': 'font-semibold',
+        '700': 'font-bold',
+        '800': 'font-extrabold',
+        normal: 'font-normal',
+        medium: 'font-medium',
+        semibold: 'font-semibold',
+        bold: 'font-bold',
+      };
+      baseIntent = weightMap[value.toLowerCase()] || `font-[${value}]`;
+    } else if (cssProperty === 'borderWidth') {
+      const borderMap: Record<string, string> = {
+        '0': 'border-0',
+        '0px': 'border-0',
+        '1': 'border',
+        '1px': 'border',
+        '2': 'border-2',
+        '2px': 'border-2',
+        '4': 'border-4',
+        '4px': 'border-4',
+        '8': 'border-8',
+        '8px': 'border-8',
+      };
+      baseIntent = borderMap[value.toLowerCase()] || `border-[${value}]`;
+    } else if (cssProperty === 'borderStyle') {
+      const styleMap: Record<string, string> = {
+        solid: 'border-solid',
+        dashed: 'border-dashed',
+        dotted: 'border-dotted',
+        double: 'border-double',
+        none: 'border-none',
+      };
+      baseIntent = styleMap[value.toLowerCase()] || `border-${value}`;
+    } else if (cssProperty === 'borderColor' && value.startsWith('#')) {
+      if (value.toLowerCase() === '#ffffff') baseIntent = 'border-white';
+      else if (value.toLowerCase() === '#000000') baseIntent = 'border-black';
+      else baseIntent = `border-[${value}]`;
     } else if (cssProperty === 'backgroundColor' && value.startsWith('#')) {
       if (value.toLowerCase() === '#ffffff') baseIntent = 'bg-white';
       else if (value.toLowerCase() === '#000000') baseIntent = 'bg-black';
@@ -262,10 +428,10 @@ export class SessionStore {
     const existingDiff = record.styleDiff[cssProperty];
     const originalBefore = existingDiff ? existingDiff.before : computedBefore || previousInline;
 
-    // Aplica visualmente no elemento DOM em tempo real
-    (el.style as any)[cssProperty] = newValue;
-
     const stateTarget = options.stateTarget || record.behaviorContext?.activeStateTarget || 'default';
+
+    record.cascadeDiffs = record.cascadeDiffs || {};
+    record.cascadeDiffs[stateTarget] = record.cascadeDiffs[stateTarget] || {};
 
     const isExact =
       options.exactValueRequested ??
@@ -274,13 +440,30 @@ export class SessionStore {
     const twIntent =
       options.tailwindIntent || SessionStore.inferTailwindIntent(cssProperty, newValue, stateTarget);
 
-    record.styleDiff[cssProperty] = {
+    const diffEntry: StyleValueDiff = {
       before: originalBefore,
       after: newValue,
       tailwindIntent: twIntent,
       exactValueRequested: isExact,
       stateTarget: stateTarget !== 'default' ? stateTarget : undefined,
+      inheritedFromBase: false,
     };
+
+    // Salva no ramo correspondente da cascata CSS
+    record.cascadeDiffs[stateTarget]![cssProperty] = diffEntry;
+
+    // Preserva compatibilidade e acessibilidade direta em styleDiff
+    if (stateTarget === 'default') {
+      record.styleDiff[cssProperty] = diffEntry;
+    } else {
+      record.styleDiff[`${stateTarget}:${cssProperty}`] = diffEntry;
+      if (!record.styleDiff[cssProperty]) {
+        record.styleDiff[cssProperty] = diffEntry;
+      }
+    }
+
+    // Aplica o preview no DOM de acordo com o estado ativo
+    this.applyStatePreview(el, record.behaviorContext.activeStateTarget);
 
     this.addActionFlag(record, options.actionType || 'style-changed');
 
@@ -453,10 +636,18 @@ export class SessionStore {
    * Calcula a taxa de contraste WCAG 2.1 entre a cor do texto (`color`)
    * e a cor de fundo efetiva (`backgroundColor`) do elemento ou de seus ancestrais.
    */
-  public static computeElementContrast(el: HTMLElement): AccessibilityContrastCheck {
+  public static computeElementContrast(
+    el: HTMLElement,
+    customFgHex?: string,
+    customBgHex?: string
+  ): AccessibilityContrastCheck {
     const computed = window.getComputedStyle(el);
-    const fgRgb = SessionStore.parseCssColorToRgb(computed.color) || [15, 23, 42];
-    const bgRgb = SessionStore.resolveEffectiveBackgroundRgb(el);
+    const fgRgb =
+      (customFgHex ? SessionStore.parseCssColorToRgb(customFgHex) : null) ||
+      SessionStore.parseCssColorToRgb(computed.color) || [15, 23, 42];
+    const bgRgb =
+      (customBgHex ? SessionStore.parseCssColorToRgb(customBgHex) : null) ||
+      SessionStore.resolveEffectiveBackgroundRgb(el);
 
     const fgHex = SessionStore.rgbToHex(fgRgb[0], fgRgb[1], fgRgb[2]);
     const bgHex = SessionStore.rgbToHex(bgRgb[0], bgRgb[1], bgRgb[2]);
