@@ -3,67 +3,142 @@
  * Permite arrastar qualquer elemento selecionado para:
  * 1. Reordenar entre irmãos (Flex / Grid / Stack) com indicador luminoso de drop (Drop Line).
  * 2. Ajustar espaçamento/margem (Nudge Drag segurando Alt ou em containers livres) exibindo
- *    réguas vermelhas estilo Figma com a distância em pixels para o container pai / irmão.
+ *    réguas vermelhas estilo Figma com a distância em pixels para os 4 lados do container e irmãos.
+ * 3. Tradução semântica de Nudge para auto-margin (ml-auto, mt-auto) e gap (gap-*, gap-x-*, gap-y-*).
  */
 
 import { SessionStore } from '../core/session-store';
 import { EventShield } from '../core/event-shield';
+import { SelectionEngine } from '../core/selection-engine';
+import { findReactFiberOnElement } from '../core/fiber-inspector';
+
+export interface DistanceGuideMeasurement {
+  distTop: number;
+  distBottom: number;
+  distLeft: number;
+  distRight: number;
+  topTarget: 'parent' | 'sibling';
+  bottomTarget: 'parent' | 'sibling';
+  leftTarget: 'parent' | 'sibling';
+  rightTarget: 'parent' | 'sibling';
+  topSibling?: HTMLElement;
+  bottomSibling?: HTMLElement;
+  leftSibling?: HTMLElement;
+  rightSibling?: HTMLElement;
+}
 
 export class DragEngine {
+  public static animateFlip = SessionStore.animateFlip;
+
   private overlayLayer: HTMLElement;
   private store: SessionStore;
   private onUpdateUI: () => void;
+  private onToast?: (msg: string, type: 'info' | 'success' | 'warn') => void;
 
   private dropIndicatorEl: HTMLElement;
-  private distanceGuideH: HTMLElement;
-  private distanceGuideV: HTMLElement;
-  private distanceLabelH: HTMLElement;
-  private distanceLabelV: HTMLElement;
+  private dropBadgeEl: HTMLElement;
+  private distanceGuideTop: HTMLElement;
+  private distanceGuideBottom: HTMLElement;
+  private distanceGuideLeft: HTMLElement;
+  private distanceGuideRight: HTMLElement;
+  private distanceLabelTop: HTMLElement;
+  private distanceLabelBottom: HTMLElement;
+  private distanceLabelLeft: HTMLElement;
+  private distanceLabelRight: HTMLElement;
+  private siblingHighlightEl: HTMLElement;
+
+  // Aliases para compatibilidade regressiva de testes
+  public distanceGuideH: HTMLElement;
+  public distanceGuideV: HTMLElement;
+  public distanceLabelH: HTMLElement;
+  public distanceLabelV: HTMLElement;
 
   private selectedElement: HTMLElement | null = null;
   private enabled = false;
   private isDragging = false;
 
   private boundMouseDown: (e: MouseEvent) => void;
+  private boundKeyDown: (e: KeyboardEvent) => void;
+  private boundKeyUp: (e: KeyboardEvent) => void;
 
-  constructor(overlayLayer: HTMLElement, store: SessionStore, onUpdateUI: () => void) {
+  constructor(
+    overlayLayer: HTMLElement,
+    store: SessionStore,
+    onUpdateUI: () => void,
+    onToast?: (msg: string, type: 'info' | 'success' | 'warn') => void
+  ) {
     this.overlayLayer = overlayLayer;
     this.store = store;
     this.onUpdateUI = onUpdateUI;
+    this.onToast = onToast;
 
     // 1. Indicador Azul de Drop para Reordenação Flex/Grid
     this.dropIndicatorEl = document.createElement('div');
     this.dropIndicatorEl.className = 'ajeito-drop-line';
+    this.dropBadgeEl = document.createElement('span');
+    this.dropBadgeEl.className = 'ajeito-drop-badge';
+    this.dropIndicatorEl.appendChild(this.dropBadgeEl);
     this.overlayLayer.appendChild(this.dropIndicatorEl);
 
-    // 2. Réguas Vermelhas de Distância Estilo Figma (Horizontal e Vertical)
-    this.distanceGuideH = document.createElement('div');
-    this.distanceGuideH.className = 'ajeito-distance-guide ajeito-distance-guide--h';
-    this.distanceLabelH = document.createElement('span');
-    this.distanceLabelH.className = 'ajeito-distance-label';
-    this.distanceGuideH.appendChild(this.distanceLabelH);
-    this.overlayLayer.appendChild(this.distanceGuideH);
+    // 2. Caixinha de destaque do irmão medido
+    this.siblingHighlightEl = document.createElement('div');
+    this.siblingHighlightEl.className = 'ajeito-distance-sibling-box';
+    this.overlayLayer.appendChild(this.siblingHighlightEl);
 
-    this.distanceGuideV = document.createElement('div');
-    this.distanceGuideV.className = 'ajeito-distance-guide ajeito-distance-guide--v';
-    this.distanceLabelV = document.createElement('span');
-    this.distanceLabelV.className = 'ajeito-distance-label';
-    this.distanceGuideV.appendChild(this.distanceLabelV);
-    this.overlayLayer.appendChild(this.distanceGuideV);
+    // 3. Réguas Vermelhas de Distância Estilo Figma para os 4 lados (Top, Bottom, Left, Right)
+    this.distanceGuideTop = document.createElement('div');
+    this.distanceGuideTop.className = 'ajeito-distance-guide ajeito-distance-guide--v ajeito-distance-guide--top';
+    this.distanceLabelTop = document.createElement('span');
+    this.distanceLabelTop.className = 'ajeito-distance-label';
+    this.distanceGuideTop.appendChild(this.distanceLabelTop);
+    this.overlayLayer.appendChild(this.distanceGuideTop);
+
+    this.distanceGuideBottom = document.createElement('div');
+    this.distanceGuideBottom.className = 'ajeito-distance-guide ajeito-distance-guide--v ajeito-distance-guide--bottom';
+    this.distanceLabelBottom = document.createElement('span');
+    this.distanceLabelBottom.className = 'ajeito-distance-label';
+    this.distanceGuideBottom.appendChild(this.distanceLabelBottom);
+    this.overlayLayer.appendChild(this.distanceGuideBottom);
+
+    this.distanceGuideLeft = document.createElement('div');
+    this.distanceGuideLeft.className = 'ajeito-distance-guide ajeito-distance-guide--h ajeito-distance-guide--left';
+    this.distanceLabelLeft = document.createElement('span');
+    this.distanceLabelLeft.className = 'ajeito-distance-label';
+    this.distanceGuideLeft.appendChild(this.distanceLabelLeft);
+    this.overlayLayer.appendChild(this.distanceGuideLeft);
+
+    this.distanceGuideRight = document.createElement('div');
+    this.distanceGuideRight.className = 'ajeito-distance-guide ajeito-distance-guide--h ajeito-distance-guide--right';
+    this.distanceLabelRight = document.createElement('span');
+    this.distanceLabelRight.className = 'ajeito-distance-label';
+    this.distanceGuideRight.appendChild(this.distanceLabelRight);
+    this.overlayLayer.appendChild(this.distanceGuideRight);
+
+    // Aliases
+    this.distanceGuideH = this.distanceGuideLeft;
+    this.distanceGuideV = this.distanceGuideTop;
+    this.distanceLabelH = this.distanceLabelLeft;
+    this.distanceLabelV = this.distanceLabelTop;
 
     this.boundMouseDown = this.handleMouseDown.bind(this);
+    this.boundKeyDown = this.handleKeyDown.bind(this);
+    this.boundKeyUp = this.handleKeyUp.bind(this);
   }
 
   public enable(): void {
     if (this.enabled) return;
     this.enabled = true;
     window.addEventListener('mousedown', this.boundMouseDown, true);
+    window.addEventListener('keydown', this.boundKeyDown, true);
+    window.addEventListener('keyup', this.boundKeyUp, true);
   }
 
   public disable(): void {
     if (!this.enabled) return;
     this.enabled = false;
     window.removeEventListener('mousedown', this.boundMouseDown, true);
+    window.removeEventListener('keydown', this.boundKeyDown, true);
+    window.removeEventListener('keyup', this.boundKeyUp, true);
     this.hideGuides();
   }
 
@@ -72,10 +147,37 @@ export class DragEngine {
     if (!el) this.hideGuides();
   }
 
-  private hideGuides(): void {
+  public showDistanceGuidesForElement(el: HTMLElement): void {
+    const parent = el.parentElement;
+    if (parent && parent !== document.body) {
+      this.renderFigmaDistanceGuides(el, parent);
+    }
+  }
+
+  public hideGuides(): void {
     this.dropIndicatorEl.style.display = 'none';
-    this.distanceGuideH.style.display = 'none';
-    this.distanceGuideV.style.display = 'none';
+    this.distanceGuideTop.style.display = 'none';
+    this.distanceGuideBottom.style.display = 'none';
+    this.distanceGuideLeft.style.display = 'none';
+    this.distanceGuideRight.style.display = 'none';
+    if (this.siblingHighlightEl) this.siblingHighlightEl.style.display = 'none';
+  }
+
+  private handleKeyDown(e: KeyboardEvent): void {
+    if (!this.enabled || !this.selectedElement || e.repeat) return;
+    if (e.key === 'Alt') {
+      const parent = this.selectedElement.parentElement;
+      if (parent && parent !== document.body) {
+        this.renderFigmaDistanceGuides(this.selectedElement, parent);
+      }
+    }
+  }
+
+  private handleKeyUp(e: KeyboardEvent): void {
+    if (!this.enabled) return;
+    if (e.key === 'Alt' && !this.isDragging) {
+      this.hideGuides();
+    }
   }
 
   private handleMouseDown(e: MouseEvent): void {
@@ -104,6 +206,10 @@ export class DragEngine {
     let candidateTargetIndex = initialIndex;
     let hasMovedThreshold = false;
 
+    const listCtx = SelectionEngine.detectListContext(el);
+    const fiber = findReactFiberOnElement(el);
+    const isMapList = listCtx.isLikelyListItem || (fiber && fiber.key != null);
+
     const onMove = (moveEvt: MouseEvent) => {
       const dx = moveEvt.clientX - startX;
       const dy = moveEvt.clientY - startY;
@@ -131,7 +237,51 @@ export class DragEngine {
           actionType: 'drag-nudged',
           exactValueRequested: isExact,
         });
-        this.store.recordNudgeOffset(el, nextMl - startMarginLeft, nextMt - startMarginTop, isExact);
+
+        const nudgeResult = this.store.recordNudgeOffset(
+          el,
+          nextMl - startMarginLeft,
+          nextMt - startMarginTop,
+          isExact
+        );
+
+        if (nudgeResult.layoutTranslation === 'auto-margin') {
+          if (nudgeResult.autoMarginDirection === 'left') {
+            el.style.marginLeft = 'auto';
+            this.store.recordStyleChange(el, 'marginLeft', 'auto', {
+              actionType: 'drag-nudged',
+              exactValueRequested: isExact,
+            });
+          } else if (nudgeResult.autoMarginDirection === 'right') {
+            el.style.marginRight = 'auto';
+            this.store.recordStyleChange(el, 'marginRight', 'auto', {
+              actionType: 'drag-nudged',
+              exactValueRequested: isExact,
+            });
+          } else if (nudgeResult.autoMarginDirection === 'top') {
+            el.style.marginTop = 'auto';
+            this.store.recordStyleChange(el, 'marginTop', 'auto', {
+              actionType: 'drag-nudged',
+              exactValueRequested: isExact,
+            });
+          } else if (nudgeResult.autoMarginDirection === 'bottom') {
+            el.style.marginBottom = 'auto';
+            this.store.recordStyleChange(el, 'marginBottom', 'auto', {
+              actionType: 'drag-nudged',
+              exactValueRequested: isExact,
+            });
+          }
+        } else if (nudgeResult.layoutTranslation === 'gap' && nudgeResult.gapValuePx !== undefined) {
+          const parentComp = window.getComputedStyle(parent);
+          const isGrid = parentComp.display.includes('grid');
+          const isRow = isGrid || (parentComp.display.includes('flex') && !parentComp.flexDirection.startsWith('column'));
+          const prop = isGrid ? 'gap' : (isRow ? 'columnGap' : 'rowGap');
+          parent.style[prop as any] = `${nudgeResult.gapValuePx}px`;
+          this.store.recordStyleChange(parent, prop, `${nudgeResult.gapValuePx}px`, {
+            actionType: 'drag-nudged',
+            exactValueRequested: isExact,
+          });
+        }
 
         this.renderFigmaDistanceGuides(el, parent);
         this.onUpdateUI();
@@ -139,48 +289,142 @@ export class DragEngine {
       }
 
       // Modo B: Smart Reorder entre irmãos em Flex/Grid/Stack
-      this.distanceGuideH.style.display = 'none';
-      this.distanceGuideV.style.display = 'none';
+      this.hideGuides();
       el.style.opacity = '0.55';
 
       const parentComputed = window.getComputedStyle(parent);
+      const isColumn =
+        parentComputed.display.includes('flex') && parentComputed.flexDirection.startsWith('column');
       const isRow =
         parentComputed.display.includes('grid') ||
         (parentComputed.display.includes('flex') && !parentComputed.flexDirection.startsWith('column'));
 
-      let closestIdx = initialIndex;
-      let minDistance = Infinity;
       let indicatorRect: DOMRect | null = null;
       let placeAfter = false;
 
-      siblings.forEach((sib, idx) => {
-        const r = sib.getBoundingClientRect();
-        const centerX = r.left + r.width / 2;
-        const centerY = r.top + r.height / 2;
-        const dist = Math.hypot(moveEvt.clientX - centerX, moveEvt.clientY - centerY);
-        if (dist < minDistance) {
-          minDistance = dist;
-          closestIdx = idx;
-          indicatorRect = r;
-          placeAfter = isRow ? moveEvt.clientX > centerX : moveEvt.clientY > centerY;
-        }
-      });
+      if (isColumn) {
+        let closestIdx = initialIndex;
+        let minDistance = Infinity;
 
-      candidateTargetIndex = closestIdx;
-      if (indicatorRect) {
-        const r = indicatorRect as DOMRect;
-        this.dropIndicatorEl.style.display = 'block';
-        if (isRow) {
-          this.dropIndicatorEl.style.width = '3px';
-          this.dropIndicatorEl.style.height = `${r.height}px`;
-          this.dropIndicatorEl.style.top = `${r.top}px`;
-          this.dropIndicatorEl.style.left = `${placeAfter ? r.right + 2 : r.left - 4}px`;
-        } else {
+        siblings.forEach((sib, idx) => {
+          const r = sib.getBoundingClientRect();
+          const centerX = r.left + r.width / 2;
+          const centerY = r.top + r.height / 2;
+          const dist = Math.hypot(moveEvt.clientX - centerX, moveEvt.clientY - centerY);
+          if (dist < minDistance) {
+            minDistance = dist;
+            closestIdx = idx;
+            indicatorRect = r;
+            placeAfter = moveEvt.clientY > centerY;
+          }
+        });
+
+        const targetSlot = placeAfter ? closestIdx + 1 : closestIdx;
+        candidateTargetIndex = targetSlot > initialIndex ? targetSlot - 1 : targetSlot;
+        candidateTargetIndex = Math.max(0, Math.min(siblings.length - 1, candidateTargetIndex));
+
+        if (indicatorRect) {
+          const r = indicatorRect as DOMRect;
+          this.dropIndicatorEl.style.display = 'block';
           this.dropIndicatorEl.style.height = '3px';
           this.dropIndicatorEl.style.width = `${r.width}px`;
           this.dropIndicatorEl.style.left = `${r.left}px`;
           this.dropIndicatorEl.style.top = `${placeAfter ? r.bottom + 2 : r.top - 4}px`;
         }
+      } else {
+        const rows: { top: number; bottom: number; items: { element: HTMLElement; index: number; rect: DOMRect }[] }[] = [];
+        siblings.forEach((sib, idx) => {
+          const r = sib.getBoundingClientRect();
+          const existingRow = rows.find(
+            (row) => Math.abs(r.top - row.top) < Math.max(12, r.height * 0.45)
+          );
+          if (existingRow) {
+            existingRow.items.push({ element: sib, index: idx, rect: r });
+            existingRow.bottom = Math.max(existingRow.bottom, r.bottom);
+            existingRow.top = Math.min(existingRow.top, r.top);
+          } else {
+            rows.push({
+              top: r.top,
+              bottom: r.bottom,
+              items: [{ element: sib, index: idx, rect: r }],
+            });
+          }
+        });
+
+        rows.sort((a, b) => a.top - b.top);
+        for (const row of rows) {
+          row.items.sort((a, b) => a.rect.left - b.rect.left);
+        }
+
+        let targetRow = rows[0] || { top: 0, bottom: 0, items: [] };
+        if (rows.length > 1) {
+          if (moveEvt.clientY <= rows[0].top) {
+            targetRow = rows[0];
+          } else if (moveEvt.clientY >= rows[rows.length - 1].bottom) {
+            targetRow = rows[rows.length - 1];
+          } else {
+            let minRowDist = Infinity;
+            for (const row of rows) {
+              const rowCenterY = (row.top + row.bottom) / 2;
+              const distY = Math.abs(moveEvt.clientY - rowCenterY);
+              if (moveEvt.clientY >= row.top && moveEvt.clientY <= row.bottom) {
+                targetRow = row;
+                break;
+              }
+              if (distY < minRowDist) {
+                minRowDist = distY;
+                targetRow = row;
+              }
+            }
+          }
+        }
+
+        const rowItems = targetRow.items;
+        let targetSlot = initialIndex;
+
+        if (rowItems.length > 0) {
+          let closestItem = rowItems[0];
+          let minItemDist = Infinity;
+
+          for (const it of rowItems) {
+            const centerX = it.rect.left + it.rect.width / 2;
+            const centerY = it.rect.top + it.rect.height / 2;
+            const dist = Math.hypot(moveEvt.clientX - centerX, moveEvt.clientY - centerY);
+            if (dist < minItemDist) {
+              minItemDist = dist;
+              closestItem = it;
+            }
+          }
+
+          const centerX = closestItem.rect.left + closestItem.rect.width / 2;
+          placeAfter = moveEvt.clientX > centerX;
+          targetSlot = placeAfter ? closestItem.index + 1 : closestItem.index;
+          indicatorRect = closestItem.rect;
+        }
+
+        candidateTargetIndex = targetSlot > initialIndex ? targetSlot - 1 : targetSlot;
+        candidateTargetIndex = Math.max(0, Math.min(siblings.length - 1, candidateTargetIndex));
+
+        if (indicatorRect) {
+          const r = indicatorRect as DOMRect;
+          this.dropIndicatorEl.style.display = 'block';
+          this.dropIndicatorEl.style.width = '3px';
+          this.dropIndicatorEl.style.height = `${r.height}px`;
+          this.dropIndicatorEl.style.top = `${r.top}px`;
+          this.dropIndicatorEl.style.left = `${placeAfter ? r.right + 2 : r.left - 4}px`;
+        }
+      }
+
+      if (isMapList) {
+        this.dropIndicatorEl.classList.add('ajeito-drop-line--map');
+        this.dropBadgeEl.textContent = `.map() #${candidateTargetIndex + 1}`;
+        this.dropBadgeEl.className = 'ajeito-drop-badge ajeito-drop-badge--map';
+        this.dropBadgeEl.style.display = 'block';
+      } else {
+        this.dropIndicatorEl.classList.remove('ajeito-drop-line--map');
+        this.dropBadgeEl.textContent = `#${candidateTargetIndex + 1}`;
+        this.dropBadgeEl.className = 'ajeito-drop-badge';
+        this.dropBadgeEl.style.display = 'block';
       }
     };
 
@@ -194,6 +438,12 @@ export class DragEngine {
 
         if (candidateTargetIndex !== initialIndex && candidateTargetIndex >= 0) {
           this.store.recordReorderInParent(el, parent, initialIndex, candidateTargetIndex);
+          if (this.onToast) {
+            const msg = isMapList
+              ? `📋 Reordenado no .map() (#${initialIndex + 1} ➔ #${candidateTargetIndex + 1})`
+              : `↕️ Reordenado (#${initialIndex + 1} ➔ #${candidateTargetIndex + 1})`;
+            this.onToast(msg, 'success');
+          }
           this.onUpdateUI();
         }
         this.isDragging = false;
@@ -205,34 +455,207 @@ export class DragEngine {
   }
 
   /**
-   * Desenha as linhas vermelhas tracejadas estilo Figma mostrando a distância em pixels
-   * entre o elemento sendo movido e as bordas do container pai.
+   * Calcula as distâncias em pixels para os 4 lados (Top, Bottom, Left, Right)
+   * em relação aos irmãos mais próximos ou bordas do container pai.
    */
-  private renderFigmaDistanceGuides(el: HTMLElement, parent: HTMLElement): void {
+  public calculateDistanceGuides(el: HTMLElement, parent: HTMLElement): DistanceGuideMeasurement {
     const elRect = el.getBoundingClientRect();
     const parentRect = parent.getBoundingClientRect();
 
-    const distTop = Math.max(0, Math.round(elRect.top - parentRect.top));
-    const distLeft = Math.max(0, Math.round(elRect.left - parentRect.left));
+    // Fórmulas exatas de fallback para o container pai
+    let distTop = Math.max(0, Math.round(elRect.top - parentRect.top));
+    let distLeft = Math.max(0, Math.round(elRect.left - parentRect.left));
+    let distBottom = Math.max(0, Math.round(parentRect.bottom - elRect.bottom));
+    let distRight = Math.max(0, Math.round(parentRect.right - elRect.right));
 
-    if (distTop > 0) {
-      this.distanceGuideV.style.display = 'block';
-      this.distanceGuideV.style.left = `${Math.round(elRect.left + elRect.width / 2)}px`;
-      this.distanceGuideV.style.top = `${Math.round(parentRect.top)}px`;
-      this.distanceGuideV.style.height = `${distTop}px`;
-      this.distanceLabelV.textContent = `${distTop}px`;
-    } else {
-      this.distanceGuideV.style.display = 'none';
+    let topTarget: 'parent' | 'sibling' = 'parent';
+    let bottomTarget: 'parent' | 'sibling' = 'parent';
+    let leftTarget: 'parent' | 'sibling' = 'parent';
+    let rightTarget: 'parent' | 'sibling' = 'parent';
+
+    let topSibling: HTMLElement | undefined;
+    let bottomSibling: HTMLElement | undefined;
+    let leftSibling: HTMLElement | undefined;
+    let rightSibling: HTMLElement | undefined;
+
+    const siblings = Array.from(parent.children).filter(
+      (c): c is HTMLElement =>
+        c instanceof HTMLElement && c !== el && c.id !== 'ajeito-root' && c.offsetParent !== null
+    );
+
+    // 1. Irmão superior mais próximo
+    let minTopDist = Infinity;
+    for (const sib of siblings) {
+      const sibRect = sib.getBoundingClientRect();
+      if (sibRect.bottom <= elRect.top + 2) {
+        const overlapX = Math.min(elRect.right, sibRect.right) - Math.max(elRect.left, sibRect.left);
+        const d = Math.max(0, Math.round(elRect.top - sibRect.bottom));
+        const effectiveD = overlapX > 0 ? d : d + 10000;
+        if (effectiveD < minTopDist) {
+          minTopDist = effectiveD;
+          distTop = d;
+          topTarget = 'sibling';
+          topSibling = sib;
+        }
+      }
     }
 
-    if (distLeft > 0) {
-      this.distanceGuideH.style.display = 'block';
-      this.distanceGuideH.style.top = `${Math.round(elRect.top + elRect.height / 2)}px`;
-      this.distanceGuideH.style.left = `${Math.round(parentRect.left)}px`;
-      this.distanceGuideH.style.width = `${distLeft}px`;
-      this.distanceLabelH.textContent = `${distLeft}px`;
+    // 2. Irmão inferior mais próximo
+    let minBottomDist = Infinity;
+    for (const sib of siblings) {
+      const sibRect = sib.getBoundingClientRect();
+      if (sibRect.top >= elRect.bottom - 2) {
+        const overlapX = Math.min(elRect.right, sibRect.right) - Math.max(elRect.left, sibRect.left);
+        const d = Math.max(0, Math.round(sibRect.top - elRect.bottom));
+        const effectiveD = overlapX > 0 ? d : d + 10000;
+        if (effectiveD < minBottomDist) {
+          minBottomDist = effectiveD;
+          distBottom = d;
+          bottomTarget = 'sibling';
+          bottomSibling = sib;
+        }
+      }
+    }
+
+    // 3. Irmão à esquerda mais próximo
+    let minLeftDist = Infinity;
+    for (const sib of siblings) {
+      const sibRect = sib.getBoundingClientRect();
+      if (sibRect.right <= elRect.left + 2) {
+        const overlapY = Math.min(elRect.bottom, sibRect.bottom) - Math.max(elRect.top, sibRect.top);
+        const d = Math.max(0, Math.round(elRect.left - sibRect.right));
+        const effectiveD = overlapY > 0 ? d : d + 10000;
+        if (effectiveD < minLeftDist) {
+          minLeftDist = effectiveD;
+          distLeft = d;
+          leftTarget = 'sibling';
+          leftSibling = sib;
+        }
+      }
+    }
+
+    // 4. Irmão à direita mais próximo
+    let minRightDist = Infinity;
+    for (const sib of siblings) {
+      const sibRect = sib.getBoundingClientRect();
+      if (sibRect.left >= elRect.right - 2) {
+        const overlapY = Math.min(elRect.bottom, sibRect.bottom) - Math.max(elRect.top, sibRect.top);
+        const d = Math.max(0, Math.round(sibRect.left - elRect.right));
+        const effectiveD = overlapY > 0 ? d : d + 10000;
+        if (effectiveD < minRightDist) {
+          minRightDist = effectiveD;
+          distRight = d;
+          rightTarget = 'sibling';
+          rightSibling = sib;
+        }
+      }
+    }
+
+    return {
+      distTop,
+      distBottom,
+      distLeft,
+      distRight,
+      topTarget,
+      bottomTarget,
+      leftTarget,
+      rightTarget,
+      topSibling,
+      bottomSibling,
+      leftSibling,
+      rightSibling,
+    };
+  }
+
+  /**
+   * Desenha as linhas vermelhas tracejadas estilo Figma mostrando a distância em pixels
+   * para os 4 lados (Top, Bottom, Left, Right) em relação ao container pai ou irmãos adjacentes.
+   */
+  public renderFigmaDistanceGuides(el: HTMLElement, parent: HTMLElement): void {
+    const elRect = el.getBoundingClientRect();
+    const parentRect = parent.getBoundingClientRect();
+    const meas = this.calculateDistanceGuides(el, parent);
+
+    // 1. Top Guide
+    if (meas.distTop > 0) {
+      this.distanceGuideTop.style.display = 'block';
+      const startY =
+        meas.topTarget === 'sibling' && meas.topSibling
+          ? meas.topSibling.getBoundingClientRect().bottom
+          : parentRect.top;
+      this.distanceGuideTop.style.left = `${Math.round(elRect.left + elRect.width / 2)}px`;
+      this.distanceGuideTop.style.top = `${Math.round(startY)}px`;
+      this.distanceGuideTop.style.height = `${meas.distTop}px`;
+      this.distanceLabelTop.textContent = `${meas.distTop}px`;
+      this.distanceGuideTop.title =
+        meas.topTarget === 'sibling'
+          ? 'Distância para irmão acima'
+          : 'Distância para container pai (topo)';
     } else {
-      this.distanceGuideH.style.display = 'none';
+      this.distanceGuideTop.style.display = 'none';
+    }
+
+    // 2. Bottom Guide
+    if (meas.distBottom > 0) {
+      this.distanceGuideBottom.style.display = 'block';
+      this.distanceGuideBottom.style.left = `${Math.round(elRect.left + elRect.width / 2)}px`;
+      this.distanceGuideBottom.style.top = `${Math.round(elRect.bottom)}px`;
+      this.distanceGuideBottom.style.height = `${meas.distBottom}px`;
+      this.distanceLabelBottom.textContent = `${meas.distBottom}px`;
+      this.distanceGuideBottom.title =
+        meas.bottomTarget === 'sibling'
+          ? 'Distância para irmão abaixo'
+          : 'Distância para container pai (base)';
+    } else {
+      this.distanceGuideBottom.style.display = 'none';
+    }
+
+    // 3. Left Guide
+    if (meas.distLeft > 0) {
+      this.distanceGuideLeft.style.display = 'block';
+      const startX =
+        meas.leftTarget === 'sibling' && meas.leftSibling
+          ? meas.leftSibling.getBoundingClientRect().right
+          : parentRect.left;
+      this.distanceGuideLeft.style.top = `${Math.round(elRect.top + elRect.height / 2)}px`;
+      this.distanceGuideLeft.style.left = `${Math.round(startX)}px`;
+      this.distanceGuideLeft.style.width = `${meas.distLeft}px`;
+      this.distanceLabelLeft.textContent = `${meas.distLeft}px`;
+      this.distanceGuideLeft.title =
+        meas.leftTarget === 'sibling'
+          ? 'Distância para irmão à esquerda'
+          : 'Distância para container pai (esquerda)';
+    } else {
+      this.distanceGuideLeft.style.display = 'none';
+    }
+
+    // 4. Right Guide
+    if (meas.distRight > 0) {
+      this.distanceGuideRight.style.display = 'block';
+      this.distanceGuideRight.style.top = `${Math.round(elRect.top + elRect.height / 2)}px`;
+      this.distanceGuideRight.style.left = `${Math.round(elRect.right)}px`;
+      this.distanceGuideRight.style.width = `${meas.distRight}px`;
+      this.distanceLabelRight.textContent = `${meas.distRight}px`;
+      this.distanceGuideRight.title =
+        meas.rightTarget === 'sibling'
+          ? 'Distância para irmão à direita'
+          : 'Distância para container pai (direita)';
+    } else {
+      this.distanceGuideRight.style.display = 'none';
+    }
+
+    // 5. Highlight no irmão medido
+    const primarySibling =
+      meas.leftSibling || meas.rightSibling || meas.topSibling || meas.bottomSibling;
+    if (primarySibling) {
+      const sRect = primarySibling.getBoundingClientRect();
+      this.siblingHighlightEl.style.display = 'block';
+      this.siblingHighlightEl.style.top = `${Math.round(sRect.top)}px`;
+      this.siblingHighlightEl.style.left = `${Math.round(sRect.left)}px`;
+      this.siblingHighlightEl.style.width = `${Math.round(sRect.width)}px`;
+      this.siblingHighlightEl.style.height = `${Math.round(sRect.height)}px`;
+    } else {
+      this.siblingHighlightEl.style.display = 'none';
     }
   }
 }

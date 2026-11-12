@@ -121,9 +121,18 @@ $$\text{Contrast Ratio} = \frac{L_1 + 0.05}{L_2 + 0.05}$$
 * **Normal Text:** Razão mínima de `4.5:1` para conformidade WCAG AA.
 * **Large Text:** Razão mínima de `3.0:1` para conformidade WCAG AA.
 
+### Amostragem de Gradientes e Imagens (WCAG 2.1 SC 1.4.3):
+* **Gradientes CSS (`linear-gradient`, `radial-gradient`):** O Ajeito decompõe as paradas de cor e interpola pontos médios contínuos ao longo do eixo do gradiente. O contraste é avaliado em todas as amostras, e a conformidade é determinada pelo **pior caso de contraste** (`minContrastRatio`) contra o ponto mais crítico (`worstBackgroundHex`).
+* **Imagens de Fundo (`url(...)` ou tags `<img>`):** A amostragem multi-ponto extrai pixels via Canvas 2D offscreen e calcula a razão mínima de contraste para certificar que o texto permanece legível em toda a área.
+
+### Botão de Auto-correção para 4.5:1 (`autoFixHex`):
+* O Floating HUD e o seletor de cores exibem o botão **`Auto 4.5:1`** quando o contraste não atinge conformidade.
+* O algoritmo calcula matematicamente o deslocamento mínimo de luminosidade no espaço HSL, **preservando o matiz (Hue) e saturação da identidade visual**.
+* Para fundos complexos (gradientes/imagens), a auto-correção garante que a nova cor atinja $\ge 4.5:1$ contra **todos** os pontos amostrados.
+
 ### Protocolo do Agente perante o Contraste:
-1. **Regra Padrão (Consultiva):** O agente aplica a cor desejada pelo usuário no código para não interromper sua experimentação visual, mas **obrigatoriamente inclui um alerta no resumo final**, indicando a razão alcançada e sugerindo o token mais próximo aprovado.
-2. **Regra Estrita (Projetos com Cláusula WCAG no `DESIGN.md` / `CLAUDE.md`):** Se o projeto possuir exigência explícita de acessibilidade estrita, o agente ajusta a cor para o tom mais próximo da escala que atinja $\ge 4.5:1$ e documenta a decisão.
+1. **Regra Padrão (Consultiva):** O agente aplica a cor desejada pelo usuário no código para não interromper sua experimentação visual, mas **obrigatoriamente inclui um alerta no resumo final**, indicando a razão alcançada e sugerindo o `autoFixHex` ou token acessível mais próximo.
+2. **Regra Estrita (Projetos com Cláusula WCAG no `DESIGN.md` / `CLAUDE.md`):** Se o projeto possuir exigência explícita de acessibilidade estrita, o agente aplica a cor calculada em `autoFixHex` (ou token correspondente $\ge 4.5:1$) e documenta a decisão no resumo.
 
 ---
 

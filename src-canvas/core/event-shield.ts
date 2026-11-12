@@ -8,9 +8,12 @@
 
 export interface EventShieldCallbacks {
   onUndoShortcut?: () => void;
+  onRedoShortcut?: () => void;
   onEscapePressed?: () => void;
   onArrowNudge?: (dx: number, dy: number, isShiftHeld: boolean) => void;
   onSelectParentShortcut?: () => void;
+  onSelectChildShortcut?: () => void;
+  onToggleLayersShortcut?: () => void;
 }
 
 export class EventShield {
@@ -105,11 +108,27 @@ export class EventShield {
       return;
     }
 
-    // Atalho Global: Shift+Enter para subir na hierarquia para o container Pai (estilo Figma)
-    if (e.key === 'Enter' && e.shiftKey && this.callbacks.onSelectParentShortcut) {
+    // Atalho Global: Shift+Enter para subir na hierarquia para o container/componente Pai (estilo Figma)
+    if (e.key === 'Enter' && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && this.callbacks.onSelectParentShortcut) {
       e.preventDefault();
       e.stopPropagation();
       this.callbacks.onSelectParentShortcut();
+      return;
+    }
+
+    // Atalho Global: Enter para descer na hierarquia para o elemento/componente Filho (estilo Figma drill-down)
+    if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && this.callbacks.onSelectChildShortcut) {
+      e.preventDefault();
+      e.stopPropagation();
+      this.callbacks.onSelectChildShortcut();
+      return;
+    }
+
+    // Atalho Global: Alt+L para alternar gaveta de árvore de camadas (Layers)
+    if (e.altKey && e.key.toLowerCase() === 'l' && this.callbacks.onToggleLayersShortcut) {
+      e.preventDefault();
+      e.stopPropagation();
+      this.callbacks.onToggleLayersShortcut();
       return;
     }
 
@@ -118,6 +137,17 @@ export class EventShield {
       e.preventDefault();
       e.stopPropagation();
       this.callbacks.onUndoShortcut?.();
+      return;
+    }
+
+    // Atalho Global: Ctrl+Shift+Z / Cmd+Shift+Z ou Ctrl+Y / Cmd+Y para Refazer última alteração no Ajeito
+    if (
+      ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'z') ||
+      ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'y')
+    ) {
+      e.preventDefault();
+      e.stopPropagation();
+      this.callbacks.onRedoShortcut?.();
       return;
     }
 

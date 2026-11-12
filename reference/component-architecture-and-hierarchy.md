@@ -27,6 +27,18 @@ O Ajeito inspeciona os nós do DOM e os nós internos do React Fiber para entreg
 * **Frame `1` a `N-1`:** São os componentes intermediários que instanciam o componente filho (chamados de *Call-Site*).
 * **Frame `N`:** É a página ou rota consumidora.
 
+### 1.1.1 Props e Ambiente (RSC) em cada frame
+Os frames também carregam `props` (de `memoizedProps`, higienizadas), `isServerComponent`, `renderEnv` e `rscReason`:
+
+```json
+{ "componentName": "PricingCard", "fileName": "src/app/pricing/page.tsx", "atomicRole": "molecule",
+  "props": { "variant": "outline", "onClick": "[Function: onSelect]", "children": "[ReactNode x2]" },
+  "isServerComponent": false, "renderEnv": "client", "rscReason": "Possui manipulador de eventos cliente (onClick)" }
+```
+
+* Use `props` para preferir props nativas (`variant`, `size`) e achar o call-site; elas são valores de runtime, não código.
+* `renderEnv: "server"` impede hooks, event handlers e APIs do navegador no arquivo; extraia um componente `"use client"` quando precisar de interatividade.
+
 ### 1.2 A Armadilha do Wrapper e a Prioridade da API de Props
 Quando `targetScope === "instance-only"`, o objetivo do usuário é alterar a aparência **apenas naquela tela**, sem alterar o comportamento global do botão em outras páginas do aplicativo.
 

@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { fiberBundleDeps } from './helpers/fiber-bundle-deps.mjs';
 
 const bundleContent = fs.readFileSync('scripts/ajeito-canvas.js', 'utf8');
 const shadowHostTs = fs.readFileSync('src-canvas/ui/shadow-host.ts', 'utf8');
@@ -21,7 +22,7 @@ const EVENT_HANDLERS_MATCH = bundleContent.match(/const KNOWN_EVENT_HANDLERS = \
 const detectComponentBehaviors = new Function(
   `${NATIVE_TAGS_MATCH[0]};
    ${ARIA_ROLES_MATCH[0]};
-   ${EVENT_HANDLERS_MATCH[0]};
+   ${fiberBundleDeps(bundleContent)};
    function findReactFiberOnElement() { return null; }
    ${detectBehaviorsMatch[0]};
    return detectComponentBehaviors;`

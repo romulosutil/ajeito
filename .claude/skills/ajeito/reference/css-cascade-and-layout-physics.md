@@ -29,6 +29,7 @@ Quando uma modificação vinda do Ajeito altera apenas um eixo de um grupo que u
 | `p-4` (`16px` todos os lados) | Usuário alterou padding-top para `24px` | Substituir `p-4` por `pt-6 px-4 pb-4` |
 | `m-8` (`32px` todas as margens) | Usuário reduziu margem inferior para `16px` | Substituir `m-8` por `mt-8 mx-8 mb-4` |
 | `rounded-xl` (`12px` todos os cantos) | Usuário zerou cantos inferiores | Substituir `rounded-xl` por `rounded-t-xl rounded-b-none` |
+| `rounded-xl` (`12px` todos os cantos) | Usuário desacoplou canto individual via `Alt` (`nw`) | Substituir `rounded-xl` por `rounded-tl-2xl rounded-tr-xl rounded-b-xl` |
 | `inset-0` (`top/right/bottom/left: 0`) | Usuário mudou top para `16px` | Substituir `inset-0` por `top-4 inset-x-0 bottom-0` |
 | `gap-6` (`24px` em ambos os eixos) | Usuário alterou espaçamento entre colunas para `32px` | Substituir `gap-6` por `gap-y-6 gap-x-8` |
 
@@ -164,8 +165,8 @@ no container PAI entre 2 blocos verticais?   ou `mt-auto` no   (`mt-*`, `mb-*`) 
    - **NUNCA** use margens fixas gigantescas como `ml-[340px]` ou `mt-[180px]`.
 3. **Deslocamento Pontual:** Use classes de margem direcionais (`mt-4`, `mb-6`) respeitando a escala do Tailwind. Se `exactValueRequested === true`, use `mt-[...px]`.
 
-### 3.3 Reordenação Segura no JSX (`layoutAction: reorder-in-parent`)
-Quando o usuário arrasta um elemento trocando-o de posição com um irmão no DOM, o payload envia `layoutAction`:
+### 3.3 Reordenação Segura no JSX e em Coleções `.map()` (`layoutAction: reorder-in-parent`)
+Quando o usuário arrasta um elemento trocando-o de posição com um irmão no DOM (em Flexbox, CSS Grid ou Grid Quebrado com `flex-wrap: wrap`), a engine executa uma animação fluida **FLIP (First, Last, Invert, Play)** e envia `layoutAction` estruturado:
 
 ```json
 {
@@ -173,14 +174,21 @@ Quando o usuário arrasta um elemento trocando-o de posição com um irmão no D
     "type": "reorder-in-parent",
     "previousIndex": 0,
     "newIndex": 2,
-    "parentSelector": "div.pricing-grid"
+    "parentSelector": "div.pricing-grid",
+    "isMapList": true,
+    "itemKey": "pro-tier",
+    "siblingKeys": ["starter-tier", "pro-tier", "enterprise-tier"],
+    "suggestedAction": "Reordenar item de índice 0 (key: \"pro-tier\") para índice 2 no array de dados do .map()"
   }
 }
 ```
 
-Ao reordenar blocos no arquivo JSX/TSX:
+#### Regras Estritas para Coleções `.map()` (`isMapList: true`):
+* **Reordene o Array de Dados de Origem:** Se os dados da lista vierem de uma constante local (`const plans = [...]` ou `items = [...]`), mova cirurgicamente a posição do item de `previousIndex` para `newIndex` dentro do array. **Nunca crie nós JSX duplicados hardcoded fora do `.map()`**.
+* **Preserve a Prop `key`:** Mantenha `key={item.id}` intacto e atrelado ao registro de dados único, nunca substituindo por índices voláteis (`key={index}`).
+
+#### Regras para Irmãos JSX Estáticos (`isMapList: false`):
 * **Preserve Comentários Adjacentes:** Se o bloco tinha `// Card Gratuito`, mova o comentário junto com a tag de abertura.
-* **Preserve a Prop `key` em Listas:** Se for um elemento com `key={item.id}`, certifique-se de não duplicar ou apagar a chave.
 * **Mova Expressões Condicionais Completas:** Se o elemento estiver envolvido por `{isPremium && ( <Badge>Pro</Badge> )}`, mova a expressão condicional inteira, nunca apenas a tag interna.
 
 ---

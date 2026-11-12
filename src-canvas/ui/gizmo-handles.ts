@@ -8,10 +8,29 @@
 
 import { SessionStore } from '../core/session-store';
 
-type CornerPos = 'nw' | 'ne' | 'se' | 'sw';
-type PaddingSide = 'top' | 'right' | 'bottom' | 'left';
+export type CornerPos = 'nw' | 'ne' | 'se' | 'sw';
+export type PaddingSide = 'top' | 'right' | 'bottom' | 'left';
 
-const TAILWIND_RADIUS_MAP: Record<number, string> = {
+export type CornerCssProp =
+  | 'borderTopLeftRadius'
+  | 'borderTopRightRadius'
+  | 'borderBottomRightRadius'
+  | 'borderBottomLeftRadius';
+
+export interface CornerConfig {
+  cssProp: CornerCssProp;
+  twPrefix: string;
+  label: string;
+}
+
+export const CORNER_CONFIGS: Record<CornerPos, CornerConfig> = {
+  nw: { cssProp: 'borderTopLeftRadius', twPrefix: 'rounded-tl', label: 'Top-Left' },
+  ne: { cssProp: 'borderTopRightRadius', twPrefix: 'rounded-tr', label: 'Top-Right' },
+  se: { cssProp: 'borderBottomRightRadius', twPrefix: 'rounded-br', label: 'Bottom-Right' },
+  sw: { cssProp: 'borderBottomLeftRadius', twPrefix: 'rounded-bl', label: 'Bottom-Left' },
+};
+
+export const TAILWIND_RADIUS_MAP: Record<number, string> = {
   0: 'rounded-none',
   2: 'rounded-sm',
   4: 'rounded',
@@ -22,6 +41,22 @@ const TAILWIND_RADIUS_MAP: Record<number, string> = {
   24: 'rounded-3xl',
   9999: 'rounded-full',
 };
+
+export function getCornerTailwindIntent(twPrefix: string, px: number): string {
+  const map: Record<number, string> = {
+    0: `${twPrefix}-none`,
+    2: `${twPrefix}-sm`,
+    4: `${twPrefix}`,
+    6: `${twPrefix}-md`,
+    8: `${twPrefix}-lg`,
+    12: `${twPrefix}-xl`,
+    16: `${twPrefix}-2xl`,
+    24: `${twPrefix}-3xl`,
+  };
+  if (px >= 48 || px >= 9990) return `${twPrefix}-full`;
+  if (map[px]) return map[px];
+  return `${twPrefix}-[${px}px]`;
+}
 
 export class GizmoHandles {
   private overlayLayer: HTMLElement;
@@ -90,6 +125,23 @@ export class GizmoHandles {
       return;
     }
 
+    // Guarda de overflow-hidden / clipping: se o elemento estiver totalmente fora de um container ancestral
+    // com overflow: hidden / auto / scroll / clip, oculta o container de alças
+    const clipParent = this.findClippingAncestor(el);
+    let parentRect: DOMRect | null = null;
+    if (clipParent) {
+      parentRect = clipParent.getBoundingClientRect();
+      if (
+        rect.bottom <= parentRect.top ||
+        rect.top >= parentRect.bottom ||
+        rect.right <= parentRect.left ||
+        rect.left >= parentRect.right
+      ) {
+        this.containerEl.style.display = 'none';
+        return;
+      }
+    }
+
     this.containerEl.style.display = 'block';
     this.containerEl.style.top = `${rect.top}px`;
     this.containerEl.style.left = `${rect.left}px`;
@@ -97,17 +149,51 @@ export class GizmoHandles {
     this.containerEl.style.height = `${rect.height}px`;
 
     const computed = window.getComputedStyle(el);
-    const radiusPx = Math.min(
-      Math.round(parseFloat(computed.borderRadius || '0') || 0),
-      Math.floor(Math.min(rect.width, rect.height) / 2)
-    );
-    const inset = Math.max(8, Math.min(24, radiusPx + 8));
+
+    const maxRadius = Math.floor(Math.min(rect.width, rect.height) / 2);
+    const getCornerRadius = (corner: CornerPos) => {
+      const cfg = CORNER_CONFIGS[corner];
+      const val = parseFloat((computed as any)[cfg.cssProp] || computed.borderRadius || '0') || 0;
+      return Math.min(Math.round(val), maxRadius);
+    };
+
+    const rNW = getCornerRadius('nw');
+    const rNE = getCornerRadius('ne');
+    const rSE = getCornerRadius('se');
+    const rSW = getCornerRadius('sw');
+
+    // Desacoplamento de cantos: calcula insets individuais para cada canto
+    const maxInset = Math.max(8, Math.floor(Math.min(rect.width, rect.height) / 2) - 2);
+    const insetNW = Math.max(8, Math.min(maxInset, rNW + 8));
+    const insetNE = Math.max(8, Math.min(maxInset, rNE + 8));
+    const insetSE = Math.max(8, Math.min(maxInset, rSE + 8));
+    const insetSW = Math.max(8, Math.min(maxInset, rSW + 8));
 
     // Posiciona as 4 bolinhas internas de Border Radius
-    this.positionDot(this.radiusDots.nw, inset, inset);
-    this.positionDot(this.radiusDots.ne, rect.width - inset, inset);
-    this.positionDot(this.radiusDots.se, rect.width - inset, rect.height - inset);
-    this.positionDot(this.radiusDots.sw, inset, rect.height - inset);
+    this.positionDot(this.radiusDots.nw, insetNW, insetNW);
+    this.positionDot(this.radiusDots.ne, rect.width - insetNE, insetNE);
+    this.positionDot(this.radiusDots.se, rect.width - insetSE, rect.height - insetSE);
+    this.positionDot(this.radiusDots.sw, insetSW, rect.height - insetSW);
+
+    // Guarda de overflow-hidden das alças: oculta dots específicos que caírem fora do clipping do pai
+    if (parentRect) {
+      this.guardDotOverflow(this.radiusDots.nw, rect.left + insetNW, rect.top + insetNW, parentRect);
+      this.guardDotOverflow(this.radiusDots.ne, rect.left + rect.width - insetNE, rect.top + insetNE, parentRect);
+      this.guardDotOverflow(this.radiusDots.se, rect.left + rect.width - insetSE, rect.top + rect.height - insetSE, parentRect);
+      this.guardDotOverflow(this.radiusDots.sw, rect.left + insetSW, rect.top + rect.height - insetSW, parentRect);
+    } else {
+      this.radiusDots.nw.style.display = 'block';
+      this.radiusDots.ne.style.display = 'block';
+      this.radiusDots.se.style.display = 'block';
+      this.radiusDots.sw.style.display = 'block';
+    }
+
+    // Sinaliza visualmente se há cantos desacoplados
+    const isDecoupled = !(rNW === rNE && rNE === rSE && rSE === rSW);
+    this.radiusDots.nw.classList.toggle('ajeito-radius-dot--decoupled', isDecoupled && rNW !== rNE);
+    this.radiusDots.ne.classList.toggle('ajeito-radius-dot--decoupled', isDecoupled && rNE !== rSE);
+    this.radiusDots.se.classList.toggle('ajeito-radius-dot--decoupled', isDecoupled && rSE !== rSW);
+    this.radiusDots.sw.classList.toggle('ajeito-radius-dot--decoupled', isDecoupled && rSW !== rNW);
 
     // Posiciona as 4 barras internas de Padding
     const pt = Math.max(4, Math.min(rect.height / 2 - 4, parseFloat(computed.paddingTop || '0') || 6));
@@ -137,6 +223,36 @@ export class GizmoHandles {
     });
   }
 
+  private findClippingAncestor(el: HTMLElement): HTMLElement | null {
+    let parent = el.parentElement;
+    while (parent && parent !== document.body && parent !== document.documentElement) {
+      if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
+        try {
+          const style = window.getComputedStyle(parent);
+          const overflow = (style.overflow || '') + (style.overflowX || '') + (style.overflowY || '');
+          if (/(hidden|auto|scroll|clip)/.test(overflow)) {
+            return parent;
+          }
+        } catch {}
+      }
+      parent = parent.parentElement;
+    }
+    return null;
+  }
+
+  private guardDotOverflow(dot: HTMLElement, dotAbsX: number, dotAbsY: number, parentRect: DOMRect): void {
+    if (
+      dotAbsX < parentRect.left ||
+      dotAbsX > parentRect.right ||
+      dotAbsY < parentRect.top ||
+      dotAbsY > parentRect.bottom
+    ) {
+      dot.style.display = 'none';
+    } else {
+      dot.style.display = 'block';
+    }
+  }
+
   private positionDot(dot: HTMLElement, x: number, y: number): void {
     dot.style.left = `${Math.round(x - 4.5)}px`;
     dot.style.top = `${Math.round(y - 4.5)}px`;
@@ -145,7 +261,8 @@ export class GizmoHandles {
   private createRadiusDot(corner: CornerPos): HTMLElement {
     const dot = document.createElement('div');
     dot.className = `ajeito-radius-dot ajeito-radius-dot--${corner}`;
-    dot.title = 'Arraste para ajustar o Border Radius (Shift = valor exato)';
+    dot.dataset.corner = corner;
+    dot.title = `Arraste para ajustar Border Radius (Alt = canto individual ${CORNER_CONFIGS[corner].label}, Shift = livre)`;
     dot.addEventListener('mousedown', (e) => this.startRadiusDrag(e, corner));
     this.containerEl.appendChild(dot);
     return dot;
@@ -155,7 +272,7 @@ export class GizmoHandles {
     const bar = document.createElement('div');
     const isHorizontal = side === 'top' || side === 'bottom';
     bar.className = `ajeito-padding-bar ajeito-padding-bar--${isHorizontal ? 'h' : 'v'}`;
-    bar.title = `Arraste para ajustar padding-${side} (Alt = simétrico, Shift = livre)`;
+    bar.title = `Arraste para ajustar padding-${side} (Alt = simétrico, Alt+Shift = 4 lados uniforme, Shift = livre)`;
     bar.addEventListener('mousedown', (e) => this.startPaddingDrag(e, side));
     this.containerEl.appendChild(bar);
     return bar;
@@ -171,11 +288,31 @@ export class GizmoHandles {
     const startX = e.clientX;
     const startY = e.clientY;
     const computed = window.getComputedStyle(el);
-    const startRadius = parseFloat(computed.borderRadius || '0') || 0;
+    const cornerCfg = CORNER_CONFIGS[corner];
+
+    // Guarda de overflow-hidden: ao aplicar border-radius em container com filhos,
+    // se overflow for visible, ativa overflow: hidden para evitar vazamento nos cantos
+    let overflowGuarded = false;
+    if (el.children && el.children.length > 0 && computed.overflow === 'visible') {
+      (el.style as any).overflow = 'hidden';
+      this.store.recordStyleChange(el, 'overflow', 'hidden', {
+        actionType: 'style-changed',
+        tailwindIntent: 'overflow-hidden',
+      });
+      overflowGuarded = true;
+    }
+
+    const startCornerRadius = parseFloat((computed as any)[cornerCfg.cssProp] || '0') || 0;
+    const startGlobalRadius = parseFloat(computed.borderRadius || '0') || 0;
 
     this.tooltipPill.style.display = 'block';
 
     const onMove = (moveEvt: MouseEvent) => {
+      const isAlt = moveEvt.altKey || e.altKey;
+      const startRadius = isAlt
+        ? (startCornerRadius || startGlobalRadius)
+        : startGlobalRadius;
+
       const dx = (moveEvt.clientX - startX) * (corner.includes('w') ? 1 : -1);
       const dy = (moveEvt.clientY - startY) * (corner.includes('n') ? 1 : -1);
       const delta = Math.round((dx + dy) / 2);
@@ -187,17 +324,33 @@ export class GizmoHandles {
         nextRadius = Math.round(nextRadius / 2) * 2;
       }
 
-      const twIntent =
-        TAILWIND_RADIUS_MAP[nextRadius] ||
-        (nextRadius >= 48 ? 'rounded-full' : `rounded-[${nextRadius}px]`);
+      const guardBadge = overflowGuarded ? ' [overflow-hidden]' : '';
 
-      this.store.recordStyleChange(el, 'borderRadius', `${nextRadius}px`, {
-        actionType: 'corner-radius-dragged',
-        exactValueRequested: isExact,
-        tailwindIntent: twIntent,
-      });
+      // Desacoplamento de cantos individuais segurando Alt (nw, ne, se, sw)
+      if (isAlt) {
+        const twIntent = getCornerTailwindIntent(cornerCfg.twPrefix, nextRadius);
 
-      this.tooltipPill.textContent = `Radius: ${nextRadius}px (${twIntent})`;
+        this.store.recordStyleChange(el, cornerCfg.cssProp, `${nextRadius}px`, {
+          actionType: 'corner-radius-dragged',
+          exactValueRequested: isExact,
+          tailwindIntent: twIntent,
+        });
+
+        this.tooltipPill.textContent = `Radius (${cornerCfg.label}): ${nextRadius}px (${twIntent})${guardBadge}`;
+      } else {
+        const twIntent =
+          TAILWIND_RADIUS_MAP[nextRadius] ||
+          (nextRadius >= 48 ? 'rounded-full' : `rounded-[${nextRadius}px]`);
+
+        this.store.recordStyleChange(el, 'borderRadius', `${nextRadius}px`, {
+          actionType: 'corner-radius-dragged',
+          exactValueRequested: isExact,
+          tailwindIntent: twIntent,
+        });
+
+        this.tooltipPill.textContent = `Radius: ${nextRadius}px (${twIntent})${guardBadge}`;
+      }
+
       this.syncPositions();
       this.onAfterChange();
     };
@@ -222,7 +375,7 @@ export class GizmoHandles {
     this.isDraggingGizmo = true;
     const startX = e.clientX;
     const startY = e.clientY;
-    const computed = window.getComputedStyle(el);
+    const initialComputed = window.getComputedStyle(el);
 
     const propMap: Record<PaddingSide, string> = {
       top: 'paddingTop',
@@ -230,7 +383,7 @@ export class GizmoHandles {
       bottom: 'paddingBottom',
       left: 'paddingLeft',
     };
-    const startVal = parseFloat((computed as any)[propMap[side]] || '0') || 0;
+    const startVal = parseFloat((initialComputed as any)[propMap[side]] || '0') || 0;
 
     this.paddingShadeEl.style.display = 'block';
     this.tooltipPill.style.display = 'block';
@@ -242,43 +395,133 @@ export class GizmoHandles {
       else if (side === 'left') delta = moveEvt.clientX - startX;
       else if (side === 'right') delta = startX - moveEvt.clientX;
 
-      const isExact = moveEvt.shiftKey || this.store.getDesignFidelity() === 'exact-pixel';
-      let nextPad = Math.max(0, Math.round(startVal + delta));
+      // Modificadores de teclado estilo Figma:
+      // - Alt + Shift: Ajuste uniforme nos 4 lados simultâneos (p-*)
+      // - Alt (sem Shift): Ajuste simétrico nos lados opostos (py-* ou px-*)
+      // - Shift (sem Alt): Fidelidade exata de pixel no lado individual
+      // - Padrão: Ajuste no lado individual com snap no grid de 4px
+      const isAlt = moveEvt.altKey || e.altKey;
+      const isShift = moveEvt.shiftKey || e.shiftKey;
+      const isUniform = isAlt && isShift;
+      const isSymmetric = isAlt && !isShift;
+      const isExact = this.store.getDesignFidelity() === 'exact-pixel' || (isShift && !isAlt);
+
+      // GUARDA CONTRA COLAPSO DE CONTEÚDO (Content Collapse Guard):
+      // Garante que o aumento de padding nunca estruture ou comprima o espaço interno
+      // do conteúdo a zero ou abaixo do limiar seguro (filhos ou 16px mínimo).
+      const rect = el.getBoundingClientRect();
+      const currentComputed = window.getComputedStyle(el);
+
+      const borderTop = parseFloat(currentComputed.borderTopWidth || '0') || 0;
+      const borderBottom = parseFloat(currentComputed.borderBottomWidth || '0') || 0;
+      const borderLeft = parseFloat(currentComputed.borderLeftWidth || '0') || 0;
+      const borderRight = parseFloat(currentComputed.borderRightWidth || '0') || 0;
+
+      const curPT = parseFloat(currentComputed.paddingTop || '0') || 0;
+      const curPB = parseFloat(currentComputed.paddingBottom || '0') || 0;
+      const curPL = parseFloat(currentComputed.paddingLeft || '0') || 0;
+      const curPR = parseFloat(currentComputed.paddingRight || '0') || 0;
+
+      let minChildW = 0;
+      let minChildH = 0;
+      if (el.children && el.children.length > 0) {
+        for (let i = 0; i < el.children.length; i++) {
+          const ch = el.children[i] as HTMLElement;
+          if (ch && typeof ch.getBoundingClientRect === 'function') {
+            const cRect = ch.getBoundingClientRect();
+            if (cRect.width > minChildW) minChildW = cRect.width;
+            if (cRect.height > minChildH) minChildH = cRect.height;
+          }
+        }
+      }
+
+      const MIN_CONTENT_SIZE = 16;
+      const safeContentW = Math.max(minChildW, MIN_CONTENT_SIZE);
+      const safeContentH = Math.max(minChildH, MIN_CONTENT_SIZE);
+
+      const maxAvailH = Math.max(0, rect.width - borderLeft - borderRight - safeContentW);
+      const maxAvailV = Math.max(0, rect.height - borderTop - borderBottom - safeContentH);
+
+      let maxPad = Infinity;
+      if (isUniform) {
+        // Ajuste uniforme nos 4 lados: consome 2 * padding vertical e horizontal
+        const maxPadV = Math.floor(maxAvailV / 2);
+        const maxPadH = Math.floor(maxAvailH / 2);
+        maxPad = Math.max(0, Math.min(maxPadV, maxPadH));
+      } else if (isSymmetric) {
+        if (side === 'top' || side === 'bottom') {
+          maxPad = Math.max(0, Math.floor(maxAvailV / 2));
+        } else {
+          maxPad = Math.max(0, Math.floor(maxAvailH / 2));
+        }
+      } else {
+        if (side === 'top') {
+          maxPad = Math.max(0, maxAvailV - curPB);
+        } else if (side === 'bottom') {
+          maxPad = Math.max(0, maxAvailV - curPT);
+        } else if (side === 'left') {
+          maxPad = Math.max(0, maxAvailH - curPR);
+        } else if (side === 'right') {
+          maxPad = Math.max(0, maxAvailH - curPL);
+        }
+      }
+
+      const rawPad = Math.max(0, Math.round(startVal + delta));
+      const isGuarded = rawPad > maxPad;
+      let nextPad = Math.min(rawPad, maxPad);
+
       if (!isExact) {
         nextPad = Math.round(nextPad / 4) * 4;
+        if (nextPad > maxPad) {
+          nextPad = Math.floor(maxPad / 4) * 4;
+        }
+        nextPad = Math.max(0, nextPad);
       }
 
       const scaleUnit = nextPad / 4;
-      const prefix =
-        moveEvt.altKey
-          ? side === 'top' || side === 'bottom'
-            ? 'py'
-            : 'px'
-          : { top: 'pt', right: 'pr', bottom: 'pb', left: 'pl' }[side];
+      const prefix = isUniform
+        ? 'p'
+        : isSymmetric
+        ? side === 'top' || side === 'bottom'
+          ? 'py'
+          : 'px'
+        : { top: 'pt', right: 'pr', bottom: 'pb', left: 'pl' }[side];
 
       const twIntent = Number.isInteger(scaleUnit)
         ? `${prefix}-${scaleUnit}`
         : `${prefix}-[${nextPad}px]`;
 
-      this.store.recordStyleChange(el, propMap[side], `${nextPad}px`, {
-        actionType: 'padding-dragged',
-        exactValueRequested: isExact,
-        tailwindIntent: twIntent,
-      });
-
-      // Se segurar Alt, aplica simetricamente no lado oposto (ex: py-* ou px-*)
-      if (moveEvt.altKey) {
-        const opposite: Record<PaddingSide, PaddingSide> = {
-          top: 'bottom',
-          bottom: 'top',
-          left: 'right',
-          right: 'left',
-        };
-        this.store.recordStyleChange(el, propMap[opposite[side]], `${nextPad}px`, {
+      if (isUniform) {
+        // Aplica e grava alteração nos 4 lados simultâneos (p-*)
+        const allSides: PaddingSide[] = ['top', 'right', 'bottom', 'left'];
+        for (const s of allSides) {
+          this.store.recordStyleChange(el, propMap[s], `${nextPad}px`, {
+            actionType: 'padding-dragged',
+            exactValueRequested: isExact,
+            tailwindIntent: twIntent,
+          });
+        }
+      } else {
+        this.store.recordStyleChange(el, propMap[side], `${nextPad}px`, {
           actionType: 'padding-dragged',
           exactValueRequested: isExact,
           tailwindIntent: twIntent,
         });
+
+        // Se segurar Alt, aplica simetricamente no lado oposto (ex: py-* ou px-*)
+        if (moveEvt.altKey) {
+          const opposite: Record<PaddingSide, PaddingSide> = {
+            top: 'bottom',
+            bottom: 'top',
+            left: 'right',
+            right: 'left',
+          };
+          this.store.recordStyleChange(el, propMap[opposite[side]], `${nextPad}px`, {
+            actionType: 'padding-dragged',
+            exactValueRequested: isExact,
+            tailwindIntent: twIntent,
+          });
+        }
       }
 
       const updatedComputed = window.getComputedStyle(el);
@@ -287,7 +530,11 @@ export class GizmoHandles {
       this.paddingShadeEl.style.borderBottomWidth = updatedComputed.paddingBottom;
       this.paddingShadeEl.style.borderLeftWidth = updatedComputed.paddingLeft;
 
-      this.tooltipPill.textContent = `Padding (${side}): ${nextPad}px (${twIntent})`;
+      const sideLabel = isUniform ? '4 lados' : isSymmetric ? (side === 'top' || side === 'bottom' ? 'py' : 'px') : side;
+      const guardBadge = isGuarded ? ' [guarda contra colapso]' : '';
+      this.tooltipPill.textContent = `Padding (${sideLabel}): ${nextPad}px (${twIntent})${guardBadge}`;
+      this.tooltipPill.classList.toggle('ajeito-gizmo-pill--guarded', isGuarded);
+
       this.syncPositions();
       this.onAfterChange();
     };
@@ -296,6 +543,7 @@ export class GizmoHandles {
       this.isDraggingGizmo = false;
       this.paddingShadeEl.style.display = 'none';
       this.tooltipPill.style.display = 'none';
+      this.tooltipPill.classList.remove('ajeito-gizmo-pill--guarded');
       window.removeEventListener('mousemove', onMove, true);
       window.removeEventListener('mouseup', onUp, true);
     };

@@ -12,7 +12,7 @@ allowed-tools: Read, Edit, MultiEdit, Write, Grep, Glob, Bash
 
 # 🎨 Ajeito — Canvas Visual Interativo ("Figma no Localhost")
 
-> **Versão da Skill:** `1.3.0` | **Protocolo SemVer:** Autônomo e Contínuo
+> **Versão da Skill:** `1.6.0` | **Protocolo SemVer:** Autônomo e Contínuo
 
 Você opera o **Ajeito**, uma Agent Skill 100% integrada que transforma qualquer aplicação rodando em `localhost` em um protótipo interativo (onde o desenvolvedor seleciona elementos sem abrir o DevTools, redimensiona por alças, altera cores com validação WCAG ao vivo, ajusta espaçamentos no Grid de 8pt ou em pixels livres e escolhe se a mudança afeta só a tela atual, o componente base ou o `DESIGN.md`).
 
@@ -115,10 +115,16 @@ Concilie a liberdade criativa do usuário com a saúde do código:
      * Se existir equivalente exato na escala Tailwind (`6px` = `1.5`, `10px` = `2.5`, `14px` = `3.5`), use a classe nativa (`p-1.5`, `gap-2.5`).
      * Se não existir equivalente (ex: `13px`, `19px`, `42px`), aplique com arbitrary value limpo do Tailwind (`p-[13px]`, `gap-[19px]`, `rounded-[14px]`).
 2. **Validação de Contraste WCAG (`accessibilityCheck`):**
-   * Verifique o objeto `accessibilityCheck` enviado no payload (`contrastRatio` e `wcagLevel`).
+   * Verifique o objeto `accessibilityCheck` enviado no payload (`contrastRatio`, `wcagLevel`, `backgroundType`, `minContrastRatio`, `autoFixHex`).
+   * **Amostragem de Fundos Complexos (Gradientes & Imagens):**
+     * Quando `backgroundType === "gradient"` ou `"image"`, o Ajeito realiza amostragem em múltiplos pontos espaciais e color stops interpolados.
+     * O valor `contrastRatio` reflete o **pior caso de contraste** (`minContrastRatio`) contra o ponto mais desafiador (`worstBackgroundHex`), conforme exigido pelo WCAG 2.1 SC 1.4.3.
+   * **Auto-Correção para 4.5:1 (`autoFixHex`):**
+     * O Floating HUD disponibiliza o botão **`Auto 4.5:1`** que calcula o menor deslocamento de luminosidade necessário no matiz original (Hue & Saturation preservados) para atingir $\ge 4.5:1$.
+     * Se o usuário aplicou a auto-correção no navegador ou se o payload contiver `autoFixHex` em conformidade estrita, utilize o token correspondente à cor corrigida.
    * **Se `wcagLevel === "FAIL"` (contraste `< 4.5:1` para texto normal ou `< 3.0:1` para texto grande):**
-     * **Caso 1 (Padrão Consultivo):** Aplique a cor escolhida pelo usuário para não frustrar sua edição visual, mas inclua obrigatoriamente um alerta no seu resumo final sugerindo o token acessível mais próximo (ex: *"⚠️ Contraste `2.9:1` abaixo do padrão WCAG AA `4.5:1`. Sugestão: trocar para `bg-blue-600` que atinge `5.1:1`"*).
-     * **Caso 2 (Projeto com Regra Estrita no `DESIGN.md` / `CLAUDE.md`):** Se o `DESIGN.md` ou `CLAUDE.md` do projeto tiver uma cláusula explícita proibindo cores fora de tokens ou exigindo WCAG AA estrito sem exceções, ajuste para o token válido mais próximo e avise o usuário na resposta.
+     * **Caso 1 (Padrão Consultivo):** Aplique a cor escolhida pelo usuário para não frustrar sua edição visual, mas inclua obrigatoriamente um alerta no seu resumo final sugerindo o token acessível mais próximo ou o `autoFixHex` sugerido (ex: *"⚠️ Contraste `2.9:1` abaixo do padrão WCAG AA `4.5:1`. Sugestão: aplicar `autoFixHex` (`#1d4ed8`) que atinge `4.8:1`"*).
+     * **Caso 2 (Projeto com Regra Estrita no `DESIGN.md` / `CLAUDE.md`):** Se o `DESIGN.md` ou `CLAUDE.md` do projeto tiver uma cláusula explícita proibindo cores fora de tokens ou exigindo WCAG AA estrito sem exceções, ajuste para o `autoFixHex` ou token válido mais próximo e avise o usuário na resposta.
 
 ---
 
@@ -138,6 +144,38 @@ Quando um componente possui comportamentos (`behaviorContext.hasBehaviors === tr
 3. **Proteção de Estados Condicionais e Feedback Visual:**
    * Se `behaviorContext.stateAttributes['data-state'] === 'open'` ou `'aria-expanded' === 'true'`, o elemento foi capturado na tela durante o estado expandido (ex: menu móvel ou dropdown aberto). Garanta que os estilos não sejam gravados como estado inicial fechado por engano.
    * **NUNCA apague** classes de acessibilidade (`focus-visible:ring-2`, `disabled:opacity-50`) ou classes de transição (`transition-colors`, `duration-200`).
+
+---
+
+### 🧬 Passo 2.5.1: Props do Componente e Ambiente de Renderização (`props` + `isServerComponent`)
+
+Cada frame de `componentStack` traz `props` (lidas de `memoizedProps` do React Fiber ou `props` do Vue, já higienizadas), `isServerComponent`, `renderEnv` (`"server"` | `"client"`) e `rscReason` (a evidência da heurística). `behaviorContext.componentProps` traz as props do elemento DOM selecionado.
+
+1. **Props são valores de runtime, não código-fonte:** funções aparecem como `[Function: nome]`, `children` como `[ReactNode …]` e objetos grandes são truncados. Use-as para **escolher a prop nativa certa** (`variant`, `size`) e localizar o call-site — nunca copie o valor higienizado para o código.
+2. **Server Component (`renderEnv === "server"`):** não adicione `onClick`, `useState`, `useEffect` nem APIs do navegador. Se a edição exigir interatividade, extraia um componente cliente com `"use client"` em vez de transformar a página inteira em cliente. Estilos estáticos (`className`) seguem permitidos.
+3. **Confiança:** trate `rscReason` como evidência. Convenções de pasta (`/app/` do Next.js) são heurísticas; confirme lendo o arquivo (`"use client"` no topo) antes de decidir.
+4. **Frames de Server Component** (`isServerComponent: true`) normalmente vêm **sem `fileName`** (React 19 dev não expõe a origem): localize o arquivo pelo `componentName` (`Grep` por `function ServerCard` / `export default function Page`). A ordem do `componentStack` é do elemento para a raiz (`ClientButton < ServerCard < Page`): o primeiro frame cliente é a fronteira `"use client"`.
+5. Se `props` vier vazio, o componente não recebeu props explícitas (ou o Fiber não estava acessível, ex.: build de produção): leia a interface no arquivo.
+
+---
+
+### 📐 Passo 2.6: Resolução Avançada de Redimensionamento (Âncora O/N, Proporção, Guards & CSS Grid)
+
+Quando a ação do Canvas contiver `resized` com dados em `geometryDiff`:
+
+1. **Compensação de Âncora nos Eixos Oeste/Norte (`anchorCompensation`):**
+   * Se o usuário puxou as alças Oeste (`w`, `nw`, `sw`) ou Norte (`n`, `nw`, `ne`), o Canvas registrou compensações nos eixos X/Y para manter a borda oposta fixa.
+   * Se o elemento for de fluxo normal, aplique as margens (`mt-*`, `ml-*`) calculadas para garantir que o deslocamento no código reflita a intenção visual. Se for posicionado absolutamente, aplique em `left` / `top`.
+2. **Trava de Proporção (`aspectRatioLocked: true`):**
+   * Se a proporção foi travada, aplique largura e altura em sincronia harmônica mantendo a razão de aspecto ($W/H$) ou classe utilitária de aspecto correspondente (`aspect-square`, `aspect-video`).
+3. **Guards Responsivos (Mobile Overflow & Content Protection):**
+   * Se o registro contiver `responsiveGuard` com recomendação de `w-full max-w-*`, **NUNCA** aplique `w-[...px]` rígido superior a 340px em cards, modais ou seções. Use `w-full max-w-[...px]` ou breakpoint (`md:w-[...px]`).
+   * Para elementos que não sejam átomos simples (`atomicRole !== "atom"`), converte altura em `min-h-[...px]` em vez de `h-[...px]` para prevenir corte de conteúdo (overflow) quando o texto expandir.
+4. **Suporte a CSS Grid (`gridSpan`):**
+   * Se `computedContext.parentDisplay === "grid"` e o payload contiver `gridSpan`:
+     * **NUNCA** injete largura fixa em pixels que quebre as colunas do grid!
+     * Traduza a largura para `col-span-*` no filho (`col-span-2`, `col-span-full`, `col-auto`).
+     * Se a intenção do usuário foi alargar todo o grid, ajuste `grid-cols-*` no elemento container pai.
 
 ---
 
@@ -187,6 +225,8 @@ Após aplicar todas as edições do payload nos arquivos, apresente um relatóri
 * ✅ **Arquivos atualizados** (com caminho, linha e escopo aplicado: `📍 Tela`, `🧩 Componente Base` ou `🎨 DS + DESIGN.md`).
 * 🔄 **Antes $\rightarrow$ Depois** das classes/propriedades de cada componente.
 * ⚠️ **Avisos de Guardrail (se houver):** Alertas de contraste WCAG ou de valores arbitrários fora do Grid de 8pt.
+
+> 💡 **Feedback em tempo real (opcional):** o canal SSE do servidor permite avisar o navegador enquanto você trabalha, sem custo de contexto. Ex.: `node "$CLI" emit agent-status --data '{"message":"Aplicando alterações..."}' --target browser` (também aceita `toast` e `highlight`). Use apenas se o servidor estiver ativo.
 
 ---
 

@@ -13,6 +13,28 @@ const inferTailwindIntent = new Function(
   `${inferTailwindMatch[0].replace(/static inferTailwindIntent\([^)]*\)/, 'function inferTailwindIntent(cssProperty, value, stateTarget)')}; return inferTailwindIntent;`
 )();
 
+// Extrai helpers de pré-carregamento do bundle
+const tailwindPaletteMatch = bundleContent.match(/const TAILWIND_PALETTE\s*=\s*\{[\s\S]*?\n  \};/);
+const resolveTailwindColorMatch = bundleContent.match(/function resolveTailwindColor\(name\)\s*\{[\s\S]*?\n  \}/);
+const parseTailwindMatch = bundleContent.match(/static parseTailwindUtility\(utility[^\)]*\)\s*\{[\s\S]*?\n    \}/);
+const preloadClassesMatch = bundleContent.match(/static preloadExistingClasses\(el[^\)]*\)\s*\{[\s\S]*?\n    \}/);
+
+const parseTailwindUtility = new Function(
+  `${tailwindPaletteMatch ? tailwindPaletteMatch[0] : ''}
+   ${resolveTailwindColorMatch ? resolveTailwindColorMatch[0] : ''}
+   ${parseTailwindMatch ? parseTailwindMatch[0].replace(/static parseTailwindUtility\([^\)]*\)/, 'function parseTailwindUtility(utility)') : ''}
+   return parseTailwindUtility;`
+)();
+
+const preloadExistingClasses = new Function(
+  `${tailwindPaletteMatch ? tailwindPaletteMatch[0] : ''}
+   ${resolveTailwindColorMatch ? resolveTailwindColorMatch[0] : ''}
+   ${parseTailwindMatch ? parseTailwindMatch[0].replace(/static parseTailwindUtility\([^\)]*\)/, 'function parseTailwindUtility(utility)') : ''}
+   const SessionStore = { parseTailwindUtility };
+   ${preloadClassesMatch ? preloadClassesMatch[0].replace(/static preloadExistingClasses\([^\)]*\)/, 'function preloadExistingClasses(el, record)') : ''}
+   return preloadExistingClasses;`
+)();
+
 describe('CSS Cascade & Behavior Subordination Engine (Cores, Peso, Borda, Tamanho)', () => {
   describe('Heurística de Tailwind Intent — Tipografia, Bordas e Estados', () => {
     it('infere font-weight base e com modificadores de estado (:hover, :focus)', () => {
@@ -161,6 +183,177 @@ describe('CSS Cascade & Behavior Subordination Engine (Cores, Peso, Borda, Taman
       assert.equal(checkBaseBg.value, '#0f172a');
       const checkBaseWeight = mockStore.getEffectiveStyle(mockEl, 'fontWeight', 'default');
       assert.equal(checkBaseWeight.value, '400');
+    });
+  });
+
+  describe('Pré-carregamento de Classes Existentes (Tailwind Utility Parsing & Cascade Preload)', () => {
+    it('faz parse individual de classes utilitárias base para propriedades CSS', () => {
+      assert.deepEqual(parseTailwindUtility('bg-blue-600'), { backgroundColor: '#2563eb' });
+      assert.deepEqual(parseTailwindUtility('bg-[#10b981]'), { backgroundColor: '#10b981' });
+      assert.deepEqual(parseTailwindUtility('text-white'), { color: '#ffffff' });
+      assert.deepEqual(parseTailwindUtility('font-semibold'), { fontWeight: '600' });
+      assert.deepEqual(parseTailwindUtility('font-bold'), { fontWeight: '700' });
+      assert.deepEqual(parseTailwindUtility('text-sm'), { fontSize: '14px' });
+      assert.deepEqual(parseTailwindUtility('text-lg'), { fontSize: '18px' });
+      assert.deepEqual(parseTailwindUtility('border-2'), { borderWidth: '2px' });
+      assert.deepEqual(parseTailwindUtility('border-dashed'), { borderStyle: 'dashed' });
+      assert.deepEqual(parseTailwindUtility('rounded-xl'), { borderRadius: '12px' });
+      assert.deepEqual(parseTailwindUtility('p-4'), { padding: '16px', paddingTop: '16px' });
+      assert.deepEqual(parseTailwindUtility('gap-3'), { gap: '12px' });
+      assert.deepEqual(parseTailwindUtility('opacity-50'), { opacity: '0.5' });
+      assert.deepEqual(parseTailwindUtility('cursor-not-allowed'), { cursor: 'not-allowed' });
+      assert.deepEqual(parseTailwindUtility('transition-colors'), { transitionProperty: 'colors' });
+      assert.deepEqual(parseTailwindUtility('duration-200'), { transitionDuration: '200ms' });
+      assert.deepEqual(parseTailwindUtility('ease-in-out'), { transitionTimingFunction: 'ease-in-out' });
+    });
+
+    it('pré-carrega classes base, hover, focus, disabled e transições em cascadeDiffs', () => {
+      const mockEl = {
+        className: 'px-4 py-2 bg-blue-600 text-white font-medium text-sm rounded-lg hover:bg-blue-700 hover:font-bold focus:border-blue-400 disabled:opacity-50 disabled:cursor-not-allowed disabled:bg-slate-400 transition-colors duration-200 ease-in-out',
+      };
+      const mockRecord = {
+        cascadeDiffs: { default: {}, hover: {}, focus: {}, active: {}, open: {}, disabled: {} },
+        styleDiff: {},
+      };
+
+      preloadExistingClasses(mockEl, mockRecord);
+
+      // 1. Base (default)
+      assert.equal(mockRecord.cascadeDiffs.default.backgroundColor.after, '#2563eb');
+      assert.equal(mockRecord.cascadeDiffs.default.color.after, '#ffffff');
+      assert.equal(mockRecord.cascadeDiffs.default.fontWeight.after, '500');
+      assert.equal(mockRecord.cascadeDiffs.default.fontSize.after, '14px');
+      assert.equal(mockRecord.cascadeDiffs.default.borderRadius.after, '8px');
+      assert.equal(mockRecord.cascadeDiffs.default.transitionProperty.after, 'colors');
+      assert.equal(mockRecord.cascadeDiffs.default.transitionDuration.after, '200ms');
+      assert.equal(mockRecord.cascadeDiffs.default.transitionTimingFunction.after, 'ease-in-out');
+      assert.equal(mockRecord.cascadeDiffs.default.backgroundColor.isPreloaded, true);
+
+      // 2. Hover
+      assert.equal(mockRecord.cascadeDiffs.hover.backgroundColor.after, '#1d4ed8');
+      assert.equal(mockRecord.cascadeDiffs.hover.fontWeight.after, '700');
+      assert.equal(mockRecord.cascadeDiffs.hover.backgroundColor.isPreloaded, true);
+
+      // 3. Focus
+      assert.equal(mockRecord.cascadeDiffs.focus.borderColor.after, '#60a5fa');
+
+      // 4. Disabled
+      assert.equal(mockRecord.cascadeDiffs.disabled.opacity.after, '0.5');
+      assert.equal(mockRecord.cascadeDiffs.disabled.cursor.after, 'not-allowed');
+      assert.equal(mockRecord.cascadeDiffs.disabled.backgroundColor.after, '#94a3b8');
+
+      // 5. Garante que styleDiff permanece vazio (não polui o payload com classes existentes)
+      assert.deepEqual(mockRecord.styleDiff, {});
+    });
+
+    it('calcula herança de estilo efetivo (getEffectiveStyle) com base nas classes pré-carregadas', () => {
+      const mockEl = {
+        style: {},
+      };
+      const mockRecord = {
+        cascadeDiffs: {
+          default: {
+            backgroundColor: { after: '#2563eb', isPreloaded: true },
+            fontSize: { after: '14px', isPreloaded: true },
+            fontWeight: { after: '400', isPreloaded: true },
+          },
+          hover: {
+            backgroundColor: { after: '#1d4ed8', isPreloaded: true },
+          },
+          disabled: {
+            opacity: { after: '0.5', isPreloaded: true },
+          },
+        },
+      };
+
+      // Simula getEffectiveStyle do SessionStore
+      function getEffectiveStyle(prop, target) {
+        if (target !== 'default' && mockRecord.cascadeDiffs[target]?.[prop]) {
+          return { value: mockRecord.cascadeDiffs[target][prop].after, isInherited: false, isPreloaded: true };
+        }
+        if (mockRecord.cascadeDiffs.default?.[prop]) {
+          return { value: mockRecord.cascadeDiffs.default[prop].after, isInherited: target !== 'default', isPreloaded: true };
+        }
+        return { value: '', isInherited: target !== 'default' };
+      }
+
+      // No hover: backgroundColor sobrescrito; fontSize herdado da base
+      const hoverBg = getEffectiveStyle('backgroundColor', 'hover');
+      assert.equal(hoverBg.value, '#1d4ed8');
+      assert.equal(hoverBg.isInherited, false);
+
+      const hoverSize = getEffectiveStyle('fontSize', 'hover');
+      assert.equal(hoverSize.value, '14px');
+      assert.equal(hoverSize.isInherited, true);
+
+      // No disabled: opacity sobrescrita; backgroundColor herdado da base
+      const disOp = getEffectiveStyle('opacity', 'disabled');
+      assert.equal(disOp.value, '0.5');
+      assert.equal(disOp.isInherited, false);
+
+      const disBg = getEffectiveStyle('backgroundColor', 'disabled');
+      assert.equal(disBg.value, '#2563eb');
+      assert.equal(disBg.isInherited, true);
+    });
+  });
+
+  describe('Controle de Transições na Cascata CSS', () => {
+    it('infere classes utilitárias de transição, duração e função de timing (ease)', () => {
+      assert.equal(inferTailwindIntent('transitionProperty', 'none', 'default'), 'transition-none');
+      assert.equal(inferTailwindIntent('transitionProperty', 'colors', 'default'), 'transition-colors');
+      assert.equal(inferTailwindIntent('transitionProperty', 'all', 'default'), 'transition-all');
+      assert.equal(inferTailwindIntent('transitionProperty', 'opacity', 'default'), 'transition-opacity');
+      assert.equal(inferTailwindIntent('transitionProperty', 'transform', 'default'), 'transition-transform');
+
+      assert.equal(inferTailwindIntent('transitionDuration', '150ms', 'default'), 'duration-150');
+      assert.equal(inferTailwindIntent('transitionDuration', '200ms', 'default'), 'duration-200');
+      assert.equal(inferTailwindIntent('transitionDuration', '300ms', 'default'), 'duration-300');
+      assert.equal(inferTailwindIntent('transitionDuration', '500ms', 'default'), 'duration-500');
+
+      assert.equal(inferTailwindIntent('transitionTimingFunction', 'linear', 'default'), 'ease-linear');
+      assert.equal(inferTailwindIntent('transitionTimingFunction', 'ease-in', 'default'), 'ease-in');
+      assert.equal(inferTailwindIntent('transitionTimingFunction', 'ease-out', 'default'), 'ease-out');
+      assert.equal(inferTailwindIntent('transitionTimingFunction', 'ease-in-out', 'default'), 'ease-in-out');
+    });
+
+    it('FloatingHUD e Shadow DOM possuem seletores e escutas para controle de transições', () => {
+      assert.match(floatingHudTs, /data-transition-prop/);
+      assert.match(floatingHudTs, /data-transition-duration/);
+      assert.match(floatingHudTs, /data-transition-ease/);
+      assert.match(floatingHudTs, /section === 'transitions'/);
+
+      assert.match(bundleContent, /data-transition-prop/);
+      assert.match(bundleContent, /data-transition-duration/);
+      assert.match(bundleContent, /data-transition-ease/);
+      assert.match(bundleContent, /section === 'transitions'/);
+    });
+  });
+
+  describe('Suporte Completo ao Estado :disabled na Cascata', () => {
+    it('infere classes utilitárias de estado com prefixo disabled:*', () => {
+      assert.equal(inferTailwindIntent('backgroundColor', '#94a3b8', 'disabled'), 'disabled:bg-[#94a3b8]');
+      assert.equal(inferTailwindIntent('color', '#ffffff', 'disabled'), 'disabled:text-white');
+      assert.equal(inferTailwindIntent('opacity', '0.5', 'disabled'), 'disabled:opacity-50');
+      assert.equal(inferTailwindIntent('opacity', '0.75', 'disabled'), 'disabled:opacity-75');
+      assert.equal(inferTailwindIntent('cursor', 'not-allowed', 'disabled'), 'disabled:cursor-not-allowed');
+      assert.equal(inferTailwindIntent('borderWidth', '1px', 'disabled'), 'disabled:border');
+    });
+
+    it('FloatingHUD renderiza botão para o estado :disabled no seletor de cascata', () => {
+      assert.match(floatingHudTs, /data-state-target="disabled"/);
+      assert.match(bundleContent, /data-state-target="disabled"/);
+      assert.match(floatingHudTs, /data-prop="opacity"/);
+      assert.match(floatingHudTs, /data-prop="cursor"/);
+    });
+
+    it('SessionStore injeta regras CSS completas de :disabled na folha dinâmica', () => {
+      assert.match(sessionStoreTs, /\[data-ajeito-id="\$\{id\}"\]:disabled/);
+      assert.match(sessionStoreTs, /aria-disabled="true"/);
+      assert.match(sessionStoreTs, /data-disabled/);
+
+      assert.match(bundleContent, /\[data-ajeito-id="\$\{id\}"\]:disabled/);
+      assert.match(bundleContent, /aria-disabled="true"/);
+      assert.match(bundleContent, /data-disabled/);
     });
   });
 });

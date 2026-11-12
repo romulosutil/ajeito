@@ -1,7 +1,7 @@
 # 🎨 Ajeito — Canvas Visual Interativo no Localhost ("Figma no Localhost")
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.3.0-blue.svg?style=flat-square" alt="Version 1.3.0" />
+  <img src="https://img.shields.io/badge/version-1.8.0-blue.svg?style=flat-square" alt="Version 1.8.0" />
   <img src="https://img.shields.io/badge/license-MIT-green.svg?style=flat-square" alt="License MIT" />
   <img src="https://img.shields.io/badge/node-%3E%3D18-brightgreen.svg?style=flat-square" alt="Node >= 18" />
   <img src="https://img.shields.io/badge/dependencies-0-success.svg?style=flat-square" alt="Zero Dependencies" />
@@ -49,6 +49,7 @@ O **Ajeito** elimina o ciclo cansativo de inspecionar elementos pelo DevTools, a
    - **Hover & Seleção Direta:** Passe o mouse e clique em botões, cards ou textos sem disparar links ou submissões nativas da página (`EventShield`).
    - **8 Alças de Resize:** Redimensione caixas visualmente com snap magnético no Grid de 4pt/8pt (ou arraste livre segurando `Shift`).
    - **Alças Circulares de Border Radius & Barras de Padding:** Ajuste cantos e respiros visuais puxando as guias interativas.
+   - **Scrubber Inputs nos Labels com Pointer Lock API:** Arraste horizontal infinito nos rótulos de Padding (`P`), Raio (`R`), Gap (`G`) e Fonte (`S`) sem limite de borda de monitor, com aceleração por teclas modificadoras (`Shift` 10x turbo estilo Figma, `Alt` modo de precisão fina 0.25x pixel a pixel exato, `Ctrl` 5x e `Shift+Ctrl` 100x).
    - **Hierarquia com `Alt + Scroll`:** Suba e desça na árvore DOM e nos nós React Fiber / Vue sem esforço.
    - **HUD Contextual Flutuante:** Escolha o escopo da alteração (**📍 Só na Tela**, **🧩 Comp. Base** ou **🎨 DS + Docs**), ajuste cores com **validação matemática de contraste WCAG 2.1 ao vivo** e altere layout Flexbox/Grid em segundos.
 4. **Entrega Automática:** Ao clicar em **"✨ Ajeitar Código (Pronto)"**, o navegador envia o payload JSON via `POST /apply`. O agente recebe os dados instantaneamente e edita o código-fonte original (`.tsx`, `.vue`, `.html`, `.css`) com precisão cirúrgica via *Fast-Path*.
@@ -247,15 +248,22 @@ Para encerrar e deixar o repositório 100% limpo:
 | :--- | :--- | :--- |
 | **Hover & Seleção** | Passe o mouse e dê um clique | Destaca o elemento e abre a caixa delimitadora azul. Cliques nativos da página são bloqueados com segurança. |
 | **Drill-down na Árvore** | `Alt + Scroll` (para cima / baixo) | Navega diretamente entre elementos filhos, pais e componentes React/Vue na árvore hierárquica. |
+| **Dev Mode: Diff JSX ao Vivo & CSS Modules** | Aba `Dev Mode` do HUD | Mostra o snippet JSX com diff `-`/`+` atualizado a cada ajuste (className, texto, reordenação de `.map()`), em formato **Tailwind CSS** ou **CSS Modules** (`styles.classe` + regra `.module.css` com estados). Botões **Copiar JSX** e **Copiar CSS** de 1 clique. |
+| **Salto Hierárquico (Breadcrumbs)** | `Enter` (descer) / `Shift + Enter` (subir) ou pílulas da trilha `React:` / `DOM:` no HUD | Salta diretamente entre **componentes React** (ignorando `div`/`span` wrappers intermediários, via React Fiber ou `data-component`); sem componente distinto, cai para o próximo nó DOM. Desativado durante edição inline de texto e em campos do HUD. |
 | **Redimensionar** | Arraste uma das **8 alças** | Redimensiona a caixa com snap magnético inteligente em múltiplos de 4pt/8pt. |
-| **Arraste Livre** | Segure `Shift` enquanto redimensiona | Desabilita o snap magnético para ajuste fino em pixels arbitrários (ex: `w-[327px]`). |
-| **Border Radius** | Arraste as alças circulares internas | Puxe os cantos internos para arredondar bordas dinamicamente. |
-| **Padding** | Puxe as barras internas violetas | Ajusta o respiro interno do elemento visualmente. |
-| **Nudge com Teclado** | Setas `↑` `↓` `←` `→` | Desloca o elemento em `1px` (ou `8px` segurando `Shift`). |
+| **Compensação de Âncora (O/N)** | Arraste alças Oeste (`w`) ou Norte (`n`) | Mantém matematicamente fixos os lados opostos (Leste e Sul) na tela via contra-compensação de margens/posição (com badge `⚓ O/N`). |
+| **Trava de Proporção** | Botão `🔒` no dimPill ou segurar `Shift` | Mantém o aspect ratio ($W/H$) travado durante o redimensionamento em cantos e laterais. |
+| **Guards Responsivos** | Automático em larguras > 340px e alturas | Recomenda `w-full max-w-*` para prevenir overflow mobile e converte altura em `min-h-*` em moléculas/organismos. |
+| **Suporte a CSS Grid** | Arraste elementos em containers grid | Snapa magneticamente para `col-span-*` / `col-span-full` e `row-span-*` sem quebrar o grid com larguras fixas. |
+| **Arraste Livre** | Segure `Alt` ou modo `Pixel Exato` | Desabilita o snap magnético para ajuste fino em pixels arbitrários (ex: `w-[327px]`). |
+| **Border Radius & Cantos** | Arraste as alças circulares internas | Puxe para arredondar todos os cantos. Segure `Alt` para **desacoplar cantos individuais** (`rounded-tl-*`, `rounded-tr-*`, etc.). Conta com **guarda de overflow-hidden** automática para conter filhos sem vazamento visual. |
+| **Padding** | Puxe as barras internas violetas | Ajusta o respiro interno do elemento visualmente. Segure `Alt` para ajuste simétrico em 2 lados opostos (`py-*`/`px-*`) ou `Alt + Shift` para **ajuste uniforme nos 4 lados simultâneos** (`p-*`). Conta com **guarda contra colapso de conteúdo** inteligente que impede o esmagamento de filhos ou texto além do limiar seguro. |
+| **Nudge com Teclado & Arraste Alt** | Setas `↑` `↓` `←` `→` ou `Alt + Arraste` | Desloca o elemento em `1px` (ou `8px` com `Shift`), exibindo **réguas de distância Figma nos 4 lados e irmãos adjacentes**. Traduz automaticamente para **auto-margin** (`ml-auto`/`mt-auto` em empurrão de ponta) ou **`gap-*`** no container pai quando há múltiplos irmãos. |
+| **Medição de Distância Figma** | Segure `Alt` com elemento selecionado | Exibe réguas vermelhas tracejadas nos 4 lados (`top`, `bottom`, `left`, `right`) com a distância exata em pixels para as bordas do pai ou irmãos mais próximos, destacando o irmão medido. |
 | **Desfazer (Undo)** | `Ctrl + Z` ou `Cmd + Z` | Reverte a última modificação visual realizada no canvas. |
 | **Alternar Interação** | Botão `Modo: Editar / Interagir` | Permite interagir normalmente com formulários, dropdowns e menus da sua página sem desativar a skill. |
 | **Seletor de Escopo** | Botões no HUD Flutuante | **📍 Só na Tela** (`instance-only`), **🧩 Comp. Base** (`component-definition`) ou **🎨 DS + Docs** (`design-system-and-docs`). |
-| **Acessibilidade WCAG** | Badge colorido no Color Picker | Calcula o contraste em tempo real com conformidade matemática **WCAG 2.1 (AAA, AA ou FAIL)**. |
+| **Acessibilidade WCAG 2.1** | Badge colorido no Color Picker & HUD | Calcula o contraste em tempo real com conformidade matemática **WCAG 2.1 (AAA, AA ou FAIL)**. Suporta **amostragem de múltiplos pontos em gradientes CSS e imagens** (pior caso WCAG SC 1.4.3) e botão de **Auto-correção para 4.5:1** em 1 clique preservando o tom do design. |
 | **Comportamentos & Cascata CSS** | HUD Flutuante Hierárquico | Subordina **Cores**, **Tipografia & Peso**, **Bordas & Raio**, **Espaçamento**, **Usabilidade (WCAG)** e **Responsividade** à cascata do estado ativo (`🟢 Padrão`, `✨ :hover`, `🎯 :focus`, `📂 :open`). Suporta preview ao vivo e herança com 1 clique. |
 
 ---
@@ -271,6 +279,9 @@ Você também pode utilizar o Ajeito manualmente pelo terminal, sem agente de IA
 | `node scripts/ajeito-cli.mjs inject src/app/minha-pagina.tsx` | Injeta em um arquivo de entrada customizado |
 | `node scripts/ajeito-cli.mjs wait` | Fica em escuta bloqueante e imprime o JSON retornado pelo navegador no stdout |
 | `node scripts/ajeito-cli.mjs clean` | Remove a tag `<script data-ajeito>` injetada e encerra o servidor |
+| `node scripts/ajeito-cli.mjs build [--watch]` | Compila `src-canvas/` em `scripts/ajeito-canvas.js` com o bundler embutido (zero configuração, sem dependências) |
+| `node scripts/ajeito-cli.mjs start --watch` | Inicia o servidor recompilando o canvas a cada alteração e enviando `reload` ao navegador via SSE |
+| `node scripts/ajeito-cli.mjs emit <evento> [--data '<json>'] [--target browser\|cli\|agent\|all]` | Envia um evento ao navegador pelo canal SSE (ex: `emit agent-status --data '{"message":"Aplicando..."}'`) |
 
 > [!TIP]
 > A porta do servidor pode ser customizada definindo a variável de ambiente `AJEITO_PORT` (ex: `AJEITO_PORT=4848 node scripts/ajeito-cli.mjs start`).
@@ -293,7 +304,7 @@ Você também pode utilizar o Ajeito manualmente pelo terminal, sem agente de IA
        ▼
 [ Navegador em localhost:3000 ]
   Carrega `ajeito-canvas.js` diretamente no Main World e monta `#ajeito-root` (Shadow DOM):
-  ├── FiberInspector     ─► Lê React Fiber 16-19 / Vue 3, resolve arquivos e detecta comportamentos (`onClick`, `hover`, `data-state`)
+  ├── FiberInspector     ─► Lê React Fiber 16-19 / Vue 3, resolve arquivos, lê props (`memoizedProps`), distingue Server (RSC) de Client Components e detecta comportamentos (`onClick`, `hover`, `data-state`)
   ├── EventShield        ─► Bloqueia eventos nativos e isola cliques no Shadow DOM
   ├── SelectionEngine    ─► Raycasting, Alt+Scroll e detecção heurística de .map()
   ├── SessionStore       ─► Gerencia diffs, Undo/Redo e validação de contraste WCAG 2.1
@@ -329,7 +340,9 @@ node --test tests/**/*.test.mjs
 
 ### Módulos cobertos pela suíte:
 
-- **`tests/fiber-inspector.test.mjs`:** Normalização de caminhos (Linux, macOS e Windows com unidades `C:\`), parser de stack trace do React 19 em SSR/Vite e classificação de Design Atômico (`atom`, `molecule`, `organism`, `page`).
+- **`tests/fiber-inspector.test.mjs`:** Normalização de caminhos (Linux, macOS e Windows com unidades `C:\`), parser de stack trace do React 19 em SSR/Vite, classificação de Design Atômico (`atom`, `molecule`, `organism`, `page`), higienização de props (`memoizedProps`) e detecção RSC/Client.
+- **`tests/dev-mode-jsx-diff.test.mjs`:** Diff JSX ao vivo e CSS Modules no Dev Mode (`generateJsxDiffSnippet`, `generateCssModuleRule`, `detectCssModuleClass`, `mergeTailwindClasses`) e integração com HUD/Shadow DOM.
+- **`tests/react-breadcrumbs-jump.test.mjs`:** Salto entre componentes React (`findDOMNodeForFiber`, `getReactComponentHierarchy`), atalhos `Enter` / `Shift+Enter`, trilha `React:` do HUD e consistência TypeScript ↔ bundle.
 - **`tests/event-shield.test.mjs`:** Bloqueio de cliques nativos, suporte ao evento `auxclick`, isolamento de eventos dentro do `#ajeito-root` e atalhos de teclado (Escape, Ctrl+Z e Nudge).
 - **`tests/selection-engine.test.mjs`:** Detecção heurística de listas `.map()`, contagem de irmãos e resolução segura de nós SVG sem erros de `instanceof HTMLElement`.
 - **`tests/session-store.test.mjs`:** Mutações de estilo, pilha de Undo, detecção de múltiplos de 4pt vs medidas arbitrárias, geração de classes Tailwind sugeridas (`inferTailwindIntent`) e validação de acessibilidade WCAG 2.1 (AAA, AA, FAIL).

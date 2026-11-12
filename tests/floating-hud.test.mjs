@@ -55,10 +55,10 @@ describe('Floating HUD Layout & Styling (Regressão Bug HUD Horizontal Overflow)
     assert.match(floatingHudTs, /fgInput\?\.addEventListener\('change',\s*handleFgColorChange\)/);
 
     // No bundle compilado
-    assert.match(bundleContent, /bgInput\.addEventListener\('input',\s*handleBgColorChange\)/);
-    assert.match(bundleContent, /bgInput\.addEventListener\('change',\s*handleBgColorChange\)/);
-    assert.match(bundleContent, /fgInput\.addEventListener\('input',\s*handleFgColorChange\)/);
-    assert.match(bundleContent, /fgInput\.addEventListener\('change',\s*handleFgColorChange\)/);
+    assert.match(bundleContent, /bgInput\??\.addEventListener\('input',\s*handleBgColorChange\)/);
+    assert.match(bundleContent, /bgInput\??\.addEventListener\('change',\s*handleBgColorChange\)/);
+    assert.match(bundleContent, /fgInput\??\.addEventListener\('input',\s*handleFgColorChange\)/);
+    assert.match(bundleContent, /fgInput\??\.addEventListener\('change',\s*handleFgColorChange\)/);
 
     // Garante que updateWCAGBadge atualiza a pílula de contraste no lugar sem reconstruir o innerHTML
     assert.match(floatingHudTs, /const updateWCAGBadge\s*=/);

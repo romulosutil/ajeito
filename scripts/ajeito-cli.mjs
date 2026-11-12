@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Ajeito — CLI Orquestradora para Agent Skills (`start`, `inject`, `wait`, `clean`)
+ * Ajeito — CLI Orquestradora para Agent Skills (`start`, `inject`, `wait`, `clean`, `build`, `emit`)
  * Chamada automaticamente pelo Claude Code / Cursor quando o usuário diz "bora ajeitar".
  */
 
@@ -10,6 +10,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawn, execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { validateSyntax, validateFile, safeWriteFile, formatErrorReport } from './ast-validator.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -76,17 +77,24 @@ function checkServerHealth() {
   });
 }
 
-async function startServer() {
+async function startServer(options = {}) {
+  const watch = Boolean(options.watch);
   const existing = await checkServerHealth();
   if (existing) {
     console.log(`✅ Ajeito Server já está ativo em http://localhost:${PORT} (PID: ${existing.pid})`);
+    if (watch && !existing.watchMode) {
+      console.log('   ℹ️ O servidor ativo não está em modo watch. Rode `npx ajeito clean` e depois `npx ajeito start --watch`.');
+    }
     return;
   }
+
+  const childEnv = { ...process.env, AJEITO_PORT: String(PORT) };
+  if (watch) childEnv.AJEITO_WATCH = '1';
 
   const child = spawn(process.execPath, [SERVER_SCRIPT], {
     detached: true,
     stdio: 'ignore',
-    env: { ...process.env, AJEITO_PORT: String(PORT) },
+    env: childEnv,
   });
   child.unref();
 
@@ -96,6 +104,9 @@ async function startServer() {
     const health = await checkServerHealth();
     if (health) {
       console.log(`🚀 Ajeito Server v${PKG_VERSION} iniciado em http://localhost:${PORT} (PID: ${health.pid})`);
+      if (watch) {
+        console.log('👀 Modo watch ativo: alterações em src-canvas/ recompilam o canvas e recarregam o navegador.');
+      }
       return;
     }
   }
@@ -182,7 +193,12 @@ function injectScriptTag(customTarget) {
     process.exit(1);
   }
 
-  fs.writeFileSync(targetFile, updatedContent, 'utf8');
+  const writeRes = safeWriteFile(targetFile, updatedContent);
+  if (!writeRes.success) {
+    console.error(`❌ [Ajeito] Falha de validação AST ao injetar script em ${path.relative(process.cwd(), targetFile)}:`);
+    console.error(writeRes.formattedReport);
+    process.exit(1);
+  }
 
   // Registra qual arquivo foi alterado para que o `clean` saiba exatamente o que reverter
   try {
@@ -253,9 +269,13 @@ function cleanInjectedScript() {
       if (cleaned.includes('data-ajeito') || cleaned.includes('ajeito-canvas.js')) {
         cleaned = cleaned.replace(tagInlineRegex, '');
       }
-      fs.writeFileSync(file, cleaned, 'utf8');
-      cleanedCount++;
-      console.log(`🧹 Tag do Ajeito removida de: ${path.relative(rootDir, file)}`);
+      const writeRes = safeWriteFile(file, cleaned);
+      if (writeRes.success) {
+        cleanedCount++;
+        console.log(`🧹 Tag do Ajeito removida de: ${path.relative(rootDir, file)}`);
+      } else {
+        console.warn(`⚠️ [Ajeito] Erro de validação ao limpar ${path.relative(rootDir, file)}:`, writeRes.error?.message);
+      }
     }
   }
 
@@ -306,6 +326,137 @@ async function waitForBrowserApply() {
     console.error(`[Ajeito Wait Error]: ${err.message}`);
     process.exit(1);
   });
+}
+
+/**
+ * `ajeito build [--watch]`: compila `src-canvas/` em `scripts/ajeito-canvas.js` com o bundler embutido.
+ */
+async function handleBuild(args = []) {
+  const isWatch = args.includes('--watch') || args.includes('-w');
+  let bundler;
+  try {
+    bundler = await import('./ajeito-bundler.mjs');
+  } catch (err) {
+    console.error(`❌ [Ajeito Build] Não foi possível carregar o bundler: ${err.message}`);
+    process.exit(1);
+  }
+
+  const formatResult = (res) => {
+    const size = typeof res.size === 'number' ? res.size : Buffer.byteLength(res.code || '', 'utf8');
+    const modules = res.cached ? 'cache' : res.modulesCount;
+    return `Módulos: ${modules} | Tamanho: ${(size / 1024).toFixed(1)} KB | Tempo: ${res.durationMs}ms`;
+  };
+
+  console.log('📦 [Ajeito Build] Compilando src-canvas/ ...');
+  try {
+    const res = await bundler.bundle({ write: true });
+    console.log(`✅ Bundle gerado em: ${path.relative(process.cwd(), res.outputPath) || res.outputPath}`);
+    console.log(`   ${formatResult(res)}`);
+  } catch (err) {
+    console.error(`💥 [Ajeito Build] ${err.message}`);
+    if (!isWatch) process.exit(1);
+  }
+
+  if (!isWatch) return;
+
+  console.log('👀 Modo watch ativo. Observando alterações em src-canvas/ ... (Ctrl+C para sair)');
+  const watcher = bundler.buildCanvasWatcher({
+    onRebuild: (err, res) => {
+      if (err) {
+        console.error(`❌ Falha ao recompilar: ${err.message}`);
+      } else {
+        console.log(`🔄 Recompilado — ${formatResult(res)}`);
+      }
+    },
+  });
+  process.on('SIGINT', () => {
+    watcher.close();
+    process.exit(0);
+  });
+}
+
+function parseFlagValue(args, ...names) {
+  for (const name of names) {
+    const idx = args.indexOf(name);
+    if (idx !== -1 && idx + 1 < args.length) return args[idx + 1];
+    const inline = args.find((a) => a.startsWith(`${name}=`));
+    if (inline) return inline.slice(name.length + 1);
+  }
+  return null;
+}
+
+/**
+ * `ajeito emit <evento> [--data '<json>'] [--target browser|cli|agent|all]`:
+ * publica um evento no canal SSE do servidor (sobe o servidor se necessário).
+ */
+async function handleEmit(args = []) {
+  const valueFlags = new Set(['--data', '-d', '--target', '-t']);
+  const eventName = args.find((a, idx) => !a.startsWith('-') && !(idx > 0 && valueFlags.has(args[idx - 1])));
+
+  if (!eventName) {
+    console.error("⚠️ Uso: npx ajeito emit <evento> [--data '<json>'] [--target browser|cli|agent|all]");
+    console.error('   Ex.: npx ajeito emit agent-status --data \'{"message":"Aplicando..."}\'');
+    process.exit(1);
+  }
+
+  const rawData = parseFlagValue(args, '--data', '-d');
+  const target = parseFlagValue(args, '--target', '-t') || 'all';
+
+  if (!['all', 'browser', 'cli', 'agent'].includes(target)) {
+    console.error(`⚠️ Target inválido: ${target}. Use browser, cli, agent ou all.`);
+    process.exit(1);
+  }
+
+  let data = null;
+  if (rawData !== null) {
+    try {
+      data = JSON.parse(rawData);
+    } catch (err) {
+      console.error(`❌ [Ajeito Emit] --data não é um JSON válido: ${err.message}`);
+      process.exit(1);
+    }
+  }
+
+  const health = await checkServerHealth();
+  if (!health) {
+    await startServer();
+  }
+
+  const body = JSON.stringify({ event: eventName, data, target, senderRole: 'cli', timestamp: Date.now() });
+
+  const result = await new Promise((resolve) => {
+    const req = http.request(
+      `http://127.0.0.1:${PORT}/events`,
+      {
+        method: 'POST',
+        timeout: 3000,
+        headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) },
+      },
+      (res) => {
+        let raw = '';
+        res.setEncoding('utf8');
+        res.on('data', (c) => (raw += c));
+        res.on('end', () => {
+          try {
+            resolve({ status: res.statusCode, json: JSON.parse(raw) });
+          } catch {
+            resolve({ status: res.statusCode, json: null, raw });
+          }
+        });
+      }
+    );
+    req.on('error', (err) => resolve({ error: err.message }));
+    req.on('timeout', () => req.destroy(new Error('timeout')));
+    req.end(body);
+  });
+
+  if (result.error || result.status !== 200 || !result.json || !result.json.ok) {
+    const reason = result.error || (result.json && result.json.error) || result.raw || `HTTP ${result.status}`;
+    console.error(`❌ [Ajeito Emit] Falha ao emitir "${eventName}": ${reason}`);
+    process.exit(1);
+  }
+
+  console.log(`📡 Evento "${eventName}" emitido (target: ${target}) para ${result.json.delivered} cliente(s).`);
 }
 
 const REPO_URL = 'https://github.com/romulosutil/ajeito.git';
@@ -546,11 +697,152 @@ async function handleUpdate(args = []) {
   }
 }
 
+async function readStdin() {
+  return new Promise((resolve) => {
+    let data = '';
+    process.stdin.setEncoding('utf8');
+    process.stdin.on('data', (chunk) => (data += chunk));
+    process.stdin.on('end', () => resolve(data));
+    process.stdin.on('error', () => resolve(''));
+    if (process.stdin.isTTY) {
+      resolve('');
+    }
+  });
+}
+
+async function handleCheckAst(args = []) {
+  const fileIndex = args.indexOf('--file');
+  const explicitFile = fileIndex !== -1 && args[fileIndex + 1] ? args[fileIndex + 1] : null;
+
+  const contentIndex = args.indexOf('--content');
+  const explicitContent = contentIndex !== -1 && args[contentIndex + 1] ? args[contentIndex + 1] : null;
+
+  // 1. Validação de conteúdo explícito passado via --content
+  if (explicitContent !== null) {
+    const targetFile = explicitFile || 'snippet.tsx';
+    const res = validateSyntax(explicitContent, targetFile);
+    if (!res.valid) {
+      console.error(formatErrorReport(res.errors[0], explicitContent, targetFile));
+      process.exit(1);
+    }
+    console.log(`✅ [Ajeito AST] Conteúdo sintaticamente válido (${res.language}).`);
+    process.exit(0);
+  }
+
+  // 2. Validação de conteúdo recebido via stdin (pipe)
+  if (args.length === 0 && !process.stdin.isTTY) {
+    const stdinContent = await readStdin();
+    if (stdinContent.trim()) {
+      const targetFile = explicitFile || 'snippet.tsx';
+      const res = validateSyntax(stdinContent, targetFile);
+      if (!res.valid) {
+        console.error(formatErrorReport(res.errors[0], stdinContent, targetFile));
+        process.exit(1);
+      }
+      console.log(`✅ [Ajeito AST] Conteúdo via stdin sintaticamente válido (${res.language}).`);
+      process.exit(0);
+    }
+  }
+
+  // 3. Validação de lista de arquivos passados na linha de comando
+  const files = args.filter((a, idx) => {
+    if (a.startsWith('-')) return false;
+    if (idx > 0 && (args[idx - 1] === '--file' || args[idx - 1] === '--content')) return false;
+    return true;
+  });
+
+  if (files.length === 0) {
+    console.error('⚠️ Uso: npx ajeito check-ast <arquivo1> [arquivo2...]');
+    console.error('       npx ajeito check-ast --file <arquivo> --content "<código>"');
+    process.exit(1);
+  }
+
+  let errorCount = 0;
+  for (const f of files) {
+    const res = validateFile(f);
+    if (res.valid) {
+      console.log(`✅ [Ajeito AST] ${f} (${res.language}): Sintaxe 100% válida.`);
+    } else {
+      errorCount++;
+      const fullPath = path.resolve(process.cwd(), f);
+      const code = fs.existsSync(fullPath) ? fs.readFileSync(fullPath, 'utf8') : '';
+      console.error(formatErrorReport(res.errors[0], code, f));
+    }
+  }
+
+  if (errorCount > 0) {
+    console.error(`\n🛑 ${errorCount} arquivo(s) com erro de sintaxe AST.`);
+    process.exit(1);
+  } else {
+    console.log(`\n🎉 Todos os ${files.length} arquivo(s) passaram na validação AST.`);
+    process.exit(0);
+  }
+}
+
+async function handleSafeWrite(args = []) {
+  const fileIndex = args.indexOf('--file');
+  let targetFile = fileIndex !== -1 && args[fileIndex + 1] ? args[fileIndex + 1] : null;
+
+  const contentIndex = args.indexOf('--content');
+  let content = contentIndex !== -1 && args[contentIndex + 1] ? args[contentIndex + 1] : null;
+
+  const positionalArgs = args.filter((a, idx) => {
+    if (a.startsWith('-')) return false;
+    if (idx > 0 && args[idx - 1] === '--file') return false;
+    if (idx > 0 && args[idx - 1] === '--content') return false;
+    return true;
+  });
+
+  if (!targetFile && positionalArgs[0]) {
+    targetFile = positionalArgs[0];
+  }
+
+  if (content === null && positionalArgs[1]) {
+    content = positionalArgs[1];
+  }
+
+  if (!targetFile) {
+    console.error('⚠️ Uso: npx ajeito safe-write <caminho-do-arquivo> [conteúdo]');
+    console.error('       cat novo-codigo.tsx | npx ajeito safe-write <caminho-do-arquivo>');
+    process.exit(1);
+  }
+
+  if (content === null) {
+    content = await readStdin();
+  }
+
+  if (typeof content !== 'string' || content.length === 0) {
+    console.error(`⚠️ [Ajeito Safe-Write] Nenhum conteúdo fornecido para gravar em ${targetFile}.`);
+    process.exit(1);
+  }
+
+  const result = safeWriteFile(targetFile, content);
+
+  if (!result.success) {
+    console.error(result.formattedReport);
+    process.exit(1);
+  }
+
+  console.log(
+    `✨ [Ajeito Safe-Write] Arquivo gravado com sucesso após validação AST: ${targetFile} (${result.bytesWritten} bytes)`
+  );
+  process.exit(0);
+}
+
 // Roteador de subcomandos da CLI
 const [, , command, ...rawArgs] = process.argv;
 const arg = rawArgs[0];
 
 switch (command) {
+  case 'check-ast':
+  case 'validate-ast':
+  case 'validate':
+    await handleCheckAst(rawArgs);
+    break;
+  case 'safe-write':
+  case 'write-safe':
+    await handleSafeWrite(rawArgs);
+    break;
   case 'install':
   case 'setup':
     await handleInstall(rawArgs);
@@ -560,7 +852,13 @@ switch (command) {
     await handleUpdate(rawArgs);
     break;
   case 'start':
-    await startServer();
+    await startServer({ watch: rawArgs.includes('--watch') || rawArgs.includes('-w') });
+    break;
+  case 'build':
+    await handleBuild(rawArgs);
+    break;
+  case 'emit':
+    await handleEmit(rawArgs);
     break;
   case 'inject':
     injectScriptTag(arg);
@@ -590,10 +888,27 @@ Uso:
 Comandos principais:
   install             Instala a skill no projeto atual (.agents/skills/ajeito)
   update              Busca instalações e sincroniza a versão mais recente do GitHub
-  start               Inicia o servidor local na porta ${PORT}
+  start [--watch]     Inicia o servidor local na porta ${PORT} (--watch recompila o canvas ao salvar)
   inject              Injeta a tag do canvas no layout/HTML do projeto
   wait                Aguarda o clique em "Ajeitar Código" no navegador
   clean               Remove a tag injetada e encerra o servidor
+  build [--watch]     Compila src-canvas/ em scripts/ajeito-canvas.js (bundler embutido)
+  emit <evento>       Publica um evento no canal SSE (navegador / CLI / agente)
+  check-ast           Valida a sintaxe AST de arquivos (JSX, TSX, TS, JS, CSS, HTML, Vue)
+  safe-write          Grava conteúdo no disco com validação prévia de sintaxe AST
+
+Opções do canal SSE (npx ajeito emit <evento>):
+  --data, -d <json>   Dados do evento em JSON (ex.: '{"message":"Aplicando..."}')
+  --target, -t <alvo> Destino: browser, cli, agent ou all (padrão: all)
+  Eventos comuns: agent-status, toast, reload, highlight
+
+Opções de validação AST (npx ajeito check-ast):
+  <arquivos...>       Um ou mais arquivos para validar
+  --file <caminho>    Especifica o nome/extensão do arquivo (útil com --content ou stdin)
+  --content <código>  Valida string de código diretamente na memória
+
+Opções de gravação segura (npx ajeito safe-write):
+  <arquivo> [conteúdo] Grava no arquivo somente se a sintaxe AST for 100% válida
 
 Opções de instalação (npx ajeito install):
   --global, -g        Instala globalmente (~/.gemini/config/skills/ajeito)

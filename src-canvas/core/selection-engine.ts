@@ -5,13 +5,23 @@
  * subir para containers pais (Cards, Listas, Sections) e detectar listas repetidas.
  */
 
-import type { ListContextInfo } from '../types/schema';
+import type { ListContextInfo, ReactComponentHierarchyItem } from '../types/schema';
 import { EventShield } from './event-shield';
+import {
+  findParentReactComponent,
+  findChildReactComponent,
+  getReactComponentHierarchy,
+} from './fiber-inspector';
 
 export interface SelectionEngineCallbacks {
   onHoverChange: (el: HTMLElement | null) => void;
-  onSelectChange: (el: HTMLElement | null, listContext: ListContextInfo | null) => void;
+  onSelectChange: (
+    el: HTMLElement | null,
+    listContext: ListContextInfo | null,
+    allSelected?: HTMLElement[]
+  ) => void;
   onDoubleClickInlineEdit: (el: HTMLElement) => void;
+  onMultiSelectChange?: (selectedElements: HTMLElement[], primary: HTMLElement | null) => void;
 }
 
 const IGNORED_TAGS = new Set([
@@ -30,6 +40,10 @@ export class SelectionEngine {
   private enabled = false;
   private hoveredElement: HTMLElement | null = null;
   private selectedElement: HTMLElement | null = null;
+  private selectedElements: HTMLElement[] = [];
+  private lastHandledPointerTime = 0;
+  private lastPointerDownTime = 0;
+  private lastPointerDownTarget: HTMLElement | null = null;
   private callbacks: SelectionEngineCallbacks;
 
   private boundMouseMove: (e: MouseEvent) => void;
@@ -72,14 +86,63 @@ export class SelectionEngine {
     return this.selectedElement;
   }
 
+  public getSelectedElements(): HTMLElement[] {
+    return [...this.selectedElements];
+  }
+
+  public isElementSelected(el: HTMLElement): boolean {
+    return this.selectedElements.includes(el);
+  }
+
   public getHoveredElement(): HTMLElement | null {
     return this.hoveredElement;
   }
 
-  public selectElementProgrammatically(el: HTMLElement | null): void {
-    this.selectedElement = el;
-    const listCtx = el ? SelectionEngine.detectListContext(el) : null;
-    this.callbacks.onSelectChange(el, listCtx);
+  public selectElementProgrammatically(el: HTMLElement | null, isMulti = false): void {
+    if (!el) {
+      this.selectedElement = null;
+      this.selectedElements = [];
+      this.callbacks.onSelectChange(null, null, []);
+      this.callbacks.onMultiSelectChange?.([], null);
+      return;
+    }
+
+    if (isMulti) {
+      const idx = this.selectedElements.indexOf(el);
+      if (idx !== -1) {
+        // Toggle off (remove da multi-seleção)
+        this.selectedElements.splice(idx, 1);
+        this.selectedElement = this.selectedElements[this.selectedElements.length - 1] || null;
+      } else {
+        // Adiciona à multi-seleção
+        this.selectedElements.push(el);
+        this.selectedElement = el;
+      }
+    } else {
+      // Seleção única
+      this.selectedElements = [el];
+      this.selectedElement = el;
+    }
+
+    const listCtx = this.selectedElement ? SelectionEngine.detectListContext(this.selectedElement) : null;
+    this.callbacks.onSelectChange(this.selectedElement, listCtx, [...this.selectedElements]);
+    this.callbacks.onMultiSelectChange?.([...this.selectedElements], this.selectedElement);
+  }
+
+  public toggleElementSelection(el: HTMLElement): void {
+    this.selectElementProgrammatically(el, true);
+  }
+
+  public selectMultipleElements(els: HTMLElement[]): void {
+    this.selectedElements = [...els];
+    this.selectedElement = els[els.length - 1] || null;
+    const listCtx = this.selectedElement ? SelectionEngine.detectListContext(this.selectedElement) : null;
+    this.callbacks.onSelectChange(this.selectedElement, listCtx, [...this.selectedElements]);
+    this.callbacks.onMultiSelectChange?.([...this.selectedElements], this.selectedElement);
+  }
+
+  public clearSelection(): void {
+    this.selectElementProgrammatically(null);
   }
 
   /**
@@ -147,6 +210,116 @@ export class SelectionEngine {
       }
     }
     return null;
+  }
+
+  /**
+   * Salto entre componentes React: sobe diretamente para o nó DOM do componente React pai,
+   * saltando wrappers intermediários não-semânticos (divs, spans).
+   */
+  public selectParentComponent(): HTMLElement | null {
+    const base = this.selectedElement || this.hoveredElement;
+    if (!base) return null;
+
+    const parentComp = findParentReactComponent(base);
+    if (parentComp && parentComp.domElement) {
+      this.selectElementProgrammatically(parentComp.domElement);
+      return parentComp.domElement;
+    }
+
+    return this.selectParentElement();
+  }
+
+  /**
+   * Salto entre componentes React: desce diretamente para o nó DOM do primeiro componente React filho.
+   */
+  public selectChildComponent(): HTMLElement | null {
+    const base = this.selectedElement || this.hoveredElement;
+    if (!base) return null;
+
+    const childComp = findChildReactComponent(base);
+    if (childComp && childComp.domElement) {
+      this.selectElementProgrammatically(childComp.domElement);
+      return childComp.domElement;
+    }
+
+    return this.selectFirstChildElement();
+  }
+
+  /**
+   * Navegação hierárquica ascendente combinada (Shift+Enter):
+   * Tenta primeiro o salto para o componente React pai; se não houver componente distinto,
+   * sobe para o próximo container DOM visível.
+   */
+  public selectParentComponentOrElement(): {
+    element: HTMLElement;
+    name: string;
+    isComponent: boolean;
+  } | null {
+    const base = this.selectedElement || this.hoveredElement;
+    if (!base) return null;
+
+    const parentComp = findParentReactComponent(base);
+    if (parentComp && parentComp.domElement && parentComp.domElement !== base) {
+      this.selectElementProgrammatically(parentComp.domElement);
+      return {
+        element: parentComp.domElement,
+        name: parentComp.componentName,
+        isComponent: true,
+      };
+    }
+
+    const parent = this.selectParentElement();
+    if (parent) {
+      return {
+        element: parent,
+        name: parent.tagName.toLowerCase(),
+        isComponent: false,
+      };
+    }
+
+    return null;
+  }
+
+  /**
+   * Navegação hierárquica descendente combinada (Enter):
+   * Tenta primeiro o salto para o primeiro componente React filho; se não houver componente,
+   * desce para o primeiro nó DOM filho visível.
+   */
+  public selectChildComponentOrElement(): {
+    element: HTMLElement;
+    name: string;
+    isComponent: boolean;
+  } | null {
+    const base = this.selectedElement || this.hoveredElement;
+    if (!base) return null;
+
+    const childComp = findChildReactComponent(base);
+    if (childComp && childComp.domElement && childComp.domElement !== base) {
+      this.selectElementProgrammatically(childComp.domElement);
+      return {
+        element: childComp.domElement,
+        name: childComp.componentName,
+        isComponent: true,
+      };
+    }
+
+    const child = this.selectFirstChildElement();
+    if (child) {
+      return {
+        element: child,
+        name: child.tagName.toLowerCase(),
+        isComponent: false,
+      };
+    }
+
+    return null;
+  }
+
+  /**
+   * Obtém a hierarquia de componentes React para exibição nos Breadcrumbs.
+   */
+  public static getReactComponentHierarchy(el: HTMLElement, maxDepth = 6): ReactComponentHierarchyItem[] {
+    return getReactComponentHierarchy(el, maxDepth);
   }
 
   /**
@@ -268,14 +441,38 @@ export class SelectionEngine {
     if (target) {
       e.preventDefault();
       e.stopPropagation();
+      const now = Date.now();
+      // Segundo pointerdown rápido no mesmo alvo = início de duplo clique: não sobe para o pai,
+      // senão a edição inline (dblclick) abriria no container em vez do texto clicado.
+      const isDoubleClickSequence =
+        now - this.lastPointerDownTime < 450 && this.lastPointerDownTarget === target;
+      this.lastPointerDownTime = now;
+      this.lastPointerDownTarget = target;
+      this.lastHandledPointerTime = now;
+
+      // Multi-seleção com Shift+Click
+      if (e.shiftKey) {
+        this.selectElementProgrammatically(target, true);
+        return;
+      }
+
+      // Se havia múltiplos elementos e o usuário clicou sem Shift, seleciona apenas este
+      if (this.selectedElements.length > 1) {
+        this.selectElementProgrammatically(target, false);
+        return;
+      }
 
       // Clique no elemento já selecionado: sobe para o container pai (Card / List / Div)
-      if (this.selectedElement && (target === this.selectedElement || this.selectedElement.contains(target))) {
+      if (
+        !isDoubleClickSequence &&
+        this.selectedElement &&
+        (target === this.selectedElement || this.selectedElement.contains(target))
+      ) {
         const parent = this.selectParentElement();
         if (parent) return;
       }
 
-      this.selectElementProgrammatically(target);
+      this.selectElementProgrammatically(target, false);
     }
   }
 
@@ -283,11 +480,22 @@ export class SelectionEngine {
     if (!this.enabled || e.button !== 0) return;
     if (EventShield.isEventInsideAjeitoUI(e)) return;
 
+    // Se o pointerdown acabou de processar este clique, ignora o mousedown sintético
+    if (Date.now() - this.lastHandledPointerTime < 250) {
+      return;
+    }
+
     const target = this.resolveTargetElementAtPoint(e.clientX, e.clientY);
     if (target) {
       e.preventDefault();
       e.stopPropagation();
-      this.selectElementProgrammatically(target);
+
+      if (e.shiftKey) {
+        this.selectElementProgrammatically(target, true);
+        return;
+      }
+
+      this.selectElementProgrammatically(target, false);
     }
   }
 
@@ -296,7 +504,19 @@ export class SelectionEngine {
     if (EventShield.isEventInsideAjeitoUI(e)) return;
 
     const target = this.selectedElement || this.resolveTargetElementAtPoint(e.clientX, e.clientY);
-    if (target && target.children.length <= 2 && (target.textContent || '').trim().length > 0) {
+    const isVoidOrExcluded =
+      !target ||
+      IGNORED_TAGS.has(target.tagName) ||
+      ['IMG', 'VIDEO', 'CANVAS', 'HR', 'BR', 'IFRAME', 'AUDIO'].includes(target.tagName);
+    const hasText = Boolean(target && (target.textContent || '').trim().length > 0);
+    // Permite edição de texto em botões, títulos, spans, badges e cards com ícones filhos
+    const isAcceptableTextContainer =
+      target &&
+      !isVoidOrExcluded &&
+      hasText &&
+      (target.children.length <= 6 || Array.from(target.children).every((c) => ['SVG', 'I', 'SPAN', 'STRONG', 'B', 'EM', 'U', 'CODE', 'SMALL', 'A'].includes(c.tagName)));
+
+    if (target && isAcceptableTextContainer) {
       e.preventDefault();
       e.stopPropagation();
       this.callbacks.onDoubleClickInlineEdit(target);

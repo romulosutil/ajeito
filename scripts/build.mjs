@@ -18,17 +18,21 @@ const REQUIRED_FILES = [
   'scripts/ajeito-canvas.js',
   'scripts/ajeito-server.mjs',
   'scripts/ajeito-cli.mjs',
+  'scripts/ast-validator.mjs',
+  'scripts/ajeito-bundler.mjs',
   'src-canvas/index.ts',
   'src-canvas/types/schema.ts',
   'src-canvas/core/fiber-inspector.ts',
   'src-canvas/core/event-shield.ts',
   'src-canvas/core/selection-engine.ts',
   'src-canvas/core/session-store.ts',
+  'src-canvas/core/sse-client.ts',
   'src-canvas/ui/shadow-host.ts',
   'src-canvas/ui/icons.ts',
   'src-canvas/ui/selection-overlay.ts',
   'src-canvas/ui/floating-hud.ts',
   'src-canvas/ui/topbar-bridge.ts',
+  'src-canvas/ui/layers-drawer.ts',
   'src-canvas/ui/gizmo-handles.ts',
   'src-canvas/ui/drag-engine.ts',
 ];
@@ -54,6 +58,8 @@ const scriptsToValidate = [
   'scripts/ajeito-canvas.js',
   'scripts/ajeito-server.mjs',
   'scripts/ajeito-cli.mjs',
+  'scripts/ast-validator.mjs',
+  'scripts/ajeito-bundler.mjs',
 ];
 
 for (const script of scriptsToValidate) {

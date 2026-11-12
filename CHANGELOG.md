@@ -24,6 +24,165 @@ A cada novo lançamento, o assistente atualiza:
 
 ---
 
+## [1.8.0] - 2026-11-12
+
+### ✨ Adicionado
+- **Fiber Inspector: leitura de props (`memoizedProps`) e detecção de React Server Components (RSC) / Client Components:**
+  - `fiber-inspector.ts`: `sanitizeComponentProps` (JSON seguro: sem DOM, símbolos ou referências circulares; funções viram `[Function: nome]`, `children` vira `[ReactNode …]`; limites de profundidade/chaves/tamanho) e `extractComponentProps` (`memoizedProps` → `pendingProps` do React, `props` do Vue 3).
+  - `detectRSC` (resultado com `isRSC`, `renderEnv`, `confidence`, `reason`), por ordem de confiança: extensão `.server`/`.client`, `_debugInfo`/`env` do React 19, fronteiras `react.client.reference`/`react.server.reference`, componente `async`, hooks de estado e event handlers (sempre cliente), convenção do Next.js App Router (`page`/`layout` em `/app/`) e Pages Router.
+  - `_debugInfo` só atribui o ambiente ao próprio componente (mesmo nome) ou a elementos host produzidos direto por um Server Component; um Client Component filho de um Server Component **não** é marcado como RSC.
+  - `ComponentStackFrame` ganhou `props`, `memoizedProps`, `isServerComponent`, `renderEnv` e `rscReason`; `BehaviorContext` ganhou `isRSC`, `renderEnv`, `rscReason` e `componentProps`.
+  - UI: pílula `RSC` no badge de seleção e no cabeçalho do HUD, chip `RSC` nos comportamentos e, no Dev Mode, seções **Ambiente & Renderização** e **Props do Componente** (com **Copiar Props**). Props, motivo da heurística e nome do componente são escapados antes de ir ao `innerHTML`; emojis trocados por `AjeitoIcons`.
+  - Payload (`buildPayload`): `memoizedProps` é removido dos frames (alias de `props`) para não duplicar dados enviados ao agente. `SKILL.md` (Passo 2.5.1) e `reference/component-architecture-and-hierarchy.md` (1.1.1) ensinam o agente a usar `props`, `renderEnv` e `rscReason`.
+  - **Modelo correto de RSC (descoberto no Next 15.1 + React 19 real):** Server Components não geram Fiber no navegador; só existem como `ReactComponentInfo` (`{ name, env: 'Server', owner }`) em `_debugOwner` dos elementos que renderizaram. `collectServerOwners` percorre essa cadeia (atravessando Fibers de Client Components) e `extractComponentStack` passa a incluir `ServerCard`/`Page` com `isServerComponent: true`, na ordem `ClientButton < ServerCard < Page`. Antes, elementos de Server Components mostravam os internos do router do Next (`LayoutRouterContext`, `RedirectErrorBoundary`…) como pilha; agora esse ruído (`*Context`, `Router`, boundaries do App Router) é filtrado. Um componente com Fiber é sempre cliente: a convenção `/app/**/page.tsx` só vale sem Fiber (confiança média). Em React 19.0 `_debugStack`/`_debugSource` não existem, então os frames de servidor vêm sem `fileName` (o agente localiza pelo nome).
+  - Verificado no navegador com React 18.3 real (Fiber de verdade): `useState` → Client Component, props higienizadas no HUD e prop com `<img onerror>` exibida como texto inerte. Correção encontrada na verificação: o fallback `<button>` do cabeçalho do HUD entrava cru no HTML e sumia; agora é escapado.
+  - Testes: `tests/fiber-inspector.test.mjs` (props, RSC e integração com a UI) e `tests/helpers/fiber-bundle-deps.mjs` (dependências extraídas do bundle para `behavior-detection` e `prototype-qa`).
+- **Dev Mode do HUD: Snippet com Diff de Código JSX ao Vivo & suporte a CSS Modules:**
+  - `floating-hud.ts`: `generateJsxDiffSnippet` (diff `-`/`+` da tag JSX com `className`, texto e reordenação de `.map()`), `generateCssModuleRule` (regra `.classe { … }` com estados `:hover`/`:focus`/`:active`/`[data-state="open"]`/`:disabled`, `transform` do nudge e dimensões), `detectCssModuleClass` (Next/Webpack, Vite e escopo genérico, sem confundir utilitários Tailwind), `getCssModuleFileName` e `mergeTailwindClasses`.
+  - Abas **Tailwind CSS** / **CSS Modules** no Dev Mode (CSS Modules é pré-selecionado quando o elemento já usa módulo), badge `LIVE`/`Modificado`, botões **Copiar JSX** e **Copiar CSS** (CSS limpo, sem marcadores de diff).
+  - `shadow-host.ts`: estilos `.ajeito-diff-line--add|del|ctx|hint`, `.ajeito-diff-badge` e `.ajeito-live-badge`.
+  - Refinamentos: nome do arquivo `.module.css` também a partir de caminhos Windows (`\`), comentários indentados do CSS Module com estilo de dica, classes Tailwind escapadas no HUD.
+  - `resolveCssModuleFileName`: resolve o `.module.css` real — Vite dev (folha `<style data-vite-dev-id>` que contém a classe com hash), Webpack/Next (prefixo `Foo_bar__hash` → `Foo.module.css`) e, por último, a heurística por `fileName`/`componentName`. Corrige o caso em que o `fileName` do Fiber é o call-site (`main.jsx`) e não a definição do componente. Rótulo "Regra CSS Module" reorganizado (nome do arquivo em linha própria).
+  - Em CSS Modules, quando só o CSS muda, o snippet JSX avisa `// className inalterado — mudanças em X.module.css`; valores medidos pelo navegador são arredondados no diff (`13.3333px` → `13.33px`).
+  - Testes: `tests/dev-mode-jsx-diff.test.mjs` (comportamento das funções puras extraídas do bundle + integração HUD/Shadow DOM). Validado também no navegador (React 18 + classe `Button_button__1a2b3`): abas, diff ao vivo, botões de copiar e ausência de erros no console.
+- **Correção no bundler (`ajeito-bundler.mjs`):** a regex de segurança que removia casts `as X` rodava sobre o código inteiro e corrompia textos dentro de strings/comentários (ex.: `"Preserve as interpolações…"` virava `"Preserveções…"`, `"Limpar todas as alterações"` virava `"Limpar todasções"`, inclusive sugestões enviadas ao agente). Agora só roda no fallback sem o strip nativo do Node.
+- **Salto entre componentes React & atalhos `Enter` / `Shift+Enter` na Navegação Hierárquica (Breadcrumbs):**
+  - `fiber-inspector.ts`: `findDOMNodeForFiber`, `getReactComponentHierarchy` (com fallback via `data-component` / `data-ajeito-component` / `data-ajeito-source`), `findParentReactComponent` e `findChildReactComponent`.
+  - `SelectionEngine`: `selectParentComponent`, `selectChildComponent`, `selectParentComponentOrElement` e `selectChildComponentOrElement` (salta wrappers; sem componente distinto, cai para o nó DOM pai/filho).
+  - `EventShield`: `Shift+Enter` sobe e `Enter` desce, sem interceptar durante edição inline de texto nem dentro da UI do Ajeito.
+  - `FloatingHUD`: trilha `React:` com pílulas `data-react-comp-idx`, trilha `DOM:` e botões de salto (`⇧↵` / `↵`) com feedback via Toast.
+  - Testes: `tests/react-breadcrumbs-jump.test.mjs` e `tests/inline-edit-dblclick.test.mjs`.
+  - Verificado no navegador (React 18 dev e produção, Fragment, componente que renderiza `null`, fallback por `data-component` e DOM puro).
+- **Correção (descoberta na verificação no navegador):** a edição de texto inline por duplo clique não abria. O `EventShield` bloqueava o `dblclick` antes do `SelectionEngine` (agora `selectionEngine.enable()` vem antes de `shield.enable()`), e o 2º clique rápido subia para o container pai (agora uma sequência de duplo clique no mesmo alvo, < 450ms, não sobe).
+- **Bundler embutido zero-configuração e canal SSE bidirecional (Servidor HTTP & CLI Nativa):**
+  - `scripts/ajeito-bundler.mjs`: compila `src-canvas/` em um IIFE único (type-stripping nativo do Node, ordenação topológica, validação de sintaxe via `vm` antes de gravar, cache por hash e `--watch`). O servidor serve `/ajeito-canvas.js` sempre atualizado, recompilando sob demanda quando as fontes são mais novas que o bundle.
+  - Servidor: `GET /events?role=browser|cli|agent` (stream SSE com `handshake` e `ping`) e `POST /events` (broadcast filtrado por `target`). `POST /apply` agora também emite `apply` (cli/agent) e `apply-ack` (navegador). `/health` informa `sseClients`, `sseByRole`, `watchMode` e `lastBundleError`.
+  - CLI: novos comandos `build [--watch]` e `emit <evento>`, além de `start --watch` (`AJEITO_WATCH=1`), que envia `reload` e `toast` ao navegador a cada recompilação.
+  - Canvas: `sse-client.ts` com reconexão resiliente e pílula de status SSE na TopBar.
+  - Testes: `tests/ajeito-bundler.test.mjs`, `tests/sse-server.test.mjs` e `tests/sse-rebuild-watch.test.mjs` (rebuild sob demanda e modo watch, rodando num clone temporário para não tocar no bundle versionado).
+  - O `ExperimentalWarning` do `stripTypeScriptTypes` não polui mais o stderr do `build` e do servidor.
+  - **Correção (bfcache):** `AjeitoSSEClient` agora fecha o `EventSource` no `pagehide` e reconecta no `pageshow` restaurado (`persisted`). Antes, o Chrome congelava a página no back/forward cache com o stream aberto e o servidor seguia contando um cliente fantasma em `/health`. Regressão em `tests/sse-client-bfcache.test.mjs`.
+- **Correção:** o bundler passou a colapsar assinaturas `export function f(\n a,\n b\n)` em uma linha.
+- **Botão de Auto-correção para 4.5:1 (WCAG AA):**
+  - Botão interativo de 1 clique (`#ajeito-action-autofix-contrast` e `#ajeito-btn-autofix-color` com ícone de varinha mágica `AjeitoIcons.wand2`) no Floating HUD e no seletor de cores.
+  - Algoritmo matemático `SessionStore.calculateAutoFixColor` que calcula o ajuste mínimo de luminosidade ($L$ no espaço HSL) preservando integralmente o matiz (Hue) e saturação da identidade visual.
+  - Suporte à decisão direcional: escurece cores claras sobre fundos brancos/claros e clareia cores escuras sobre fundos escuros.
+  - Idempotência: cores que já atendem a 4.5:1 são mantidas intactas.
+  - Integração com a pilha de Undo (`Ctrl+Z`), permitindo desfazer a correção a qualquer momento.
+  - Atualização em tempo real do badge de contraste WCAG para `AA 4.5:1` (ou superior) com ícone de sucesso verde.
+- **Amostragem de Gradientes e Imagens na Auditoria WCAG 2.1:**
+  - Extração e resolução precisa de fundos complexos via `SessionStore.resolveBackgroundSampling`:
+    - **Gradientes CSS (`linear-gradient`, `radial-gradient`, `conic-gradient`):** Parser regex de paradas de cor com interpolação de pontos médios (50%) ao longo de todo o gradiente (`extractColorsFromCssString`).
+    - **Imagens de Fundo e Tags `<img>`:** Detecção de camadas de imagem (`background-image: url(...)` ou elementos `<img>` sobrepostos) com amostragem em 5 coordenadas espaciais estratégicas via Canvas 2D offscreen (`sampleImageBackground`).
+    - **Critério do Pior Caso (WCAG SC 1.4.3):** O contraste é avaliado em todos os pontos amostrados, reportando o menor ratio encontrado (`minContrastRatio`) e a cor do ponto mais crítico (`worstBackgroundHex`).
+    - Pílula indicadora de amostragem (`.ajeito-wcag-type-tag`) no HUD com ícones vetoriais (`palette` e `image`).
+    - O botão de auto-correção garante conformidade $\ge 4.5:1$ contra **todos** os pontos amostrados do gradiente ou imagem.
+
+---
+
+## [1.7.0] - 2026-11-12
+
+### ✨ Adicionado
+- **Réguas de Distância para os 4 Lados e Irmãos Estilo Figma (Top, Bottom, Left, Right):**
+  - Réguas vermelhas tracejadas estilo Figma para todas as 4 direções (`.ajeito-distance-guide--top`, `.ajeito-distance-guide--bottom`, `.ajeito-distance-guide--left`, `.ajeito-distance-guide--right`) e badges em pixels (`.ajeito-distance-label`).
+  - Medição simultânea para as 4 bordas do container pai (`distTop`, `distBottom`, `distLeft`, `distRight`).
+  - Detecção geométrica inteligente de irmãos adjacentes nos eixos vertical e horizontal, priorizando a distância real entre as bordas dos elementos (`elRect.left - sibRect.right`, `sibRect.left - elRect.right`, etc.) sobre a distância até o container pai.
+  - Caixa de destaque no irmão medido (`.ajeito-distance-sibling-box`).
+  - Ativação instantânea das réguas segurando a tecla `Alt` (`keydown`/`keyup`) em qualquer elemento selecionado, replicando com perfeição a experiência do Figma.
+- **Tradução Arquitetural de Nudge para Gap e Auto-Margin:**
+  - Árvore de decisão heurística integrada no `SessionStore.recordNudgeOffset` e `DragEngine`:
+    - **Auto-Margin:** Detecta empurrões para as extremidades em containers Flexbox (`ml-auto`, `mr-auto`, `mt-auto`, `mb-auto`) prevenindo margens fixas gigantescas (`ml-[340px]`).
+    - **Gap no Container Pai:** Detecta afastamento proporcional em Flexbox e CSS Grid com múltiplos irmãos, traduzindo o deslocamento para `gap-*`, `gap-x-*` ou `gap-y-*` aplicado diretamente ao container pai.
+    - **Margem Pontual:** Fallback para blocos individuais ou containers em fluxo normal (`mt-*`, `ml-*`).
+  - Suporte no Nudge de teclado (setas direcionais) e Nudge de arraste com `Alt`.
+  - Visualização de badge no `SelectionOverlay` (`dimPill`) e classes compiladas no Dev Mode do `FloatingHUD`.
+  - Inferência em `inferTailwindIntent` para margens `auto` e propriedades `columnGap` / `rowGap`.
+
+---
+
+## [1.6.0] - 2026-11-12
+
+### ✨ Adicionado
+- **Animação Fluida FLIP (First, Last, Invert, Play) na Reordenação:**
+  - Implementação completa do padrão FLIP (`SessionStore.animateFlip` e `DragEngine.animateFlip`) para transições fluidas e sem solavancos ao reordenar irmãos no DOM.
+  - Medição de coordenadas iniciais (`First`), aplicação atômica de mutação no DOM (`Last`), cálculo de deltas espaciais e compensação geométrica instantânea com `transform: translate(dx, dy)` (`Invert`).
+  - Execução de animação com aceleração por hardware GPU e curva de interpolação spring `cubic-bezier(0.2, 0, 0, 1)` a 60fps (`Play`), com limpeza rigorosa de estilos inline (`transform`, `transition`, `willChange`) no evento `transitionend` (com fallback timer de segurança).
+  - Suporte bidirecional a FLIP: ativo tanto no drop do Smart Drag & Drop quanto ao desfazer ações com `Ctrl+Z` (`undoLastAction()`).
+- **Suporte a Grid Quebrado (Flex-Wrap / Multi-Row CSS Grid / Masonry):**
+  - Algoritmo de particionamento dinâmico em 2D por agrupamento de linhas (`LayoutRowGroup`): agrupa irmãos do container pai por proximidade vertical no layout.
+  - Detecção precisa da linha ativa através da coordenada `clientY` do cursor, permitindo arrastar elementos entre diferentes linhas em grids responsivos quebrados.
+  - Correção cirúrgica do cálculo de slots e índices (`targetSlot` e `candidateTargetIndex`) considerando `placeAfter` e a metade do item mais próximo (`centerX`), eliminando a limitação de 1D e bugs de reordenação em containers com `flex-wrap: wrap`.
+  - Posicionamento da linha guia (`.ajeito-drop-line`) alinhado com o topo e altura reais do item na linha ativa do grid quebrado.
+- **Detecção e Reordenação Inteligente de Coleções `.map()`:**
+  - Reconhecimento automático de elementos gerados por `.map()` ou `v-for`, cruzando heurística DOM (`isLikelyListItem`) com chaves extraídas do React Fiber (`fiber.key`, `siblingKeys`).
+  - Enriquecimento do contrato `ReorderLayoutAction`: inclui flags `isMapList: true`, `itemKey`, `siblingKeys` e instrução semântica orientada ao Agente (`suggestedAction` para reordenar o array de dados ao invés de duplicar nós JSX).
+  - Feedback visual no Shadow DOM: indicador de drop luminoso em violeta Linear/Figma (`.ajeito-drop-line--map`) e pílula `.ajeito-drop-badge` exibindo `.map() #N`.
+  - Notificação toast e visualização clara no Dev Mode do Floating HUD orientando a reordenação no código-fonte.
+
+---
+
+## [1.5.0] - 2026-11-12
+
+### ✨ Adicionado
+- **Pointer Lock API & Arraste Infinito nos Scrubber Inputs dos Labels:**
+  - Trava e captura de cursor via Pointer Lock API (`requestPointerLock`) ao clicar e arrastar horizontalmente os rótulos dos Scrubber Inputs (`P` Padding, `R` Radius, `G` Gap, `S` Font Size) no Floating HUD.
+  - Elimina a limitação de bordas da tela ou viewport do monitor: o usuário pode arrastar continuamente de forma infinita em qualquer direção acumulando deltas de hardware via `movementX`.
+  - Liberação automática do ponteiro via `document.exitPointerLock` ao soltar o mouse (`mouseup`), pressionar `Escape` ou interrupção de foco (`pointerlockchange`).
+  - Fallback gracioso transparente para deltas de `clientX` quando o ambiente ou iframe restringir o Pointer Lock.
+  - Feedback visual no Shadow DOM com anel ativo (`.is-dragging`, `.ajeito-scrubber-field--dragging`, `.ajeito-scrubber-label--dragging`) e cursor `ew-resize`.
+- **Aceleração com Teclas Modificadoras nos Scrubber Inputs:**
+  - **`Shift` (10x Turbo):** Aceleração rápida estilo Figma (multiplicador 10x de avanço), permitindo percorrer intervalos grandes de padding, gap, raio e tamanho de texto em gestos mínimos.
+  - **`Alt` (0.25x Precisão Fina):** Desaceleração cirúrgica para micro-ajustes pixel-a-pixel exatos, desacoplando do grid e marcando `exactValueRequested: true`.
+  - **`Ctrl` / `Meta` (5x):** Aceleração secundária balanceada para telas intermediárias.
+  - **`Shift + Ctrl / Meta` (100x Super-Turbo):** Multiplicador de escala ultra-rápida (100x) para componentes de layout amplo e tipografia de banners.
+  - Realces visuais dinâmicos no rótulo durante o arraste: `.ajeito-scrubber-label--accelerated` (violeta `#a855f7`) e `.ajeito-scrubber-label--precision` (esmeralda `#10b981`).
+- **Ajuste Uniforme nos 4 Lados Simultâneos nas Barras de Padding (`Alt + Shift`):**
+  - Ao segurar as teclas `Alt + Shift` ao puxar qualquer uma das 4 barras internas violetas de Padding, o respiro é ajustado simultaneamente de forma uniforme em todos os 4 lados (`paddingTop`, `paddingRight`, `paddingBottom`, `paddingLeft`).
+  - Mapeamento automático de Tailwind Intent para classes utilitárias de shorthand global: `p-*` (ex: `p-4`, `p-6`, `p-8` e `p-[...px]`), evitando proliferação desnecessária de classes individuais.
+  - Atualização visual síncrona do overlay sombreado violeta (`.ajeito-padding-shade`) e pílula de dimensão indicando `Padding (4 lados): Xpx (p-*)`.
+  - Preserva compatibilidade total com o arraste individual (sem modificador) e simétrico em 2 lados opostos (`Alt` -> `py-*` / `px-*`).
+- **Guarda contra Colapso de Conteúdo nas Barras de Padding (Content Collapse Guard):**
+  - Monitoramento inteligente do espaço interno disponível calculando dinamicamente as dimensões dos filhos internos (`minChildW`, `minChildH`) e um limiar mínimo seguro de segurança de 16px.
+  - Impede matematicamente que o usuário arraste o padding a ponto de colapsar a caixa de conteúdo interna a zero ou esmagar o texto e elementos filhos.
+  - Clamping automático no teto seguro (`maxPad`), calculando a capacidade máxima permitida de acordo com o modo ativo (uniforme, simétrico ou individual).
+  - Alerta visual em tempo real: exibe o badge `[guarda contra colapso]` na pílula e ativa a classe `.ajeito-gizmo-pill--guarded` com borda e tipografia âmbar/amarela em alto contraste.
+
+---
+
+## [1.4.0] - 2026-11-12
+
+### ✨ Adicionado
+- **Desacoplamento de Cantos Individuais (Alt) nas Alças de Border Radius:**
+  - Ao segurar a tecla `Alt` ao arrastar qualquer uma das 4 alças circulares internas (`nw`, `ne`, `se`, `sw`), desacopla cirurgicamente apenas o canto manipulado (`borderTopLeftRadius`, `borderTopRightRadius`, `borderBottomRightRadius`, `borderBottomLeftRadius`).
+  - Arraste normal sem `Alt` preserva a edição global uniforme de todos os cantos (`borderRadius`).
+  - Insets e posicionamento geométrico calculados de forma independente para cada canto (`insetNW`, `insetNE`, `insetSE`, `insetSW`), adaptando-se a geometrias assimétricas.
+  - Indicador visual no Shadow DOM (`.ajeito-radius-dot--decoupled`) com anel sutil para evidenciar cantos assimétricos.
+  - Mapeamento Tailwind Intent para classes utilitárias de cantos: `rounded-tl-*`, `rounded-tr-*`, `rounded-br-*`, `rounded-bl-*` (em degraus clássicos `none`, `sm`, base, `md`, `lg`, `xl`, `2xl`, `3xl`, `full` e valores arbitrários).
+- **Guarda de `overflow-hidden` nas Alças de Border Radius:**
+  - **Guarda de Container:** Ao aplicar raio de borda em elementos containers com filhos e `overflow: visible`, assegura e registra automaticamente `overflow: hidden` (`overflow-hidden`) para que filhos ou imagens não vazem fora dos cantos arredondados, exibindo a tag `[overflow-hidden]` na pílula.
+  - **Guarda de Clipping Ancestral:** Detecta containers ancestrais com `overflow: hidden/auto/scroll/clip`, ocultando as alças se o elemento ou pontos específicos caírem fora da área visível do container.
+- **Compensação de Âncora nos Eixos Oeste e Norte (O/N):**
+  - Ao arrastar as alças nos eixos Oeste (`w`, `nw`, `sw`) ou Norte (`n`, `nw`, `ne`), o lado oposto (Leste e Sul) agora permanece matematicamente travado na tela em tempo real estilo Figma e Webflow.
+  - No fluxo normal do documento (*Document Flow*), calcula e aplica a contra-compensação via `marginLeft` e `marginTop`; em elementos com posicionamento absoluto/fixo, ajusta `left` e `top`.
+  - Exibe a badge informativa `⚓ O`, `⚓ N` ou `⚓ ON` na pílula de dimensão (`.ajeito-dim-badge`) e registra os metadados em `geometryDiff.anchorCompensation`.
+- **Trava de Proporção (Aspect Ratio Lock):**
+  - Botão interativo de 1 clique diretamente na pílula de dimensão (`.ajeito-ratio-lock-btn`) com ícones vetoriais SVG inline (`AjeitoIcons.lock` / `unlock`).
+  - Suporte à tecla modificadora `Shift` durante o redimensionamento de qualquer alça para trava instantânea da proporção original ($W/H$).
+  - Suporte a redimensionamento proporcional harmônico em cantos (`nw`, `ne`, `se`, `sw`) e eixos direcionais (`e`, `w`, `n`, `s`), gravando `geometryDiff.aspectRatioLocked: true`.
+- **Guards Responsivos (Proteção Mobile & Anti-Overflow):**
+  - **Teto Responsivo:** Se a largura ultrapassar `340px` em componentes que não sejam átomos simples, infere automaticamente classes seguras para viewport mobile (`w-full max-w-[...px]`), evitando overflow horizontal em telas pequenas.
+  - **Guarda de Altura em Containers:** Para moléculas, organismos e páginas, converte aumentos verticais em `minHeight` (`min-h-*`) em vez de travar uma altura rígida `height: ...;`, prevenindo corte de conteúdo ou vazamento de texto dinâmico.
+  - Exibe alertas visuais em tempo real na pílula (`max-w guard` e `min-h`).
+- **Suporte Nativo a CSS Grid (`col-span-*` e `row-span-*`):**
+  - Reconhece automaticamente containers com `display: grid` ou `inline-grid` e lê a grade de faixas (`gridTemplateColumns` / `gridTemplateRows`).
+  - Ao redimensionar horizontalmente dentro de um Grid, faz snap magnético nas colunas do container pai, aplicando `gridColumn: span X` ou `col-span-full` sem quebrar o alinhamento das outras linhas com larguras fixas em pixels.
+  - Exibe badge dinâmico `col-X/total` no canvas com ícone SVG de grid.
+  - Mantém bypass para modo exato em pixels quando o modo `exact-pixel` ou a tecla `Alt` for utilizada.
+- **Suíte de Testes Automatizados de Geometria e Layout Pro:**
+  - Adicionado `tests/resize-features.test.mjs` com 21 novos testes de regressão cobrindo compensação de âncora, trava de proporção, guards responsivos e suporte a grid (totalizando 140 testes 100% passando).
+
+---
+
 ## [1.3.0] - 2026-11-12
 
 ### ✨ Adicionado

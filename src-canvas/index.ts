@@ -20,6 +20,8 @@ import { ShadowHost } from './ui/shadow-host';
 import { TopBarBridge } from './ui/topbar-bridge';
 import { GizmoHandles } from './ui/gizmo-handles';
 import { DragEngine } from './ui/drag-engine';
+import { LayersDrawer } from './ui/layers-drawer';
+import { AjeitoSSEClient } from './core/sse-client';
 
 declare global {
   interface Window {
@@ -37,6 +39,8 @@ export class AjeitoCanvasApp {
   private dragEngine: DragEngine;
   private hud: FloatingHUD;
   private topbar: TopBarBridge;
+  private layersDrawer: LayersDrawer;
+  private sseClient: AjeitoSSEClient;
 
   constructor() {
     // 0. Supressão transparente do Astro Dev Toolbar para não interferir na interface do Ajeito
@@ -47,12 +51,26 @@ export class AjeitoCanvasApp {
 
     this.shield = new EventShield({
       onUndoShortcut: () => this.handleUndo(),
+      onRedoShortcut: () => this.handleRedo(),
       onEscapePressed: () => this.clearSelection(),
       onArrowNudge: (dx, dy, isShiftHeld) => this.handleKeyboardNudge(dx, dy, isShiftHeld),
+      onToggleLayersShortcut: () => this.toggleLayersDrawer(),
       onSelectParentShortcut: () => {
-        const parent = this.selectionEngine.selectParentElement();
-        if (parent) {
-          this.shadowHost.showToast(`Subiu para container <${parent.tagName.toLowerCase()}>`, 'info', 1800);
+        const res = this.selectionEngine.selectParentComponentOrElement();
+        if (res) {
+          const typeLabel = res.isComponent ? `componente <${res.name}>` : `container <${res.name}>`;
+          this.shadowHost.showToast(`Subiu para ${typeLabel} (Shift+Enter)`, 'info', 1800);
+        } else {
+          this.shadowHost.showToast('Já está no nível superior da hierarquia.', 'info', 1500);
+        }
+      },
+      onSelectChildShortcut: () => {
+        const res = this.selectionEngine.selectChildComponentOrElement();
+        if (res) {
+          const typeLabel = res.isComponent ? `componente <${res.name}>` : `elemento <${res.name}>`;
+          this.shadowHost.showToast(`Desceu para ${typeLabel} (Enter)`, 'info', 1800);
+        } else {
+          this.shadowHost.showToast('Nenhum elemento filho para selecionar.', 'info', 1500);
         }
       },
     });
@@ -85,7 +103,8 @@ export class AjeitoCanvasApp {
         this.overlay.scheduleSync();
         this.gizmos.syncPositions();
         this.hud.refresh();
-      }
+      },
+      (msg, variant) => this.shadowHost.showToast(msg, variant)
     );
 
     this.hud = new FloatingHUD(
@@ -98,18 +117,35 @@ export class AjeitoCanvasApp {
       },
       (ancestorEl) => {
         this.selectionEngine.selectElementProgrammatically(ancestorEl);
-      }
+      },
+      () => {
+        const res = this.selectionEngine.selectParentComponentOrElement();
+        if (res) {
+          const typeLabel = res.isComponent ? `componente <${res.name}>` : `container <${res.name}>`;
+          this.shadowHost.showToast(`Subiu para ${typeLabel} (Shift+Enter)`, 'info', 1800);
+        }
+      },
+      () => {
+        const res = this.selectionEngine.selectChildComponentOrElement();
+        if (res) {
+          const typeLabel = res.isComponent ? `componente <${res.name}>` : `elemento <${res.name}>`;
+          this.shadowHost.showToast(`Desceu para ${typeLabel} (Enter)`, 'info', 1800);
+        }
+      },
+      (msg, variant) => this.shadowHost.showToast(msg, variant)
     );
 
     this.selectionEngine = new SelectionEngine({
       onHoverChange: (el) => {
         this.overlay.setHoveredElement(el);
       },
-      onSelectChange: (el, listCtx) => {
-        this.overlay.setSelectedElement(el);
+      onSelectChange: (el, listCtx, allSelected) => {
+        const selectionList = allSelected && allSelected.length > 0 ? allSelected : (el ? [el] : []);
+        this.overlay.setSelectedElement(el, selectionList);
         this.gizmos.setSelectedElement(el);
         this.dragEngine.setSelectedElement(el);
-        this.hud.showForElement(el, listCtx);
+        this.hud.showForElement(el, listCtx, selectionList);
+        this.layersDrawer?.syncSelection(selectionList, el);
       },
       onDoubleClickInlineEdit: (el) => {
         this.hud.enableInlineTextEdit(el);
@@ -117,11 +153,23 @@ export class AjeitoCanvasApp {
       },
     });
 
+    this.layersDrawer = new LayersDrawer(
+      this.shadowHost.getUILayer(),
+      this.selectionEngine,
+      this.store,
+      {
+        onHoverElement: (el) => this.overlay.setHoveredElement(el),
+        onToast: (msg, variant) => this.shadowHost.showToast(msg, variant),
+        onStateChange: (isOpen) => this.topbar.setLayersOpen(isOpen),
+      }
+    );
+
     this.topbar = new TopBarBridge(
       this.shadowHost.getUILayer(),
       this.store,
       {
         onToggleEditMode: (enabled) => this.setEditMode(enabled),
+        onToggleLayers: () => this.toggleLayersDrawer(),
         onSelectParent: () => {
           const parent = this.selectionEngine.selectParentElement();
           if (!parent) {
@@ -129,15 +177,65 @@ export class AjeitoCanvasApp {
           }
         },
         onUndo: () => this.handleUndo(),
+        onRedo: () => this.handleRedo(),
+        onClearSession: () => this.handleClearSession(),
         onToast: (msg, variant) => this.shadowHost.showToast(msg, variant),
       }
     );
 
-    this.setEditMode(true);
-    this.shadowHost.showToast(
-      '✨ Bora ajeitar! Clique em qualquer elemento (Shift+Enter ou clique repetido sobe para o Card pai).',
-      'info'
-    );
+    // Inicializa canal SSE bidirecional com o servidor local
+    this.sseClient = new AjeitoSSEClient({
+      onStatusChange: (connected) => {
+        this.topbar.setSSEStatus(connected);
+      },
+    });
+
+    this.sseClient.on('agent-status', (data: any) => {
+      if (data && data.message) {
+        this.topbar.setAgentStatus(data.message);
+        this.shadowHost.showToast(`🤖 ${data.message}`, 'info', 3000);
+      }
+    });
+
+    this.sseClient.on('toast', (data: any) => {
+      if (data && data.message) {
+        this.shadowHost.showToast(data.message, data.type || 'info', data.durationMs || 2500);
+      }
+    });
+
+    this.sseClient.on('reload', () => {
+      this.overlay.scheduleSync();
+      this.gizmos.syncPositions();
+      this.hud.refresh();
+      this.shadowHost.showToast('🔄 Canvas sincronizado via SSE.', 'info', 1500);
+    });
+
+    this.sseClient.on('highlight', (data: any) => {
+      if (data && data.selector) {
+        const target = document.querySelector(data.selector);
+        if (target instanceof HTMLElement) {
+          this.selectionEngine.selectElement(target);
+          target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      }
+    });
+
+    this.sseClient.connect();
+
+    const restored = this.store.restoreFromLocalStorage();
+    this.setEditMode(this.store.isEditMode());
+    if (restored) {
+      this.shadowHost.showToast(
+        `✨ Sessão restaurada do cache local (${this.store.getModificationCount()} elementos).`,
+        'info',
+        3000
+      );
+    } else {
+      this.shadowHost.showToast(
+        '✨ Bora ajeitar! Clique em qualquer elemento (Shift+Enter ou clique repetido sobe para o Card pai).',
+        'info'
+      );
+    }
   }
 
   /**
@@ -170,8 +268,11 @@ export class AjeitoCanvasApp {
 
   public setEditMode(enabled: boolean): void {
     if (enabled) {
-      this.shield.enable();
+      // A seleção precisa registrar seus ouvintes ANTES do shield: o shield bloqueia `dblclick`
+      // com stopImmediatePropagation na fase de captura e, se rodasse primeiro, a edição de texto
+      // inline por duplo clique nunca chegaria ao SelectionEngine.
       this.selectionEngine.enable();
+      this.shield.enable();
       this.dragEngine.enable();
     } else {
       this.shield.disable();
@@ -182,7 +283,17 @@ export class AjeitoCanvasApp {
   }
 
   public clearSelection(): void {
-    this.selectionEngine.selectElementProgrammatically(null);
+    this.selectionEngine.clearSelection();
+  }
+
+  public toggleLayersDrawer(): void {
+    const isOpen = this.layersDrawer.toggle();
+    this.topbar.setLayersOpen(isOpen);
+    this.shadowHost.showToast(
+      isOpen ? '📂 Árvore de Camadas aberta.' : 'Árvore de Camadas fechada.',
+      'info',
+      1500
+    );
   }
 
   private handleUndo(): void {
@@ -197,39 +308,111 @@ export class AjeitoCanvasApp {
     }
   }
 
-  private handleKeyboardNudge(dx: number, dy: number, isShiftHeld: boolean): void {
-    const el = this.selectionEngine.getSelectedElement();
-    if (!el) return;
-
-    const computed = window.getComputedStyle(el);
-    const parentDisplay = el.parentElement ? window.getComputedStyle(el.parentElement).display : '';
-
-    if (parentDisplay.includes('flex')) {
-      const currentPadding = parseFloat(computed.paddingLeft) || 0;
-      const nextPadding = Math.max(0, currentPadding + dx);
-      this.store.recordStyleChange(el, 'paddingLeft', `${nextPadding}px`, {
-        actionType: 'nudged',
-        exactValueRequested: isShiftHeld,
-      });
+  private handleRedo(): void {
+    const restoredEl = this.store.redoLastAction();
+    if (restoredEl) {
+      this.overlay.scheduleSync();
+      this.gizmos.syncPositions();
+      this.hud.refresh();
+      this.shadowHost.showToast('🔁 Alteração refeita.', 'info');
     } else {
-      const currentLeft = parseFloat(computed.left) || 0;
-      const currentTop = parseFloat(computed.top) || 0;
-      if (computed.position === 'static') {
-        this.store.recordStyleChange(el, 'position', 'relative');
+      this.shadowHost.showToast('Nada para refazer.', 'info');
+    }
+  }
+
+  private handleClearSession(): void {
+    this.store.clearSession(true);
+    this.clearSelection();
+    this.overlay.scheduleSync();
+    this.gizmos.syncPositions();
+    this.hud.refresh();
+    this.shadowHost.showToast('Sessão reiniciada e modificações descartadas.', 'info');
+  }
+
+  private handleKeyboardNudge(dx: number, dy: number, isShiftHeld: boolean): void {
+    const selectedList = this.selectionEngine.getSelectedElements();
+    if (selectedList.length === 0) return;
+
+    for (const el of selectedList) {
+      const parent = el.parentElement;
+      const computed = window.getComputedStyle(el);
+      const startMt = parseFloat(computed.marginTop || '0') || 0;
+      const startMl = parseFloat(computed.marginLeft || '0') || 0;
+      const nextMt = startMt + dy;
+      const nextMl = startMl + dx;
+
+      this.store.recordStyleChange(el, 'marginTop', `${nextMt}px`, {
+        actionType: 'drag-nudged',
+        exactValueRequested: isShiftHeld,
+      });
+      this.store.recordStyleChange(el, 'marginLeft', `${nextMl}px`, {
+        actionType: 'drag-nudged',
+        exactValueRequested: isShiftHeld,
+      });
+
+      const nudgeResult = this.store.recordNudgeOffset(el, dx, dy, isShiftHeld);
+
+      if (selectedList.length === 1) {
+        if (nudgeResult.layoutTranslation === 'auto-margin') {
+          if (nudgeResult.autoMarginDirection === 'left') {
+            el.style.marginLeft = 'auto';
+            this.store.recordStyleChange(el, 'marginLeft', 'auto', {
+              actionType: 'drag-nudged',
+              exactValueRequested: isShiftHeld,
+            });
+          } else if (nudgeResult.autoMarginDirection === 'right') {
+            el.style.marginRight = 'auto';
+            this.store.recordStyleChange(el, 'marginRight', 'auto', {
+              actionType: 'drag-nudged',
+              exactValueRequested: isShiftHeld,
+            });
+          } else if (nudgeResult.autoMarginDirection === 'top') {
+            el.style.marginTop = 'auto';
+            this.store.recordStyleChange(el, 'marginTop', 'auto', {
+              actionType: 'drag-nudged',
+              exactValueRequested: isShiftHeld,
+            });
+          } else if (nudgeResult.autoMarginDirection === 'bottom') {
+            el.style.marginBottom = 'auto';
+            this.store.recordStyleChange(el, 'marginBottom', 'auto', {
+              actionType: 'drag-nudged',
+              exactValueRequested: isShiftHeld,
+            });
+          }
+        } else if (nudgeResult.layoutTranslation === 'gap' && nudgeResult.gapValuePx !== undefined && parent) {
+          const parentComp = window.getComputedStyle(parent);
+          const isGrid = parentComp.display.includes('grid');
+          const isRow = isGrid || (parentComp.display.includes('flex') && !parentComp.flexDirection.startsWith('column'));
+          const prop = isGrid ? 'gap' : (isRow ? 'columnGap' : 'rowGap');
+          parent.style[prop as any] = `${nudgeResult.gapValuePx}px`;
+          this.store.recordStyleChange(parent, prop, `${nudgeResult.gapValuePx}px`, {
+            actionType: 'drag-nudged',
+            exactValueRequested: isShiftHeld,
+          });
+        }
       }
-      this.store.recordStyleChange(el, 'left', `${currentLeft + dx}px`, {
-        actionType: 'nudged',
-        exactValueRequested: isShiftHeld,
-      });
-      this.store.recordStyleChange(el, 'top', `${currentTop + dy}px`, {
-        actionType: 'nudged',
-        exactValueRequested: isShiftHeld,
-      });
+    }
+
+    const primary = this.selectionEngine.getSelectedElement();
+    if (primary?.parentElement && primary.parentElement !== document.body) {
+      this.dragEngine.showDistanceGuidesForElement(primary);
     }
 
     this.overlay.scheduleSync();
     this.gizmos.syncPositions();
     this.hud.refresh();
+  }
+
+  public getStore(): SessionStore {
+    return this.store;
+  }
+
+  public getSSEClient(): AjeitoSSEClient {
+    return this.sseClient;
+  }
+
+  public getSelectionEngine(): SelectionEngine {
+    return this.selectionEngine;
   }
 }
 

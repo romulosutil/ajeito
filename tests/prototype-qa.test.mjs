@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { fiberBundleDeps } from './helpers/fiber-bundle-deps.mjs';
 import path from 'node:path';
 import { execSync } from 'node:child_process';
 
@@ -8,6 +9,7 @@ const CLI_PATH = path.resolve('scripts/ajeito-cli.mjs');
 const PROTOTYPE_DIR = path.resolve('prototype');
 const INDEX_HTML = path.join(PROTOTYPE_DIR, 'index.html');
 const DS_HTML = path.join(PROTOTYPE_DIR, 'design-system.html');
+const bundleContent = fs.readFileSync('scripts/ajeito-canvas.js', 'utf8');
 
 describe('QA Suite — Prototype (TaxShield) & Ajeito Skill Interoperability', () => {
 
@@ -144,7 +146,7 @@ describe('QA Suite — Prototype (TaxShield) & Ajeito Skill Interoperability', (
     const detectComponentBehaviors = new Function(
       `${NATIVE_TAGS_MATCH[0]};
        ${ARIA_ROLES_MATCH[0]};
-       ${EVENT_HANDLERS_MATCH[0]};
+       ${fiberBundleDeps(bundleContent)};
        function findReactFiberOnElement() { return null; }
        ${detectBehaviorsMatch[0]};
        return detectComponentBehaviors;`
@@ -252,6 +254,31 @@ describe('QA Suite — Prototype (TaxShield) & Ajeito Skill Interoperability', (
       const ratio = calcContrast('#e9a23b', '#fafcfa');
       // Identificado no teste de QA: 2.1:1 falha para texto normal, devendo ser usado apenas como marca gráfica
       assert.ok(ratio < 4.5, 'warn-mark deve ser detectado como abaixo de 4.5:1 para orientar o agente');
+    });
+
+    it('auto-corrige --warn-mark (#e9a23b) para atingir WCAG AA (>= 4.5:1) mantendo a identidade visual', () => {
+      const calcAutoFixMatch = bundleContent.match(/static calculateAutoFixColor\([^)]*\) \{[\s\S]*?\n    \}/);
+      const parseCssColorMatch = bundleContent.match(/static parseCssColorToRgb\(cssColor, ignoreTransparent = false\) \{[\s\S]*?\n    \}/);
+      const rgbToHexMatch = bundleContent.match(/static rgbToHex\(r, g, b\) \{[\s\S]*?\n    \}/);
+      const relativeLuminanceMatch = bundleContent.match(/static relativeLuminance\(r, g, b\) \{[\s\S]*?\n    \}/);
+      const rgbToHslMatch = bundleContent.match(/static rgbToHsl\(r, g, b\) \{[\s\S]*?\n    \}/);
+      const hslToRgbMatch = bundleContent.match(/static hslToRgb\(h, s, l\) \{[\s\S]*?\n    \}/);
+
+      const parseCssColorToRgb = new Function(`${parseCssColorMatch[0].replace('static parseCssColorToRgb', 'function parseCssColorToRgb')}; return parseCssColorToRgb;`)();
+      const rgbToHex = new Function(`${rgbToHexMatch[0].replace('static rgbToHex', 'function rgbToHex')}; return rgbToHex;`)();
+      const relativeLuminance = new Function(`${relativeLuminanceMatch[0].replace('static relativeLuminance', 'function relativeLuminance')}; return relativeLuminance;`)();
+      const rgbToHsl = new Function(`${rgbToHslMatch[0].replace('static rgbToHsl', 'function rgbToHsl')}; return rgbToHsl;`)();
+      const hslToRgb = new Function(`${hslToRgbMatch[0].replace('static hslToRgb', 'function hslToRgb')}; return hslToRgb;`)();
+
+      const calculateAutoFixColor = new Function(
+        'SessionStore',
+        `${calcAutoFixMatch[0].replace(/static calculateAutoFixColor\([^)]*\)/, 'function calculateAutoFixColor(fgHex, backgroundHexes, targetRatio = 4.5, isLargeText = false)')}; return calculateAutoFixColor;`
+      )({ parseCssColorToRgb, rgbToHex, relativeLuminance, rgbToHsl, hslToRgb });
+
+      const autoFix = calculateAutoFixColor('#e9a23b', '#fafcfa', 4.5);
+      assert.ok(autoFix.achievedRatio >= 4.5, `Esperado >= 4.5:1, obtido ${autoFix.achievedRatio}`);
+      const fixedRatio = calcContrast(autoFix.autoFixHex, '#fafcfa');
+      assert.ok(fixedRatio >= 4.5, `Cor corrigida ${autoFix.autoFixHex} atinge ${fixedRatio}:1`);
     });
   });
 

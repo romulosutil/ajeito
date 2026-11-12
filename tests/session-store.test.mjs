@@ -5,30 +5,52 @@ import fs from 'node:fs';
 const bundleContent = fs.readFileSync('scripts/ajeito-canvas.js', 'utf8');
 
 // Extrai SessionStore e métodos de contraste do bundle
-const inferTailwindMatch = bundleContent.match(/static inferTailwindIntent\(cssProperty, value(?:,\s*stateTarget[^)]*)?\) \{[\s\S]*?\n    \}/);
+const inferTailwindMatch = bundleContent.match(/static inferTailwindIntent\([\s\S]*?\)\s*\{[\s\S]*?\n    \}/);
 const inferTailwindIntent = new Function(
-  `${inferTailwindMatch[0].replace(/static inferTailwindIntent\([^)]*\)/, 'function inferTailwindIntent(cssProperty, value, stateTarget)')}; return inferTailwindIntent;`
+  `${inferTailwindMatch[0].replace(/static inferTailwindIntent\([\s\S]*?\)/, 'function inferTailwindIntent(cssProperty, value, stateTarget, options = {})')}; return inferTailwindIntent;`
 )();
 
-const isNonGridMatch = bundleContent.match(/static isNonGridPixelValue\(val\) \{[\s\S]*?\n    \}/);
+const isNonGridMatch = bundleContent.match(/static isNonGridPixelValue\([^)]*\)\s*\{[\s\S]*?\n    \}/);
 const isNonGridPixelValue = new Function(
-  `${isNonGridMatch[0].replace('static isNonGridPixelValue', 'function isNonGridPixelValue')}; return isNonGridPixelValue;`
+  `${isNonGridMatch[0].replace(/static isNonGridPixelValue\([^)]*\)/, 'function isNonGridPixelValue(val)')}; return isNonGridPixelValue;`
 )();
 
-const parseCssColorMatch = bundleContent.match(/static parseCssColorToRgb\(cssColor, ignoreTransparent = false\) \{[\s\S]*?\n    \}/);
+const parseCssColorMatch = bundleContent.match(/static parseCssColorToRgb\([^)]*\)\s*\{[\s\S]*?\n    \}/);
 const parseCssColorToRgb = new Function(
-  `${parseCssColorMatch[0].replace('static parseCssColorToRgb', 'function parseCssColorToRgb')}; return parseCssColorToRgb;`
+  `${parseCssColorMatch[0].replace(/static parseCssColorToRgb\([^)]*\)/, 'function parseCssColorToRgb(cssColor, ignoreTransparent = false)')}; return parseCssColorToRgb;`
 )();
 
-const rgbToHexMatch = bundleContent.match(/static rgbToHex\(r, g, b\) \{[\s\S]*?\n    \}/);
+const rgbToHexMatch = bundleContent.match(/static rgbToHex\([^)]*\)\s*\{[\s\S]*?\n    \}/);
 const rgbToHex = new Function(
-  `${rgbToHexMatch[0].replace('static rgbToHex', 'function rgbToHex')}; return rgbToHex;`
+  `${rgbToHexMatch[0].replace(/static rgbToHex\([^)]*\)/, 'function rgbToHex(r, g, b)')}; return rgbToHex;`
 )();
 
-const relativeLuminanceMatch = bundleContent.match(/static relativeLuminance\(r, g, b\) \{[\s\S]*?\n    \}/);
+const relativeLuminanceMatch = bundleContent.match(/static relativeLuminance\([^)]*\)\s*\{[\s\S]*?\n    \}/);
 const relativeLuminance = new Function(
-  `${relativeLuminanceMatch[0].replace('static relativeLuminance', 'function relativeLuminance')}; return relativeLuminance;`
+  `${relativeLuminanceMatch[0].replace(/static relativeLuminance\([^)]*\)/, 'function relativeLuminance(r, g, b)')}; return relativeLuminance;`
 )();
+
+const rgbToHslMatch = bundleContent.match(/static rgbToHsl\([^)]*\)\s*\{[\s\S]*?\n    \}/);
+const rgbToHsl = new Function(
+  `${rgbToHslMatch[0].replace(/static rgbToHsl\([^)]*\)/, 'function rgbToHsl(r, g, b)')}; return rgbToHsl;`
+)();
+
+const hslToRgbMatch = bundleContent.match(/static hslToRgb\([^)]*\)\s*\{[\s\S]*?\n    \}/);
+const hslToRgb = new Function(
+  `${hslToRgbMatch[0].replace(/static hslToRgb\([^)]*\)/, 'function hslToRgb(h, s, l)')}; return hslToRgb;`
+)();
+
+const extractColorsMatch = bundleContent.match(/static extractColorsFromCssString\([^)]*\)\s*\{[\s\S]*?\n    \}/);
+const extractColorsFromCssString = new Function(
+  'SessionStore',
+  `${extractColorsMatch[0].replace(/static extractColorsFromCssString\([^)]*\)/, 'function extractColorsFromCssString(cssStr)')}; return extractColorsFromCssString;`
+)({ parseCssColorToRgb });
+
+const calcAutoFixMatch = bundleContent.match(/static calculateAutoFixColor\([^)]*\) \{[\s\S]*?\n    \}/);
+const calculateAutoFixColor = new Function(
+  'SessionStore',
+  `${calcAutoFixMatch[0].replace(/static calculateAutoFixColor\([^)]*\)/, 'function calculateAutoFixColor(fgHex, backgroundHexes, targetRatio = 4.5, isLargeText = false)')}; return calculateAutoFixColor;`
+)({ parseCssColorToRgb, rgbToHex, relativeLuminance, rgbToHsl, hslToRgb });
 
 function computeContrast(fgRgb, bgRgb, isLargeText = false) {
   const lum1 = relativeLuminance(fgRgb[0], fgRgb[1], fgRgb[2]);
@@ -81,6 +103,15 @@ describe('Session Store & WCAG Calculation Engine', () => {
       assert.equal(inferTailwindIntent('borderRadius', '14px'), 'rounded-[14px]');
     });
 
+    it('infere classes de cantos individuais desacoplados e guarda de overflow', () => {
+      assert.equal(inferTailwindIntent('borderTopLeftRadius', '8px'), 'rounded-tl-lg');
+      assert.equal(inferTailwindIntent('borderTopRightRadius', '0px'), 'rounded-tr-none');
+      assert.equal(inferTailwindIntent('borderBottomRightRadius', '16px'), 'rounded-br-2xl');
+      assert.equal(inferTailwindIntent('borderBottomLeftRadius', '4px'), 'rounded-bl');
+      assert.equal(inferTailwindIntent('borderTopLeftRadius', '13px'), 'rounded-tl-[13px]');
+      assert.equal(inferTailwindIntent('overflow', 'hidden'), 'overflow-hidden');
+    });
+
     it('infere classes de cores Tailwind', () => {
       assert.equal(inferTailwindIntent('backgroundColor', '#ffffff'), 'bg-white');
       assert.equal(inferTailwindIntent('backgroundColor', '#000000'), 'bg-black');
@@ -116,6 +147,146 @@ describe('Session Store & WCAG Calculation Engine', () => {
       const res = computeContrast([251, 191, 36], [255, 255, 255]); // #fbbf24
       assert.ok(res.contrastRatio < 3.0);
       assert.equal(res.wcagLevel, 'FAIL');
+    });
+  });
+
+  describe('Botão de Auto-correção para 4.5:1 (WCAG AA)', () => {
+    it('auto-corrige cor amarela (#fbbf24) sobre branco escurecendo até atingir >= 4.5:1', () => {
+      const fix = calculateAutoFixColor('#fbbf24', '#ffffff', 4.5);
+      assert.ok(fix.achievedRatio >= 4.5, `Esperado >= 4.5:1, obtido ${fix.achievedRatio}`);
+      assert.equal(fix.targetRatio, 4.5);
+      // Confirma que a cor ajustada é um tom âmbar/dourado escurecido
+      assert.match(fix.autoFixHex, /^#[0-9a-f]{6}$/i);
+      const fixedRgb = parseCssColorToRgb(fix.autoFixHex);
+      const contrast = computeContrast(fixedRgb, [255, 255, 255]);
+      assert.ok(contrast.contrastRatio >= 4.5);
+      assert.equal(contrast.wcagLevel, 'AA');
+    });
+
+    it('auto-corrige azul claro (#93c5fd) sobre branco preservando o matiz azul', () => {
+      const fix = calculateAutoFixColor('#93c5fd', '#ffffff', 4.5);
+      assert.ok(fix.achievedRatio >= 4.5);
+      const origHsl = rgbToHsl(...parseCssColorToRgb('#93c5fd'));
+      const fixedHsl = rgbToHsl(...parseCssColorToRgb(fix.autoFixHex));
+      // Matiz (Hue) azul é rigorosamente mantido (+/- 10 graus)
+      assert.ok(Math.abs(origHsl[0] - fixedHsl[0]) <= 10, 'Matiz azul original deve ser preservado');
+    });
+
+    it('auto-corrige texto escuro (#334155) sobre fundo escuro (#0f172a) clareando até >= 4.5:1', () => {
+      const fix = calculateAutoFixColor('#334155', '#0f172a', 4.5);
+      assert.ok(fix.achievedRatio >= 4.5, `Esperado >= 4.5:1, obtido ${fix.achievedRatio}`);
+      const fixedRgb = parseCssColorToRgb(fix.autoFixHex);
+      const contrast = computeContrast(fixedRgb, [15, 23, 42]);
+      assert.ok(contrast.contrastRatio >= 4.5);
+    });
+
+    it('mantém inalterada cor que já atinge o contraste exigido (idempotência)', () => {
+      const fix = calculateAutoFixColor('#000000', '#ffffff', 4.5);
+      assert.equal(fix.autoFixHex.toLowerCase(), '#000000');
+      assert.equal(fix.achievedRatio, 21);
+    });
+
+    it('garante conformidade sobre múltiplos fundos considerando o pior caso', () => {
+      // Lista de fundos amostrados: um escuro (#1e293b) e um médio (#64748b)
+      const sampledBgs = ['#1e293b', '#64748b'];
+      const fix = calculateAutoFixColor('#334155', sampledBgs, 4.5);
+      assert.ok(fix.achievedRatio >= 4.5);
+      // Verifica contra cada fundo individualmente
+      for (const bg of sampledBgs) {
+        const bgRgb = parseCssColorToRgb(bg);
+        const fixedRgb = parseCssColorToRgb(fix.autoFixHex);
+        const c = computeContrast(fixedRgb, bgRgb);
+        assert.ok(c.contrastRatio >= 4.5, `Falha no fundo ${bg}: ratio ${c.contrastRatio}`);
+      }
+    });
+  });
+
+  describe('Amostragem de Gradientes e Imagens na Auditoria WCAG 2.1', () => {
+    it('extrai paradas de cores e interpola pontos médios de linear-gradient', () => {
+      const grad = 'linear-gradient(135deg, rgb(15, 23, 42) 0%, rgb(59, 130, 246) 100%)';
+      const colors = extractColorsFromCssString(grad);
+      assert.ok(colors.length >= 3, 'Deve conter início, ponto médio interpolado e fim');
+      assert.deepEqual(colors[0], [15, 23, 42]);
+      assert.deepEqual(colors[colors.length - 1], [59, 130, 246]);
+      // Ponto médio interpolado (~ [37, 77, 144])
+      assert.equal(colors[1][0], 37);
+      assert.equal(colors[1][1], 77);
+      assert.equal(colors[1][2], 144);
+    });
+
+    it('extrai cores com notações hexadecimais de radial-gradient', () => {
+      const grad = 'radial-gradient(circle, #f8fafc, #1e293b 80%, #0f172a)';
+      const colors = extractColorsFromCssString(grad);
+      assert.ok(colors.length >= 5, 'Deve conter paradas e interpolações intermediárias');
+      assert.deepEqual(colors[0], [248, 250, 252]);
+    });
+
+    it('identifica contraste crítico no pior ponto de um gradiente e auto-corrige para >= 4.5:1', () => {
+      // Gradiente de #ffffff (branco) até #94a3b8 (slate-400)
+      const gradStr = 'linear-gradient(to right, #ffffff, #94a3b8)';
+      const points = extractColorsFromCssString(gradStr);
+      const textRgb = [226, 232, 240]; // #e2e8f0 (cinza claro)
+
+      let minRatio = Infinity;
+      let worstPoint = null;
+      for (const pt of points) {
+        const c = computeContrast(textRgb, pt);
+        if (c.contrastRatio < minRatio) {
+          minRatio = c.contrastRatio;
+          worstPoint = pt;
+        }
+      }
+      assert.ok(minRatio < 4.5, 'Pior ponto do gradiente deve reportar falha de contraste');
+      assert.ok(points.length >= 3);
+
+      // Auto-fix deve corrigir para atingir >= 4.5:1 contra TODOS os pontos do gradiente
+      const hexPoints = points.map((p) => rgbToHex(...p));
+      const autoFix = calculateAutoFixColor('#e2e8f0', hexPoints, 4.5);
+      assert.ok(autoFix.achievedRatio >= 4.5, `Auto-fix deve satisfazer >= 4.5 em todo o gradiente (obtido ${autoFix.achievedRatio})`);
+      for (const pt of points) {
+        const c = computeContrast(parseCssColorToRgb(autoFix.autoFixHex), pt);
+        assert.ok(c.contrastRatio >= 4.5, `Ponto ${rgbToHex(...pt)} deve atingir >= 4.5 (obtido ${c.contrastRatio})`);
+      }
+    });
+
+    it('detecta tokens de imagens e gradientes no schema e código do bundle', () => {
+      assert.match(bundleContent, /backgroundType:\s*sampling\.backgroundType/);
+      assert.match(bundleContent, /sampledBackgrounds:\s*sampling\.sampledBackgrounds/);
+      assert.match(bundleContent, /minContrastRatio:\s*minRatio/);
+      assert.match(bundleContent, /worstBackgroundHex:\s*worstBgHex/);
+      assert.match(bundleContent, /autoFixHex:\s*autoFixResult\.autoFixHex/);
+      assert.match(bundleContent, /canAutoFix:\s*minRatio < 4\.5/);
+    });
+  });
+
+  describe('Integração UI Shadow DOM e Floating HUD (Auto-Fix & Amostragem)', () => {
+    const shadowHostTs = fs.readFileSync('src-canvas/ui/shadow-host.ts', 'utf8');
+    const floatingHudTs = fs.readFileSync('src-canvas/ui/floating-hud.ts', 'utf8');
+
+    it('Shadow DOM possui estilos para botão de auto-correção e badge de tipo de fundo', () => {
+      assert.match(shadowHostTs, /\.ajeito-btn-autofix\s*\{/);
+      assert.match(shadowHostTs, /\.ajeito-wcag-type-tag\s*\{/);
+      assert.match(shadowHostTs, /\.ajeito-chip-btn--autofix\s*\{/);
+
+      assert.match(bundleContent, /\.ajeito-btn-autofix\s*\{/);
+      assert.match(bundleContent, /\.ajeito-wcag-type-tag\s*\{/);
+      assert.match(bundleContent, /\.ajeito-chip-btn--autofix\s*\{/);
+    });
+
+    it('Floating HUD possui botões de auto-correção e listeners no TS e no Bundle', () => {
+      assert.match(floatingHudTs, /id="ajeito-action-autofix-contrast"/);
+      assert.match(floatingHudTs, /id="ajeito-btn-autofix-color"/);
+      assert.match(floatingHudTs, /actionType:\s*'wcag-autofix'/);
+
+      assert.match(bundleContent, /id="ajeito-action-autofix-contrast"/);
+      assert.match(bundleContent, /id="ajeito-btn-autofix-color"/);
+      assert.match(bundleContent, /actionType:\s*'wcag-autofix'/);
+    });
+
+    it('biblioteca AjeitoIcons possui o ícone image para amostragem visual', () => {
+      const iconsTs = fs.readFileSync('src-canvas/ui/icons.ts', 'utf8');
+      assert.match(iconsTs, /image\(size\s*=\s*14\)/);
+      assert.match(bundleContent, /image\(size\s*=\s*14\)/);
     });
   });
 });

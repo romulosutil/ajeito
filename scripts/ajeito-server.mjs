@@ -5,12 +5,16 @@
  * 1. Servir o bundle visual `/ajeito-canvas.js` para a página em localhost.
  * 2. Receber o payload JSON via `POST /apply` quando o usuário clica em "Ajeitar Código".
  * 3. Entregar o payload em tempo real via long-polling `GET /wait` para o terminal do Agente (Claude Code / Cursor).
+ * 4. Canal SSE bidirecional: `GET /events?role=browser|cli|agent` (stream) + `POST /events` (broadcast).
+ * 5. Bundler zero-configuração: recompila `src-canvas/` sob demanda ao servir `/ajeito-canvas.js`
+ *    (e em modo watch com `AJEITO_WATCH=1`).
  */
 
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { randomUUID } from 'node:crypto';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -20,6 +24,38 @@ const HOST = '127.0.0.1';
 
 const CANVAS_BUNDLE_PATH = path.join(__dirname, 'ajeito-canvas.js');
 const LAST_PAYLOAD_FILE = path.join(process.cwd(), '.ajeito-last-payload.json');
+const CANVAS_SRC_DIR = path.join(__dirname, '..', 'src-canvas');
+const BUNDLER_SCRIPT_URL = new URL('./ajeito-bundler.mjs', import.meta.url).href;
+
+const SSE_HEARTBEAT_MS = Number(process.env.AJEITO_SSE_HEARTBEAT_MS || 15_000);
+const EVENTS_BODY_LIMIT = 1024 * 1024; // 1MB
+const SSE_ROLES = new Set(['browser', 'cli', 'agent']);
+const SSE_TARGETS = new Set(['all', 'browser', 'cli', 'agent']);
+
+const TAILWIND_PALETTE = {
+  slate: { '50': '#f8fafc', '100': '#f1f5f9', '200': '#e2e8f0', '300': '#cbd5e1', '400': '#94a3b8', '500': '#64748b', '600': '#475569', '700': '#334155', '800': '#1e293b', '900': '#0f172a', '950': '#020617' },
+  gray: { '50': '#f9fafb', '100': '#f3f4f6', '200': '#e5e7eb', '300': '#d1d5db', '400': '#9ca3af', '500': '#6b7280', '600': '#4b5563', '700': '#374151', '800': '#1f2937', '900': '#111827', '950': '#030712' },
+  zinc: { '50': '#fafafa', '100': '#f4f4f5', '200': '#e4e4e7', '300': '#d4d4d8', '400': '#a1a1aa', '500': '#71717a', '600': '#52525b', '700': '#3f3f46', '800': '#27272a', '900': '#18181b', '950': '#09090b' },
+  neutral: { '50': '#fafafa', '100': '#f5f5f5', '200': '#e5e5e5', '300': '#d4d4d4', '400': '#a3a3a3', '500': '#737373', '600': '#525252', '700': '#404040', '800': '#262626', '900': '#171717', '950': '#0a0a0a' },
+  stone: { '50': '#fafaf9', '100': '#f5f5f4', '200': '#e7e5e4', '300': '#d6d3d1', '400': '#a8a29e', '500': '#78716c', '600': '#57534e', '700': '#44403c', '800': '#292524', '900': '#1c1917', '950': '#0c0a09' },
+  red: { '50': '#fef2f2', '100': '#fee2e2', '200': '#fecaca', '300': '#fca5a5', '400': '#f87171', '500': '#ef4444', '600': '#dc2626', '700': '#b91c1c', '800': '#991b1b', '900': '#7f1d1d', '950': '#450a0a' },
+  orange: { '50': '#fff7ed', '100': '#ffedd5', '200': '#fed7aa', '300': '#fdba74', '400': '#fb923c', '500': '#f97316', '600': '#ea580c', '700': '#c2410c', '800': '#9a3412', '900': '#7c2d12', '950': '#431407' },
+  amber: { '50': '#fffbeb', '100': '#fef3c7', '200': '#fde68a', '300': '#fcd34d', '400': '#fbbf24', '500': '#f59e0b', '600': '#d97706', '700': '#b45309', '800': '#92400e', '900': '#78350f', '950': '#451a03' },
+  yellow: { '50': '#fefce8', '100': '#fef9c3', '200': '#fef08a', '300': '#fde047', '400': '#facc15', '500': '#eab308', '600': '#ca8a04', '700': '#a16207', '800': '#854d0e', '900': '#713f12', '950': '#422006' },
+  lime: { '50': '#f7fee7', '100': '#ecfccb', '200': '#d9f99d', '300': '#bef264', '400': '#a3e635', '500': '#84cc16', '600': '#65a30d', '700': '#4d7c0f', '800': '#3f6212', '900': '#365314', '950': '#1a2e05' },
+  green: { '50': '#f0fdf4', '100': '#dcfce7', '200': '#bbf7d0', '300': '#86efac', '400': '#4ade80', '500': '#22c55e', '600': '#16a34a', '700': '#15803d', '800': '#166534', '900': '#14532d', '950': '#052e16' },
+  emerald: { '50': '#ecfdf5', '100': '#d1fae5', '200': '#a7f3d0', '300': '#6ee7b7', '400': '#34d399', '500': '#10b981', '600': '#059669', '700': '#047857', '800': '#065f46', '900': '#064e3b', '950': '#022c22' },
+  teal: { '50': '#f0fdfa', '100': '#ccfbf1', '200': '#99f6e4', '300': '#5eead4', '400': '#2dd4bf', '500': '#14b8a6', '600': '#0d9488', '700': '#0f766e', '800': '#115e59', '900': '#134e4a', '950': '#042f2e' },
+  cyan: { '50': '#ecfeff', '100': '#cffafe', '200': '#a5f3fc', '300': '#67e8f9', '400': '#22d3ee', '500': '#06b6d4', '600': '#0891b2', '700': '#0e7490', '800': '#155e75', '900': '#164e63', '950': '#083344' },
+  sky: { '50': '#f0f9ff', '100': '#e0f2fe', '200': '#bae6fd', '300': '#7dd3fc', '400': '#38bdf8', '500': '#0ea5e9', '600': '#0284c7', '700': '#0369a1', '800': '#075985', '900': '#0c4a6e', '950': '#082f49' },
+  blue: { '50': '#eff6ff', '100': '#dbeafe', '200': '#bfdbfe', '300': '#93c5fd', '400': '#60a5fa', '500': '#3b82f6', '600': '#2563eb', '700': '#1d4ed8', '800': '#1e40af', '900': '#1e3a8a', '950': '#172554' },
+  indigo: { '50': '#eef2ff', '100': '#e0e7ff', '200': '#c7d2fe', '300': '#a5b4fc', '400': '#818cf8', '500': '#6366f1', '600': '#4f46e5', '700': '#4338ca', '800': '#3730a3', '900': '#312e81', '950': '#1e1b4b' },
+  violet: { '50': '#f5f3ff', '100': '#ede9fe', '200': '#ddd6fe', '300': '#c4b5fd', '400': '#a78bfa', '500': '#8b5cf6', '600': '#7c3aed', '700': '#6d28d9', '800': '#5b21b6', '900': '#4c1d95', '950': '#2e1065' },
+  purple: { '50': '#faf5ff', '100': '#f3e8ff', '200': '#e9d5ff', '300': '#d8b4fe', '400': '#c084fc', '500': '#a855f7', '600': '#9333ea', '700': '#7e22ce', '800': '#6b21a8', '900': '#581c87', '950': '#3b0764' },
+  fuchsia: { '50': '#fdf4ff', '100': '#fae8ff', '200': '#f5d0fe', '300': '#f0abfc', '400': '#e879f9', '500': '#d946ef', '600': '#c026d3', '700': '#a21caf', '800': '#86198f', '900': '#701a75', '950': '#4a044e' },
+  pink: { '50': '#fdf2f8', '100': '#fce7f3', '200': '#fbcfe8', '300': '#f9a8d4', '400': '#f472b6', '500': '#ec4899', '600': '#db2777', '700': '#be185d', '800': '#9d174d', '900': '#831843', '950': '#500724' },
+  rose: { '50': '#fff1f2', '100': '#ffe4e6', '200': '#fecdd3', '300': '#fda4af', '400': '#fb7185', '500': '#f43f5e', '600': '#e11d48', '700': '#be123c', '800': '#9f1239', '900': '#881337', '950': '#4c0519' },
+};
 
 /** @type {Set<http.ServerResponse>} */
 const waitingClients = new Set();
@@ -27,6 +63,235 @@ const waitingClients = new Set();
 /** @type {object | null} */
 let queuedPayload = null;
 let queuedPayloadTimestamp = 0;
+
+/**
+ * Clientes conectados ao canal SSE (`GET /events`).
+ * @type {Map<string, { res: http.ServerResponse, role: string, connectedAt: number }>}
+ */
+const sseClients = new Map();
+
+/**
+ * Serializa um evento no formato SSE (`event:` + `data:` JSON + linha em branco).
+ * JSON.stringify nunca emite quebras de linha cruas, então um único `data:` basta.
+ */
+function formatSSE(eventName, data) {
+  const safeName = String(eventName).replace(/[\r\n]/g, '');
+  let json;
+  try {
+    json = JSON.stringify(data === undefined ? null : data);
+  } catch {
+    json = 'null';
+  }
+  return `event: ${safeName}\ndata: ${json}\n\n`;
+}
+
+/**
+ * Faz broadcast de um evento para os clientes SSE.
+ * @param {string} eventName
+ * @param {any} data
+ * @param {{ target?: string, excludeClientId?: string | null }} [options]
+ * @returns {number} quantidade de clientes que receberam o evento
+ */
+function broadcastSSE(eventName, data, options = {}) {
+  const target = options.target && SSE_TARGETS.has(options.target) ? options.target : 'all';
+  const frame = formatSSE(eventName, data);
+  let delivered = 0;
+  for (const [clientId, client] of sseClients) {
+    if (options.excludeClientId && clientId === options.excludeClientId) continue;
+    if (target !== 'all' && client.role !== target) continue;
+    try {
+      client.res.write(frame);
+      delivered++;
+    } catch {
+      sseClients.delete(clientId);
+    }
+  }
+  return delivered;
+}
+
+function getSSEStats() {
+  const byRole = { browser: 0, cli: 0, agent: 0 };
+  for (const client of sseClients.values()) {
+    byRole[client.role] = (byRole[client.role] || 0) + 1;
+  }
+  return { total: sseClients.size, byRole };
+}
+
+/** Encerra todos os streams SSE abertos (usado no shutdown). */
+function closeAllSSEClients() {
+  for (const [clientId, client] of sseClients) {
+    try {
+      client.res.end();
+    } catch {}
+    sseClients.delete(clientId);
+  }
+}
+
+// Heartbeat global: mantém a conexão viva sem segurar o event loop
+const heartbeatTimer = setInterval(() => {
+  if (sseClients.size > 0) {
+    broadcastSSE('ping', { serverTime: Date.now() });
+  }
+}, SSE_HEARTBEAT_MS);
+heartbeatTimer.unref();
+
+/**
+ * Lê o corpo da requisição respeitando um limite de bytes.
+ * Resolve `{ body }` ou `{ tooLarge: true }`.
+ */
+function readRequestBody(req, limitBytes) {
+  return new Promise((resolve) => {
+    let raw = '';
+    let size = 0;
+    let settled = false;
+    req.setEncoding('utf8');
+    req.on('data', (chunk) => {
+      if (settled) return;
+      size += Buffer.byteLength(chunk, 'utf8');
+      if (size > limitBytes) {
+        settled = true;
+        resolve({ tooLarge: true });
+        return;
+      }
+      raw += chunk;
+    });
+    req.on('end', () => {
+      if (!settled) {
+        settled = true;
+        resolve({ body: raw });
+      }
+    });
+    req.on('error', () => {
+      if (!settled) {
+        settled = true;
+        resolve({ body: null });
+      }
+    });
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Bundler zero-configuração
+// ---------------------------------------------------------------------------
+
+/** @type {Promise<any> | null} */
+let bundlerModulePromise = null;
+/** @type {Promise<boolean> | null} */
+let rebuildInFlight = null;
+/** @type {string | null} */
+let lastBundleError = null;
+
+function loadBundler() {
+  if (!bundlerModulePromise) {
+    bundlerModulePromise = import(BUNDLER_SCRIPT_URL).catch((err) => {
+      bundlerModulePromise = null;
+      throw err;
+    });
+  }
+  return bundlerModulePromise;
+}
+
+/**
+ * Grava o bundle de forma atômica (arquivo temporário + rename) para que leitores
+ * concorrentes nunca vejam um arquivo pela metade.
+ */
+function writeBundleAtomically(code) {
+  const tmpPath = `${CANVAS_BUNDLE_PATH}.${process.pid}.tmp`;
+  try {
+    fs.writeFileSync(tmpPath, code, 'utf8');
+    fs.renameSync(tmpPath, CANVAS_BUNDLE_PATH);
+  } catch {
+    // Windows pode recusar rename sobre arquivo aberto: grava direto
+    try {
+      fs.unlinkSync(tmpPath);
+    } catch {}
+    fs.writeFileSync(CANVAS_BUNDLE_PATH, code, 'utf8');
+  }
+}
+
+/**
+ * Garante que `scripts/ajeito-canvas.js` esteja atualizado em relação a `src-canvas/`.
+ * Nunca lança: em qualquer falha (sem fontes, bundler ausente, erro de compilação) apenas
+ * retorna false e o servidor segue servindo o arquivo existente / fallback.
+ */
+function ensureFreshBundle() {
+  if (!fs.existsSync(CANVAS_SRC_DIR)) return Promise.resolve(false);
+  if (rebuildInFlight) return rebuildInFlight;
+
+  rebuildInFlight = (async () => {
+    try {
+      const bundler = await loadBundler();
+      const bundleMissing = !fs.existsSync(CANVAS_BUNDLE_PATH);
+      if (!bundleMissing && !bundler.needsRebuild(CANVAS_SRC_DIR, CANVAS_BUNDLE_PATH)) {
+        return false;
+      }
+      const result = await bundler.bundle({ write: false, output: CANVAS_BUNDLE_PATH });
+      writeBundleAtomically(result.code);
+      lastBundleError = null;
+      return true;
+    } catch (err) {
+      lastBundleError = err instanceof Error ? err.message : String(err);
+      return false;
+    } finally {
+      rebuildInFlight = null;
+    }
+  })();
+
+  return rebuildInFlight;
+}
+
+/** @type {{ close: () => void } | null} */
+let canvasWatcher = null;
+
+/** Modo watch (`AJEITO_WATCH=1`): recompila a cada alteração e avisa o navegador via SSE. */
+async function startCanvasWatcher() {
+  if (!fs.existsSync(CANVAS_SRC_DIR)) return;
+  try {
+    const bundler = await loadBundler();
+    canvasWatcher = bundler.buildCanvasWatcher({
+      srcDir: CANVAS_SRC_DIR,
+      output: CANVAS_BUNDLE_PATH,
+      onRebuild: (err, result) => {
+        if (err) {
+          lastBundleError = err instanceof Error ? err.message : String(err);
+          broadcastSSE(
+            'toast',
+            { message: `Falha ao recompilar o canvas: ${lastBundleError}`, type: 'error', durationMs: 6000 },
+            { target: 'browser' }
+          );
+          return;
+        }
+        lastBundleError = null;
+        const ms = result && typeof result.durationMs === 'number' ? result.durationMs : 0;
+        broadcastSSE('reload', { reason: 'canvas-rebuild', durationMs: ms }, { target: 'browser' });
+        broadcastSSE(
+          'toast',
+          { message: `Canvas recompilado em ${ms}ms`, type: 'success', durationMs: 2500 },
+          { target: 'browser' }
+        );
+      },
+    });
+    if (process.env.AJEITO_FOREGROUND === '1') {
+      console.log('[Ajeito Server] Modo watch ativo: observando src-canvas/ ...');
+    }
+  } catch (err) {
+    lastBundleError = err instanceof Error ? err.message : String(err);
+  }
+}
+
+/** Encerramento gracioso: fecha watcher, streams SSE e o servidor HTTP. */
+function shutdown(exitCode = 0) {
+  try {
+    if (canvasWatcher) canvasWatcher.close();
+  } catch {}
+  canvasWatcher = null;
+  closeAllSSEClients();
+  clearInterval(heartbeatTimer);
+  try {
+    server.close();
+  } catch {}
+  setTimeout(() => process.exit(exitCode), 50);
+}
 
 /**
  * Aplica cabeçalhos CORS amplos para permitir que qualquer localhost (3000, 5173, 8080, etc.)
@@ -68,6 +333,7 @@ const server = http.createServer((req, res) => {
 
   // 1. Healthcheck do daemon
   if (req.method === 'GET' && pathname === '/health') {
+    const sseStats = getSSEStats();
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(
       JSON.stringify({
@@ -77,23 +343,163 @@ const server = http.createServer((req, res) => {
         pid: process.pid,
         waitingListeners: waitingClients.size,
         hasCanvasBundle: fs.existsSync(CANVAS_BUNDLE_PATH),
+        sseClients: sseStats.total,
+        sseByRole: sseStats.byRole,
+        watchMode: Boolean(canvasWatcher),
+        lastBundleError,
       })
     );
     return;
   }
 
-  // 2. Servir o script injetável do Canvas Visual
-  if (req.method === 'GET' && pathname === '/ajeito-canvas.js') {
-    res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8' });
-    if (fs.existsSync(CANVAS_BUNDLE_PATH)) {
-      const stream = fs.createReadStream(CANVAS_BUNDLE_PATH);
-      stream.on('error', () => {
-        res.end(getFallbackBootstrapScript());
-      });
-      stream.pipe(res);
-    } else {
-      res.end(getFallbackBootstrapScript());
+  // 1.1 Paleta oficial do Tailwind CSS e leitura do tailwind.config
+  if (req.method === 'GET' && (pathname === '/tailwind-config' || pathname === '/tokens')) {
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+
+    const configCandidates = [
+      'tailwind.config.js',
+      'tailwind.config.cjs',
+      'tailwind.config.mjs',
+      'tailwind.config.ts',
+    ];
+    let detectedConfig = null;
+    const customColors = {};
+
+    for (const candidate of configCandidates) {
+      const fullPath = path.join(process.cwd(), candidate);
+      if (fs.existsSync(fullPath)) {
+        detectedConfig = candidate;
+        try {
+          const content = fs.readFileSync(fullPath, 'utf8');
+          const colorRegex = /(['"]?([a-zA-Z0-9_-]+)['"]?)\s*:\s*(['"](#(?:[0-9a-fA-F]{3,8})|rgb\([^)]+\)|hsl\([^)]+\))['"])/g;
+          let match;
+          while ((match = colorRegex.exec(content)) !== null) {
+            const key = match[2];
+            const val = match[3].replace(/['"]/g, '');
+            if (!['content', 'plugins', 'extend', 'theme'].includes(key)) {
+              customColors[key] = val;
+            }
+          }
+        } catch {}
+        break;
+      }
     }
+
+    res.end(
+      JSON.stringify({
+        ok: true,
+        source: detectedConfig || 'official-default',
+        configFile: detectedConfig,
+        customColors,
+        totalOfficialFamilies: Object.keys(TAILWIND_PALETTE).length,
+        colors: {
+          ...TAILWIND_PALETTE,
+          ...(Object.keys(customColors).length > 0 ? { custom: customColors } : {}),
+        },
+      })
+    );
+    return;
+  }
+
+  // 2. Servir o script injetável do Canvas Visual (recompila antes se as fontes mudaram)
+  if (req.method === 'GET' && pathname === '/ajeito-canvas.js') {
+    ensureFreshBundle()
+      .catch(() => false)
+      .then(() => {
+        let code = null;
+        try {
+          if (fs.existsSync(CANVAS_BUNDLE_PATH)) {
+            code = fs.readFileSync(CANVAS_BUNDLE_PATH, 'utf8');
+          }
+        } catch {
+          code = null;
+        }
+        res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8' });
+        res.end(code && code.length > 0 ? code : getFallbackBootstrapScript());
+      });
+    return;
+  }
+
+  // 2.1 Canal SSE: stream de eventos para navegador / CLI / agente
+  if (req.method === 'GET' && pathname === '/events') {
+    const requestedRole = parsedUrl.searchParams.get('role') || 'browser';
+    const role = SSE_ROLES.has(requestedRole) ? requestedRole : 'browser';
+    const clientId = randomUUID();
+
+    // setCorsHeaders definiu `no-store`; SSE precisa de `no-cache` sem transformação
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+      Connection: 'keep-alive',
+      'X-Accel-Buffering': 'no',
+    });
+    if (typeof res.flushHeaders === 'function') res.flushHeaders();
+    if (req.socket) {
+      req.socket.setKeepAlive(true);
+      req.socket.setNoDelay(true);
+      req.socket.setTimeout(0);
+    }
+
+    sseClients.set(clientId, { res, role, connectedAt: Date.now() });
+    // `retry:` orienta o EventSource a reconectar em 2s caso a conexão caia
+    res.write('retry: 2000\n\n');
+    res.write(formatSSE('handshake', { clientId, role, serverTime: Date.now() }));
+
+    const cleanup = () => {
+      sseClients.delete(clientId);
+    };
+    req.on('close', cleanup);
+    res.on('close', cleanup);
+    res.on('error', cleanup);
+    return;
+  }
+
+  // 2.2 Canal SSE: envio upstream + broadcast para os demais clientes
+  if (req.method === 'POST' && pathname === '/events') {
+    readRequestBody(req, EVENTS_BODY_LIMIT).then(({ body, tooLarge }) => {
+      const sendJson = (status, obj) => {
+        if (res.headersSent) return;
+        res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify(obj));
+      };
+
+      if (tooLarge) {
+        sendJson(413, { ok: false, error: 'Payload maior que 1MB enviado para /events' });
+        req.resume();
+        return;
+      }
+
+      let message;
+      try {
+        message = JSON.parse(body || '');
+      } catch (err) {
+        sendJson(400, {
+          ok: false,
+          error: 'JSON inválido enviado para /events',
+          details: err instanceof Error ? err.message : String(err),
+        });
+        return;
+      }
+
+      if (!message || typeof message !== 'object' || typeof message.event !== 'string' || !message.event.trim()) {
+        sendJson(400, { ok: false, error: 'Campo "event" (string) é obrigatório em /events' });
+        return;
+      }
+
+      const target = typeof message.target === 'string' ? message.target : 'all';
+      if (!SSE_TARGETS.has(target)) {
+        sendJson(400, { ok: false, error: `Target inválido: ${target}. Use all|browser|cli|agent` });
+        return;
+      }
+
+      const eventName = message.event.trim();
+      const delivered = broadcastSSE(eventName, message.data === undefined ? null : message.data, {
+        target,
+        excludeClientId: typeof message.clientId === 'string' ? message.clientId : null,
+      });
+
+      sendJson(200, { ok: true, delivered, event: eventName, target });
+    });
     return;
   }
 
@@ -139,6 +545,17 @@ const server = http.createServer((req, res) => {
           queuedPayload = payload;
           queuedPayloadTimestamp = Date.now();
         }
+
+        // Notifica o canal SSE: resumo para CLI/agente e confirmação para o navegador
+        const isObj = payload && typeof payload === 'object';
+        const summary = {
+          sessionId: isObj && payload.sessionId ? payload.sessionId : null,
+          modificationsCount: isObj && Array.isArray(payload.modifications) ? payload.modifications.length : 0,
+          receivedAt: Date.now(),
+        };
+        broadcastSSE('apply', summary, { target: 'cli' });
+        broadcastSSE('apply', summary, { target: 'agent' });
+        broadcastSSE('apply-ack', { ...summary, ok: true }, { target: 'browser' });
 
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(
@@ -186,7 +603,7 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify({ ok: true, message: 'Ajeito server encerrando.' }));
     setTimeout(() => {
-      process.exit(0);
+      shutdown(0);
     }, 100);
     return;
   }
@@ -208,4 +625,10 @@ server.listen(PORT, HOST, () => {
   if (process.env.AJEITO_FOREGROUND === '1') {
     console.log(`[Ajeito Server] Rodando em http://localhost:${PORT} (PID: ${process.pid})`);
   }
+  if (process.env.AJEITO_WATCH === '1') {
+    startCanvasWatcher();
+  }
 });
+
+process.on('SIGINT', () => shutdown(0));
+process.on('SIGTERM', () => shutdown(0));

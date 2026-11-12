@@ -11,6 +11,11 @@ import type {
   ComponentBehaviorType,
   ComponentStackFrame,
   InteractiveStateTarget,
+  PreservedChildNodeInfo,
+  PreservedChildType,
+  ReactComponentHierarchyItem,
+  RichTextFormatTag,
+  RscDetectionResult,
 } from '../types/schema';
 
 const ATOM_NAME_PATTERNS =
@@ -178,6 +183,42 @@ export function findReactFiberOnElement(el: HTMLElement): any | null {
 }
 
 /**
+ * Verifica se um nó é um elemento DOM válido (suporta navegadores e mocks de teste).
+ */
+export function isDOMElement(node: any): node is HTMLElement {
+  if (!node || typeof node !== 'object') return false;
+  if (typeof HTMLElement !== 'undefined' && node instanceof HTMLElement) return true;
+  return Boolean(node.nodeType === 1 && typeof node.tagName === 'string');
+}
+
+/**
+ * Localiza o nó DOM raiz (HTMLElement) renderizado por um nó Fiber do React.
+ * Percorre a subárvore `fiber.child` até encontrar o primeiro HostComponent válido.
+ */
+export function findDOMNodeForFiber(fiber: any): HTMLElement | null {
+  if (!fiber) return null;
+  if (isDOMElement(fiber.stateNode)) {
+    return fiber.stateNode;
+  }
+  let node = fiber.child;
+  while (node) {
+    if (isDOMElement(node.stateNode)) {
+      return node.stateNode;
+    }
+    if (node.child) {
+      node = node.child;
+    } else {
+      while (node && !node.sibling && node !== fiber) {
+        node = node.return;
+      }
+      if (!node || node === fiber) break;
+      node = node.sibling;
+    }
+  }
+  return null;
+}
+
+/**
  * Obtém o nome legível de um nó Fiber do React, ignorando wrappers internos irrelevantes.
  */
 function getFiberComponentName(fiber: any): string | null {
@@ -206,9 +247,487 @@ function getFiberComponentName(fiber: any): string | null {
  * Verifica se o nome do componente é apenas ruído interno do framework (Router, Boundary, Provider).
  */
 function isFrameworkInternalComponent(name: string): boolean {
-  return /^(Fragment|Suspense|StrictMode|ErrorBoundary|InnerLayoutRouter|OuterLayoutRouter|RedirectBoundary|NotFoundBoundary|LoadingBoundary|RenderFromTemplateContext|ScrollAndFocusHandler|HotReload|AppRouter|ServerRoot|Root|Primitive\.)/.test(
+  return /^(Fragment|Suspense|StrictMode|ErrorBoundary|InnerLayoutRouter|OuterLayoutRouter|RedirectBoundary|NotFoundBoundary|LoadingBoundary|RenderFromTemplateContext|ScrollAndFocusHandler|HotReload|AppRouter|ServerRoot|Root|Primitive\.|LayoutRouterContext|TemplateContext|RedirectErrorBoundary|HTTPAccessFallback|InnerScrollAndFocusHandler|ClientPageRoot|ClientSegmentRoot|DevRootHTTPAccessFallbackBoundary|ReactDevOverlay|PathnameContextProviderAdapter)|[A-Za-z]Context$|^Router$/.test(
     name
   );
+}
+
+export const KNOWN_EVENT_HANDLERS = [
+  'onClick',
+  'onDoubleClick',
+  'onMouseEnter',
+  'onMouseLeave',
+  'onMouseDown',
+  'onMouseUp',
+  'onFocus',
+  'onBlur',
+  'onKeyDown',
+  'onKeyUp',
+  'onChange',
+  'onInput',
+  'onSubmit',
+  'onToggle',
+  'onSelect',
+  'onPointerDown',
+  'onPointerUp',
+  'onOpenChange',
+  'onValueChange',
+];
+
+/**
+ * Higieniza as props do React Fiber (`memoizedProps`) ou Vue para um objeto JSON seguro,
+ * removendo referências circulares, nós DOM, símbolos e simplificando funções/ReactElements.
+ */
+export function sanitizeComponentProps(
+  rawProps: any,
+  maxDepth = 2,
+  maxKeys = 25,
+  seen = new WeakSet<object>()
+): Record<string, any> {
+  if (!rawProps || typeof rawProps !== 'object') {
+    return {};
+  }
+
+  seen.add(rawProps);
+
+  const result: Record<string, any> = {};
+  let count = 0;
+
+  for (const key of Object.keys(rawProps)) {
+    if (count >= maxKeys) {
+      result['__truncated__'] = `... (+${Object.keys(rawProps).length - maxKeys} propriedades)`;
+      break;
+    }
+
+    // Ignora propriedades internas irrelevantes do React
+    if (key === '__self' || key === '__source' || key === 'key' || key === 'ref') {
+      continue;
+    }
+
+    const val = rawProps[key];
+
+    // Tratamento especial para 'children'
+    if (key === 'children') {
+      if (typeof val === 'string' || typeof val === 'number') {
+        result[key] = val;
+        count++;
+      } else if (Array.isArray(val)) {
+        result[key] = `[ReactNode x${val.length}]`;
+        count++;
+      } else if (val && typeof val === 'object') {
+        const elName =
+          val.type?.displayName ||
+          val.type?.name ||
+          (typeof val.type === 'string' ? val.type : 'ReactElement');
+        result[key] = `[ReactNode: <${elName}>]`;
+        count++;
+      }
+      continue;
+    }
+
+    // Tipos primitivos imediatos
+    if (val === null || val === undefined || typeof val === 'boolean' || typeof val === 'number') {
+      result[key] = val;
+      count++;
+      continue;
+    }
+
+    if (typeof val === 'string') {
+      result[key] = val.length > 200 ? `${val.slice(0, 197)}...` : val;
+      count++;
+      continue;
+    }
+
+    if (typeof val === 'function') {
+      const fnName = val.displayName || val.name || key;
+      result[key] = `[Function: ${fnName}]`;
+      count++;
+      continue;
+    }
+
+    if (typeof val === 'symbol') {
+      result[key] = val.toString();
+      count++;
+      continue;
+    }
+
+    // Nós DOM e objetos do navegador
+    if (typeof window !== 'undefined') {
+      if (val === window) {
+        result[key] = '[Window]';
+        count++;
+        continue;
+      }
+      if (typeof Node !== 'undefined' && val instanceof Node) {
+        result[key] = `[DOM: <${(val as any).nodeName?.toLowerCase()}>]`;
+        count++;
+        continue;
+      }
+    }
+
+    // Detecção de React Element ($$typeof)
+    if (val && typeof val === 'object' && (val.$$typeof || (val as any)._isReactElement)) {
+      const elName =
+        val.type?.displayName ||
+        val.type?.name ||
+        (typeof val.type === 'string' ? val.type : 'ReactElement');
+      result[key] = `[ReactElement: <${elName}>]`;
+      count++;
+      continue;
+    }
+
+    // Objetos e Arrays complexos
+    if (typeof val === 'object') {
+      if (seen.has(val)) {
+        result[key] = '[Circular]';
+        count++;
+        continue;
+      }
+
+      if (maxDepth <= 1) {
+        result[key] = Array.isArray(val) ? `[Array(${val.length})]` : '[Object]';
+        count++;
+        continue;
+      }
+
+      seen.add(val);
+
+      if (Array.isArray(val)) {
+        const mapped = val.slice(0, 8).map((item) => {
+          if (
+            item === null ||
+            item === undefined ||
+            typeof item === 'boolean' ||
+            typeof item === 'number'
+          ) {
+            return item;
+          }
+          if (typeof item === 'string') return item.length > 50 ? `${item.slice(0, 47)}...` : item;
+          if (typeof item === 'function') return `[Function: ${item.name || 'anonymous'}]`;
+          if (item && typeof item === 'object') {
+            if (item.$$typeof) return '[ReactElement]';
+            return '[Object]';
+          }
+          return String(item);
+        });
+        if (val.length > 8) {
+          mapped.push(`... (+${val.length - 8} itens)`);
+        }
+        result[key] = mapped;
+        count++;
+      } else {
+        result[key] = sanitizeComponentProps(val, maxDepth - 1, 10, seen);
+        count++;
+      }
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Extrai e higieniza as propriedades passadas ao componente a partir de nós React Fiber
+ * (`memoizedProps` ou `pendingProps`) ou componentes Vue (`props`).
+ */
+export function extractComponentProps(fiberOrComp: any): Record<string, any> {
+  if (!fiberOrComp) return {};
+
+  // Caso 1: React Fiber
+  const rawProps = fiberOrComp.memoizedProps || fiberOrComp.pendingProps;
+  if (rawProps && typeof rawProps === 'object') {
+    return sanitizeComponentProps(rawProps);
+  }
+
+  // Caso 2: Vue 3 Component Instance
+  if (fiberOrComp.props && typeof fiberOrComp.props === 'object') {
+    return sanitizeComponentProps(fiberOrComp.props);
+  }
+
+  return {};
+}
+
+/**
+ * Um Server Component não gera Fiber no navegador: no React 19 (dev) ele só existe como
+ * `ReactComponentInfo` ({ name, env: 'Server', owner, props?, stack? }) em `fiber._debugOwner`
+ * dos elementos que ele renderizou. Diferente de um Fiber, esse objeto não possui `tag` numérico.
+ */
+function isServerComponentInfo(o: any): boolean {
+  return (
+    Boolean(o) &&
+    typeof o === 'object' &&
+    typeof o.tag !== 'number' &&
+    typeof o.name === 'string' &&
+    String(o.env || '').toLowerCase() === 'server'
+  );
+}
+
+/**
+ * Coleta a cadeia de Server Components (do mais próximo ao mais distante) que renderizaram o Fiber,
+ * percorrendo `_debugOwner` (atravessando Fibers de Client Components) e `owner` das infos de servidor.
+ */
+export function collectServerOwners(fiber: any, max = 6): any[] {
+  const owners: any[] = [];
+  const seenNames = new Set<string>();
+  const seenObjs = new Set<any>();
+  let o = fiber?._debugOwner;
+  let guard = 0;
+  while (o && guard++ < 40 && owners.length < max) {
+    if (seenObjs.has(o)) break;
+    seenObjs.add(o);
+    if (typeof o.tag === 'number') {
+      o = o._debugOwner;
+      continue;
+    }
+    if (isServerComponentInfo(o) && !seenNames.has(o.name)) {
+      seenNames.add(o.name);
+      owners.push(o);
+    }
+    o = o.owner;
+  }
+  return owners;
+}
+
+/**
+ * Detecta se o componente ou frame é um React Server Component (RSC) ou Client Component (RCC),
+ * combinando React 19 _debugInfo, referências de cliente, funções assíncronas,
+ * hooks de estado, manipuladores de evento e convenções de estrutura de diretórios (/app/ vs /pages/).
+ */
+export function detectRSC(
+  fiber: any,
+  fileName?: string | null,
+  el?: HTMLElement | null
+): RscDetectionResult {
+  const normFile = (fileName || '').toLowerCase();
+
+  // 1. Verificação direta por convenção explícita de nomes de arquivo
+  if (
+    normFile.includes('.server.') ||
+    normFile.endsWith('.server.tsx') ||
+    normFile.endsWith('.server.jsx') ||
+    normFile.endsWith('.server.js') ||
+    normFile.endsWith('.server.ts')
+  ) {
+    return {
+      isRSC: true,
+      renderEnv: 'server',
+      confidence: 'high',
+      reason: 'Convenção de extensão de arquivo (.server)',
+    };
+  }
+
+  if (
+    normFile.includes('.client.') ||
+    normFile.endsWith('.client.tsx') ||
+    normFile.endsWith('.client.jsx') ||
+    normFile.endsWith('.client.js') ||
+    normFile.endsWith('.client.ts')
+  ) {
+    return {
+      isRSC: false,
+      renderEnv: 'client',
+      confidence: 'high',
+      reason: 'Convenção de extensão de arquivo (.client)',
+    };
+  }
+
+  // 2. React 19: Metadados _debugInfo e propriedade env
+  if (fiber) {
+    if (fiber.env === 'Server' || fiber.type?.env === 'Server') {
+      return {
+        isRSC: true,
+        renderEnv: 'server',
+        confidence: 'high',
+        reason: 'React 19 fiber.env: Server',
+      };
+    }
+    if (fiber.env === 'Client' || fiber.type?.env === 'Client') {
+      return {
+        isRSC: false,
+        renderEnv: 'client',
+        confidence: 'high',
+        reason: 'React 19 fiber.env: Client',
+      };
+    }
+
+    // No React 19 um Server Component não possui Fiber próprio: ele aparece apenas como
+    // entrada de `_debugInfo` ({ name, env }) nos Fibers que ele renderizou. Por isso só
+    // atribuímos o ambiente quando a entrada pertence a ESTE componente (mesmo nome) ou
+    // quando o Fiber é um elemento host (<div>) produzido diretamente por um Server Component.
+    // Um Client Component filho de um Server Component não deve ser marcado como RSC.
+    const debugInfo = fiber._debugInfo || fiber.type?._debugInfo;
+    if (Array.isArray(debugInfo)) {
+      const ownName = getFiberComponentName(fiber);
+      const isHost = typeof fiber.type === 'string';
+      const entries = debugInfo.filter((info: any) => info && typeof info === 'object' && info.env);
+
+      let matched: any = null;
+      if (ownName) {
+        matched = entries.find((info: any) => info.name === ownName) || null;
+      } else if (isHost) {
+        // A entrada mais próxima do elemento é a última da lista
+        matched = entries.length > 0 ? entries[entries.length - 1] : null;
+      }
+
+      if (matched) {
+        const envVal = String(matched.env).toLowerCase();
+        if (envVal === 'server') {
+          return {
+            isRSC: true,
+            renderEnv: 'server',
+            confidence: 'high',
+            reason: `React 19 _debugInfo: Server (${matched.name || 'anônimo'})`,
+          };
+        }
+        if (envVal === 'client') {
+          return {
+            isRSC: false,
+            renderEnv: 'client',
+            confidence: 'high',
+            reason: `React 19 _debugInfo: Client (${matched.name || 'anônimo'})`,
+          };
+        }
+      }
+    }
+
+    // 2b. Elemento host renderizado diretamente por um Server Component (React 19: _debugOwner sem Fiber)
+    if (typeof fiber.type === 'string' && isServerComponentInfo(fiber._debugOwner)) {
+      return {
+        isRSC: true,
+        renderEnv: 'server',
+        confidence: 'high',
+        reason: `React 19 _debugOwner: Server (${fiber._debugOwner.name})`,
+      };
+    }
+
+    // 3. Verificação de Client Reference Boundary ($$typeof === Symbol.for('react.client.reference'))
+    const type = fiber.type;
+    if (type && typeof type === 'object') {
+      const typeSymbol = type.$$typeof;
+      if (
+        typeSymbol === Symbol.for('react.client.reference') ||
+        String(typeSymbol).includes('react.client.reference')
+      ) {
+        return {
+          isRSC: false,
+          renderEnv: 'client',
+          confidence: 'high',
+          reason: 'Fronteira React Client Reference ("use client")',
+        };
+      }
+      if (
+        typeSymbol === Symbol.for('react.server.reference') ||
+        String(typeSymbol).includes('react.server.reference')
+      ) {
+        return {
+          isRSC: true,
+          renderEnv: 'server',
+          confidence: 'high',
+          reason: 'Referência de Server Action ("use server")',
+        };
+      }
+    }
+
+    // 4. Detecção de Componentes Assíncronos (React 19 Server Components)
+    if (
+      typeof type === 'function' &&
+      (type.constructor?.name === 'AsyncFunction' ||
+        (type as any)[Symbol.toStringTag] === 'AsyncFunction')
+    ) {
+      return {
+        isRSC: true,
+        renderEnv: 'server',
+        confidence: 'high',
+        reason: 'Função assíncrona (Async Server Component do React 19)',
+      };
+    }
+
+    // 5. Hooks de Estado do Cliente (useState / useReducer / useEffect)
+    // Server Components NUNCA possuem hooks de estado no Fiber
+    if (fiber.memoizedState !== null && fiber.memoizedState !== undefined) {
+      return {
+        isRSC: false,
+        renderEnv: 'client',
+        confidence: 'high',
+        reason: 'Possui hooks de estado no cliente (useState / useReducer)',
+      };
+    }
+
+    // 6. Manipuladores de Eventos do Cliente em memoizedProps
+    // Server Components NUNCA recebem event handlers no cliente
+    const props = fiber.memoizedProps || fiber.pendingProps;
+    if (props && typeof props === 'object') {
+      for (const handler of KNOWN_EVENT_HANDLERS) {
+        if (typeof props[handler] === 'function') {
+          return {
+            isRSC: false,
+            renderEnv: 'client',
+            confidence: 'high',
+            reason: `Possui manipulador de eventos cliente (${handler})`,
+          };
+        }
+      }
+    }
+  }
+
+  // 7. Heurística Next.js App Router (/app/ vs /pages/)
+  // No Next.js App Router, componentes dentro de /app/ sem hooks de cliente são Server Components por padrão
+  // Só vale sem Fiber: se o componente tem Fiber no navegador, ele executou no cliente.
+  if (
+    !fiber &&
+    normFile.includes('/app/') &&
+    (normFile.endsWith('page.tsx') ||
+      normFile.endsWith('page.jsx') ||
+      normFile.endsWith('layout.tsx') ||
+      normFile.endsWith('layout.jsx'))
+  ) {
+    return {
+      isRSC: true,
+      renderEnv: 'server',
+      confidence: 'medium',
+      reason: 'Next.js App Router (Página / Layout Server Component por padrão)',
+    };
+  }
+
+  if (normFile.includes('/pages/')) {
+    return {
+      isRSC: false,
+      renderEnv: 'client',
+      confidence: 'medium',
+      reason: 'Next.js Pages Router (SSR clássico / Client)',
+    };
+  }
+
+  // 8. Marcadores no DOM do Framework (Next.js Flight stream: window.__next_f)
+  if (
+    typeof window !== 'undefined' &&
+    ((window as any).__next_f || (window as any).__flight_chunks__)
+  ) {
+    if (normFile.includes('/app/')) {
+      return {
+        isRSC: true,
+        renderEnv: 'server',
+        confidence: 'medium',
+        reason: 'Stream RSC do Next.js ativo na pasta /app/',
+      };
+    }
+  }
+
+  // 9. Fallback: um componente com Fiber no navegador é, por definição, executado no cliente
+  // (Server Components não geram Fiber); sem Fiber, não há evidência alguma.
+  if (fiber && typeof fiber.type !== 'string') {
+    return {
+      isRSC: false,
+      renderEnv: 'client',
+      confidence: 'medium',
+      reason: 'Componente com Fiber no cliente (Server Components não geram Fiber)',
+    };
+  }
+  return {
+    isRSC: false,
+    renderEnv: 'client',
+    confidence: 'low',
+    reason: 'Componente cliente padrão',
+  };
 }
 
 /**
@@ -252,6 +771,7 @@ export function extractComponentStack(el: HTMLElement, maxFrames = 4): Component
       if (!seenSignatures.has(sig)) {
         seenSignatures.add(sig);
         const depth = stack.length;
+        const rscInfo = detectRSC(null, fileName, domCursor);
         stack.push({
           componentName: compName,
           fileName,
@@ -259,6 +779,11 @@ export function extractComponentStack(el: HTMLElement, maxFrames = 4): Component
           columnNumber: null,
           isDesignSystemPrimitive: isPrimitivePathOrName(fileName, compName),
           atomicRole: classifyAtomicRole(fileName, compName, depth),
+          props: {},
+          memoizedProps: {},
+          isServerComponent: rscInfo.isRSC,
+          renderEnv: rscInfo.renderEnv,
+          rscReason: rscInfo.reason,
         });
       }
     }
@@ -267,6 +792,54 @@ export function extractComponentStack(el: HTMLElement, maxFrames = 4): Component
 
   // 2. Inspeção direta via React Fiber (React 16, 17, 18 e 19)
   const startFiber = findReactFiberOnElement(el);
+
+  // 2a. Server Components (React 19): só existem em _debugOwner, nunca como Fiber.
+  const serverOwners = startFiber ? collectServerOwners(startFiber) : [];
+  const pushServerFrames = () => {
+    for (const info of serverOwners) {
+      if (stack.length >= maxFrames) break;
+      const sig = `${info.name}@server`;
+      if (seenSignatures.has(sig)) continue;
+      seenSignatures.add(sig);
+
+      let fileName: string | null = null;
+      let lineNumber: number | null = null;
+      let columnNumber: number | null = null;
+      const infoFrame = Array.isArray(info.stack) && Array.isArray(info.stack[0]) ? info.stack[0] : null;
+      if (infoFrame && typeof infoFrame[1] === 'string') {
+        fileName = normalizeSourceFilePath(infoFrame[1]);
+        lineNumber = typeof infoFrame[2] === 'number' ? infoFrame[2] : null;
+        columnNumber = typeof infoFrame[3] === 'number' ? infoFrame[3] : null;
+      } else if (info.debugStack && typeof info.debugStack.stack === 'string') {
+        const parsed = parseReact19DebugStack(info.debugStack.stack);
+        fileName = parsed.fileName;
+        lineNumber = parsed.lineNumber;
+        columnNumber = parsed.columnNumber;
+      }
+
+      const depth = stack.length;
+      const serverProps = info.props && typeof info.props === 'object' ? sanitizeComponentProps(info.props) : {};
+      stack.push({
+        componentName: info.name,
+        fileName,
+        lineNumber,
+        columnNumber,
+        isDesignSystemPrimitive: isPrimitivePathOrName(fileName, info.name),
+        atomicRole: classifyAtomicRole(fileName, info.name, depth),
+        props: serverProps,
+        memoizedProps: serverProps,
+        isServerComponent: true,
+        renderEnv: 'server',
+        rscReason: `React 19 _debugOwner: Server (${info.name})`,
+      });
+    }
+  };
+
+  // Elemento renderizado direto por um Server Component: ele é o dono real, antes dos wrappers do cliente
+  if (startFiber && isServerComponentInfo(startFiber._debugOwner)) {
+    pushServerFrames();
+  }
+
   if (startFiber) {
     let curr = startFiber;
     while (curr && stack.length < maxFrames) {
@@ -296,6 +869,9 @@ export function extractComponentStack(el: HTMLElement, maxFrames = 4): Component
         if (!seenSignatures.has(sig)) {
           seenSignatures.add(sig);
           const depth = stack.length;
+          const sanitizedProps = extractComponentProps(curr);
+          const rscInfo = detectRSC(curr, fileName, el);
+
           stack.push({
             componentName: compName,
             fileName,
@@ -303,12 +879,20 @@ export function extractComponentStack(el: HTMLElement, maxFrames = 4): Component
             columnNumber,
             isDesignSystemPrimitive: isPrimitivePathOrName(fileName, compName),
             atomicRole: classifyAtomicRole(fileName, compName, depth),
+            props: sanitizedProps,
+            memoizedProps: sanitizedProps,
+            isServerComponent: rscInfo.isRSC,
+            renderEnv: rscInfo.renderEnv,
+            rscReason: rscInfo.reason,
           });
         }
       }
       curr = curr.return;
     }
   }
+
+  // Server Components acima de Client Components (ex.: ClientButton < ServerCard < Page)
+  pushServerFrames();
 
   // 3. Inspeção direta via Vue 3 (`__vueParentComponent`)
   if (stack.length === 0) {
@@ -330,6 +914,7 @@ export function extractComponentStack(el: HTMLElement, maxFrames = 4): Component
         if (!seenSignatures.has(sig)) {
           seenSignatures.add(sig);
           const depth = stack.length;
+          const vueProps = extractComponentProps(vueComp);
           stack.push({
             componentName: compName,
             fileName,
@@ -337,6 +922,11 @@ export function extractComponentStack(el: HTMLElement, maxFrames = 4): Component
             columnNumber: null,
             isDesignSystemPrimitive: isPrimitivePathOrName(fileName, compName),
             atomicRole: classifyAtomicRole(fileName, compName, depth),
+            props: vueProps,
+            memoizedProps: vueProps,
+            isServerComponent: false,
+            renderEnv: 'client',
+            rscReason: 'Componente Vue 3 (Client)',
           });
         }
       }
@@ -364,10 +954,155 @@ export function extractComponentStack(el: HTMLElement, maxFrames = 4): Component
       columnNumber: null,
       isDesignSystemPrimitive: tag === 'button' || tag === 'input',
       atomicRole: tag === 'button' || tag === 'input' ? 'atom' : 'molecule',
+      props: {},
+      memoizedProps: {},
+      isServerComponent: false,
+      renderEnv: 'client',
+      rscReason: 'Elemento HTML sem framework',
     });
   }
 
   return stack;
+}
+
+/**
+ * Extrai a hierarquia de componentes React com seus respectivos nós DOM vinculados,
+ * permitindo o Salto entre componentes React na navegação hierárquica (Breadcrumbs).
+ * Retorna do componente mais próximo (folha) até o ancestral mais distante (raiz).
+ */
+export function getReactComponentHierarchy(
+  el: HTMLElement,
+  maxDepth = 6
+): ReactComponentHierarchyItem[] {
+  const items: ReactComponentHierarchyItem[] = [];
+  const seenSignatures = new Set<string>();
+
+  // 1. Resolução via React Fiber no elemento clicado ou em seus ancestrais
+  const startFiber = findReactFiberOnElement(el);
+  if (startFiber) {
+    let curr = startFiber;
+    while (curr && items.length < maxDepth) {
+      const compName = getFiberComponentName(curr);
+      if (compName && !isFrameworkInternalComponent(compName)) {
+        const domEl = findDOMNodeForFiber(curr);
+        if (domEl && domEl.id !== 'ajeito-root' && !domEl.hasAttribute('data-ajeito-ignore')) {
+          let fileName: string | null = null;
+          let lineNumber: number | null = null;
+          let columnNumber: number | null = null;
+
+          const debugSource = curr._debugSource || curr._debugOwner?._debugSource;
+          if (debugSource && debugSource.fileName) {
+            fileName = normalizeSourceFilePath(debugSource.fileName);
+            lineNumber = typeof debugSource.lineNumber === 'number' ? debugSource.lineNumber : null;
+            columnNumber = typeof debugSource.columnNumber === 'number' ? debugSource.columnNumber : null;
+          }
+
+          if (!fileName && curr._debugStack && typeof curr._debugStack.stack === 'string') {
+            const parsed = parseReact19DebugStack(curr._debugStack.stack);
+            fileName = parsed.fileName;
+            lineNumber = parsed.lineNumber;
+            columnNumber = parsed.columnNumber;
+          }
+
+          const sig = `${compName}@${domEl === el ? 'current' : domEl.tagName}`;
+          if (!seenSignatures.has(sig)) {
+            seenSignatures.add(sig);
+            const depth = items.length;
+            items.push({
+              componentName: compName,
+              fileName,
+              lineNumber,
+              columnNumber,
+              isDesignSystemPrimitive: isPrimitivePathOrName(fileName, compName),
+              atomicRole: classifyAtomicRole(fileName, compName, depth),
+              domElement: domEl,
+              depthIndex: depth,
+            });
+          }
+        }
+      }
+      curr = curr.return;
+    }
+  }
+
+  // 2. Fallback via anotações de componentes no DOM (Vite Inspector, data-component, data-ajeito-component)
+  if (items.length === 0) {
+    let domCursor: HTMLElement | null = el;
+    while (domCursor && items.length < maxDepth) {
+      const dataCompName =
+        domCursor.getAttribute('data-ajeito-component') ||
+        domCursor.getAttribute('data-sentry-component') ||
+        domCursor.getAttribute('data-component');
+      const dataSource =
+        domCursor.getAttribute('data-ajeito-source') ||
+        domCursor.getAttribute('data-v-inspector') ||
+        domCursor.getAttribute('data-astro-source-file');
+
+      if (dataCompName || dataSource) {
+        let fileName = normalizeSourceFilePath(dataSource);
+        let lineNumber: number | null = null;
+        if (fileName && /:\d+(:\d+)?$/.test(fileName)) {
+          const parts = fileName.split(':');
+          fileName = parts[0];
+          lineNumber = parseInt(parts[1], 10) || null;
+        }
+
+        const compName =
+          dataCompName ||
+          (fileName ? fileName.split('/').pop()?.replace(/\.[a-z]+$/i, '') || 'Component' : 'Component');
+
+        const sig = `${compName}@${domCursor.tagName}`;
+        if (!seenSignatures.has(sig)) {
+          seenSignatures.add(sig);
+          const depth = items.length;
+          items.push({
+            componentName: compName,
+            fileName,
+            lineNumber,
+            columnNumber: null,
+            isDesignSystemPrimitive: isPrimitivePathOrName(fileName, compName),
+            atomicRole: classifyAtomicRole(fileName, compName, depth),
+            domElement: domCursor,
+            depthIndex: depth,
+          });
+        }
+      }
+      domCursor = domCursor.parentElement;
+    }
+  }
+
+  return items;
+}
+
+/**
+ * Localiza o componente React ancestral direto (pai) cujo nó DOM seja diferente do elemento atual.
+ */
+export function findParentReactComponent(el: HTMLElement): ReactComponentHierarchyItem | null {
+  const hierarchy = getReactComponentHierarchy(el);
+  for (const item of hierarchy) {
+    if (item.domElement && item.domElement !== el) {
+      return item;
+    }
+  }
+  return null;
+}
+
+/**
+ * Localiza o primeiro componente React filho dentro do elemento atual.
+ */
+export function findChildReactComponent(el: HTMLElement): ReactComponentHierarchyItem | null {
+  const children = Array.from(el.querySelectorAll('*'));
+  for (const child of children) {
+    if (isDOMElement(child) && child.id !== 'ajeito-root' && !child.hasAttribute('data-ajeito-ignore')) {
+      const hierarchy = getReactComponentHierarchy(child);
+      for (const item of hierarchy) {
+        if (item.domElement && item.domElement !== el && el.contains(item.domElement)) {
+          return item;
+        }
+      }
+    }
+  }
+  return null;
 }
 
 /**
@@ -448,28 +1183,6 @@ const INTERACTIVE_ARIA_ROLES = new Set([
   'searchbox',
   'treeitem',
 ]);
-
-const KNOWN_EVENT_HANDLERS = [
-  'onClick',
-  'onDoubleClick',
-  'onMouseEnter',
-  'onMouseLeave',
-  'onMouseDown',
-  'onMouseUp',
-  'onFocus',
-  'onBlur',
-  'onKeyDown',
-  'onKeyUp',
-  'onChange',
-  'onInput',
-  'onSubmit',
-  'onToggle',
-  'onSelect',
-  'onPointerDown',
-  'onPointerUp',
-  'onOpenChange',
-  'onValueChange',
-];
 
 /**
  * Reconhece e classifica comportamentos, eventos e estados interativos de um componente
@@ -576,8 +1289,21 @@ export function detectComponentBehaviors(
     detectedStates.push('disabled');
   }
 
-  // 3. Inspeção do React Fiber (Props, Event Handlers e State Hooks)
+  // 3. Inspeção do React Fiber (Props, Event Handlers, State Hooks e RSC)
   const fiber = startFiber || findReactFiberOnElement(el);
+  let fiberFileName: string | null = null;
+  if (fiber) {
+    const debugSource = fiber._debugSource || fiber._debugOwner?._debugSource;
+    if (debugSource && debugSource.fileName) {
+      fiberFileName = normalizeSourceFilePath(debugSource.fileName);
+    } else if (fiber._debugStack && typeof fiber._debugStack.stack === 'string') {
+      fiberFileName = parseReact19DebugStack(fiber._debugStack.stack).fileName;
+    }
+  }
+
+  const rscInfo = detectRSC(fiber, fiberFileName, el);
+  const componentProps = fiber ? extractComponentProps(fiber) : {};
+
   if (fiber) {
     let curr = fiber;
     let depth = 0;
@@ -632,6 +1358,7 @@ export function detectComponentBehaviors(
   const hasHoverClasses = behavioralClasses.some((c) => c.startsWith('hover:') || c.startsWith('group-hover:'));
   const hasFocusClasses = behavioralClasses.some((c) => c.startsWith('focus:') || c.startsWith('focus-visible:') || c.startsWith('focus-within:'));
   const hasActiveClasses = behavioralClasses.some((c) => c.startsWith('active:'));
+  const hasDisabledClasses = behavioralClasses.some((c) => c.startsWith('disabled:'));
   const hasTransitionClasses = behavioralClasses.some((c) => /^(transition|duration-|ease-|animate-)/.test(c));
 
   if (hasHoverClasses) {
@@ -644,6 +1371,9 @@ export function detectComponentBehaviors(
   }
   if (hasActiveClasses) {
     if (!detectedStates.includes('active')) detectedStates.push('active');
+  }
+  if (hasDisabledClasses) {
+    if (!detectedStates.includes('disabled')) detectedStates.push('disabled');
   }
   if (hasTransitionClasses) {
     typesSet.add('animated');
@@ -696,6 +1426,20 @@ export function detectComponentBehaviors(
     );
   }
 
+  const disabledCls = behavioralClasses.filter((c) => c.startsWith('disabled:'));
+  if (disabledCls.length > 0 || detectedStates.includes('disabled')) {
+    cssImpactNotes.push(
+      `Possui regras ou estado :disabled (${disabledCls.slice(0, 3).join(', ') || 'estado desabilitado detectado'}). Ao alterar estilos na base, certifique-se de que o estado desabilitado mantenha opacidade reduzida ou cursor apropriado.`
+    );
+  }
+
+  const transitionCls = behavioralClasses.filter((c) => /^(transition|duration-|ease-)/.test(c));
+  if (transitionCls.length > 0) {
+    cssImpactNotes.push(
+      `Possui controle de transições (${transitionCls.slice(0, 3).join(', ')}). Animações de estado coordenadas na cascata.`
+    );
+  }
+
   if (stateAttributes['data-state'] === 'open' || stateAttributes['aria-expanded'] === 'true' || (stateAttributes['data-open'] !== undefined && stateAttributes['data-open'] !== 'false')) {
     const stateLabel = stateAttributes['data-open'] ? 'data-open' : (stateAttributes['data-state'] ? 'data-state=open' : 'aria-expanded=true');
     cssImpactNotes.push(
@@ -716,6 +1460,12 @@ export function detectComponentBehaviors(
     );
   }
 
+  if (rscInfo.isRSC) {
+    cssImpactNotes.push(
+      `Componente identificado como React Server Component (RSC). Não possui hooks de estado (useState) nem aceita manipuladores de evento (onClick). Para aplicar alterações visuais, utilize props/classes estáticas no servidor ou extraia um componente filho com 'use client' caso interatividade seja necessária.`
+    );
+  }
+
   return {
     hasBehaviors,
     isInteractive,
@@ -727,5 +1477,192 @@ export function detectComponentBehaviors(
     hasStateHooks,
     activeStateTarget: 'default',
     cssImpactNotes,
+    isRSC: rscInfo.isRSC,
+    renderEnv: rscInfo.renderEnv,
+    rscReason: rscInfo.reason,
+    componentProps,
   };
+}
+
+/**
+ * Detecta nós filhos JSX estruturais que devem ser preservados durante edições de texto
+ * (ícones SVG, componentes Lucide/Heroicons/FontAwesome, badges e slots).
+ */
+export function detectPreservedChildren(el: HTMLElement, startFiber?: any): PreservedChildNodeInfo[] {
+  const preserved: PreservedChildNodeInfo[] = [];
+  if (!el || !el.childNodes) return preserved;
+
+  const fiber = startFiber || findReactFiberOnElement(el);
+  const childNodes = Array.from(el.childNodes);
+
+  childNodes.forEach((node, idx) => {
+    if (node.nodeType === 1 /* Node.ELEMENT_NODE */) {
+      const childEl = node as HTMLElement;
+      const tag = childEl.tagName.toLowerCase();
+      const cls = typeof childEl.className === 'string' ? childEl.className : '';
+
+      // Tags de formatação pura de rich-text (b, strong, i, em, u, code, s) não são widgets isolados
+      const isFormatOnly = ['strong', 'b', 'em', 'u', 'code', 's', 'del', 'br'].includes(tag);
+      const isSvg = tag === 'svg' || (typeof SVGElement !== 'undefined' && childEl instanceof SVGElement);
+      const isIconClass = /\b(icon|lucide|fa-|tabler|heroicon|feather|material-icons)\b/i.test(cls);
+      const isIconAttr = childEl.getAttribute?.('role') === 'img' || childEl.getAttribute?.('aria-hidden') === 'true';
+      const isIcon = isSvg || (tag === 'i' && !cls.includes('italic')) || isIconClass || isIconAttr;
+      const isBadge = /\b(badge|chip|tag|pill|label|status)\b/i.test(cls);
+
+      let fiberComponentName: string | undefined;
+      let childType: PreservedChildType = 'element';
+
+      const childFiber = findReactFiberOnElement(childEl);
+      if (childFiber) {
+        const compName = getFiberComponentName(childFiber);
+        if (compName && !isFrameworkInternalComponent(compName)) {
+          fiberComponentName = compName;
+          if (/icon|svg/i.test(compName)) {
+            childType = 'icon';
+          } else if (/badge|chip|pill|tag/i.test(compName)) {
+            childType = 'badge';
+          }
+        }
+      }
+
+      if (isIcon) {
+        childType = 'icon';
+      } else if (isBadge) {
+        childType = 'badge';
+      } else if (isFormatOnly) {
+        return;
+      }
+
+      const rawOuter = childEl.outerHTML || `<${tag}></${tag}>`;
+      const snippet = rawOuter.length > 90 ? rawOuter.slice(0, 87) + '...' : rawOuter;
+
+      preserved.push({
+        type: childType,
+        tagName: tag,
+        className: cls || undefined,
+        outerHtmlSnippet: snippet,
+        fiberComponentName,
+        index: idx,
+      });
+    }
+  });
+
+  // Fallback para inspecionar props.children do Fiber caso nós JSX não estejam diretamente expostos
+  if (fiber && preserved.length === 0) {
+    const props = fiber.memoizedProps || fiber.pendingProps;
+    if (props && Array.isArray(props.children)) {
+      props.children.forEach((c: any, i: number) => {
+        if (c && typeof c === 'object' && (c.$$typeof || c.type)) {
+          const compName = typeof c.type === 'string' ? c.type : (c.type?.name || c.type?.displayName || 'JSXElement');
+          if (!isFrameworkInternalComponent(compName)) {
+            preserved.push({
+              type: /icon/i.test(compName) ? 'icon' : 'element',
+              tagName: typeof c.type === 'string' ? c.type : 'component',
+              outerHtmlSnippet: `<${compName} />`,
+              fiberComponentName: compName,
+              index: i,
+            });
+          }
+        }
+      });
+    }
+  }
+
+  return preserved;
+}
+
+/**
+ * Detecta expressões dinâmicas e interpolações JSX ({user.name}, {count}, etc.)
+ * a partir das props do React Fiber ou análise heurística de padrões textuais.
+ */
+export function detectInterpolations(
+  el: HTMLElement,
+  startFiber?: any
+): { hasInterpolations: boolean; interpolationHints: string[] } {
+  const hints: string[] = [];
+  let hasInterpolations = false;
+
+  const fiber = startFiber || findReactFiberOnElement(el);
+  if (fiber) {
+    let curr = fiber;
+    let depth = 0;
+    while (curr && depth < 2) {
+      const props = curr.memoizedProps || curr.pendingProps;
+      if (props && typeof props === 'object') {
+        const children = props.children;
+        if (Array.isArray(children)) {
+          for (const child of children) {
+            if (typeof child === 'number') {
+              hasInterpolations = true;
+              hints.push(`Valor numérico interpolado detectado no JSX ({${child}}). Preserve a variável ou estado intacto no código!`);
+            } else if (child && typeof child === 'object' && !child.$$typeof && !child.type) {
+              hasInterpolations = true;
+              hints.push(`Expressão ou objeto dinâmico detectado no JSX. Evite hardcodear valores estáticos!`);
+            }
+          }
+        }
+        if (props.user || props.count || props.item || props.data) {
+          hasInterpolations = true;
+          hints.push(`Componente recebe props dinâmicas de dados. Mantenha as interpolações JSX no código fonte.`);
+        }
+      }
+      curr = curr.return;
+      depth++;
+    }
+  }
+
+  const rawText = el?.textContent || '';
+  const curlyMatches = rawText.match(/\{[^}]+\}/g);
+  if (curlyMatches) {
+    hasInterpolations = true;
+    for (const match of curlyMatches) {
+      hints.push(`Padrão de interpolação textual JSX detectado: "${match}". Preserve a sintaxe dinâmica no arquivo fonte.`);
+    }
+  }
+
+  return {
+    hasInterpolations,
+    interpolationHints: Array.from(new Set(hints)),
+  };
+}
+
+/**
+ * Extrai tags de formatação básica rich-text presentes no elemento (`strong`, `b`, `em`, `i`, `u`, `code`, `s`)
+ * e mapeia suas classes utilitárias Tailwind correspondentes.
+ */
+export function extractRichTextTags(el: HTMLElement): RichTextFormatTag[] {
+  const tags: RichTextFormatTag[] = [];
+  if (!el || !el.querySelectorAll) return tags;
+
+  const formatEls = el.querySelectorAll('strong, b, em, i, u, code, s, del');
+  formatEls.forEach((item) => {
+    const rawTag = item.tagName.toLowerCase();
+    let normTag: 'strong' | 'b' | 'em' | 'i' | 'u' | 'code' | 's' = 'b';
+    let tailwindClass = '';
+
+    if (rawTag === 'strong' || rawTag === 'b') {
+      normTag = rawTag as any;
+      tailwindClass = 'font-bold';
+    } else if (rawTag === 'em' || rawTag === 'i') {
+      normTag = rawTag as any;
+      tailwindClass = 'italic';
+    } else if (rawTag === 'u') {
+      normTag = 'u';
+      tailwindClass = 'underline';
+    } else if (rawTag === 'code') {
+      normTag = 'code';
+      tailwindClass = 'font-mono bg-slate-100';
+    } else if (rawTag === 's' || rawTag === 'del') {
+      normTag = 's';
+      tailwindClass = 'line-through';
+    }
+
+    tags.push({
+      tag: normTag,
+      text: item.textContent || '',
+      tailwindClass,
+    });
+  });
+
+  return tags;
 }

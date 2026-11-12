@@ -15,9 +15,12 @@ import { AjeitoIcons } from './icons';
 
 export interface TopBarCallbacks {
   onToggleEditMode: (enabled: boolean) => void;
+  onToggleLayers?: () => void;
   onSelectParent: () => void;
   onUndo: () => void;
-  onToast: (msg: string, variant?: 'info' | 'success' | 'warning') => void;
+  onRedo: () => void;
+  onClearSession?: () => void;
+  onToast: (msg: string, variant?: 'info' | 'success' | 'warning', durationMs?: number) => void;
 }
 
 export class TopBarBridge {
@@ -28,7 +31,10 @@ export class TopBarBridge {
 
   private barEl: HTMLElement;
   private editModeEnabled = true;
+  private layersDrawerOpen = false;
   private isSubmitting = false;
+  private sseConnected = false;
+  private agentStatusMsg: string | null = null;
 
   constructor(
     uiLayer: HTMLElement,
@@ -45,12 +51,49 @@ export class TopBarBridge {
     this.barEl.className = 'ajeito-topbar';
     this.uiLayer.appendChild(this.barEl);
 
+    this.editModeEnabled = this.store.isEditMode();
+
     this.store.onChange(() => this.render());
     this.render();
   }
 
   public isEditMode(): boolean {
     return this.editModeEnabled;
+  }
+
+  public setLayersOpen(open: boolean): void {
+    this.layersDrawerOpen = open;
+    const btn = this.barEl.querySelector('#ajeito-btn-layers') as HTMLElement | null;
+    if (btn) {
+      btn.classList.toggle('ajeito-btn--active', open);
+    }
+  }
+
+  public setSSEStatus(connected: boolean): void {
+    this.sseConnected = connected;
+    const pill = this.barEl.querySelector('#ajeito-sse-status');
+    if (pill) {
+      pill.classList.toggle('ajeito-sse-pill--connected', connected);
+      pill.setAttribute(
+        'title',
+        connected
+          ? 'Canal SSE Bidirecional Ativo (sincronização em tempo real com a IA)'
+          : 'Canal SSE Desconectado'
+      );
+    }
+  }
+
+  public setAgentStatus(msg: string | null): void {
+    this.agentStatusMsg = msg;
+    const badge = this.barEl.querySelector('#ajeito-agent-status-badge') as HTMLElement | null;
+    if (badge) {
+      if (msg) {
+        badge.style.display = 'inline-flex';
+        badge.textContent = `🤖 ${msg}`;
+      } else {
+        badge.style.display = 'none';
+      }
+    }
   }
 
   public render(): void {
@@ -73,6 +116,14 @@ export class TopBarBridge {
         ${AjeitoIcons.sparkles(15)} Ajeito
       </span>
 
+      <span class="ajeito-sse-pill ${this.sseConnected ? 'ajeito-sse-pill--connected' : ''}" id="ajeito-sse-status" title="${this.sseConnected ? 'Canal SSE Bidirecional Ativo' : 'Canal SSE Desconectado'}">
+        <span class="ajeito-sse-dot"></span> SSE
+      </span>
+
+      <span class="ajeito-agent-status-badge" id="ajeito-agent-status-badge" style="${this.agentStatusMsg ? 'display:inline-flex;' : 'display:none;'}">
+        ${this.agentStatusMsg ? `🤖 ${this.escapeAttr(this.agentStatusMsg)}` : ''}
+      </span>
+
       <div class="ajeito-divider"></div>
 
       <button class="ajeito-btn" id="ajeito-btn-mode" title="Alternar entre editar o canvas ou clicar normalmente na página">
@@ -85,12 +136,24 @@ export class TopBarBridge {
 
       <div class="ajeito-divider"></div>
 
+      <button class="ajeito-btn ${this.layersDrawerOpen ? 'ajeito-btn--active' : ''}" id="ajeito-btn-layers" title="Árvore de Camadas (Layers) — Alt+L">
+        ${AjeitoIcons.layers(13)} Camadas
+      </button>
+
       <button class="ajeito-btn" id="ajeito-btn-parent" title="Selecionar componente/container Pai (ou use Shift+Enter / Esc)">
         ${AjeitoIcons.cornerLeftUp(13)} Pai
       </button>
 
-      <button class="ajeito-btn" id="ajeito-btn-undo" title="Desfazer última alteração (Ctrl+Z)">
+      <button class="ajeito-btn" id="ajeito-btn-undo" title="Desfazer última alteração (Ctrl+Z)" ${!this.store.canUndo() ? 'disabled' : ''}>
         ${AjeitoIcons.rotateCcw(13)} Undo
+      </button>
+
+      <button class="ajeito-btn" id="ajeito-btn-redo" title="Refazer alteração (Ctrl+Shift+Z / Ctrl+Y)" ${!this.store.canRedo() ? 'disabled' : ''}>
+        ${AjeitoIcons.rotateCw(13)} Redo
+      </button>
+
+      <button class="ajeito-btn" id="ajeito-btn-clear" title="Limpar todas as alterações e resetar sessão" ${modCount === 0 && !this.store.canUndo() && !this.store.canRedo() ? 'disabled' : ''}>
+        ${AjeitoIcons.trash2(13)} Limpar
       </button>
 
       <div class="ajeito-divider"></div>
@@ -124,6 +187,7 @@ export class TopBarBridge {
     // 1. Toggle Modo Editar vs Interagir
     this.barEl.querySelector('#ajeito-btn-mode')?.addEventListener('click', () => {
       this.editModeEnabled = !this.editModeEnabled;
+      this.store.setEditMode(this.editModeEnabled);
       this.callbacks.onToggleEditMode(this.editModeEnabled);
       this.render();
       this.callbacks.onToast(
@@ -149,6 +213,11 @@ export class TopBarBridge {
       );
     });
 
+    // 2.5 Alternar Gaveta de Camadas (Layers)
+    this.barEl.querySelector('#ajeito-btn-layers')?.addEventListener('click', () => {
+      this.callbacks.onToggleLayers?.();
+    });
+
     // 3. Subir para elemento Pai
     this.barEl.querySelector('#ajeito-btn-parent')?.addEventListener('click', () => {
       this.callbacks.onSelectParent();
@@ -157,6 +226,21 @@ export class TopBarBridge {
     // 4. Desfazer (Undo)
     this.barEl.querySelector('#ajeito-btn-undo')?.addEventListener('click', () => {
       this.callbacks.onUndo();
+    });
+
+    // 4.5 Refazer (Redo)
+    this.barEl.querySelector('#ajeito-btn-redo')?.addEventListener('click', () => {
+      this.callbacks.onRedo();
+    });
+
+    // 4.8 Limpar Sessão (localStorage)
+    this.barEl.querySelector('#ajeito-btn-clear')?.addEventListener('click', () => {
+      if (this.callbacks.onClearSession) {
+        this.callbacks.onClearSession();
+      } else {
+        this.store.clearSession(true);
+        this.callbacks.onToast('Sessão reiniciada e modificações descartadas.', 'info');
+      }
     });
 
     // 5. Notas do usuário
@@ -220,6 +304,7 @@ export class TopBarBridge {
           `Payload enviado para a IA com sucesso (${payload.modifications.length} elementos)!`,
           'success'
         );
+        this.store.clearLocalStorage();
       } else {
         throw new Error(`Servidor respondeu com status ${response.status}`);
       }

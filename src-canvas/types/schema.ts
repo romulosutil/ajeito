@@ -79,7 +79,15 @@ export type InteractiveStateTarget =
   | 'hover'
   | 'focus'
   | 'active'
-  | 'open';
+  | 'open'
+  | 'disabled';
+
+export interface RscDetectionResult {
+  isRSC: boolean;
+  renderEnv: 'server' | 'client';
+  confidence: 'high' | 'medium' | 'low';
+  reason: string;
+}
 
 /**
  * Informações completas sobre comportamentos e estados detectados em um componente.
@@ -97,6 +105,10 @@ export interface ComponentBehaviorInfo {
   hasStateHooks: boolean;
   activeStateTarget: InteractiveStateTarget;
   cssImpactNotes: string[];
+  isRSC?: boolean;
+  renderEnv?: 'server' | 'client';
+  rscReason?: string;
+  componentProps?: Record<string, any>;
 }
 
 export interface ComponentStackFrame {
@@ -106,6 +118,22 @@ export interface ComponentStackFrame {
   columnNumber?: number | null;
   isDesignSystemPrimitive: boolean; // true se o caminho contiver "/ui/", "/atoms/", "/molecules/", "/design-system/"
   atomicRole: AtomicDesignRole;     // Inferido pelo caminho da pasta ou estrutura do componente
+  props?: Record<string, any>;      // Props extraídas e higienizadas de memoizedProps
+  memoizedProps?: Record<string, any>; // Alias ergonômico direto para memoizedProps higienizadas
+  isServerComponent?: boolean;     // true se detectado como React Server Component (RSC)
+  renderEnv?: 'server' | 'client';  // Ambiente de execução do componente ('server' para RSC, 'client' para RCC)
+  rscReason?: string;               // Diagnóstico da heurística de detecção RSC
+}
+
+export interface ReactComponentHierarchyItem {
+  componentName: string;            // ex: "Button", "PricingCard", "PricingSection"
+  fileName: string | null;          // ex: "src/components/ui/button.tsx"
+  lineNumber: number | null;
+  columnNumber?: number | null;
+  atomicRole: AtomicDesignRole;     // 'atom' | 'molecule' | 'organism' | 'page'
+  isDesignSystemPrimitive: boolean;
+  domElement: HTMLElement;          // Nó raiz do DOM renderizado por este componente
+  depthIndex: number;               // Profundidade na árvore de componentes (0 = mais interno)
 }
 
 export interface ListContextInfo {
@@ -113,15 +141,19 @@ export interface ListContextInfo {
   siblingCount: number;             // ex: 3 cards num grid
   itemIndex: number;                // ex: 1 (segundo card, base 0)
   listScope: ListScopeMode;         // Escolhido pelo usuário no HUD (padrão: 'all-items' para estilo, 'single-item' para texto)
+  isMapIteration?: boolean;         // true se inferido como iteração de .map() / v-for
+  itemKey?: string | null;          // key do React Fiber / Vue v-for se detectada
 }
 
 export interface StyleValueDiff {
   before: string;
   after: string;
   tailwindIntent?: string;          // Heurística do Ajeito (ex: "rounded-2xl", "gap-6", "bg-slate-900", "p-[13px]")
+  tokenName?: string;               // Token oficial do Design System/Tailwind (ex: "slate-900", "blue-500", "white")
   exactValueRequested?: boolean;    // true se o usuário digitou manualmente um valor fora do grid 8pt ou segurou Shift no arraste
-  stateTarget?: InteractiveStateTarget; // ex: 'default', 'hover', 'focus', 'active', 'open'
+  stateTarget?: InteractiveStateTarget; // ex: 'default', 'hover', 'focus', 'active', 'open', 'disabled'
   inheritedFromBase?: boolean;      // true se o valor é herdado da base na cascata CSS
+  isPreloaded?: boolean;            // true se o valor foi pré-carregado a partir das classes existentes no HTML/JSX
 }
 
 export interface AccessibilityContrastCheck {
@@ -130,6 +162,34 @@ export interface AccessibilityContrastCheck {
   contrastRatio: number;            // ex: 3.12 (calculado via luminância relativa WCAG 2.1)
   wcagLevel: 'AAA' | 'AA' | 'AA-Large' | 'FAIL';
   isLargeText?: boolean;
+  backgroundType?: 'solid' | 'gradient' | 'image';
+  sampledBackgrounds?: string[];    // Amostras de cores extraídas de gradiente, imagem ou fundo sólido
+  minContrastRatio?: number;        // Pior caso de contraste (crítico para WCAG 2.1 em gradientes/imagens)
+  maxContrastRatio?: number;        // Melhor caso de contraste amostrado
+  worstBackgroundHex?: string;      // Cor de fundo do ponto mais desafiador da amostragem
+  autoFixHex?: string;              // Sugestão matemática de auto-correção para atingir >= 4.5:1
+  canAutoFix?: boolean;             // true se contraste atual < 4.5:1 e há correção disponível
+}
+
+export interface ResponsiveGuardInfo {
+  applied: boolean;
+  guardType: 'max-width' | 'min-height' | 'none';
+  breakpointSafe: boolean;
+  warningNote?: string;
+}
+
+export interface GridSpanDiff {
+  type: 'column' | 'row';
+  span: number;
+  totalTracks: number;
+  tailwindIntent?: string;
+}
+
+export interface AnchorCompensationDiff {
+  deltaX: number;
+  deltaY: number;
+  axes: ('west' | 'north')[];
+  method: 'margin' | 'position';
 }
 
 export interface GeometryDimensionDiff {
@@ -138,13 +198,21 @@ export interface GeometryDimensionDiff {
   matchesParentWidth?: boolean;
   exactValueRequested?: boolean;
   tailwindIntent?: string;
+  anchorCompensated?: boolean;
+  responsiveGuard?: ResponsiveGuardInfo;
 }
+
+export type NudgeLayoutTranslation = 'auto-margin' | 'gap' | 'margin';
 
 export interface NudgeOffsetDiff {
   deltaX: number;
   deltaY: number;
-  suggestedCss: string;             // ex: "mt-4 ml-2"
+  suggestedCss: string;             // ex: "ml-auto", "gap-6", "mt-4 ml-2"
   exactValueRequested?: boolean;
+  layoutTranslation?: NudgeLayoutTranslation;
+  suggestedParentCss?: string;      // ex: "gap-6" ou "gap-x-4" quando traduzido para gap no container pai
+  autoMarginDirection?: 'left' | 'right' | 'top' | 'bottom';
+  gapValuePx?: number;
 }
 
 export interface ReorderLayoutAction {
@@ -152,12 +220,41 @@ export interface ReorderLayoutAction {
   previousIndex: number;
   newIndex: number;
   parentSelector: string;
+  isMapList?: boolean;              // true se faz parte de uma coleção mapeada via .map() / v-for
+  itemKey?: string | null;          // prop key do React Fiber (ex: item.id ou "card-1")
+  siblingKeys?: (string | null)[];  // chaves de todos os irmãos na lista ordenada
+  suggestedAction?: string;         // Instrução clara para o Agente (reordenar array vs mover nó JSX)
+}
+
+export type PreservedChildType = 'icon' | 'badge' | 'interpolation' | 'element';
+
+export interface PreservedChildNodeInfo {
+  type: PreservedChildType;
+  tagName: string;
+  className?: string;
+  outerHtmlSnippet: string;
+  fiberComponentName?: string;
+  index?: number;
+}
+
+export interface RichTextFormatTag {
+  tag: 'strong' | 'b' | 'em' | 'i' | 'u' | 'code' | 's';
+  text: string;
+  tailwindClass?: string;
 }
 
 export interface TextContentDiff {
   changed: boolean;
   original: string;
   current: string;
+  originalHtml?: string;
+  currentHtml?: string;
+  hasPreservedChildren?: boolean;
+  preservedChildren?: PreservedChildNodeInfo[];
+  hasInterpolations?: boolean;
+  interpolationHints?: string[];
+  richTextTags?: RichTextFormatTag[];
+  suggestedReplacement?: string;
 }
 
 export interface ComputedLayoutContext {
@@ -186,6 +283,9 @@ export interface ElementModificationRecord {
     width?: GeometryDimensionDiff;
     height?: GeometryDimensionDiff;
     nudgeOffset?: NudgeOffsetDiff;
+    anchorCompensation?: AnchorCompensationDiff;
+    gridSpan?: GridSpanDiff;
+    aspectRatioLocked?: boolean;
   };
   layoutAction?: ReorderLayoutAction;
   styleDiff: Record<string, StyleValueDiff>;
@@ -206,4 +306,75 @@ export interface AjeitoPayload {
   designFidelity: DesignFidelityMode; // Escolhido na TopBar ('snap-to-system' por padrão, ou 'exact-pixel')
   userNotes?: string;                 // Observação opcional digitada pelo usuário na barra do Ajeito
   modifications: ElementModificationRecord[];
+}
+
+/**
+ * Eventos trafegados no Canal SSE Bidirecional entre Navegador, Servidor e Agente
+ */
+export type SSEEventName =
+  | 'handshake'
+  | 'ping'
+  | 'apply'
+  | 'apply-ack'
+  | 'agent-status'
+  | 'toast'
+  | 'reload'
+  | 'highlight'
+  | 'selection-change';
+
+export interface SSEMessagePayload<T = any> {
+  event: SSEEventName | string;
+  data: T;
+  clientId?: string;
+  senderRole?: 'browser' | 'cli' | 'agent' | 'server';
+  target?: 'all' | 'browser' | 'cli' | 'agent';
+  timestamp?: number;
+}
+
+export interface AgentStatusEvent {
+  message: string;
+  progress?: number;
+  phase?: 'analyzing' | 'editing' | 'verifying' | 'done' | 'error';
+}
+
+export interface ToastNotificationEvent {
+  message: string;
+  type?: 'info' | 'success' | 'warning' | 'error';
+  durationMs?: number;
+}
+
+/**
+ * Detalhes de um erro de sintaxe AST identificado antes da gravação em disco.
+ */
+export interface AstValidationError {
+  rule: string;
+  message: string;
+  line: number;
+  column: number;
+  snippet?: string;
+}
+
+/**
+ * Resultado da auditoria de sintaxe AST executada no Fast-Path / Handoff.
+ */
+export interface AstValidationResult {
+  valid: boolean;
+  language: string;
+  errors: AstValidationError[];
+}
+
+/**
+ * Resultado da operação de gravação segura com proteção contra quebra de AST.
+ */
+export interface SafeWriteResult {
+  success: boolean;
+  blocked: boolean;
+  filePath: string;
+  bytesWritten?: number;
+  backupCreated?: boolean;
+  backupPath?: string | null;
+  error?: AstValidationError;
+  allErrors?: AstValidationError[];
+  formattedReport?: string;
+  validation?: AstValidationResult;
 }

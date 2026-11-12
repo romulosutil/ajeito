@@ -132,7 +132,7 @@ O projeto está dividido em **4 Demandas de MVP** (para colocar o ciclo completo
   3. `src-canvas/ui/floating-hud.ts`: Painel flutuante arrastável contendo:
      * Seletor de Escopo (**`📍 Só na Tela`** | **`🧩 Comp. Base`** | **`🎨 DS + Docs`**).
      * Seletor de Lista (`🔁 Todos (N)` | `1️⃣ Só item #X`) quando aplicável.
-     * Color Pickers de Fundo e Texto + `EyeDropper` + Pílula de Contraste WCAG ao vivo (`AA 4.8:1 ✅` ou `FAIL 2.1:1 ⚠️`).
+     * Color Pickers de Fundo e Texto + `EyeDropper` + Pílula de Contraste WCAG ao vivo (`AA 4.8:1 ✅` ou `FAIL 2.1:1 ⚠️`), amostragem em múltiplos pontos de gradientes e imagens (WCAG SC 1.4.3) e botão de Auto-correção para 4.5:1 (`Auto 4.5:1 🪄`).
      * Presets de Padding e Radius no Grid de 4pt/8pt + Inputs numéricos livres (que marcam `exactValueRequested: true` automaticamente).
      * Atalhos de Flexbox (`Row`, `Col`, `Center`, `Gap`) e edição de texto inline com duplo clique.
 
@@ -156,25 +156,30 @@ O projeto está dividido em **4 Demandas de MVP** (para colocar o ciclo completo
 ## 🚀 FASE 2 — PÓS-MVP (Figma Canvas Pro)
 
 ### Demanda 5 (Pós-MVP): Alças Internas de Border Radius e Barras de Padding no Canvas (`gizmo-handles.ts`)
-* **Status:** ✅ Concluída.
+* **Status:** ✅ Concluída (com Desacoplamento de Cantos via Alt, Ajuste Uniforme nos 4 Lados via Alt+Shift, Guarda de Overflow-Hidden e Guarda contra Colapso de Conteúdo).
 * **Escopo:**
   1. `src-canvas/ui/gizmo-handles.ts`: Renderiza internamente sobre a caixa do elemento selecionado:
      * 4 alças circulares internas de Border Radius (`nw`, `ne`, `se`, `sw`) com snap magnético nos degraus clássicos (0, 2, 4, 6, 8, 12, 16, 24, 32px) e mapeamento Tailwind (`rounded-sm`, `rounded-md`, `rounded-lg`, `rounded-full`).
-     * 4 barras internas violetas de Padding (`top`, `right`, `bottom`, `left`) com suporte a arraste simétrico com tecla `Alt` (`py-*`, `px-*`) e snap no grid de 4px.
+     * **Desacoplamento de Cantos Individuais (Alt):** Ao segurar a tecla `Alt`, desacopla e ajusta cirurgicamente apenas aquele canto (`borderTopLeftRadius`, `borderTopRightRadius`, `borderBottomRightRadius`, `borderBottomLeftRadius`) gerando Tailwind Intent específico (`rounded-tl-*`, `rounded-tr-*`, etc.) e insets geométricos independentes.
+     * **Guarda de `overflow-hidden`:** Ativa automaticamente `overflow: hidden` (`overflow-hidden`) ao aplicar raio de borda em containers com filhos para evitar vazamento visual, além de guardar as alças contra clipping fora de containers ancestrais com overflow.
+     * 4 barras internas violetas de Padding (`top`, `right`, `bottom`, `left`) com suporte a arraste individual, arraste simétrico com tecla `Alt` (`py-*`, `px-*`) e **ajuste uniforme simultâneo nos 4 lados com `Alt + Shift` (`p-*`)**, com snap no grid de 4px ou modo exato.
+     * **Guarda contra Colapso de Conteúdo (Content Collapse Guard):** Monitora a área interna disponível calculando as dimensões de filhos e limiares de segurança (mínimo de 16px). Clampa matematicamente o padding máximo permitido (`maxPad`), impedindo que o respiro esmague o conteúdo a zero, com badge visual em tempo real `[guarda contra colapso]` e realce `.ajeito-gizmo-pill--guarded`.
      * Pílula de dica em tempo real (`.ajeito-gizmo-pill`) e overlay sombreado (`.ajeito-padding-shade`).
      * Integração direta com `SessionStore` gravando `actionType: 'corner-radius-dragged'` e `actionType: 'padding-dragged'`.
-  2. `tests/gizmo-handles.test.mjs`: Cobertura de testes validando inicialização das alças, limiar mínimo de dimensões (44x32px), cálculo de Tailwind Intent e suporte simétrico com `Alt`.
+  2. `tests/gizmo-handles.test.mjs`: Cobertura de testes validando inicialização das alças, limiar mínimo de dimensões (44x32px), cálculo de Tailwind Intent, suporte simétrico de padding, ajuste uniforme nos 4 lados com Alt+Shift, guarda contra colapso de conteúdo, desacoplamento de cantos com `Alt` e guarda de `overflow-hidden`.
 
 ---
 
-### Demanda 6 (Pós-MVP): Smart Drag & Drop (Reordenação em Flex/Grid e Nudge com Réguas Estilo Figma) (`drag-engine.ts`)
-* **Status:** ✅ Concluída.
+### Demanda 6 (Pós-MVP): Smart Drag & Drop (Reordenação em Flex/Grid, Grid Quebrado, FLIP Animation e Nudge com Réguas Estilo Figma) (`drag-engine.ts`)
+* **Status:** ✅ Concluída (com suporte a FLIP Animation, Grid Quebrado/Wrap e Coleções `.map()`).
 * **Escopo:**
-  1. `src-canvas/ui/drag-engine.ts`: Motor avançado de manipulação posicional com dois modos inteligentes:
-     * **Modo A (Nudge com Réguas Figma):** Ativado com a tecla `Alt` ou em containers com elemento único, desenha linhas-guia vermelhas tracejadas (`.ajeito-distance-guide--h` e `.ajeito-distance-guide--v`) com badges em pixels indicando a distância real até o container pai, gravando `actionType: 'drag-nudged'` e `recordNudgeOffset`.
-     * **Modo B (Smart Reorder em Flex/Grid):** Identifica orientação de linha/coluna, calcula o irmão mais próximo via distância Euclidiana e exibe o indicador de inserção azul (`.ajeito-drop-line`), registrando `recordReorderInParent`.
+  1. `src-canvas/ui/drag-engine.ts` e `src-canvas/core/session-store.ts`: Motor avançado de manipulação posicional com dois modos inteligentes:
+     * **Modo A (Nudge com Réguas Figma nos 4 Lados e Irmãos):** Ativado com a tecla `Alt` (inspeção contínua em keydown/keyup), arraste livre ou setas do teclado. Desenha linhas-guia vermelhas tracejadas nos 4 lados (`.ajeito-distance-guide--top`, `.ajeito-distance-guide--bottom`, `.ajeito-distance-guide--left`, `.ajeito-distance-guide--right`) com badges em pixels indicando a distância real até o container pai ou irmãos adjacentes com caixa de destaque (`.ajeito-distance-sibling-box`). Executa tradução semântica de Nudge no `SessionStore.recordNudgeOffset`: traduz para auto-margin (`ml-auto`, `mt-auto`) em empurrões de extremidade, para `gap-*` no container pai quando há múltiplos irmãos em Flex/Grid, ou margem pontual no filho.
+     * **Modo B (Smart Reorder em Flex/Grid com Grid Quebrado):** Particionamento dinâmico 2D em linhas (`LayoutRowGroup`), identificação precisa da linha ativa em containers com `flex-wrap: wrap` ou multi-row CSS Grid, e posicionamento vertical da linha guia (`.ajeito-drop-line`) alinhada ao elemento ativo.
+     * **Animação Fluida FLIP (First, Last, Invert, Play):** Transição acelerada por GPU a 60fps com curva spring `cubic-bezier(0.2, 0, 0, 1)`, tanto no drop quanto no undo (`Ctrl+Z`).
+     * **Detecção e Reordenação em `.map()`:** Identificação de coleções iteradas via `.map()` e chaves React Fiber (`key`, `siblingKeys`), gravando `isMapList: true` e `suggestedAction` semântica para reordenar o array de dados ao invés de duplicar marcações JSX.
      * Ciclo de vida estrito via `enable()` / `disable()` com captura prioritária de eventos do mouse.
-  2. `tests/drag-engine.test.mjs`: Testes de regressão validando cálculo de réguas estilo Figma, limiar de arraste (6px) e reordenação em containers flex/grid.
+  2. `tests/drag-engine.test.mjs`: Testes de regressão validando cálculo de réguas estilo Figma, limiar de arraste (6px), reordenação em containers flex/grid, animação FLIP, particionamento de grid quebrado (wrap) e detecção de listas `.map()`.
 
 ---
 
@@ -198,3 +203,42 @@ O projeto está dividido em **4 Demandas de MVP** (para colocar o ciclo completo
      * Adiciona o Passo 2.5 orientando o Agente a harmonizar estados interativos ao modificar o estilo base, proteger variantes condicionais e direcionar classes a estados específicos.
   5. `tests/behavior-detection.test.mjs`:
      * Testes unitários completos cobrindo semântica DOM, ARIA, Fiber, classes utilitárias, direcionamento por estado alvo e integração UI.
+
+
+---
+
+### Demanda 8 (Pós-MVP): Redimensionamento Horizontal e Vertical Pro (`selection-overlay.ts` & `session-store.ts`)
+* **Status:** ✅ Concluída.
+* **Escopo:**
+  1. `src-canvas/ui/selection-overlay.ts`:
+     * **Compensação de Âncora nos Eixos O/N (West / North):** Mantém matematicamente fixo o lado oposto (Leste e Sul) na tela durante o arraste das alças Oeste (`w`, `nw`, `sw`) e Norte (`n`, `nw`, `ne`), ajustando `marginLeft` / `marginTop` no fluxo normal e `left` / `top` em elementos posicionados.
+     * **Trava de Proporção (Aspect Ratio Lock):** Botão interativo `.ajeito-ratio-lock-btn` com ícones SVG inline (`lock` / `unlock`) no `dimPill` e atalho com tecla `Shift` para manter proporção constante ($W/H$) nos 4 cantos e 4 eixos.
+     * **Guards Responsivos (Mobile Overflow & Content Protection):** Clamping de viewport, recomendação automática de `w-full max-w-[...px]` quando largura ultrapassa 340px em não-átomos, e uso estrito de `minHeight` (`min-h-*`) em moléculas/organismos para prevenir corte de conteúdo.
+     * **Suporte a CSS Grid (`col-span-*` e `row-span-*`):** Detecção automática de container pai `display: grid`, leitura de faixas e gap, snap magnético em colunas (`gridColumn: span X` / `col-span-full`) sem quebrar o layout com larguras fixas em pixels.
+  2. `src-canvas/core/session-store.ts` & `src-canvas/types/schema.ts`:
+     * Contratos `AnchorCompensationDiff`, `GridSpanDiff` e `ResponsiveGuardInfo`.
+     * Métodos `recordAnchorCompensation`, `recordGridSpan` e `recordAspectRatioLocked`.
+     * Extensão de `inferTailwindIntent` para `gridColumn`, `gridRow`, `minHeight` e guards responsivos.
+  3. `tests/resize-features.test.mjs`:
+     * 21 testes unitários automatizados validando compensação de âncora, trava de proporção, guards responsivos e suporte a grid.
+
+---
+
+### Demanda 9 (Pós-MVP): Bundler Embutido Zero-Configuração e Canal SSE Bidirecional (Servidor HTTP & CLI Nativa)
+* **Status:** ✅ Concluída.
+* **Escopo:**
+  1. `scripts/ajeito-bundler.mjs`: compila `src-canvas/` em `scripts/ajeito-canvas.js` (IIFE) sem dependências externas — grafo de dependências com ordenação topológica, remoção de tipos TS, validação de sintaxe pós-build, cache por hash e modo `--watch`.
+  2. `scripts/ajeito-server.mjs`: `GET/POST /events` (SSE com `handshake`, `ping` e broadcast por `target`), eventos `apply`/`apply-ack` em `POST /apply`, `/health` com métricas SSE, rebuild sob demanda de `/ajeito-canvas.js` e `AJEITO_WATCH=1` (`reload` + `toast`).
+  3. `scripts/ajeito-cli.mjs`: comandos `build [--watch]`, `emit <evento>` e `start --watch`.
+  4. `src-canvas/core/sse-client.ts`, `src-canvas/index.ts` e `src-canvas/ui/topbar-bridge.ts`: cliente `EventSource` com reconexão, eventos `agent-status`, `toast`, `reload` e `highlight`, e pílula de status SSE.
+  5. `tests/ajeito-bundler.test.mjs` e `tests/sse-server.test.mjs`.
+
+---
+
+### Demanda 10 (Pós-MVP): Snippet com Diff de Código JSX ao Vivo & Suporte a CSS Modules no Dev Mode do HUD
+* **Status:** ✅ Concluída.
+* **Escopo:**
+  1. `src-canvas/ui/floating-hud.ts`: `generateJsxDiffSnippet` (diff `-`/`+` da tag JSX, texto e reordenação `.map()`), `generateCssModuleRule` (regra com estados e `transform`/dimensões), `detectCssModuleClass`, `getCssModuleFileName` e `mergeTailwindClasses`.
+  2. Dev Mode com abas **Tailwind CSS** / **CSS Modules**, badge `LIVE`, botões **Copiar JSX** / **Copiar CSS** e seleção automática de CSS Modules quando o elemento já usa módulo.
+  3. `src-canvas/ui/shadow-host.ts`: estilos das linhas de diff e badges.
+  4. `tests/dev-mode-jsx-diff.test.mjs`.
