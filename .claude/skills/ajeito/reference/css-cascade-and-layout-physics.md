@@ -62,6 +62,17 @@ export function Card({ className, ...props }: React.HTMLAttributes<HTMLDivElemen
 * **Por que é destrutivo:** O `!important` polui a cascata, impede que estados interativos (`hover:`, `focus:`) funcionem corretamente, quebra modificadores de tema escuro (`dark:`) e impede customizações futuras via variantes de componentes (`cva`).
 * **Regra:** Se a classe não está surtindo efeito, o problema é especificidade ou conflito de seletores. Resolva decompondo shorthands, removendo a classe antagonista ou reorganizando o `cn()`.
 
+### 1.5 Subordinação de Estados na Cascata CSS, Pré-carregamento e Modificadores
+
+O Ajeito organiza todas as modificações visuais respeitando a árvore de subordinação da cascata do CSS/HTML:
+1. **Pré-carregamento de Classes Existentes:** O canvas analisa o `className` original do elemento e pré-carrega as propriedades de estilo vigentes (Base, `hover:`, `focus:`, `active:`, `disabled:`, `open:`, transições) marcadas com `isPreloaded: true`. Ao gerar o código final, essas classes pré-existentes **não** devem ser duplicadas no JSX/HTML caso não tenham sido modificadas pelo usuário.
+2. **Subordinação de Estados (`hover:`, `focus:`, `disabled:`, `active:`):** Propriedades editadas sob um estado alvo no HUD recebem o prefixo do estado correspondente.
+   - Exemplo em `:disabled`: se o usuário definir opacidade `50%` e cursor `not-allowed`, traduza para `disabled:opacity-50 disabled:cursor-not-allowed`.
+   - Pseudo-classes combinadas: em tags interativas nativas (`<button>`, `<input>`), use os pseudo-seletores nativos do Tailwind (`disabled:*`, `focus:*`, `hover:*`).
+3. **Controle de Transições e Movimento:**
+   - Sempre que hover, foco ou disabled alterarem cores (`backgroundColor`, `color`, `borderColor`) ou transformações, garanta uma transição suave adicionando as classes correspondentes (ex: `transition-colors duration-200 ease-in-out`).
+   - Evite `transition-all` indiscriminado em elementos com redimensionamento pesado ou reflow de layout; prefira classes focadas no grupo de propriedades (`transition-colors`, `transition-opacity`, `transition-transform`).
+
 ---
 
 ## 2. Engenharia Reversa de Redimensionamento (`resized`)

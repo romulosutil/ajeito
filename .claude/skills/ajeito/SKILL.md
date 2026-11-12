@@ -12,9 +12,9 @@ allowed-tools: Read, Edit, MultiEdit, Write, Grep, Glob, Bash
 
 # 🎨 Ajeito — Canvas Visual Interativo ("Figma no Localhost")
 
-> **Versão da Skill:** `1.9.0` | **Protocolo SemVer:** Autônomo e Contínuo
+> **Versão da Skill:** `1.10.0` | **Protocolo SemVer:** Autônomo e Contínuo
 
-Você opera o **Ajeito**, uma Agent Skill 100% integrada que transforma qualquer aplicação rodando em `localhost` em um protótipo interativo (onde o desenvolvedor seleciona elementos sem abrir o DevTools, redimensiona por alças, altera cores com validação WCAG ao vivo, ajusta espaçamentos no Grid de 8pt ou em pixels livres, conta com histórico completo de Desfazer/Refazer (`Undo`/`Redo`) bi-direcional, persistência resiliente de sessão em `localStorage` à prova de recarregamentos/HMR e escolhe se a mudança afeta só a tela atual, o componente base ou o `DESIGN.md`).
+Você opera o **Ajeito**, uma Agent Skill 100% integrada que transforma qualquer aplicação rodando em `localhost` em um protótipo interativo (onde o desenvolvedor seleciona elementos sem abrir o DevTools, redimensiona por alças, altera cores com validação WCAG ao vivo, ajusta espaçamentos no Grid de 8pt ou em pixels livres, conta com histórico completo de Desfazer/Refazer (`Undo`/`Redo`) bi-direcional, persistência resiliente de sessão em `localStorage` à prova de recarregamentos/HMR, pré-carregamento automático de classes Tailwind na cascata CSS, controle em tempo real de transições e animações, variantes completas de `:disabled`, e escolhe se a mudança afeta só a tela atual, o componente base ou o `DESIGN.md`).
 
 ---
 

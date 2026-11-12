@@ -24,6 +24,23 @@ A cada novo lançamento, o assistente atualiza:
 
 ---
 
+## [1.10.0] - 2026-11-12
+
+### ✨ Adicionado
+- **Pré-carregamento de Classes Existentes na Cascata CSS (`preloadExistingClasses` & `parseTailwindUtility`):**
+  - O `SessionStore` agora faz parse de classes utilitárias já existentes no `el.className` (cores de fundo, texto, peso e tamanho tipográfico, bordas, raio, padding, margens, gap, opacidade, cursor e transições), populando os ramos correspondentes de `cascadeDiffs` (`default`, `hover`, `focus`, `active`, `disabled`, `open`) com a flag `isPreloaded: true`.
+  - Diferenciação precisa entre estilos herdados da marcação original e mutações reais do usuário: no Dev Mode e no payload `/apply`, utilitários com `isPreloaded: true` não poluem o código gerado, garantindo diffs limpos e minimalistas.
+  - Cálculo de estilo efetivo (`getEffectiveStyle`) agora reflete a cascata completa do elemento com badges visuais no HUD de `Herdado da Base` vs `Sobrescrito em :hover/:focus/:disabled`.
+- **Controle de Transições e Movimento no HUD e SessionStore:**
+  - Suporte completo às propriedades `transitionProperty`, `transitionDuration`, `transitionTimingFunction` e shorthand `transition`.
+  - Inferência de classes utilitárias Tailwind de transição: `transition-colors`, `transition-all`, `duration-150`, `duration-200`, `duration-300`, `duration-500`, `ease-in`, `ease-out`, `ease-in-out`.
+  - Nova seção **"Transições & Movimento"** no Floating HUD com seletores de propriedade de transição, presets de duração em milissegundos e curvas de timing (ease), com sincronização imediata em `el.style.transition` para preview de animações fluído no navegador.
+- **Suporte Completo ao Estado `:disabled` na Cascata & Subordinação de Estados:**
+  - Adição do estado `'disabled'` em `InteractiveStateTarget` e inicialização de `disabled: {}` nos registros de cascata.
+  - Inferência automática do modificador `disabled:` para todas as classes Tailwind geradas sob o alvo de estado `:disabled` (ex: `disabled:opacity-50`, `disabled:cursor-not-allowed`, `disabled:bg-slate-300`).
+  - Injeção na folha dinâmica de regras CSS completas cobrindo pseudo-classes e atributos: `:disabled`, `[disabled]`, `[aria-disabled="true"]` e `[data-disabled]`.
+  - Botão dedicado **"Disabled"** no seletor segmentado de estados do HUD acompanhado de controles para **Opacidade** (presets `100%`, `75%`, `50%`, `25%` e range livre) e **Cursor** (`default`, `pointer`, `not-allowed`, `grab`) com botões de reversão individual.
+
 ## [1.9.0] - 2026-11-12
 
 ### ✨ Adicionado
