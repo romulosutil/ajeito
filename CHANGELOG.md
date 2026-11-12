@@ -24,6 +24,28 @@ A cada novo lançamento, o assistente atualiza:
 
 ---
 
+## [1.9.0] - 2026-11-12
+
+### ✨ Adicionado
+- **Histórico de Refazer (Redo) e Pilhas Bi-direcionais no SessionStore:**
+  - `session-store.ts`: adição de `redoStack`, `isPerformingRedo`, métodos `canUndo()`, `canRedo()`, `getUndoCount()`, `getRedoCount()`, `clearUndoRedo()`, `undoLastAction()` e `redoLastAction()`.
+  - Ao desfazer (`Ctrl+Z`), a ação anterior é revertida no DOM/store e preservada na pilha de Redo; ao refazer (`Ctrl+Shift+Z` ou `Ctrl+Y`), a ação é reaplicada fielmente (suportando estilos, textos com HTML e reordenação com animação fluida FLIP).
+  - Novas mutações do usuário limpam automaticamente o histórico de Redo descartando ramos órfãos.
+  - Limpeza de registros vazios (`cleanupEmptyRecord`) quando todas as alterações de um elemento são desfeitas, mantendo o contador de modificações 100% preciso.
+- **Persistência de Sessão em `localStorage`:**
+  - `persistToLocalStorage()`: serializa atomicamente `sessionId`, `designFidelity`, `userNotes`, `editModeEnabled`, registros ativos de modificação, `undoStack` e `redoStack` em formato JSON (`SerializedSessionState`).
+  - `restoreFromLocalStorage()`: restaura o estado prévio ao recarregar a página (F5 ou HMR do Next.js/Vite/Astro), religando seletores determinísticos aos nós DOM reais da página e restabelecendo as pilhas de desfazer/refazer.
+  - `clearLocalStorage()` e `clearSession(resetDom)`: permite limpar o cache local e, opcionalmente, reverter todas as modificações no DOM de volta aos seus valores originais (`before`).
+  - Limpeza automática do cache após envio bem-sucedido via `POST /apply`.
+- **TopBar, Modos e Controles de Histórico:**
+  - Inclusão dos botões **`Redo`** (`#ajeito-btn-redo`) e **`Limpar`** (`#ajeito-btn-clear`) com ícones vetoriais SVG inline (`rotateCw` e `trash2`).
+  - Atributos e estilos dinâmicos de `disabled` nos botões Undo e Redo baseados na disponibilidade das pilhas (`canUndo()` e `canRedo()`).
+  - Persistência e restauração do modo ativo (`editModeEnabled` — Editar vs Interagir) e modo de fidelidade (`designFidelity` — Grid 8pt vs Pixel Exato).
+  - Atalhos globais no `EventShield`: `Ctrl+Shift+Z` / `Cmd+Shift+Z` e `Ctrl+Y` / `Cmd+Y` para acionar Redo em qualquer ponto da tela.
+- **Cobertura de Testes:**
+  - Novo arquivo `tests/undo-redo-storage.test.mjs` com 17 cenários de testes cobrindo contratos de presença no bundle e TypeScript, simulação algorítmica de Undo/Redo e persistência com tratamento seguro de exceções.
+  - Testes em `tests/topbar-bridge.test.mjs` atualizados com validações para os novos botões, atalhos de teclado e limpeza de storage.
+
 ## [1.8.0] - 2026-11-12
 
 ### ✨ Adicionado

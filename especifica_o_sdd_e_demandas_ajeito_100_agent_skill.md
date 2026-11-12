@@ -139,17 +139,23 @@ O projeto está dividido em **4 Demandas de MVP** (para colocar o ciclo completo
 ---
 
 ### Demanda 4 (MVP): TopBar, Ponte HTTP (`POST /apply`), Bootstrapper (`index.ts`) e Bundle Executável (`scripts/ajeito-canvas.js`)
-* **Status:** ✅ Concluída.
+* **Status:** ✅ Concluída (com Histórico de Refazer / Redo e Persistência de Sessão em localStorage).
 * **Escopo:**
   1. `src-canvas/ui/topbar-bridge.ts`: Barra superior minimalista contendo:
-     * Alternador de Modo (**`✏️ Editar`** vs. **`👆 Interagir com a Página`**).
+     * Alternador de Modo (**`✏️ Editar`** vs. **`👆 Interagir com a Página`**) com persistência de estado.
      * Alternador de Fidelidade (**`🧲 Padrão DS (Grid 8pt)`** vs. **`🎯 Pixel Exato`**).
-     * Botões de **Subir Nível (`⬆️ Pai`)** e **Desfazer (`↩️ Undo`)** com contador de modificações.
+     * Botões de **Subir Nível (`⬆️ Pai`)**, **Desfazer (`↩️ Undo`)**, **Refazer (`↪️ Redo`)** e **Limpar Sessão (`🗑️ Limpar`)** com contador de modificações e controle visual `disabled`.
      * Campo de nota rápida para o Agente (`userNotes`).
-     * Botão principal **`✨ Ajeitar Código (Pronto)`** que faz `POST http://localhost:4747/apply` (e copia um resumo enxuto para o clipboard como fallback de segurança).
-  2. `src-canvas/index.ts`: Orquestrador que conecta `ShadowHost`, `SessionStore`, `EventShield`, `SelectionEngine`, `SelectionOverlay`, `FloatingHUD`, `GizmoHandles`, `DragEngine` e `TopBarBridge`.
-  3. `scripts/ajeito-canvas.js`: Bundle JavaScript autocontido (IIFE zero-dependências) pronto para ser servido imediatamente pelo `ajeito-server.mjs` sem exigir etapa de build externa no projeto do usuário.
-  4. `tests/topbar-bridge.test.mjs`: Testes de regressão cobrindo rendering, alternância de modos, fidelidade e fallback de clipboard.
+     * Botão principal **`✨ Ajeitar Código (Pronto)`** que faz `POST http://localhost:4747/apply` (e limpa automaticamente o cache local após sucesso).
+  2. `src-canvas/core/session-store.ts`:
+     * Pilhas independentes de Undo e Redo (`undoStack` e `redoStack`) com suporte a mutações de estilo, texto e reordenação DOM.
+     * Métodos `canUndo()`, `canRedo()`, `getUndoCount()`, `getRedoCount()`, `undoLastAction()` e `redoLastAction()`.
+     * Persistência completa no `localStorage` via `persistToLocalStorage()`, `restoreFromLocalStorage()`, `clearLocalStorage()` e `clearSession(resetDom)`.
+  3. `src-canvas/core/event-shield.ts`:
+     * Interceptação de atalhos globais de Redo (`Ctrl+Shift+Z` / `Cmd+Shift+Z` e `Ctrl+Y` / `Cmd+Y`).
+  4. `src-canvas/index.ts`: Orquestrador que conecta `ShadowHost`, `SessionStore`, `EventShield`, `SelectionEngine`, `SelectionOverlay`, `FloatingHUD`, `GizmoHandles`, `DragEngine` e `TopBarBridge`, restaurando sessão prévia do `localStorage` no startup.
+  5. `scripts/ajeito-canvas.js`: Bundle JavaScript autocontido (IIFE zero-dependências) atualizado com suporte total a Redo e persistência.
+  6. `tests/topbar-bridge.test.mjs` e `tests/undo-redo-storage.test.mjs`: Testes de regressão e validação algorítmica cobrindo ciclos de Undo/Redo, persistência e fallback.
 
 ---
 

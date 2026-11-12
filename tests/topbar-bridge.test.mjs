@@ -16,11 +16,15 @@ describe('TopBar Bridge & HTTP Communication (Demanda 4 — MVP)', () => {
     assert.match(topbarTs, /id="ajeito-btn-fidelity"/);
     assert.match(bundleContent, /id="ajeito-btn-fidelity"/);
 
-    // 3. Subir nível na hierarquia (Pai) e Desfazer (Undo)
+    // 3. Subir nível na hierarquia (Pai), Desfazer (Undo), Refazer (Redo) e Limpar Sessão
     assert.match(topbarTs, /id="ajeito-btn-parent"/);
     assert.match(topbarTs, /id="ajeito-btn-undo"/);
+    assert.match(topbarTs, /id="ajeito-btn-redo"/);
+    assert.match(topbarTs, /id="ajeito-btn-clear"/);
     assert.match(bundleContent, /id="ajeito-btn-parent"/);
     assert.match(bundleContent, /id="ajeito-btn-undo"/);
+    assert.match(bundleContent, /id="ajeito-btn-redo"/);
+    assert.match(bundleContent, /id="ajeito-btn-clear"/);
 
     // 4. Input de notas rápidas para o Agente
     assert.match(topbarTs, /id="ajeito-input-notes"/);
@@ -89,5 +93,27 @@ describe('TopBar Bridge & HTTP Communication (Demanda 4 — MVP)', () => {
     assert.match(bundleContent, /\.ajeito-topbar\s*\{[^}]*position:\s*fixed/);
     assert.match(bundleContent, /\.ajeito-topbar\s*\{[^}]*top:\s*12px/);
     assert.match(bundleContent, /\.ajeito-topbar\s*\{[^}]*z-index:\s*20/);
+  });
+
+  it('garante suporte a atalhos de teclado para Redo (Ctrl+Shift+Z e Ctrl+Y)', () => {
+    const eventShieldTs = fs.readFileSync('src-canvas/core/event-shield.ts', 'utf8');
+    assert.match(eventShieldTs, /onRedoShortcut\?: \(\) => void;/);
+    assert.match(eventShieldTs, /key\.toLowerCase\(\) === 'z'/);
+    assert.match(eventShieldTs, /key\.toLowerCase\(\) === 'y'/);
+    assert.match(eventShieldTs, /this\.callbacks\.onRedoShortcut\?\.\(\)/);
+
+    assert.match(bundleContent, /onRedoShortcut/);
+  });
+
+  it('suporta controle e persistência de modos Editar vs Interagir e Fidelidade', () => {
+    assert.match(topbarTs, /this\.store\.setEditMode\(this\.editModeEnabled\)/);
+    assert.match(topbarTs, /this\.store\.setDesignFidelity\(next\)/);
+    assert.match(bundleContent, /this\.store\.setEditMode/);
+    assert.match(bundleContent, /this\.store\.setDesignFidelity/);
+  });
+
+  it('limpa cache do localStorage após envio bem-sucedido via POST /apply', () => {
+    assert.match(topbarTs, /this\.store\.clearLocalStorage\(\)/);
+    assert.match(bundleContent, /this\.store\.clearLocalStorage\(\)/);
   });
 });
