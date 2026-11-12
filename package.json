@@ -27,6 +27,14 @@
     "visual-inspector",
     "tailwind"
   ],
-  "author": "",
-  "license": "MIT"
+  "author": "Rômulo Sutil",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/romulosutil/ajeito.git"
+  },
+  "bugs": {
+    "url": "https://github.com/romulosutil/ajeito/issues"
+  },
+  "homepage": "https://github.com/romulosutil/ajeito#readme"
 }
