@@ -139,7 +139,7 @@ O projeto está dividido em **4 Demandas de MVP** (para colocar o ciclo completo
 ---
 
 ### Demanda 4 (MVP): TopBar, Ponte HTTP (`POST /apply`), Bootstrapper (`index.ts`) e Bundle Executável (`scripts/ajeito-canvas.js`)
-* **Status:** ⏳ Próxima etapa.
+* **Status:** ✅ Concluída.
 * **Escopo:**
   1. `src-canvas/ui/topbar-bridge.ts`: Barra superior minimalista contendo:
      * Alternador de Modo (**`✏️ Editar`** vs. **`👆 Interagir com a Página`**).
@@ -147,15 +147,31 @@ O projeto está dividido em **4 Demandas de MVP** (para colocar o ciclo completo
      * Botões de **Subir Nível (`⬆️ Pai`)** e **Desfazer (`↩️ Undo`)** com contador de modificações.
      * Campo de nota rápida para o Agente (`userNotes`).
      * Botão principal **`✨ Ajeitar Código (Pronto)`** que faz `POST http://localhost:4747/apply` (e copia um resumo enxuto para o clipboard como fallback de segurança).
-  2. `src-canvas/index.ts`: Orquestrador que conecta `ShadowHost`, `SessionStore`, `EventShield`, `SelectionEngine`, `SelectionOverlay`, `FloatingHUD` e `TopBarBridge`.
+  2. `src-canvas/index.ts`: Orquestrador que conecta `ShadowHost`, `SessionStore`, `EventShield`, `SelectionEngine`, `SelectionOverlay`, `FloatingHUD`, `GizmoHandles`, `DragEngine` e `TopBarBridge`.
   3. `scripts/ajeito-canvas.js`: Bundle JavaScript autocontido (IIFE zero-dependências) pronto para ser servido imediatamente pelo `ajeito-server.mjs` sem exigir etapa de build externa no projeto do usuário.
+  4. `tests/topbar-bridge.test.mjs`: Testes de regressão cobrindo rendering, alternância de modos, fidelidade e fallback de clipboard.
 
 ---
 
 ## 🚀 FASE 2 — PÓS-MVP (Figma Canvas Pro)
 
 ### Demanda 5 (Pós-MVP): Alças Internas de Border Radius e Barras de Padding no Canvas (`gizmo-handles.ts`)
-* **Objetivo:** Adicionar dentro da `selection-overlay.ts` 4 bolinhas nos cantos internos para puxar o `border-radius` visualmente na tela e 4 barras internas violetas para puxar o `padding` direto no elemento.
+* **Status:** ✅ Concluída.
+* **Escopo:**
+  1. `src-canvas/ui/gizmo-handles.ts`: Renderiza internamente sobre a caixa do elemento selecionado:
+     * 4 alças circulares internas de Border Radius (`nw`, `ne`, `se`, `sw`) com snap magnético nos degraus clássicos (0, 2, 4, 6, 8, 12, 16, 24, 32px) e mapeamento Tailwind (`rounded-sm`, `rounded-md`, `rounded-lg`, `rounded-full`).
+     * 4 barras internas violetas de Padding (`top`, `right`, `bottom`, `left`) com suporte a arraste simétrico com tecla `Alt` (`py-*`, `px-*`) e snap no grid de 4px.
+     * Pílula de dica em tempo real (`.ajeito-gizmo-pill`) e overlay sombreado (`.ajeito-padding-shade`).
+     * Integração direta com `SessionStore` gravando `actionType: 'corner-radius-dragged'` e `actionType: 'padding-dragged'`.
+  2. `tests/gizmo-handles.test.mjs`: Cobertura de testes validando inicialização das alças, limiar mínimo de dimensões (44x32px), cálculo de Tailwind Intent e suporte simétrico com `Alt`.
+
+---
 
 ### Demanda 6 (Pós-MVP): Smart Drag & Drop (Reordenação em Flex/Grid e Nudge com Réguas Estilo Figma) (`drag-engine.ts`)
-* **Objetivo:** Permitir arrastar um elemento para trocar sua ordem entre irmãos em containers `flex`/`grid` (gerando `layoutAction: { type: 'reorder-in-parent' }`) ou afastá-lo com linhas-guia vermelhas indicando a distância em pixels para os elementos vizinhos.
+* **Status:** ✅ Concluída.
+* **Escopo:**
+  1. `src-canvas/ui/drag-engine.ts`: Motor avançado de manipulação posicional com dois modos inteligentes:
+     * **Modo A (Nudge com Réguas Figma):** Ativado com a tecla `Alt` ou em containers com elemento único, desenha linhas-guia vermelhas tracejadas (`.ajeito-distance-guide--h` e `.ajeito-distance-guide--v`) com badges em pixels indicando a distância real até o container pai, gravando `actionType: 'drag-nudged'` e `recordNudgeOffset`.
+     * **Modo B (Smart Reorder em Flex/Grid):** Identifica orientação de linha/coluna, calcula o irmão mais próximo via distância Euclidiana e exibe o indicador de inserção azul (`.ajeito-drop-line`), registrando `recordReorderInParent`.
+     * Ciclo de vida estrito via `enable()` / `disable()` com captura prioritária de eventos do mouse.
+  2. `tests/drag-engine.test.mjs`: Testes de regressão validando cálculo de réguas estilo Figma, limiar de arraste (6px) e reordenação em containers flex/grid.

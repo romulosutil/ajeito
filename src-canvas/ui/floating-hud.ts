@@ -36,6 +36,8 @@ export class FloatingHUD {
 
     this.hudEl = document.createElement('div');
     this.hudEl.className = 'ajeito-hud';
+    this.hudEl.style.display = 'none';
+    this.hudEl.style.flexDirection = 'column';
     this.uiLayer.appendChild(this.hudEl);
   }
 
@@ -48,6 +50,7 @@ export class FloatingHUD {
 
     this.store.ensureRecord(el, listContext);
     this.hudEl.style.display = 'flex';
+    this.hudEl.style.flexDirection = 'column';
     this.renderContent();
     this.positionNearElement(el);
   }
@@ -107,7 +110,7 @@ export class FloatingHUD {
     }
 
     const rect = el.getBoundingClientRect();
-    const hudWidth = 316;
+    const hudWidth = 320;
     const hudHeight = 380;
     const margin = 14;
 
@@ -327,18 +330,40 @@ export class FloatingHUD {
       });
     });
 
-    // Pickers de Cor (atualiza em tempo real e recalcula o badge WCAG)
+    // Função de atualização em tempo real do badge de acessibilidade WCAG (sem destruir o DOM do HUD)
+    const updateWCAGBadge = () => {
+      const contrast = SessionStore.computeElementContrast(el);
+      const badge = this.hudEl.querySelector('.ajeito-wcag-badge') as HTMLElement | null;
+      if (badge) {
+        const wcagPass = contrast.wcagLevel !== 'FAIL';
+        const wcagClass = wcagPass ? 'ajeito-wcag-badge--pass' : 'ajeito-wcag-badge--fail';
+        const wcagIcon = wcagPass ? '✅' : '⚠️';
+        badge.className = `ajeito-wcag-badge ${wcagClass}`;
+        badge.title = `Contraste WCAG 2.1 entre texto (${contrast.foregroundHex}) e fundo (${contrast.backgroundHex})`;
+        badge.textContent = `${contrast.wcagLevel} ${contrast.contrastRatio}:1 ${wcagIcon}`;
+      }
+    };
+
+    // Pickers de Cor (atualiza em tempo real sem destruir os inputs para permitir arrastar na paleta)
     const bgInput = this.hudEl.querySelector('#ajeito-color-bg') as HTMLInputElement | null;
-    bgInput?.addEventListener('input', () => {
+    const handleBgColorChange = () => {
+      if (!bgInput) return;
       this.store.recordStyleChange(el, 'backgroundColor', bgInput.value);
-      this.renderContent();
-    });
+      updateWCAGBadge();
+      this.onUpdateOverlay();
+    };
+    bgInput?.addEventListener('input', handleBgColorChange);
+    bgInput?.addEventListener('change', handleBgColorChange);
 
     const fgInput = this.hudEl.querySelector('#ajeito-color-fg') as HTMLInputElement | null;
-    fgInput?.addEventListener('input', () => {
+    const handleFgColorChange = () => {
+      if (!fgInput) return;
       this.store.recordStyleChange(el, 'color', fgInput.value);
-      this.renderContent();
-    });
+      updateWCAGBadge();
+      this.onUpdateOverlay();
+    };
+    fgInput?.addEventListener('input', handleFgColorChange);
+    fgInput?.addEventListener('change', handleFgColorChange);
 
     // EyeDropper nativo do navegador
     this.hudEl.querySelector('#ajeito-eyedropper')?.addEventListener('click', async () => {
@@ -349,7 +374,9 @@ export class FloatingHUD {
           this.store.recordStyleChange(el, 'backgroundColor', result.sRGBHex, {
             exactValueRequested: true,
           });
-          this.renderContent();
+          if (bgInput) bgInput.value = result.sRGBHex;
+          updateWCAGBadge();
+          this.onUpdateOverlay();
         }
       } catch {
         // Usuário cancelou o EyeDropper com Esc

@@ -219,7 +219,9 @@ export class ShadowHost {
       /* HUD Flutuante (Inspector Visual) */
       .ajeito-hud {
         position: fixed;
-        width: 316px;
+        width: 320px;
+        max-width: 320px;
+        box-sizing: border-box;
         background: rgba(15, 23, 42, 0.96);
         backdrop-filter: blur(14px);
         color: #f8fafc;
@@ -229,10 +231,13 @@ export class ShadowHost {
         padding: 12px;
         pointer-events: auto;
         display: none;
-        flex-direction: column;
+        flex-direction: column !important;
         gap: 10px;
         font-size: 12px;
         z-index: 10;
+        max-height: calc(100vh - 40px);
+        overflow-y: auto;
+        overflow-x: hidden;
       }
 
       .ajeito-hud-header {
@@ -242,6 +247,8 @@ export class ShadowHost {
         border-bottom: 1px solid rgba(148, 163, 184, 0.15);
         padding-bottom: 8px;
         cursor: grab;
+        width: 100%;
+        flex-shrink: 0;
       }
 
       .ajeito-hud-title {
@@ -254,12 +261,16 @@ export class ShadowHost {
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
+        min-width: 0;
       }
 
       .ajeito-section {
         display: flex;
         flex-direction: column;
         gap: 5px;
+        width: 100%;
+        min-width: 0;
+        flex-shrink: 0;
       }
 
       .ajeito-section-label {
@@ -271,6 +282,7 @@ export class ShadowHost {
         display: flex;
         align-items: center;
         justify-content: space-between;
+        width: 100%;
       }
 
       .ajeito-segmented {
@@ -281,6 +293,8 @@ export class ShadowHost {
         padding: 3px;
         border-radius: 7px;
         border: 1px solid rgba(148, 163, 184, 0.14);
+        width: 100%;
+        box-sizing: border-box;
       }
 
       .ajeito-seg-btn {
@@ -312,6 +326,8 @@ export class ShadowHost {
         display: flex;
         align-items: center;
         gap: 6px;
+        width: 100%;
+        min-width: 0;
       }
 
       .ajeito-color-chip {
@@ -323,6 +339,7 @@ export class ShadowHost {
         border-radius: 6px;
         padding: 3px 6px;
         flex: 1;
+        cursor: pointer;
       }
 
       .ajeito-color-input {
@@ -333,12 +350,21 @@ export class ShadowHost {
         background: transparent;
         cursor: pointer;
       }
+      .ajeito-color-input::-webkit-color-swatch-wrapper {
+        padding: 0;
+      }
+      .ajeito-color-input::-webkit-color-swatch {
+        border: 1px solid rgba(255, 255, 255, 0.25);
+        border-radius: 4px;
+      }
 
       .ajeito-wcag-badge {
         font-size: 10px;
         font-weight: 700;
         padding: 2px 6px;
         border-radius: 999px;
+        white-space: nowrap;
+        flex-shrink: 0;
       }
       .ajeito-wcag-badge--pass {
         background: rgba(16, 185, 129, 0.18);
@@ -356,6 +382,7 @@ export class ShadowHost {
         flex-wrap: wrap;
         gap: 4px;
         flex: 1;
+        min-width: 0;
       }
 
       .ajeito-chip-btn {
@@ -367,6 +394,8 @@ export class ShadowHost {
         padding: 3px 6px;
         border-radius: 5px;
         cursor: pointer;
+        white-space: nowrap;
+        flex-shrink: 0;
       }
       .ajeito-chip-btn:hover {
         background: #334155;
@@ -375,6 +404,8 @@ export class ShadowHost {
 
       .ajeito-num-input {
         width: 58px;
+        min-width: 58px;
+        flex-shrink: 0;
         background: #090d16;
         border: 1px solid rgba(148, 163, 184, 0.28);
         color: #f8fafc;
