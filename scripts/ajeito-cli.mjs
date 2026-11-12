@@ -417,6 +417,7 @@ async function handleUpdate(args = []) {
 
   const isGlobalOnly = args.includes('--global') || args.includes('-g');
   const isLocalOnly = args.includes('--local') || args.includes('-l');
+  const isForce = args.includes('--force') || args.includes('-f');
   const home = os.homedir();
 
   console.log(`\n🔄 [Ajeito] Buscando instalações para atualizar...\n`);
@@ -463,21 +464,32 @@ async function handleUpdate(args = []) {
     const gitDir = path.join(item.path, '.git');
     if (fs.existsSync(gitDir)) {
       try {
-        console.log(`   Puxando atualizações do GitHub (git pull origin main)...`);
-        const out = execSync('git pull origin main', { cwd: item.path, encoding: 'utf8' });
-        const trimmed = out.trim();
-        console.log(`   ${trimmed}`);
-        if (
-          trimmed.toLowerCase().includes('already up to date') ||
-          trimmed.toLowerCase().includes('já está atualizado')
-        ) {
-          console.log(`   ✅ Já está na versão mais recente!\n`);
-        } else {
-          console.log(`   ✨ Atualizado com sucesso!\n`);
+        if (isForce) {
+          console.log(`   ⚡ Forçando atualização limpa (git fetch + reset --hard origin/main)...`);
+          execSync('git fetch origin main', { cwd: item.path, stdio: 'ignore' });
+          const out = execSync('git reset --hard origin/main', { cwd: item.path, encoding: 'utf8' });
+          console.log(`   ${out.trim()}`);
+          console.log(`   ✨ Atualizado com sucesso para a versão mais recente do GitHub!\n`);
           updatedCount++;
+        } else {
+          console.log(`   Puxando atualizações do GitHub (git pull origin main)...`);
+          const out = execSync('git pull origin main', { cwd: item.path, encoding: 'utf8' });
+          const trimmed = out.trim();
+          console.log(`   ${trimmed}`);
+          if (
+            trimmed.toLowerCase().includes('already up to date') ||
+            trimmed.toLowerCase().includes('já está atualizado')
+          ) {
+            console.log(`   ✅ Já está na versão mais recente!\n`);
+          } else {
+            console.log(`   ✨ Atualizado com sucesso!\n`);
+            updatedCount++;
+          }
         }
       } catch (err) {
-        console.error(`   ❌ Falha ao atualizar: ${err.message}\n`);
+        console.error(`   ❌ Falha ao atualizar: ${err.message}`);
+        console.log(`   💡 Dica: Se houver alterações locais conflitantes na pasta da skill, execute:`);
+        console.log(`      ajeito update --force\n`);
       }
     } else {
       console.log(`   ⚠️ Pasta encontrada, mas não é um repositório git.\n`);
@@ -545,9 +557,10 @@ Opções de instalação (npx ajeito install):
   --link [caminho]    Cria atalho simbólico da pasta de desenvolvimento (ideal para dev)
   --path <caminho>    Instala em um diretório personalizado
 
-Opções de atualização (npx ajeito update):
+Opções de atualização (ajeito update):
   --global, -g        Atualiza apenas as instalações globais
   --local, -l         Atualiza apenas as instalações do projeto atual
+  --force, -f         Descarta alterações locais conflitantes e força a versão mais recente
 `.trim());
     break;
 }
