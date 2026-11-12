@@ -399,11 +399,20 @@
         typesSet.add('form-control');
         typesSet.add('focusable');
       }
+      if (tagName === 'dialog' || role === 'dialog' || role === 'alertdialog') {
+        typesSet.add('collapsible');
+        typesSet.add('focusable');
+      }
+      if (tagName === 'details' || tagName === 'summary') {
+        typesSet.add('clickable');
+        typesSet.add('collapsible');
+      }
     }
 
     // 2. Leitura de Atributos de Estado (Radix, ARIA, Headless)
     const stateAttrNames = [
       'data-state',
+      'data-open',
       'data-disabled',
       'data-highlighted',
       'data-orientation',
@@ -432,6 +441,11 @@
       const ds = String(stateAttributes['data-state']).toLowerCase();
       if (ds === 'open' || ds === 'closed') typesSet.add('collapsible');
       if (ds === 'checked' || ds === 'unchecked' || ds === 'on' || ds === 'off') typesSet.add('toggleable');
+    }
+
+    if (stateAttributes['data-open'] !== undefined && stateAttributes['data-open'] !== 'false') {
+      detectedStates.push('data-open');
+      typesSet.add('collapsible');
     }
 
     if (stateAttributes['aria-expanded'] !== undefined) {
@@ -569,8 +583,8 @@
         `Possui regras de foco (${focusCls.slice(0, 3).join(', ')}). Mantenha ou ajuste o anel de foco (ring) para conformidade de acessibilidade.`
       );
     }
-    if (stateAttributes['data-state'] === 'open' || stateAttributes['aria-expanded'] === 'true') {
-      const stateLabel = stateAttributes['data-state'] ? 'data-state=open' : 'aria-expanded=true';
+    if (stateAttributes['data-state'] === 'open' || stateAttributes['aria-expanded'] === 'true' || (stateAttributes['data-open'] !== undefined && stateAttributes['data-open'] !== 'false')) {
+      const stateLabel = stateAttributes['data-open'] ? 'data-open' : (stateAttributes['data-state'] ? 'data-state=open' : 'aria-expanded=true');
       cssImpactNotes.push(
         `Elemento atualmente no estado aberto/expandido (${stateLabel}). Modificações visuais podem refletir o estado condicional aberto em vez do container recolhido inicial.`
       );

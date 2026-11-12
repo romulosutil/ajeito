@@ -43,11 +43,17 @@ describe('QA Suite — Prototype (TaxShield) & Ajeito Skill Interoperability', (
 
     it('verifica que todas as fontes pré-carregadas existem na pasta fonts/', () => {
       const html = fs.readFileSync(INDEX_HTML, 'utf8');
-      const fontMatches = Array.from(html.matchAll(/<link\s+[^>]*as=["']font["'][^>]*href=["']([^"']+)["']/gi));
-      assert.ok(fontMatches.length >= 2, 'Deve ter pelo menos 2 fontes pré-carregadas');
+      const linkTags = Array.from(html.matchAll(/<link\s+([^>]+)>/gi));
+      const fontHrefs = linkTags
+        .filter((m) => m[1].includes('as="font"') || m[1].includes("as='font'"))
+        .map((m) => {
+          const hrefMatch = m[1].match(/href=["']([^"']+)["']/i);
+          return hrefMatch ? hrefMatch[1] : null;
+        })
+        .filter(Boolean);
+      assert.ok(fontHrefs.length >= 2, 'Deve ter pelo menos 2 fontes pré-carregadas');
 
-      for (const match of fontMatches) {
-        const href = match[1];
+      for (const href of fontHrefs) {
         const fullPath = path.resolve(PROTOTYPE_DIR, href);
         assert.ok(fs.existsSync(fullPath), `Fonte referenciada não encontrada: ${href}`);
       }
@@ -83,7 +89,7 @@ describe('QA Suite — Prototype (TaxShield) & Ajeito Skill Interoperability', (
         assert.ok(c.id, 'Caso deve possuir id');
         assert.ok(c.title, `Caso ${c.id} deve possuir title`);
         assert.ok(Array.isArray(c.lanes), `Caso ${c.id} deve possuir lanes`);
-        assert.ok(['parada', 'autorizada', 'suspensa'].includes(c.bucket), `Caso ${c.id} tem bucket inválido`);
+        assert.ok(['parada', 'autorizada', 'suspensa', 'cadastro'].includes(c.bucket), `Caso ${c.id} tem bucket inválido`);
       }
     });
   });
@@ -110,6 +116,19 @@ describe('QA Suite — Prototype (TaxShield) & Ajeito Skill Interoperability', (
       const html = fs.readFileSync(INDEX_HTML, 'utf8');
       assert.ok(!html.includes('data-ajeito'));
       assert.ok(!html.includes('ajeito-canvas.js'));
+    });
+
+    it('injeta automaticamente no subdiretório prototype/index.html quando executado da raiz sem argumentos', () => {
+      const output = execSync(`node "${CLI_PATH}" inject`, { encoding: 'utf8' });
+      assert.ok(output.includes('prototype') && output.includes('injetado com sucesso'));
+
+      const html = fs.readFileSync(INDEX_HTML, 'utf8');
+      assert.ok(html.includes('data-ajeito="true"'));
+
+      // Limpa ao final do teste
+      execSync(`node "${CLI_PATH}" clean`, { encoding: 'utf8' });
+      const cleanHtml = fs.readFileSync(INDEX_HTML, 'utf8');
+      assert.ok(!cleanHtml.includes('data-ajeito'));
     });
   });
 
@@ -175,6 +194,19 @@ describe('QA Suite — Prototype (TaxShield) & Ajeito Skill Interoperability', (
       assert.equal(result.isInteractive, true);
       assert.ok(result.types.includes('clickable'));
     });
+
+    it('detecta dialog nativo ou role="dialog" como elemento colapsível e focável', () => {
+      const dialogEl = {
+        tagName: 'DIALOG',
+        className: 'modal-dialog',
+        getAttribute: (attr) => (attr === 'role' ? 'dialog' : null),
+        hasAttribute: (attr) => attr === 'open',
+      };
+      const result = detectComponentBehaviors(dialogEl);
+      assert.equal(result.hasBehaviors, true);
+      assert.ok(result.types.includes('collapsible'));
+      assert.ok(result.types.includes('focusable'));
+    });
   });
 
   describe('5. Auditoria de Acessibilidade WCAG nos Tokens do Protótipo', () => {
@@ -220,6 +252,32 @@ describe('QA Suite — Prototype (TaxShield) & Ajeito Skill Interoperability', (
       const ratio = calcContrast('#e9a23b', '#fafcfa');
       // Identificado no teste de QA: 2.1:1 falha para texto normal, devendo ser usado apenas como marca gráfica
       assert.ok(ratio < 4.5, 'warn-mark deve ser detectado como abaixo de 4.5:1 para orientar o agente');
+    });
+  });
+
+  describe('6. Resolução Semântica e Interoperabilidade com HTML/CSS Puro do Protótipo', () => {
+    it('garante que elementos sem id recebam fallback semântico composto por tag e classe principal', () => {
+      function resolveFallback(el) {
+        const tag = el.tagName ? el.tagName.toLowerCase() : 'element';
+        const firstClass = typeof el.className === 'string' && el.className.trim()
+          ? el.className.trim().split(/\s+/).find((c) => !c.startsWith('ajeito-') && /^[a-zA-Z0-9_-]+$/.test(c))
+          : null;
+        return el.id ? `#${el.id}` : firstClass ? `${tag}.${firstClass}` : tag === 'button' ? 'Button' : tag;
+      }
+
+      assert.equal(resolveFallback({ tagName: 'BUTTON', className: 'btn btn--primary' }), 'button.btn');
+      assert.equal(resolveFallback({ tagName: 'ASIDE', className: 'drawer' }), 'aside.drawer');
+      assert.equal(resolveFallback({ tagName: 'A', className: 'rail-btn' }), 'a.rail-btn');
+      assert.equal(resolveFallback({ id: 'app', tagName: 'DIV' }), '#app');
+      assert.equal(resolveFallback({ tagName: 'DIV', className: '' }), 'div');
+    });
+
+    it('valida que o protótipo possui tokens de cores e espaçamento CSS utilizáveis pelo Ajeito', () => {
+      const tokensContent = fs.readFileSync(path.join(PROTOTYPE_DIR, 'css', 'tokens.css'), 'utf8');
+      assert.ok(tokensContent.includes('--pen: #2340c8'), 'Token --pen deve existir');
+      assert.ok(tokensContent.includes('--sheet: #fafcfa'), 'Token --sheet deve existir');
+      assert.ok(tokensContent.includes('--s-4: 16px'), 'Token de espaçamento --s-4 deve existir');
+      assert.ok(tokensContent.includes('--r-2: 4px'), 'Token de raio --r-2 deve existir');
     });
   });
 });

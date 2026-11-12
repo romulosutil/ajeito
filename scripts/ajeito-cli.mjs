@@ -14,6 +14,13 @@ import { fileURLToPath } from 'node:url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+const PKG_PATH = path.join(__dirname, '..', 'package.json');
+let PKG_VERSION = '1.1.0';
+try {
+  const pkg = JSON.parse(fs.readFileSync(PKG_PATH, 'utf8'));
+  PKG_VERSION = pkg.version || PKG_VERSION;
+} catch {}
+
 const PORT = Number(process.env.AJEITO_PORT || 4747);
 const SERVER_SCRIPT = path.join(__dirname, 'ajeito-server.mjs');
 const STATE_FILE = path.join(process.cwd(), '.ajeito-state.json');
@@ -88,7 +95,7 @@ async function startServer() {
     await new Promise((r) => setTimeout(r, 200));
     const health = await checkServerHealth();
     if (health) {
-      console.log(`🚀 Ajeito Server iniciado em http://localhost:${PORT} (PID: ${health.pid})`);
+      console.log(`🚀 Ajeito Server v${PKG_VERSION} iniciado em http://localhost:${PORT} (PID: ${health.pid})`);
       return;
     }
   }
@@ -110,6 +117,25 @@ function findProjectEntrypoint(customTarget) {
       return fullPath;
     }
   }
+
+  // Busca inteligente em subdiretórios comuns de 1º nível (prototype, frontend, client, app, web, ui, demo)
+  const commonSubdirs = ['prototype', 'frontend', 'client', 'app', 'web', 'ui', 'demo'];
+  for (const sub of commonSubdirs) {
+    const subDir = path.join(rootDir, sub);
+    if (fs.existsSync(subDir)) {
+      try {
+        if (fs.statSync(subDir).isDirectory()) {
+          for (const relPath of ENTRYPOINT_CANDIDATES) {
+            const candidate = path.join(subDir, relPath);
+            if (fs.existsSync(candidate)) {
+              return candidate;
+            }
+          }
+        }
+      } catch {}
+    }
+  }
+
   return null;
 }
 
@@ -197,6 +223,21 @@ function cleanInjectedScript() {
   for (const candidate of ENTRYPOINT_CANDIDATES) {
     const full = path.join(rootDir, candidate);
     if (fs.existsSync(full)) filesToCheck.add(full);
+  }
+
+  const commonSubdirs = ['prototype', 'frontend', 'client', 'app', 'web', 'ui', 'demo'];
+  for (const sub of commonSubdirs) {
+    const subDir = path.join(rootDir, sub);
+    if (fs.existsSync(subDir)) {
+      try {
+        if (fs.statSync(subDir).isDirectory()) {
+          for (const relPath of ENTRYPOINT_CANDIDATES) {
+            const candidate = path.join(subDir, relPath);
+            if (fs.existsSync(candidate)) filesToCheck.add(candidate);
+          }
+        }
+      } catch {}
+    }
   }
 
   let cleanedCount = 0;
@@ -531,12 +572,17 @@ switch (command) {
   case 'stop':
     cleanInjectedScript();
     break;
+  case 'version':
+  case '-v':
+  case '--version':
+    console.log(`v${PKG_VERSION}`);
+    break;
   case '--help':
   case '-h':
   case 'help':
   default:
     console.log(`
-🎨 Ajeito — Canvas Visual Interativo no Localhost ("Figma no Localhost")
+🎨 Ajeito v${PKG_VERSION} — Canvas Visual Interativo no Localhost ("Figma no Localhost")
 
 Uso:
   npx ajeito <comando> [opções]

@@ -346,18 +346,24 @@ export function extractComponentStack(el: HTMLElement, maxFrames = 4): Component
 
   // 4. Fallback Semântico se for uma página HTML estática ou sem metadados de framework
   if (stack.length === 0) {
+    const tag = el.tagName ? el.tagName.toLowerCase() : 'element';
+    const firstClass = typeof el.className === 'string' && el.className.trim()
+      ? el.className.trim().split(/\s+/).find((c) => !c.startsWith('ajeito-') && /^[a-zA-Z0-9_-]+$/.test(c))
+      : null;
     const fallbackName = el.id
       ? `#${el.id}`
-      : el.tagName.toLowerCase() === 'button'
-        ? 'Button'
-        : el.tagName.toLowerCase();
+      : firstClass
+        ? `${tag}.${firstClass}`
+        : tag === 'button'
+          ? 'Button'
+          : tag;
     stack.push({
       componentName: fallbackName,
       fileName: null,
       lineNumber: null,
       columnNumber: null,
-      isDesignSystemPrimitive: el.tagName.toLowerCase() === 'button' || el.tagName.toLowerCase() === 'input',
-      atomicRole: el.tagName.toLowerCase() === 'button' || el.tagName.toLowerCase() === 'input' ? 'atom' : 'molecule',
+      isDesignSystemPrimitive: tag === 'button' || tag === 'input',
+      atomicRole: tag === 'button' || tag === 'input' ? 'atom' : 'molecule',
     });
   }
 
@@ -496,11 +502,20 @@ export function detectComponentBehaviors(
       typesSet.add('form-control');
       typesSet.add('focusable');
     }
+    if (tagName === 'dialog' || role === 'dialog' || role === 'alertdialog') {
+      typesSet.add('collapsible');
+      typesSet.add('focusable');
+    }
+    if (tagName === 'details' || tagName === 'summary') {
+      typesSet.add('clickable');
+      typesSet.add('collapsible');
+    }
   }
 
   // 2. Leitura de Atributos de Estado (Radix UI, Headless UI, ARIA)
   const stateAttrNames = [
     'data-state',
+    'data-open',
     'data-disabled',
     'data-highlighted',
     'data-orientation',
@@ -530,6 +545,11 @@ export function detectComponentBehaviors(
     const ds = stateAttributes['data-state'].toLowerCase();
     if (ds === 'open' || ds === 'closed') typesSet.add('collapsible');
     if (ds === 'checked' || ds === 'unchecked' || ds === 'on' || ds === 'off') typesSet.add('toggleable');
+  }
+
+  if (stateAttributes['data-open'] !== undefined && stateAttributes['data-open'] !== 'false') {
+    detectedStates.push('data-open');
+    typesSet.add('collapsible');
   }
 
   if (stateAttributes['aria-expanded'] !== undefined) {
@@ -676,8 +696,8 @@ export function detectComponentBehaviors(
     );
   }
 
-  if (stateAttributes['data-state'] === 'open' || stateAttributes['aria-expanded'] === 'true') {
-    const stateLabel = stateAttributes['data-state'] ? 'data-state=open' : 'aria-expanded=true';
+  if (stateAttributes['data-state'] === 'open' || stateAttributes['aria-expanded'] === 'true' || (stateAttributes['data-open'] !== undefined && stateAttributes['data-open'] !== 'false')) {
+    const stateLabel = stateAttributes['data-open'] ? 'data-open' : (stateAttributes['data-state'] ? 'data-state=open' : 'aria-expanded=true');
     cssImpactNotes.push(
       `Elemento atualmente no estado aberto/expandido (${stateLabel}). Modificações visuais podem refletir o estado condicional aberto em vez do container recolhido inicial.`
     );

@@ -1,7 +1,7 @@
 # 🎨 Ajeito — Canvas Visual Interativo no Localhost ("Figma no Localhost")
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.0.0-blue.svg?style=flat-square" alt="Version 1.0.0" />
+  <img src="https://img.shields.io/badge/version-1.2.0-blue.svg?style=flat-square" alt="Version 1.2.0" />
   <img src="https://img.shields.io/badge/license-MIT-green.svg?style=flat-square" alt="License MIT" />
   <img src="https://img.shields.io/badge/node-%3E%3D18-brightgreen.svg?style=flat-square" alt="Node >= 18" />
   <img src="https://img.shields.io/badge/dependencies-0-success.svg?style=flat-square" alt="Zero Dependencies" />
@@ -33,6 +33,7 @@ Compatível com **Claude Code**, **Google Antigravity**, **Gemini CLI**, **Curso
 - [🧪 Testes Automatizados & Qualidade](#-testes-automatizados--qualidade)
 - [📁 Estrutura do Projeto](#-estrutura-do-projeto)
 - [🌐 Compatibilidade](#-compatibilidade)
+- [📝 Versionamento & Changelog](#-versionamento--changelog)
 - [❓ FAQ & Solução de Problemas](#-faq--solução-de-problemas)
 - [🛡️ Licença](#️-licença)
 
@@ -371,6 +372,18 @@ ajeito/
 | **Sistemas Operacionais** | Linux, macOS e Windows (com suporte completo a caminhos `C:\` e quebras de linha `CRLF/LF`). |
 | **Agentes de IA** | Claude Code, Google Antigravity, Gemini CLI, Cursor, Windsurf. |
 | **Runtimes** | Node.js 18.x, 20.x, 22.x ou superior. Zero dependências extras de runtime. |
+
+---
+
+## 📝 Versionamento & Changelog
+
+Este projeto segue rigorosamente o padrão **[Semantic Versioning (SemVer 2.0.0)](https://semver.org/lang/pt-BR/)** com gestão autônoma pelo Agente de IA:
+
+* **MAJOR (`+1.0.0`):** Breaking changes na arquitetura, no contrato do payload JSON (`/apply`) ou comandos CLI incompatíveis.
+* **MINOR (`+0.1.0`):** Novas funcionalidades completas (ex: detecção de comportamentos e estados interativos, novas ferramentas no Canvas, novas flags CLI como `--force`).
+* **PATCH (`+0.0.1`):** Correções de bugs, ajustes visuais pontuais, melhorias em testes e correções de documentação.
+
+Para consultar o histórico completo de lançamentos e novidades de cada versão, consulte o **[CHANGELOG.md](file:///c:/Users/sutil/dev/Pessoal/skills/ajeito/CHANGELOG.md)**.
 
 ---
 

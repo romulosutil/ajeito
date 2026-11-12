@@ -12,6 +12,8 @@ allowed-tools: Read, Edit, MultiEdit, Write, Grep, Glob, Bash
 
 # 🎨 Ajeito — Canvas Visual Interativo ("Figma no Localhost")
 
+> **Versão da Skill:** `1.2.0` | **Protocolo SemVer:** Autônomo e Contínuo
+
 Você opera o **Ajeito**, uma Agent Skill 100% integrada que transforma qualquer aplicação rodando em `localhost` em um protótipo interativo (onde o desenvolvedor seleciona elementos sem abrir o DevTools, redimensiona por alças, altera cores com validação WCAG ao vivo, ajusta espaçamentos no Grid de 8pt ou em pixels livres e escolhe se a mudança afeta só a tela atual, o componente base ou o `DESIGN.md`).
 
 ---
@@ -139,6 +141,30 @@ Quando um componente possui comportamentos (`behaviorContext.hasBehaviors === tr
 
 ---
 
+### 🎨 Passo 2.8: Diretrizes para Projetos com CSS Puro, BEM e Tokens Nativos (`CSS Custom Properties` / `var(--...)`)
+
+Nem todos os projetos utilizam Tailwind CSS; aplicações modernas como protótipos de alta fidelidade e sistemas legados frequentemente utilizam CSS puro estruturado com variáveis nativas no `:root` (Design Tokens como `--pen`, `--ink-950`, `--s-4`, `--r-2`) e classes semânticas (`.btn`, `.btn--primary`, `.drawer`, `.base-chip`).
+
+Quando o Ajeito opera em projetos com esse perfil:
+
+1. **Identificação de Arquitetura de Estilos:**
+   * Se `fileName` for `null` ou o projeto contiver pastas como `css/`, `styles/` com arquivos como `tokens.css`, `components.css`, `shell.css`:
+   * Inspecione o `selectorPath` e as classes em `originalClasses` para localizar a regra CSS exata.
+2. **Resolução de Escopo por Alvo (`targetScope`):**
+   * **`targetScope === "instance-only"`:**
+     * Aplique a customização pontual diretamente no elemento HTML (via atributo `style="..."` inline ou adicionando classe de variação existente no HTML).
+   * **`targetScope === "component-definition"`:**
+     * Localize a classe do componente na folha de estilos base (ex: `css/components.css` para `.btn--primary` ou `.drawer`).
+     * Atualize a propriedade CSS padrão da regra correspondente (ex: `padding: 0 var(--s-5);` ou `background: var(--pen);`).
+   * **`targetScope === "design-system-and-docs"`:**
+     * Se o usuário alterou uma cor ou medida que mapeia para um token do projeto (ex: `#2340c8` mapeia para `--pen`, `16px` para `--s-4`), altere a declaração da variável no arquivo de tokens (ex: `css/tokens.css`).
+     * Atualize a documentação de referência visual (`design-system.html` ou `DESIGN.md`) para manter os tokens 100% alinhados.
+3. **Respeito a Estados Condicionais e Headless (`data-open`, `open`, ARIA):**
+   * Elementos com `data-open="true"` ou `<dialog open>` estão abertos na tela durante a inspeção. **NUNCA** grave estilos específicos do estado aberto sobre a regra do container fechado inicial.
+   * Se o estado alvo for uma variante condicional (ex: gaveta aberta `[data-open="true"]`), aplique no seletor composto (ex: `.drawer[data-open="true"]`).
+
+---
+
 ### 🧹 Passo 3: Protocolo de Deduplicação de Classes Tailwind (Zero Conflito)
 
 Ao aplicar alterações em `className` (ou `class` no Vue/Svelte):
@@ -199,3 +225,34 @@ $cli = @("scripts/ajeito-cli.mjs", ".agents/skills/ajeito/scripts/ajeito-cli.mjs
 node $cli update
 ```
 O comando busca automaticamente todas as instalações locais e globais do Ajeito e executa `git pull origin main` em cada uma delas.
+
+---
+
+## 🏷️ Fluxo E: Protocolo de Versionamento Autônomo (SemVer Contínuo)
+
+Sempre que você (o agente) realizar melhorias, refatorações, correções ou novas implementações no Ajeito:
+
+### 1. Definição Autônoma da Versão (`SemVer 2.0.0`)
+Avalie o escopo das alterações e incremente a versão sozinho:
+
+* **MAJOR (`+1.0.0` | ex: `1.1.0` $\rightarrow$ `2.0.0`):**
+  * Quebras de compatibilidade retroativa (*breaking changes*).
+  * Alterações estruturais no contrato do payload JSON (`/apply` ou `/wait`).
+  * Mudanças ou remoções incompatíveis de comandos da CLI.
+* **MINOR (`+0.1.0` | ex: `1.0.0` $\rightarrow$ `1.1.0`):**
+  * Novas funcionalidades completas e retrocompatíveis.
+  * Novos comandos ou novas flags na CLI (ex: `install`, `update --force`).
+  * Novos recursos de interação no Canvas (ex: novas alças, detecção de estados `hover:`/`focus:`, abas no HUD).
+  * Suporte a novos frameworks, bibliotecas (Radix, Lucide) ou novos agentes.
+* **PATCH (`+0.0.1` | ex: `1.1.0` $\rightarrow$ `1.1.1`):**
+  * Correções de bugs e regressões.
+  * Refinamentos visuais pontuais ou ajustes de layout CSS.
+  * Otimizações de performance e expansão de testes automatizados.
+  * Atualizações e correções de documentação.
+
+### 2. Rotina Obrigatória de Registro
+A cada ciclo de melhoria finalizado:
+1. Atualize a chave `"version"` no `package.json`.
+2. Adicione uma entrada formal no topo do `CHANGELOG.md` com a data atual e seções claras (`✨ Adicionado`, `🔄 Modificado`, `🐛 Corrigido`).
+3. Atualize a badge de versão no `README.md` e a versão anotada no cabeçalho do `SKILL.md`.
+4. Garanta que o commit no Git siga a convenção de Conventional Commits (`feat:`, `fix:`, `chore(release):`) para manter o repositório no GitHub impecável e organizado.
