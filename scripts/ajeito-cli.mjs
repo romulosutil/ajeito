@@ -530,7 +530,7 @@ async function handleUpdate(args = []) {
       } catch (err) {
         console.error(`   ❌ Falha ao atualizar: ${err.message}`);
         console.log(`   💡 Dica: Se houver alterações locais conflitantes na pasta da skill, execute:`);
-        console.log(`      ajeito update --force\n`);
+        console.log(`      npx ajeito update --force\n`);
       }
     } else {
       console.log(`   ⚠️ Pasta encontrada, mas não é um repositório git.\n`);
