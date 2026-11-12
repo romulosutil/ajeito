@@ -529,6 +529,41 @@ export class FloatingHUD {
   private selectedPaletteFamily = 'blue';
   private activePaletteTarget: 'bg' | 'fg' | 'border' = 'bg';
 
+  // Seções em Accordion Colapsáveis (Persistência durante a sessão)
+  public openSections: Set<string> = new Set<string>([
+    'colors',
+    'typography',
+    'borders',
+    'spacing',
+  ]);
+
+  private renderAccordionSection(
+    sectionId: string,
+    title: string,
+    iconSvg: string,
+    statusHtml: string,
+    bodyHtml: string
+  ): string {
+    const isOpen = this.openSections.has(sectionId);
+    return `
+      <div class="ajeito-accordion-item ${isOpen ? 'ajeito-accordion-item--open' : ''}" data-accordion-id="${sectionId}">
+        <div class="ajeito-accordion-header" role="button" tabindex="0" aria-expanded="${isOpen ? 'true' : 'false'}" data-accordion-header="${sectionId}" title="${escapeHtml(title)} (Clique ou Enter/Espaço para alternar)">
+          <div class="ajeito-accordion-title">
+            <span class="ajeito-accordion-chevron">${AjeitoIcons.chevronRight(12)}</span>
+            <span class="ajeito-accordion-icon">${iconSvg}</span>
+            <span class="ajeito-accordion-heading">${title}</span>
+          </div>
+          <div class="ajeito-accordion-status">
+            ${statusHtml}
+          </div>
+        </div>
+        <div class="ajeito-accordion-body" style="display:${isOpen ? 'flex' : 'none'};">
+          ${bodyHtml}
+        </div>
+      </div>
+    `;
+  }
+
   constructor(
     uiLayer: HTMLElement,
     store: SessionStore,
@@ -1511,285 +1546,310 @@ export class FloatingHUD {
             : ''
         }
 
-        <!-- PROPRIEDADES SUBORDINADAS À CASCATA -->
-
-        <!-- A. CORES (Fundo & Texto) -->
-        <div class="ajeito-cascade-subhead">
-          <span>${AjeitoIcons.palette(12)} Cores (${activeTarget === 'default' ? 'Base' : `:${activeTarget}`})</span>
-          <div>${colorsStatusHtml}</div>
-        </div>
-        <div class="ajeito-row">
-          <div class="ajeito-color-chip" id="ajeito-chip-bg" title="Cor de Fundo (${bgToken ? `Token: ${bgToken.token}` : bgHex})">
-            <div class="ajeito-swatch-preview" style="background:${bgHex};"></div>
-            <span class="ajeito-swatch-hex">${bgHex.toUpperCase()}${bgToken ? `<span class="ajeito-token-pill">${bgToken.token}</span>` : ''}</span>
-            <span class="ajeito-swatch-label">Fundo</span>
-            <input type="color" class="ajeito-color-input" id="ajeito-color-bg" value="${bgHex}" list="ajeito-tailwind-palette" />
-          </div>
-          <div class="ajeito-color-chip" id="ajeito-chip-fg" title="Cor do Texto (${fgToken ? `Token: ${fgToken.token}` : fgHex})">
-            <div class="ajeito-swatch-preview" style="background:${fgHex};"></div>
-            <span class="ajeito-swatch-hex">${fgHex.toUpperCase()}${fgToken ? `<span class="ajeito-token-pill">${fgToken.token}</span>` : ''}</span>
-            <span class="ajeito-swatch-label">Texto</span>
-            <input type="color" class="ajeito-color-input" id="ajeito-color-fg" value="${fgHex}" list="ajeito-tailwind-palette" />
-          </div>
-          ${
-            'EyeDropper' in window
-              ? `<button class="ajeito-chip-btn" id="ajeito-eyedropper" title="Capturar cor da tela (EyeDropper)">${AjeitoIcons.pipette(13)}</button>`
-              : ''
-          }
-          ${
-            contrast.canAutoFix && contrast.autoFixHex
-              ? `<button class="ajeito-chip-btn ajeito-chip-btn--autofix" id="ajeito-btn-autofix-color" title="Auto-corrigir texto para 4.5:1 (${contrast.autoFixHex})">${AjeitoIcons.wand2(12)} Auto 4.5:1</button>`
-              : ''
-          }
-          <button class="ajeito-chip-btn ${this.isPaletteOpen ? 'ajeito-chip-btn--active' : ''}" id="ajeito-btn-toggle-palette" title="Paleta Oficial Tailwind CSS (tailwind.config) & Tokens">
-            ${AjeitoIcons.palette(12)} Paleta
-          </button>
-        </div>
-
-        <!-- Painel Expansível da Paleta Oficial Tailwind CSS -->
-        <div class="ajeito-tailwind-palette-panel" id="ajeito-palette-panel" style="display:${this.isPaletteOpen ? 'flex' : 'none'};">
-          <div class="ajeito-palette-header">
-            <div class="ajeito-palette-targets">
-              <button class="ajeito-palette-target-btn ${this.activePaletteTarget === 'bg' ? 'ajeito-palette-target-btn--active' : ''}" data-palette-target="bg" title="Aplicar cor ao Fundo">
-                Fundo
-              </button>
-              <button class="ajeito-palette-target-btn ${this.activePaletteTarget === 'fg' ? 'ajeito-palette-target-btn--active' : ''}" data-palette-target="fg" title="Aplicar cor ao Texto">
-                Texto
-              </button>
-              <button class="ajeito-palette-target-btn ${this.activePaletteTarget === 'border' ? 'ajeito-palette-target-btn--active' : ''}" data-palette-target="border" title="Aplicar cor à Borda">
-                Borda
+        <!-- PROPRIEDADES SUBORDINADAS À CASCATA (ACCORDIONS FIGMA UI3) -->
+        <div class="ajeito-accordion-group">
+          <!-- 1. CORES & PALETA TAILWIND -->
+          ${this.renderAccordionSection(
+            'colors',
+            `Cores (${activeTarget === 'default' ? 'Base' : `:${activeTarget}`})`,
+            AjeitoIcons.palette(12),
+            colorsStatusHtml,
+            `
+            <div class="ajeito-row">
+              <div class="ajeito-color-chip" id="ajeito-chip-bg" title="Cor de Fundo (${bgToken ? `Token: ${bgToken.token}` : bgHex})">
+                <div class="ajeito-swatch-preview" style="background:${bgHex};"></div>
+                <span class="ajeito-swatch-hex">${bgHex.toUpperCase()}${bgToken ? `<span class="ajeito-token-pill">${bgToken.token}</span>` : ''}</span>
+                <span class="ajeito-swatch-label">Fundo</span>
+                <input type="color" class="ajeito-color-input" id="ajeito-color-bg" value="${bgHex}" list="ajeito-tailwind-palette" />
+              </div>
+              <div class="ajeito-color-chip" id="ajeito-chip-fg" title="Cor do Texto (${fgToken ? `Token: ${fgToken.token}` : fgHex})">
+                <div class="ajeito-swatch-preview" style="background:${fgHex};"></div>
+                <span class="ajeito-swatch-hex">${fgHex.toUpperCase()}${fgToken ? `<span class="ajeito-token-pill">${fgToken.token}</span>` : ''}</span>
+                <span class="ajeito-swatch-label">Texto</span>
+                <input type="color" class="ajeito-color-input" id="ajeito-color-fg" value="${fgHex}" list="ajeito-tailwind-palette" />
+              </div>
+              ${
+                'EyeDropper' in window
+                  ? `<button class="ajeito-chip-btn" id="ajeito-eyedropper" title="Capturar cor da tela (EyeDropper)">${AjeitoIcons.pipette(13)}</button>`
+                  : ''
+              }
+              ${
+                contrast.canAutoFix && contrast.autoFixHex
+                  ? `<button class="ajeito-chip-btn ajeito-chip-btn--autofix" id="ajeito-btn-autofix-color" title="Auto-corrigir texto para 4.5:1 (${contrast.autoFixHex})">${AjeitoIcons.wand2(12)} Auto 4.5:1</button>`
+                  : ''
+              }
+              <button class="ajeito-chip-btn ${this.isPaletteOpen ? 'ajeito-chip-btn--active' : ''}" id="ajeito-btn-toggle-palette" title="Paleta Oficial Tailwind CSS (tailwind.config) & Tokens">
+                ${AjeitoIcons.palette(12)} Paleta
               </button>
             </div>
-            <span class="ajeito-palette-scope-badge ${record.targetScope === 'design-system-and-docs' ? 'ajeito-palette-scope-badge--ds' : record.targetScope === 'instance-only' ? 'ajeito-palette-scope-badge--inst' : ''}" title="Escopo: ${record.targetScope}">
-              ${record.targetScope === 'design-system-and-docs' ? '🎨 Tokens DS' : record.targetScope === 'component-definition' ? '🧩 Comp. Base' : '📍 Só na Tela'}
-            </span>
-          </div>
 
-          <div class="ajeito-palette-families-bar">
-            ${paletteFamiliesHtml}
-          </div>
+            <!-- Painel Expansível da Paleta Oficial Tailwind CSS -->
+            <div class="ajeito-tailwind-palette-panel" id="ajeito-palette-panel" style="display:${this.isPaletteOpen ? 'flex' : 'none'};">
+              <div class="ajeito-palette-header">
+                <div class="ajeito-palette-targets">
+                  <button class="ajeito-palette-target-btn ${this.activePaletteTarget === 'bg' ? 'ajeito-palette-target-btn--active' : ''}" data-palette-target="bg" title="Aplicar cor ao Fundo">
+                    Fundo
+                  </button>
+                  <button class="ajeito-palette-target-btn ${this.activePaletteTarget === 'fg' ? 'ajeito-palette-target-btn--active' : ''}" data-palette-target="fg" title="Aplicar cor ao Texto">
+                    Texto
+                  </button>
+                  <button class="ajeito-palette-target-btn ${this.activePaletteTarget === 'border' ? 'ajeito-palette-target-btn--active' : ''}" data-palette-target="border" title="Aplicar cor à Borda">
+                    Borda
+                  </button>
+                </div>
+                <span class="ajeito-palette-scope-badge ${record.targetScope === 'design-system-and-docs' ? 'ajeito-palette-scope-badge--ds' : record.targetScope === 'instance-only' ? 'ajeito-palette-scope-badge--inst' : ''}" title="Escopo: ${record.targetScope}">
+                  ${record.targetScope === 'design-system-and-docs' ? '🎨 Tokens DS' : record.targetScope === 'component-definition' ? '🧩 Comp. Base' : '📍 Só na Tela'}
+                </span>
+              </div>
 
-          <div class="ajeito-palette-shades-grid">
-            ${paletteShadesHtml}
-          </div>
-        </div>
+              <div class="ajeito-palette-families-bar">
+                ${paletteFamiliesHtml}
+              </div>
 
-        <!-- B. TIPOGRAFIA: PESO & TAMANHO -->
-        <div class="ajeito-cascade-subhead">
-          <span>Tipografia</span>
-          <div>${typoStatusHtml}</div>
-        </div>
-        <div class="ajeito-row" style="flex-direction:column;align-items:flex-start;gap:4px;">
-          <!-- Peso da Fonte -->
-          <div class="ajeito-row" style="justify-content:space-between;">
-            <span style="font-size:10px;color:#94a3b8;width:34px;">Peso:</span>
-            <div class="ajeito-preset-chips">
-              ${[
-                { val: '400', label: 'Regular' },
-                { val: '500', label: 'Médio' },
-                { val: '600', label: 'Semi' },
-                { val: '700', label: 'Bold' },
-              ]
-                .map(
-                  (w) =>
-                    `<button class="ajeito-chip-btn ${currentFontWeight === w.val ? 'ajeito-chip-btn--active' : ''}" data-prop="fontWeight" data-val="${w.val}" title="Font Weight ${w.label}">${w.label}</button>`
-                )
-                .join('')}
+              <div class="ajeito-palette-shades-grid">
+                ${paletteShadesHtml}
+              </div>
             </div>
-          </div>
-          <!-- Tamanho da Fonte com Scrubber -->
-          <div class="ajeito-row" style="justify-content:space-between;">
-            <span style="font-size:10px;color:#94a3b8;width:34px;">Tam:</span>
-            <div class="ajeito-preset-chips">
-              ${[12, 14, 16, 18, 20, 24]
-                .map(
-                  (s) =>
-                    `<button class="ajeito-chip-btn ${currentFontSize === s ? 'ajeito-chip-btn--active' : ''}" data-prop="fontSize" data-val="${s}px" title="${s}px">${s}</button>`
-                )
-                .join('')}
-            </div>
-            <div class="ajeito-scrubber-field" id="ajeito-scrubber-font-size">
-              <span class="ajeito-scrubber-label" title="Arraste horizontal infinito (Shift: 10x turbo, Alt: precisão)">S</span>
-              <input type="number" class="ajeito-num-input" id="ajeito-input-font-size" value="${currentFontSize}" title="Tamanho da fonte em px" />
-              <span class="ajeito-scrubber-unit">px</span>
-            </div>
-          </div>
-        </div>
+            `
+          )}
 
-        <!-- C. BORDAS & ARREDONDAMENTO -->
-        <div class="ajeito-cascade-subhead">
-          <span>Bordas & Raio</span>
-          <div>${borderStatusHtml}</div>
-        </div>
-        <div class="ajeito-row" style="flex-direction:column;align-items:flex-start;gap:4px;">
-          <!-- Espessura da Borda e Cor -->
-          <div class="ajeito-row" style="justify-content:space-between;">
-            <span style="font-size:10px;color:#94a3b8;width:34px;">Borda:</span>
-            <div class="ajeito-preset-chips">
-              ${[0, 1, 2, 4]
-                .map(
-                  (bw) =>
-                    `<button class="ajeito-chip-btn ${currentBorderWidth === bw ? 'ajeito-chip-btn--active' : ''}" data-prop="borderWidth" data-val="${bw}px" title="Borda ${bw}px">${bw === 0 ? '0' : bw + 'px'}</button>`
-                )
-                .join('')}
+          <!-- 2. TIPOGRAFIA: PESO & TAMANHO -->
+          ${this.renderAccordionSection(
+            'typography',
+            'Tipografia',
+            AjeitoIcons.type(12),
+            typoStatusHtml,
+            `
+            <div class="ajeito-row" style="flex-direction:column;align-items:flex-start;gap:4px;">
+              <!-- Peso da Fonte -->
+              <div class="ajeito-row" style="justify-content:space-between;">
+                <span style="font-size:10px;color:#94a3b8;width:34px;">Peso:</span>
+                <div class="ajeito-preset-chips">
+                  ${[
+                    { val: '400', label: 'Regular' },
+                    { val: '500', label: 'Médio' },
+                    { val: '600', label: 'Semi' },
+                    { val: '700', label: 'Bold' },
+                  ]
+                    .map(
+                      (w) =>
+                        `<button class="ajeito-chip-btn ${currentFontWeight === w.val ? 'ajeito-chip-btn--active' : ''}" data-prop="fontWeight" data-val="${w.val}" title="Font Weight ${w.label}">${w.label}</button>`
+                    )
+                    .join('')}
+                </div>
+              </div>
+              <!-- Tamanho da Fonte com Scrubber -->
+              <div class="ajeito-row" style="justify-content:space-between;">
+                <span style="font-size:10px;color:#94a3b8;width:34px;">Tam:</span>
+                <div class="ajeito-preset-chips">
+                  ${[12, 14, 16, 18, 20, 24]
+                    .map(
+                      (s) =>
+                        `<button class="ajeito-chip-btn ${currentFontSize === s ? 'ajeito-chip-btn--active' : ''}" data-prop="fontSize" data-val="${s}px" title="${s}px">${s}</button>`
+                    )
+                    .join('')}
+                </div>
+                <div class="ajeito-scrubber-field" id="ajeito-scrubber-font-size">
+                  <span class="ajeito-scrubber-label" title="Arraste horizontal infinito (Shift: 10x turbo, Alt: precisão)">S</span>
+                  <input type="number" class="ajeito-num-input" id="ajeito-input-font-size" value="${currentFontSize}" title="Tamanho da fonte em px" />
+                  <span class="ajeito-scrubber-unit">px</span>
+                </div>
+              </div>
             </div>
-            <div class="ajeito-color-chip" id="ajeito-chip-border" style="flex:0 0 auto;padding:2px 6px;" title="Cor da Borda (${borderToken ? `Token: ${borderToken.token}` : borderHex})">
-              <div class="ajeito-swatch-preview" style="background:${borderHex};width:14px;height:14px;"></div>
-              <input type="color" class="ajeito-color-input" id="ajeito-color-border" value="${borderHex}" list="ajeito-tailwind-palette" />
-            </div>
-          </div>
-          <!-- Raio (Border Radius) com Scrubber -->
-          <div class="ajeito-row" style="justify-content:space-between;">
-            <span style="font-size:10px;color:#94a3b8;width:34px;">Raio:</span>
-            <div class="ajeito-preset-chips">
-              ${[0, 4, 8, 12, 16, 9999]
-                .map(
-                  (v) =>
-                    `<button class="ajeito-chip-btn ${currentRadius === (v === 9999 ? 9999 : v) ? 'ajeito-chip-btn--active' : ''}" data-prop="borderRadius" data-val="${v}px">${v === 9999 ? 'Full' : v}</button>`
-                )
-                .join('')}
-            </div>
-            <div class="ajeito-scrubber-field" id="ajeito-scrubber-radius">
-              <span class="ajeito-scrubber-label" title="Arraste horizontal infinito (Shift: 10x turbo, Alt: precisão)">R</span>
-              <input type="number" class="ajeito-num-input" id="ajeito-input-radius" value="${currentRadius}" title="Raio em px" />
-              <span class="ajeito-scrubber-unit">px</span>
-            </div>
-          </div>
-        </div>
+            `
+          )}
 
-        <!-- D. ESPAÇAMENTO & LAYOUT (Padding, Gap, Flex) -->
-        <div class="ajeito-cascade-subhead">
-          <span>Espaçamento & Layout</span>
-          <div>${spacingStatusHtml}</div>
-        </div>
-        <div class="ajeito-row" style="flex-direction:column;align-items:flex-start;gap:4px;">
-          <!-- Padding com Scrubber -->
-          <div class="ajeito-row" style="justify-content:space-between;">
-            <span style="font-size:10px;color:#94a3b8;width:34px;">Pad:</span>
-            <div class="ajeito-preset-chips">
-              ${[0, 8, 12, 16, 24, 32]
-                .map(
-                  (v) =>
-                    `<button class="ajeito-chip-btn ${currentPadding === v ? 'ajeito-chip-btn--active' : ''}" data-prop="padding" data-val="${v}px">${v}</button>`
-                )
-                .join('')}
+          <!-- 3. BORDAS & RAIO DE ARREDONDAMENTO -->
+          ${this.renderAccordionSection(
+            'borders',
+            'Bordas & Raio',
+            AjeitoIcons.box(12),
+            borderStatusHtml,
+            `
+            <div class="ajeito-row" style="flex-direction:column;align-items:flex-start;gap:4px;">
+              <!-- Espessura da Borda e Cor -->
+              <div class="ajeito-row" style="justify-content:space-between;">
+                <span style="font-size:10px;color:#94a3b8;width:34px;">Borda:</span>
+                <div class="ajeito-preset-chips">
+                  ${[0, 1, 2, 4]
+                    .map(
+                      (bw) =>
+                        `<button class="ajeito-chip-btn ${currentBorderWidth === bw ? 'ajeito-chip-btn--active' : ''}" data-prop="borderWidth" data-val="${bw}px" title="Borda ${bw}px">${bw === 0 ? '0' : bw + 'px'}</button>`
+                    )
+                    .join('')}
+                </div>
+                <div class="ajeito-color-chip" id="ajeito-chip-border" style="flex:0 0 auto;padding:2px 6px;" title="Cor da Borda (${borderToken ? `Token: ${borderToken.token}` : borderHex})">
+                  <div class="ajeito-swatch-preview" style="background:${borderHex};width:14px;height:14px;"></div>
+                  <input type="color" class="ajeito-color-input" id="ajeito-color-border" value="${borderHex}" list="ajeito-tailwind-palette" />
+                </div>
+              </div>
+              <!-- Raio (Border Radius) com Scrubber -->
+              <div class="ajeito-row" style="justify-content:space-between;">
+                <span style="font-size:10px;color:#94a3b8;width:34px;">Raio:</span>
+                <div class="ajeito-preset-chips">
+                  ${[0, 4, 8, 12, 16, 9999]
+                    .map(
+                      (v) =>
+                        `<button class="ajeito-chip-btn ${currentRadius === (v === 9999 ? 9999 : v) ? 'ajeito-chip-btn--active' : ''}" data-prop="borderRadius" data-val="${v}px">${v === 9999 ? 'Full' : v}</button>`
+                    )
+                    .join('')}
+                </div>
+                <div class="ajeito-scrubber-field" id="ajeito-scrubber-radius">
+                  <span class="ajeito-scrubber-label" title="Arraste horizontal infinito (Shift: 10x turbo, Alt: precisão)">R</span>
+                  <input type="number" class="ajeito-num-input" id="ajeito-input-radius" value="${currentRadius}" title="Raio em px" />
+                  <span class="ajeito-scrubber-unit">px</span>
+                </div>
+              </div>
             </div>
-            <div class="ajeito-scrubber-field" id="ajeito-scrubber-padding">
-              <span class="ajeito-scrubber-label" title="Arraste horizontal infinito (Shift: 10x turbo, Alt: precisão)">P</span>
-              <input type="number" class="ajeito-num-input" id="ajeito-input-padding" value="${currentPadding}" title="Padding em px" />
-              <span class="ajeito-scrubber-unit">px</span>
-            </div>
-          </div>
-          <!-- Flex & Gap com Scrubber -->
-          <div class="ajeito-row" style="justify-content:space-between;">
-            <div class="ajeito-preset-chips">
-              <button class="ajeito-chip-btn" data-flex-dir="row" title="Flex Row">${AjeitoIcons.arrowRight(11)} Row</button>
-              <button class="ajeito-chip-btn" data-flex-dir="column" title="Flex Column">${AjeitoIcons.arrowDown(11)} Col</button>
-              <button class="ajeito-chip-btn" data-flex-center="true" title="Centralizar itens">${AjeitoIcons.alignCenter(11)} Center</button>
-            </div>
-            <div class="ajeito-scrubber-field" id="ajeito-scrubber-gap">
-              <span class="ajeito-scrubber-label" title="Arraste horizontal infinito (Shift: 10x turbo, Alt: precisão)">G</span>
-              <input type="number" class="ajeito-num-input" id="ajeito-input-gap" value="${currentGap}" placeholder="Gap" title="Espaçamento entre filhos (gap em px)" />
-              <span class="ajeito-scrubber-unit">px</span>
-            </div>
-          </div>
-        </div>
+            `
+          )}
 
-        <!-- E. OPACIDADE & CURSOR (Cascata & :disabled) -->
-        <div class="ajeito-cascade-subhead">
-          <span>Opacidade & Cursor (${activeTarget === 'default' ? 'Base' : `:${activeTarget}`})</span>
-          <div>${opacityStatusHtml}</div>
-        </div>
-        <div class="ajeito-row" style="flex-direction:column;align-items:flex-start;gap:4px;">
-          <div class="ajeito-row" style="justify-content:space-between;">
-            <span style="font-size:10px;color:#94a3b8;width:34px;">Opac:</span>
-            <div class="ajeito-preset-chips">
-              ${[
-                { val: '1', label: '100%' },
-                { val: '0.75', label: '75%' },
-                { val: '0.6', label: '60%' },
-                { val: '0.5', label: '50%' },
-                { val: '0.25', label: '25%' },
-              ]
-                .map(
-                  (op) =>
-                    `<button class="ajeito-chip-btn ${currentOpacity === op.val ? 'ajeito-chip-btn--active' : ''}" data-prop="opacity" data-val="${op.val}" title="Opacidade ${op.label}">${op.label}</button>`
-                )
-                .join('')}
+          <!-- 4. ESPAÇAMENTO & LAYOUT (Padding, Gap, Flexbox) -->
+          ${this.renderAccordionSection(
+            'spacing',
+            'Espaçamento & Layout',
+            AjeitoIcons.grid(12),
+            spacingStatusHtml,
+            `
+            <div class="ajeito-row" style="flex-direction:column;align-items:flex-start;gap:4px;">
+              <!-- Padding com Scrubber -->
+              <div class="ajeito-row" style="justify-content:space-between;">
+                <span style="font-size:10px;color:#94a3b8;width:34px;">Pad:</span>
+                <div class="ajeito-preset-chips">
+                  ${[0, 8, 12, 16, 24, 32]
+                    .map(
+                      (v) =>
+                        `<button class="ajeito-chip-btn ${currentPadding === v ? 'ajeito-chip-btn--active' : ''}" data-prop="padding" data-val="${v}px">${v}</button>`
+                    )
+                    .join('')}
+                </div>
+                <div class="ajeito-scrubber-field" id="ajeito-scrubber-padding">
+                  <span class="ajeito-scrubber-label" title="Arraste horizontal infinito (Shift: 10x turbo, Alt: precisão)">P</span>
+                  <input type="number" class="ajeito-num-input" id="ajeito-input-padding" value="${currentPadding}" title="Padding em px" />
+                  <span class="ajeito-scrubber-unit">px</span>
+                </div>
+              </div>
+              <!-- Flex & Gap com Scrubber -->
+              <div class="ajeito-row" style="justify-content:space-between;">
+                <div class="ajeito-preset-chips">
+                  <button class="ajeito-chip-btn" data-flex-dir="row" title="Flex Row">${AjeitoIcons.arrowRight(11)} Row</button>
+                  <button class="ajeito-chip-btn" data-flex-dir="column" title="Flex Column">${AjeitoIcons.arrowDown(11)} Col</button>
+                  <button class="ajeito-chip-btn" data-flex-center="true" title="Centralizar itens">${AjeitoIcons.alignCenter(11)} Center</button>
+                </div>
+                <div class="ajeito-scrubber-field" id="ajeito-scrubber-gap">
+                  <span class="ajeito-scrubber-label" title="Arraste horizontal infinito (Shift: 10x turbo, Alt: precisão)">G</span>
+                  <input type="number" class="ajeito-num-input" id="ajeito-input-gap" value="${currentGap}" placeholder="Gap" title="Espaçamento entre filhos (gap em px)" />
+                  <span class="ajeito-scrubber-unit">px</span>
+                </div>
+              </div>
             </div>
-          </div>
-          <div class="ajeito-row" style="justify-content:space-between;">
-            <span style="font-size:10px;color:#94a3b8;width:34px;">Cursor:</span>
-            <div class="ajeito-preset-chips">
-              ${[
-                { val: 'default', label: 'Default' },
-                { val: 'pointer', label: 'Pointer' },
-                { val: 'not-allowed', label: 'Disabled' },
-              ]
-                .map(
-                  (c) =>
-                    `<button class="ajeito-chip-btn ${currentCursor === c.val ? 'ajeito-chip-btn--active' : ''}" data-prop="cursor" data-val="${c.val}" title="Cursor ${c.label}">${c.label}</button>`
-                )
-                .join('')}
-            </div>
-          </div>
-        </div>
+            `
+          )}
 
-        <!-- F. TRANSIÇÕES & MOVIMENTO (Cascata CSS) -->
-        <div class="ajeito-cascade-subhead">
-          <span>${AjeitoIcons.zap(12)} Transições & Movimento</span>
-          <div>${transitionStatusHtml}</div>
-        </div>
-        <div class="ajeito-row" style="flex-direction:column;align-items:flex-start;gap:4px;">
-          <div class="ajeito-row" style="justify-content:space-between;">
-            <span style="font-size:10px;color:#94a3b8;width:34px;">Alvo:</span>
-            <div class="ajeito-preset-chips">
-              ${[
-                { val: 'none', label: 'None' },
-                { val: 'colors', label: 'Cores' },
-                { val: 'all', label: 'Tudo' },
-                { val: 'opacity', label: 'Opac' },
-                { val: 'transform', label: 'Transf' },
-              ]
-                .map(
-                  (p) =>
-                    `<button class="ajeito-chip-btn ${currentTransProp === p.val ? 'ajeito-chip-btn--active' : ''}" data-transition-prop="${p.val}" title="Transição em ${p.label}">${p.label}</button>`
-                )
-                .join('')}
+          <!-- 5. ESTADO DISABLED (Opacidade & Cursor) -->
+          ${this.renderAccordionSection(
+            'disabled',
+            `Estado Disabled (Opacidade & Cursor)`,
+            AjeitoIcons.eyeOff(12),
+            opacityStatusHtml,
+            `
+            <div class="ajeito-row" style="flex-direction:column;align-items:flex-start;gap:4px;">
+              <div class="ajeito-row" style="justify-content:space-between;">
+                <span style="font-size:10px;color:#94a3b8;width:34px;">Opac:</span>
+                <div class="ajeito-preset-chips">
+                  ${[
+                    { val: '1', label: '100%' },
+                    { val: '0.75', label: '75%' },
+                    { val: '0.6', label: '60%' },
+                    { val: '0.5', label: '50%' },
+                    { val: '0.25', label: '25%' },
+                  ]
+                    .map(
+                      (op) =>
+                        `<button class="ajeito-chip-btn ${currentOpacity === op.val ? 'ajeito-chip-btn--active' : ''}" data-prop="opacity" data-val="${op.val}" title="Opacidade ${op.label}">${op.label}</button>`
+                    )
+                    .join('')}
+                </div>
+              </div>
+              <div class="ajeito-row" style="justify-content:space-between;">
+                <span style="font-size:10px;color:#94a3b8;width:34px;">Cursor:</span>
+                <div class="ajeito-preset-chips">
+                  ${[
+                    { val: 'default', label: 'Default' },
+                    { val: 'pointer', label: 'Pointer' },
+                    { val: 'not-allowed', label: 'Disabled' },
+                  ]
+                    .map(
+                      (c) =>
+                        `<button class="ajeito-chip-btn ${currentCursor === c.val ? 'ajeito-chip-btn--active' : ''}" data-prop="cursor" data-val="${c.val}" title="Cursor ${c.label}">${c.label}</button>`
+                    )
+                    .join('')}
+                </div>
+              </div>
             </div>
-          </div>
-          <div class="ajeito-row" style="justify-content:space-between;">
-            <span style="font-size:10px;color:#94a3b8;width:34px;">Tempo:</span>
-            <div class="ajeito-preset-chips">
-              ${[
-                { val: '150ms', label: '150ms' },
-                { val: '200ms', label: '200ms' },
-                { val: '300ms', label: '300ms' },
-                { val: '500ms', label: '500ms' },
-              ]
-                .map(
-                  (d) =>
-                    `<button class="ajeito-chip-btn ${currentTransDur === d.val ? 'ajeito-chip-btn--active' : ''}" data-transition-duration="${d.val}" title="Duração ${d.label}">${d.label}</button>`
-                )
-                .join('')}
+            `
+          )}
+
+          <!-- 6. TRANSIÇÕES & MOVIMENTO (Cascata CSS) -->
+          ${this.renderAccordionSection(
+            'motion',
+            'Transições & Movimento',
+            AjeitoIcons.zap(12),
+            transitionStatusHtml,
+            `
+            <div class="ajeito-row" style="flex-direction:column;align-items:flex-start;gap:4px;">
+              <div class="ajeito-row" style="justify-content:space-between;">
+                <span style="font-size:10px;color:#94a3b8;width:34px;">Alvo:</span>
+                <div class="ajeito-preset-chips">
+                  ${[
+                    { val: 'none', label: 'None' },
+                    { val: 'colors', label: 'Cores' },
+                    { val: 'all', label: 'Tudo' },
+                    { val: 'opacity', label: 'Opac' },
+                    { val: 'transform', label: 'Transf' },
+                  ]
+                    .map(
+                      (p) =>
+                        `<button class="ajeito-chip-btn ${currentTransProp === p.val ? 'ajeito-chip-btn--active' : ''}" data-transition-prop="${p.val}" title="Transição em ${p.label}">${p.label}</button>`
+                    )
+                    .join('')}
+                </div>
+              </div>
+              <div class="ajeito-row" style="justify-content:space-between;">
+                <span style="font-size:10px;color:#94a3b8;width:34px;">Tempo:</span>
+                <div class="ajeito-preset-chips">
+                  ${[
+                    { val: '150ms', label: '150ms' },
+                    { val: '200ms', label: '200ms' },
+                    { val: '300ms', label: '300ms' },
+                    { val: '500ms', label: '500ms' },
+                  ]
+                    .map(
+                      (d) =>
+                        `<button class="ajeito-chip-btn ${currentTransDur === d.val ? 'ajeito-chip-btn--active' : ''}" data-transition-duration="${d.val}" title="Duração ${d.label}">${d.label}</button>`
+                    )
+                    .join('')}
+                </div>
+              </div>
+              <div class="ajeito-row" style="justify-content:space-between;">
+                <span style="font-size:10px;color:#94a3b8;width:34px;">Ease:</span>
+                <div class="ajeito-preset-chips">
+                  ${[
+                    { val: 'linear', label: 'Linear' },
+                    { val: 'ease-in', label: 'In' },
+                    { val: 'ease-out', label: 'Out' },
+                    { val: 'ease-in-out', label: 'In-Out' },
+                  ]
+                    .map(
+                      (e) =>
+                        `<button class="ajeito-chip-btn ${currentTransEase === e.val ? 'ajeito-chip-btn--active' : ''}" data-transition-ease="${e.val}" title="Curva ${e.label}">${e.label}</button>`
+                    )
+                    .join('')}
+                </div>
+              </div>
             </div>
-          </div>
-          <div class="ajeito-row" style="justify-content:space-between;">
-            <span style="font-size:10px;color:#94a3b8;width:34px;">Ease:</span>
-            <div class="ajeito-preset-chips">
-              ${[
-                { val: 'linear', label: 'Linear' },
-                { val: 'ease-in', label: 'In' },
-                { val: 'ease-out', label: 'Out' },
-                { val: 'ease-in-out', label: 'In-Out' },
-              ]
-                .map(
-                  (e) =>
-                    `<button class="ajeito-chip-btn ${currentTransEase === e.val ? 'ajeito-chip-btn--active' : ''}" data-transition-ease="${e.val}" title="Curva ${e.label}">${e.label}</button>`
-                )
-                .join('')}
-            </div>
-          </div>
+            `
+          )}
         </div>
       </div>
       `
@@ -1806,6 +1866,47 @@ export class FloatingHUD {
     // Fechar HUD
     this.hudEl.querySelector('#ajeito-hud-close')?.addEventListener('click', () => {
       this.showForElement(null);
+    });
+
+    // Alternar Accordions (Clique e Acessibilidade por Teclado: Enter / Espaço)
+    this.hudEl.querySelectorAll<HTMLElement>('.ajeito-accordion-header').forEach((header) => {
+      const sectionId = header.dataset.accordionHeader;
+      if (!sectionId) return;
+
+      const toggle = () => {
+        const item = this.hudEl.querySelector(`.ajeito-accordion-item[data-accordion-id="${sectionId}"]`) as HTMLElement | null;
+        const body = item?.querySelector('.ajeito-accordion-body') as HTMLElement | null;
+        const willBeOpen = !this.openSections.has(sectionId);
+
+        if (willBeOpen) {
+          this.openSections.add(sectionId);
+          item?.classList.add('ajeito-accordion-item--open');
+          header.setAttribute('aria-expanded', 'true');
+          if (body) body.style.display = 'flex';
+        } else {
+          this.openSections.delete(sectionId);
+          item?.classList.remove('ajeito-accordion-item--open');
+          header.setAttribute('aria-expanded', 'false');
+          if (body) body.style.display = 'none';
+        }
+      };
+
+      header.addEventListener('click', (e) => {
+        if ((e.target as HTMLElement).closest('.ajeito-revert-btn')) {
+          return;
+        }
+        toggle();
+      });
+
+      header.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          if ((e.target as HTMLElement).closest('.ajeito-revert-btn')) {
+            return;
+          }
+          e.preventDefault();
+          toggle();
+        }
+      });
     });
 
     // Alternar Abas (Design vs Dev Mode)
@@ -1979,6 +2080,9 @@ export class FloatingHUD {
       btn.addEventListener('click', () => {
         const target = btn.dataset.stateTarget as InteractiveStateTarget;
         this.store.setElementStateTarget(el, target);
+        if (target === 'disabled') {
+          this.openSections.add('disabled');
+        }
         this.renderContent();
         this.onUpdateOverlay();
       });
@@ -2181,7 +2285,8 @@ export class FloatingHUD {
 
     // Botões de Reversão de Cascata (Voltar a herdar da base)
     this.hudEl.querySelectorAll<HTMLButtonElement>('[data-revert]').forEach((btn) => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
         const section = btn.dataset.revert;
         const target = record.behaviorContext.activeStateTarget;
         if (target === 'default') return;

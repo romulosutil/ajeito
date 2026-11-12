@@ -24,6 +24,34 @@ A cada novo lançamento, o assistente atualiza:
 
 ---
 
+## [1.15.0] - 2026-11-12
+
+### ✨ Adicionado
+- **Seções em Accordion Colapsáveis no Floating HUD (Figma UI3 / Linear Dark):**
+  - **Eliminação do Inchaço Vertical:** Agrupamento de todos os controles contextuais em 6 seções colapsáveis limpas com divisórias sutis de 1px (`border-top: 1px solid rgba(255, 255, 255, 0.06)`):
+    * `colors`: Cores & Paleta Oficial Tailwind CSS
+    * `typography`: Tipografia (Peso & Tamanho de Fonte com Scrubber)
+    * `borders`: Bordas & Raio de Arredondamento (Border Width, Cor e Radius)
+    * `spacing`: Espaçamento & Layout (Padding, Gap, Flexbox Row/Col/Center)
+    * `motion`: Transições & Movimento (Alvo, Duração e Curvas de Timing)
+    * `disabled`: Estado Disabled (Opacidade & Cursor)
+  - **Cabeçalhos Interativos (`.ajeito-accordion-header`):**
+    - Ícone vetorial temático de cada categoria (`palette`, `type`, `box`, `grid`, `zap`, `eyeOff`).
+    - Chevron rotacionável (`AjeitoIcons.chevronRight(12)`) com transição suave de 0° para 90° ao abrir.
+    - Badges de herança e botões de reversão (`↩ Herdar`) alinhados à direita com `e.stopPropagation()` para não interferir na alternância da seção.
+    - Efeito de hover sutil (`rgba(255, 255, 255, 0.04)`) e cursor pointer nativo.
+  - **Persistência de Sessão (`openSections: Set<string>`):**
+    - Memorização em tempo real de quais seções foram abertas ou fechadas pelo usuário ao longo da navegação e troca de elementos selecionados.
+    - Abertura inteligente automática da seção `disabled` ao alternar o seletor de cascata para `:disabled`.
+  - **Acessibilidade e Usabilidade WCAG:**
+    - Cabeçalhos implementam semântica de botão com `role="button"`, `tabindex="0"` e indicador dinâmico `aria-expanded`.
+    - Suporte a teclado completo: alternância instantânea com as teclas `Enter` e `Space`.
+  - **Animação Ultra-Fluida:**
+    - Transição sem solavancos nem reflow pesado via keyframes `ajeito-accordion-slide`.
+  - **Nova Suíte de Testes Automatizados:** 6 novos testes em `tests/floating-hud.test.mjs` cobrindo agrupamento das 6 seções, chevrons, persistência de estado `openSections`, acessibilidade e estilização no Shadow DOM.
+
+---
+
 ## [1.14.0] - 2026-11-12
 
 ### ✨ Adicionado

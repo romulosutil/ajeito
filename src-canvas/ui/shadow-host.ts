@@ -704,6 +704,122 @@ export class ShadowHost {
         letter-spacing: 0.02em;
       }
 
+      /* =========================================================================
+         ACCORDIONS COLAPSÁVEIS (FIGMA UI3 / LINEAR DARK)
+         ========================================================================= */
+
+      .ajeito-accordion-group {
+        display: flex;
+        flex-direction: column;
+        width: 100%;
+        gap: 1px;
+      }
+
+      .ajeito-accordion-item {
+        display: flex;
+        flex-direction: column;
+        width: 100%;
+        border-top: 1px solid rgba(255, 255, 255, 0.06);
+        border-radius: var(--ajeito-radius-sm, 6px);
+        transition: background-color 0.15s ease;
+      }
+
+      .ajeito-accordion-item:first-child {
+        border-top: none;
+      }
+
+      .ajeito-accordion-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 6px 8px;
+        cursor: pointer;
+        border-radius: var(--ajeito-radius-sm, 6px);
+        user-select: none;
+        outline: none;
+        transition: background-color 0.12s ease, color 0.12s ease;
+      }
+
+      .ajeito-accordion-header:hover {
+        background: rgba(255, 255, 255, 0.04);
+      }
+
+      .ajeito-accordion-header:focus-visible {
+        box-shadow: 0 0 0 1.5px var(--ajeito-border-focus, #38bdf8);
+        background: rgba(255, 255, 255, 0.06);
+      }
+
+      .ajeito-accordion-title {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+        overflow: hidden;
+      }
+
+      .ajeito-accordion-chevron {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 14px;
+        height: 14px;
+        color: #64748b;
+        flex-shrink: 0;
+        transition: transform 0.2s var(--ajeito-ease, cubic-bezier(0.16, 1, 0.3, 1)), color 0.15s ease;
+        transform: rotate(0deg);
+      }
+
+      .ajeito-accordion-item--open .ajeito-accordion-chevron {
+        transform: rotate(90deg);
+        color: #cbd5e1;
+      }
+
+      .ajeito-accordion-icon {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        color: #94a3b8;
+        flex-shrink: 0;
+      }
+
+      .ajeito-accordion-heading {
+        font-size: 11px;
+        font-weight: 600;
+        color: #e2e8f0;
+        letter-spacing: 0.01em;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .ajeito-accordion-status {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        flex-shrink: 0;
+      }
+
+      .ajeito-accordion-body {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        padding: 4px 6px 8px 6px;
+        width: 100%;
+        box-sizing: border-box;
+        animation: ajeito-accordion-slide 0.18s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+      }
+
+      @keyframes ajeito-accordion-slide {
+        from {
+          opacity: 0;
+          transform: translateY(-2px);
+        }
+        to {
+          opacity: 1;
+          transform: translateY(0);
+        }
+      }
+
       .ajeito-inheritance-tag {
         font-size: 9px;
         font-weight: 600;
