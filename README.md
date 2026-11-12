@@ -89,21 +89,38 @@ git clone https://github.com/romulosutil/ajeito.git .claude/skills/ajeito
 
 ### 2. Google Antigravity / Gemini CLI
 
-#### No repositório do seu projeto:
-```bash
-git clone https://github.com/romulosutil/ajeito.git .agent/skills/ajeito
-```
+#### No repositório do seu projeto (Recomendado):
 
-#### Globalmente na sua máquina:
+Na raiz do seu projeto (ex: `silmer-web`):
+
 **Linux / macOS:**
 ```bash
-git clone https://github.com/romulosutil/ajeito.git ~/.gemini/antigravity/skills/ajeito
+git clone https://github.com/romulosutil/ajeito.git .agents/skills/ajeito
 ```
 
 **Windows (PowerShell):**
 ```powershell
-git clone https://github.com/romulosutil/ajeito.git "$HOME\.gemini\antigravity\skills\ajeito"
+git clone https://github.com/romulosutil/ajeito.git .agents\skills\ajeito
 ```
+*(O Antigravity também descobre em `.agent/skills/ajeito`).*
+
+#### Globalmente na sua máquina (Disponível em todos os projetos):
+
+O Antigravity carrega customizações globais a partir de `~/.gemini/config/skills/`.
+
+**Linux / macOS:**
+```bash
+mkdir -p ~/.gemini/config/skills
+git clone https://github.com/romulosutil/ajeito.git ~/.gemini/config/skills/ajeito
+```
+
+**Windows (PowerShell):**
+```powershell
+New-Item -ItemType Directory -Force -Path "$HOME\.gemini\config\skills"
+git clone https://github.com/romulosutil/ajeito.git "$HOME\.gemini\config\skills\ajeito"
+```
+
+> **Nota:** Após clonar a skill, **abra uma nova conversa (ou recarregue a janela)** no Antigravity para que o agente indexe a nova skill no seu contexto antes de digitar *"bora ajeitar"*.
 
 ---
 

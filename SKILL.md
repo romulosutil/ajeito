@@ -20,21 +20,36 @@ Você opera o **Ajeito**, uma Agent Skill 100% integrada que transforma qualquer
 Quando o usuário pedir para iniciar uma sessão visual com **"bora ajeitar"**, execute os passos abaixo na ordem exata:
 
 1. **Subir o Micro-Servidor e Injetar o Canvas no Projeto:**
-   Localize o script `ajeito-cli.mjs` (verificando nesta ordem: `scripts/ajeito-cli.mjs`, `.claude/skills/ajeito/scripts/ajeito-cli.mjs` ou `~/.claude/skills/ajeito/scripts/ajeito-cli.mjs`) e execute no terminal:
+   Localize o script `ajeito-cli.mjs` (verificando nesta ordem: `scripts/ajeito-cli.mjs`, `.agents/skills/ajeito/scripts/ajeito-cli.mjs`, `.agent/skills/ajeito/scripts/ajeito-cli.mjs`, `.claude/skills/ajeito/scripts/ajeito-cli.mjs`, `~/.gemini/config/skills/ajeito/scripts/ajeito-cli.mjs` ou `~/.claude/skills/ajeito/scripts/ajeito-cli.mjs`) e execute no terminal:
+
+   **Linux / macOS (Bash / Zsh):**
    ```bash
-   CLI=$(test -f scripts/ajeito-cli.mjs && echo "scripts/ajeito-cli.mjs" || (test -f .claude/skills/ajeito/scripts/ajeito-cli.mjs && echo ".claude/skills/ajeito/scripts/ajeito-cli.mjs" || echo "$HOME/.claude/skills/ajeito/scripts/ajeito-cli.mjs"))
+   CLI=$(for p in "scripts/ajeito-cli.mjs" ".agents/skills/ajeito/scripts/ajeito-cli.mjs" ".agent/skills/ajeito/scripts/ajeito-cli.mjs" ".claude/skills/ajeito/scripts/ajeito-cli.mjs" "$HOME/.gemini/config/skills/ajeito/scripts/ajeito-cli.mjs" "$HOME/.claude/skills/ajeito/scripts/ajeito-cli.mjs"; do [ -f "$p" ] && echo "$p" && break; done)
    node "$CLI" start && node "$CLI" inject
    ```
-   *(No Windows PowerShell, use `node scripts/ajeito-cli.mjs start; node scripts/ajeito-cli.mjs inject` ou o caminho correspondente).*
+
+   **Windows (PowerShell):**
+   ```powershell
+   $cli = @("scripts/ajeito-cli.mjs", ".agents/skills/ajeito/scripts/ajeito-cli.mjs", ".agent/skills/ajeito/scripts/ajeito-cli.mjs", ".claude/skills/ajeito/scripts/ajeito-cli.mjs", "$HOME\.gemini\config\skills\ajeito\scripts\ajeito-cli.mjs", "$HOME\.claude\skills\ajeito\scripts\ajeito-cli.mjs") | Where-Object { Test-Path $_ } | Select-Object -First 1
+   node $cli start; node $cli inject
+   ```
 
 2. **Avisar o Usuário de Forma Curta e Entrar em Escuta Automática (`wait`):**
    Informe ao usuário em 2 linhas:
    > *"✨ **Bora ajeitar!** O Canvas já está ativo no seu `localhost`. Faça seus ajustes visuais no navegador e clique em **'✨ Ajeitar Código (Pronto)'** na barra superior que eu aplico tudo automaticamente!"*
 
    Em seguida, chame imediatamente o comando de escuta bloqueante para receber o JSON assim que ele clicar no botão lá no navegador:
+
+   **Linux / macOS (Bash / Zsh):**
    ```bash
-   CLI=$(test -f scripts/ajeito-cli.mjs && echo "scripts/ajeito-cli.mjs" || (test -f .claude/skills/ajeito/scripts/ajeito-cli.mjs && echo ".claude/skills/ajeito/scripts/ajeito-cli.mjs" || echo "$HOME/.claude/skills/ajeito/scripts/ajeito-cli.mjs"))
+   CLI=$(for p in "scripts/ajeito-cli.mjs" ".agents/skills/ajeito/scripts/ajeito-cli.mjs" ".agent/skills/ajeito/scripts/ajeito-cli.mjs" ".claude/skills/ajeito/scripts/ajeito-cli.mjs" "$HOME/.gemini/config/skills/ajeito/scripts/ajeito-cli.mjs" "$HOME/.claude/skills/ajeito/scripts/ajeito-cli.mjs"; do [ -f "$p" ] && echo "$p" && break; done)
    node "$CLI" wait
+   ```
+
+   **Windows (PowerShell):**
+   ```powershell
+   $cli = @("scripts/ajeito-cli.mjs", ".agents/skills/ajeito/scripts/ajeito-cli.mjs", ".agent/skills/ajeito/scripts/ajeito-cli.mjs", ".claude/skills/ajeito/scripts/ajeito-cli.mjs", "$HOME\.gemini\config\skills\ajeito\scripts\ajeito-cli.mjs", "$HOME\.claude\skills\ajeito\scripts\ajeito-cli.mjs") | Where-Object { Test-Path $_ } | Select-Object -First 1
+   node $cli wait
    ```
 
 3. **Aplicar e Continuar:**
@@ -132,8 +147,16 @@ Após aplicar todas as edições do payload nos arquivos, apresente um relatóri
 ## 🧹 Fluxo C: Quando o usuário diz **"fechar o ajeito"** (ou *"limpar o ajeito"*, *"parar o ajeito"*)
 
 Sempre que o usuário encerrar a sessão visual, execute:
+
+**Linux / macOS (Bash / Zsh):**
 ```bash
-CLI=$(test -f scripts/ajeito-cli.mjs && echo "scripts/ajeito-cli.mjs" || (test -f .claude/skills/ajeito/scripts/ajeito-cli.mjs && echo ".claude/skills/ajeito/scripts/ajeito-cli.mjs" || echo "$HOME/.claude/skills/ajeito/scripts/ajeito-cli.mjs"))
+CLI=$(for p in "scripts/ajeito-cli.mjs" ".agents/skills/ajeito/scripts/ajeito-cli.mjs" ".agent/skills/ajeito/scripts/ajeito-cli.mjs" ".claude/skills/ajeito/scripts/ajeito-cli.mjs" "$HOME/.gemini/config/skills/ajeito/scripts/ajeito-cli.mjs" "$HOME/.claude/skills/ajeito/scripts/ajeito-cli.mjs"; do [ -f "$p" ] && echo "$p" && break; done)
 node "$CLI" clean
+```
+
+**Windows (PowerShell):**
+```powershell
+$cli = @("scripts/ajeito-cli.mjs", ".agents/skills/ajeito/scripts/ajeito-cli.mjs", ".agent/skills/ajeito/scripts/ajeito-cli.mjs", ".claude/skills/ajeito/scripts/ajeito-cli.mjs", "$HOME\.gemini\config\skills\ajeito\scripts\ajeito-cli.mjs", "$HOME\.claude\skills\ajeito\scripts\ajeito-cli.mjs") | Where-Object { Test-Path $_ } | Select-Object -First 1
+node $cli clean
 ```
 Isso remove a tag `<script data-ajeito="true">` do arquivo raiz do projeto, apaga os arquivos temporários `.ajeito-*` e desliga o micro-servidor da porta `4747`, deixando o `git status` 100% limpo.
