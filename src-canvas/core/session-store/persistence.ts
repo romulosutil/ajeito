@@ -1,0 +1,211 @@
+/**
+ * Ajeito — Session Store (persistência): restauração do estado salvo no localStorage (re-aplica os
+ * diffs no DOM), limpeza do storage e `clearSession`. A gravação (`persistToLocalStorage`) fica em base.ts.
+ */
+
+import type { CssPropertyBag } from '../../types/schema';
+import type { UndoEntry, SerializedUndoEntry, SerializedSessionState } from './base';
+import { getTailwindCustomVersion } from '../tailwind-colors';
+import { SessionStoreUndoRedo } from './undo-redo';
+
+export class SessionStorePersistence extends SessionStoreUndoRedo {
+  /**
+   * Restaura o estado da sessão a partir do localStorage, aplicando modificações de volta ao DOM.
+   */
+  public restoreFromLocalStorage(customKey?: string): boolean {
+    const storage = this.getStorage();
+    if (!storage) return false;
+
+    const key = customKey || this.getStorageKey();
+
+    try {
+      const raw = storage.getItem(key);
+      if (!raw) return false;
+
+      const state: SerializedSessionState = JSON.parse(raw);
+      if (!state || state.version !== 1) return false;
+
+      if (state.sessionId) this.sessionId = state.sessionId;
+      if (state.designFidelity) this.designFidelity = state.designFidelity;
+      if (typeof state.userNotes === 'string') this.userNotes = state.userNotes;
+      if (typeof state.editModeEnabled === 'boolean') this.editModeEnabled = state.editModeEnabled;
+
+      let restoredCount = 0;
+
+      if (Array.isArray(state.records) && typeof document !== 'undefined') {
+        for (const item of state.records) {
+          // Item nulo/malformado não pode abortar a restauração dos válidos seguintes
+          if (!item || typeof item !== 'object' || !item.selectorPath) continue;
+          let el: HTMLElement | null = null;
+          try {
+            el = document.querySelector(item.selectorPath) as HTMLElement | null;
+          } catch {}
+          if (!el) continue;
+
+          const rec = this.ensureRecord(el);
+          rec.targetScope = item.targetScope || 'instance-only';
+          if (item.canvasActions) rec.canvasActions = item.canvasActions;
+          if (item.geometryDiff) rec.geometryDiff = item.geometryDiff;
+          if (item.layoutAction) rec.layoutAction = item.layoutAction;
+          if (item.cascadeDiffs) {
+            rec.cascadeDiffs = item.cascadeDiffs;
+            // O pré-carregamento salvo vale para as classes de quando foi salvo: se o HMR as mudou
+            // entre sessões, a próxima leitura detecta a diferença e recalcula (sem tocar nos overrides).
+            if (typeof item.originalClasses === 'string') {
+              this.preloadKeys.set(el, `${item.originalClasses}|${getTailwindCustomVersion()}`);
+            }
+          }
+          if (item.styleDiff) rec.styleDiff = item.styleDiff;
+          if (item.textDiff) rec.textDiff = item.textDiff;
+
+          // Re-aplica estilos inline no elemento
+          if (item.styleDiff) {
+            for (const [prop, diff] of Object.entries(item.styleDiff)) {
+              if (!prop.includes(':') && diff?.after) {
+                (el.style as unknown as CssPropertyBag)[prop] = diff.after;
+              }
+            }
+          }
+
+          // Se tiver texto editado, re-aplica
+          if (item.textDiff?.changed) {
+            if (item.textDiff.currentHtml) {
+              el.innerHTML = item.textDiff.currentHtml;
+            } else if (item.textDiff.current) {
+              el.textContent = item.textDiff.current;
+            }
+          }
+
+          // Re-aplica a cascata UMA vez, no estado ativo do elemento (normalmente "default").
+          // Antes, iterava todos os estados e o último (disabled) ficava "preso" no preview.
+          if (item.cascadeDiffs) {
+            this.applyStatePreview(el, rec.behaviorContext?.activeStateTarget || 'default');
+          }
+
+          rec.accessibilityCheck = this.computeContrast(el);
+          restoredCount++;
+        }
+      }
+
+      // Reconecta uma entrada serializada ao DOM real; null (nula/malformada/elemento sumiu) é pulada.
+      // Local de propósito: os testes extraem este método isolado do bundle (sem helpers/estáticos).
+      const deserializeEntry = (item: SerializedUndoEntry | null | undefined): UndoEntry | null => {
+        if (!item || typeof item !== 'object' || !item.selectorPath) return null;
+        let el: HTMLElement | null = null;
+        try {
+          el = document.querySelector(item.selectorPath) as HTMLElement | null;
+        } catch {}
+        if (!el) return null;
+        let parent: HTMLElement | undefined;
+        if (item.parentSelector) {
+          try {
+            parent = (document.querySelector(item.parentSelector) as HTMLElement) || undefined;
+          } catch {}
+        }
+        return {
+          element: el,
+          selectorPath: item.selectorPath,
+          type: item.type,
+          cssProperty: item.cssProperty,
+          previousInlineValue: item.previousInlineValue,
+          newValue: item.newValue,
+          styleOptions: item.styleOptions,
+          previousText: item.previousText,
+          newText: item.newText,
+          previousHtml: item.previousHtml,
+          newHtml: item.newHtml,
+          previousDiffEntry: item.previousDiffEntry,
+          parent,
+          parentSelector: item.parentSelector,
+          previousIndex: item.previousIndex,
+          newIndex: item.newIndex,
+          previousSiblingIndex: item.previousSiblingIndex,
+          addedFlags: item.addedFlags,
+          removedFlags: item.removedFlags,
+          geometryKey: item.geometryKey,
+          previousGeometryEntry: item.previousGeometryEntry,
+          autoInline: item.autoInline,
+          autoStyleDiffKeys: item.autoStyleDiffKeys,
+          previousTextDiff: item.previousTextDiff,
+        };
+      };
+
+      // Restaura pilhas de Undo e Redo conectando aos elementos reais
+      if (Array.isArray(state.undoStack) && typeof document !== 'undefined') {
+        this.undoStack = [];
+        for (const item of state.undoStack) {
+          const entry = deserializeEntry(item);
+          if (entry) this.undoStack.push(entry);
+        }
+      }
+
+      if (Array.isArray(state.redoStack) && typeof document !== 'undefined') {
+        this.redoStack = [];
+        for (const item of state.redoStack) {
+          const entry = deserializeEntry(item);
+          if (entry) this.redoStack.push(entry);
+        }
+      }
+
+      this.emitChange();
+      // Só sobrou redo (desfez tudo): também é uma sessão restaurada
+      return restoredCount > 0 || this.undoStack.length > 0 || this.redoStack.length > 0;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Remove os dados da sessão gravados no localStorage.
+   */
+  public clearLocalStorage(customKey?: string): void {
+    const storage = this.getStorage();
+    if (!storage) return;
+    const key = customKey || this.getStorageKey();
+    try {
+      storage.removeItem(key);
+      // Preferências (fidelidade/modo Interagindo) não são sessão: se diferirem do padrão, regrava só
+      // elas num estado vazio (sem registros, pilhas nem notas) para sobreviverem ao reload.
+      if (this.autoPersistenceEnabled && (this.designFidelity !== 'snap-to-system' || !this.editModeEnabled)) {
+        const prefsOnly: SerializedSessionState = {
+          version: 1,
+          sessionId: this.sessionId,
+          url: typeof window !== 'undefined' && window.location ? window.location.href : '',
+          timestamp: Date.now(),
+          designFidelity: this.designFidelity,
+          userNotes: '',
+          editModeEnabled: this.editModeEnabled,
+          records: [],
+          undoStack: [],
+          redoStack: [],
+        };
+        storage.setItem(key, JSON.stringify(prefsOnly));
+      }
+    } catch {}
+  }
+
+  /**
+   * Limpa todas as modificações da sessão atual e remove dados persistidos no localStorage.
+   * Se resetDom for true, desfaz as alterações visuais aplicadas nos elementos DOM da página.
+   */
+  public clearSession(resetDom = false): void {
+    if (resetDom) {
+      for (const [el, rec] of this.records.entries()) {
+        // Restaura o inline ORIGINAL (não o computed "before", que deixava ex. font-size: 18px
+        // fixo no style e anulava classes responsivas/hover depois do "Limpar").
+        this.restoreOriginalInlineStyles(el, rec);
+        if (rec.textDiff?.originalHtml) {
+          el.innerHTML = rec.textDiff.originalHtml;
+        } else if (rec.textDiff?.original) {
+          el.textContent = rec.textDiff.original;
+        }
+      }
+    }
+    this.records.clear();
+    this.undoStack = [];
+    this.redoStack = [];
+    this.userNotes = '';
+    this.clearLocalStorage();
+    this.emitChange();
+  }
+}

@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ajeito E2E Fixture</title>
+  <!-- Fixture offline: reproduz a estrutura do demo.html com CSS inline (sem Tailwind CDN). -->
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; background: #0f172a; color: #f1f5f9; font-family: system-ui, sans-serif; }
+    header { display: flex; align-items: center; justify-content: space-between; padding: 16px 24px; border-bottom: 1px solid #1e293b; background: #0f172a; }
+    header .brand { font-size: 20px; font-weight: 700; }
+    #cta-btn { font-size: 14px; font-weight: 600; padding: 8px 16px; border-radius: 8px; border: 0; background: #4f46e5; color: #fff; cursor: pointer; }
+    main { flex: 1; width: 100%; max-width: 1100px; margin: 0 auto; padding: 48px 24px; display: flex; flex-direction: column; gap: 48px; }
+    .hero { text-align: center; max-width: 640px; margin: 0 auto; }
+    .hero h1 { font-size: 40px; margin: 0 0 16px; }
+    .hero p { font-size: 18px; color: #94a3b8; margin: 0; }
+    .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; }
+    .card { padding: 24px; border-radius: 16px; background: #1e293b; border: 1px solid #334155; min-height: 220px; }
+    .card .icon { width: 48px; height: 48px; border-radius: 12px; background: #312e81; margin-bottom: 16px; }
+    .card h2 { font-size: 18px; margin: 0 0 8px; color: #fff; }
+    .card p { font-size: 14px; line-height: 1.6; color: #94a3b8; margin: 0; }
+    .box { padding: 32px; border-radius: 16px; background: #1e293b; border: 1px solid #334155; display: flex; align-items: center; justify-content: space-between; gap: 24px; }
+    .box h3 { font-size: 24px; margin: 0 0 4px; }
+    .box .actions { display: flex; gap: 12px; }
+    .box button { padding: 10px 24px; border-radius: 12px; font-weight: 600; cursor: pointer; border: 1px solid #475569; background: #334155; color: #e2e8f0; }
+    #main-action-btn { border: 0; background: #6366f1; color: #fff; }
+    footer { border-top: 1px solid #1e293b; padding: 24px; text-align: center; font-size: 14px; color: #64748b; }
+  </style>
+  <script src="http://127.0.0.1:4747/ajeito-canvas.js" defer data-ajeito="true"></script>
+</head>
+<body>
+  <header>
+    <span class="brand">Ajeito Studio</span>
+    <button id="cta-btn">Começar Agora</button>
+  </header>
+  <main>
+    <div class="hero">
+      <h1 id="hero-title">Ajuste visual direto no seu navegador.</h1>
+      <p id="hero-sub">Clique em qualquer elemento para inspecionar.</p>
+    </div>
+    <div class="grid" id="cards">
+      <div class="card" id="card-1">
+        <div class="icon"></div>
+        <h2 id="card-1-title">Seleção Visual Precisa</h2>
+        <p id="card-1-text">Selecione qualquer elemento sem abrir as DevTools.</p>
+      </div>
+      <div class="card" id="card-2">
+        <div class="icon"></div>
+        <h2 id="card-2-title">Paleta Tailwind Oficial</h2>
+        <p id="card-2-text">Paleta completa integrada ao color picker.</p>
+      </div>
+      <div class="card" id="card-3">
+        <div class="icon"></div>
+        <h2 id="card-3-title">Undo / Redo e Sessão</h2>
+        <p id="card-3-text">Histórico bidirecional e persistência no localStorage.</p>
+      </div>
+    </div>
+    <div class="box" id="action-box">
+      <div>
+        <h3 id="box-title">Experimente ajeitar este botão ou texto</h3>
+        <p>Selecione, mude a cor ou edite o texto.</p>
+      </div>
+      <div class="actions">
+        <button id="cancel-btn">Cancelar</button>
+        <button id="main-action-btn">✨ Ação Principal</button>
+      </div>
+    </div>
+  </main>
+  <footer>Ajeito — Canvas Visual para Agentes de IA e Desenvolvedores</footer>
+</body>
+</html>

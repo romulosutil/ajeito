@@ -21,8 +21,9 @@ import fs from 'node:fs';
 import { createHudHarness } from './helpers/hud-harness.mjs';
 import { makeEvent } from './helpers/fake-dom.mjs';
 import { loadPureModule } from './helpers/ts-modules.mjs';
+import { readFloatingHudSource, readFloatingHudBindSource } from './helpers/floating-hud-source.mjs';
 
-const HUD_SRC = fs.readFileSync('src-canvas/ui/floating-hud.ts', 'utf8');
+const HUD_SRC = readFloatingHudSource();
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
 // ============================================================================================
@@ -73,9 +74,12 @@ function methodBody(src, headerRe) {
   return { text: src.slice(open, close + 1), start: open, end: close };
 }
 
-/** Todos os métodos de 1º nível da classe (indentação de 2 espaços) com faixa [start, end]. */
+/**
+ * Todos os métodos de 1º nível da classe (indentação de 2 espaços) e as funções de 1º nível dos módulos
+ * `floating-hud/*` (`export function nome(this: FloatingHUD, ...)`) com faixa [start, end].
+ */
 function classMethods(src) {
-  const re = /^ {2}(?:public |private |protected |static )*(?:async )?([A-Za-z_]\w*)\s*(?:<[^>\n]*>)?\([^\n]*$/gm;
+  const re = /^(?: {2}(?:public |private |protected |static )*|(?:export )?function )(?:async )?([A-Za-z_]\w*)\s*(?:<[^>\n]*>)?\([^\n]*$/gm;
   const out = [];
   let m;
   while ((m = re.exec(src))) {
@@ -101,6 +105,7 @@ const ALLOWED_LIVE_SELECTION_READS = {
   showForElement: 'único escritor: troca a seleção e invalida os controles (renderEpoch)',
   captureEditContext: 'ÚNICO ponto que snapshota o alvo, chamado no render (bindHUDListeners) — nunca no disparo',
   renderContent: 'render lê o elemento para DESENHAR o painel; não grava estilo',
+  renderHudHeader: 'template do cabeçalho lê a multi-seleção só para DESENHAR o banner "N itens"; não grava estilo',
   refresh: 'guarda "há elemento?" antes de re-renderizar; não grava estilo',
 };
 
@@ -126,7 +131,8 @@ describe('(a) invariante de fonte: nenhuma escrita de estilo resolve o alvo no d
   });
 
   it('bindHUDListeners (inclui bindScrubberField, EyeDropper, paleta, cores, opacidade, flex) não lê a seleção viva', () => {
-    const body = methodBody(HUD_SRC, /private bindHUDListeners\(el: HTMLElement\): void \{/).text;
+    // Os listeners vivem nos módulos floating-hud/bind-*.ts (bind-listeners captura o alvo e delega).
+    const body = readFloatingHudBindSource();
     for (const marker of ['bindScrubberField', '#ajeito-eyedropper', 'data-palette-hex', 'handleBgColorChange', 'handleOpacityInput', 'data-flex-center']) {
       assert.ok(body.includes(marker), `sanidade: o escopo analisado deveria conter ${marker}`);
     }
@@ -135,9 +141,9 @@ describe('(a) invariante de fonte: nenhuma escrita de estilo resolve o alvo no d
   });
 
   it('applyPresetFromItem e o handler de clique do menu usam o alvo capturado ao ABRIR o menu', () => {
-    const preset = methodBody(HUD_SRC, /private applyPresetFromItem\([^)]*\): void \{/).text;
+    const preset = methodBody(HUD_SRC, /export function applyPresetFromItem\([^)]*\): void \{/).text;
     assert.doesNotMatch(preset, /this\.(activeElement|allSelectedElements)/);
-    const menu = methodBody(HUD_SRC, /private createFieldMenu\(\): void \{/).text;
+    const menu = methodBody(HUD_SRC, /export function createFieldMenu\(this: FloatingHUD\): void \{/).text;
     assert.doesNotMatch(menu, /this\.(activeElement|allSelectedElements)/);
   });
 
@@ -154,8 +160,12 @@ describe('(a) invariante de fonte: nenhuma escrita de estilo resolve o alvo no d
     for (const n of ['showForElement', 'renderContent', 'bindHUDListeners', 'applyPresetFromItem', 'createFieldMenu']) {
       assert.ok(names.includes(n), `método ${n} não detectado pelo scanner`);
     }
-    const bind = methods.find((m) => m.name === 'bindHUDListeners');
-    assert.ok(HUD_SRC.slice(bind.end, bind.end + 400).includes('getScrubberMinValue'), 'bindHUDListeners deve ser o último método da classe');
+    // bindHUDListeners (módulo bind-listeners) delega a todos os binders: o último deles precisa estar no corpo
+    const bind = methods.filter((m) => m.name === 'bindHUDListeners').map((m) => HUD_SRC.slice(m.start, m.end));
+    assert.ok(
+      bind.some((text) => text.includes('bindFlexControls.call(this, b)')),
+      'bindHUDListeners deve chamar todos os binders (o scanner não pode ter perdido o fim da função)'
+    );
   });
 
   it('meta: o detector pega a regressão (handler aninhado que lê this.activeElement no disparo)', () => {
@@ -166,7 +176,7 @@ describe('(a) invariante de fonte: nenhuma escrita de estilo resolve o alvo no d
     assert.notEqual(regressed, HUD_SRC, 'o ponto de injeção da regressão sintética precisa existir');
     const offenders = liveSelectionReads(regressed).filter((r) => !(r.method in ALLOWED_LIVE_SELECTION_READS));
     assert.equal(offenders.length, 1);
-    assert.equal(offenders[0].method, 'bindHUDListeners');
+    assert.equal(offenders[0].method, 'bindColorControls');
   });
 
   it('showForElement invalida os controles órfãos: fecha menu, encerra scrub e muda a geração', () => {
@@ -292,6 +302,10 @@ const paletteAction = (label, target, prop, twPrefix) => ({
   },
 });
 
+// Presets de família (lógica pura do HUD): valor CSS esperado de cada item do menu.
+const FONT_FAMILY = await loadPureModule('src-canvas/ui/floating-hud/font-family.ts');
+const SERIF_STACK = FONT_FAMILY.FONT_FAMILY_PRESETS.find((p) => p.key === 'serif').value;
+
 const ACTIONS = [
   // --- cores (seletor nativo: `input` contínuo + `change` ao fechar) -------------------------
   inputAction('cor de fundo', '#ajeito-color-bg', '#112233', '#445566', { backgroundColor: '#445566' }),
@@ -300,12 +314,15 @@ const ACTIONS = [
   inputAction('opacidade', '#ajeito-input-opacity', '70', '40', { opacity: '0.4' }),
   // --- scrubbers numéricos (digitação direta) -----------------------------------------------
   inputAction('tamanho da fonte', '#ajeito-input-font-size', '20', '24', { fontSize: '24px' }),
+  // --- família personalizada (texto livre validado; grava só em `change`) --------------------
+  inputAction('família da fonte (valor personalizado)', '#ajeito-input-font-family', 'Inter', 'Inter, sans-serif', { fontFamily: 'Inter, sans-serif' }),
   inputAction('padding', '#ajeito-input-padding', '8', '12', { padding: '12px' }),
   inputAction('gap', '#ajeito-input-gap', '6', '10', { gap: '10px' }),
   inputAction('raio', '#ajeito-input-radius', '5', '9', { borderRadius: '9px' }),
   inputAction('largura da borda', '#ajeito-input-border-width', '2', '3', { borderWidth: '3px', borderStyle: 'solid' }),
   // --- menus de preset (peso, cursor, transição...) -----------------------------------------
   menuAction('peso da fonte (menu)', 'fontWeight', '[data-prop="fontWeight"][data-val="700"]', { fontWeight: '700' }),
+  menuAction('família da fonte (menu Serif)', 'fontFamily', '[data-prop="fontFamily"][data-tw-intent="font-serif"]', { fontFamily: SERIF_STACK }),
   menuAction('cursor (menu)', 'cursor', '[data-prop="cursor"][data-val="pointer"]', { cursor: 'pointer' }),
   menuAction('opacidade (preset)', 'opacity', '[data-prop="opacity"][data-val="0.5"]', { opacity: '0.5' }),
   menuAction('padding (preset)', 'padding', '[data-prop="padding"][data-val="16px"]', { padding: '16px' }),
@@ -367,6 +384,9 @@ function uiFingerprint(h) {
     gap: pick('#ajeito-input-gap'),
     radius: pick('#ajeito-input-radius'),
     size: pick('#ajeito-input-font-size'),
+    family: pick('#ajeito-input-font-family'),
+    familyLabel: h.find('[data-field-menu="fontFamily"] .ajeito-field-value')?.textContent ?? null,
+    familyInvalid: h.find('#ajeito-input-font-family')?.getAttribute('aria-invalid') ?? null,
     bw: pick('#ajeito-input-border-width'),
     bgHex: h.find('#ajeito-chip-bg .ajeito-swatch-hex')?.textContent ?? null,
     fgHex: h.find('#ajeito-chip-fg .ajeito-swatch-hex')?.textContent ?? null,

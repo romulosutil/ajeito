@@ -1,7 +1,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { readSessionStoreSource } from './helpers/session-store-source.mjs';
 import path from 'node:path';
+import { readFloatingHudSource } from './helpers/floating-hud-source.mjs';
+import { readFiberInspectorSource } from './helpers/fiber-inspector-source.mjs';
 
 // Extrai e valida a função diretamente do bundle e do source
 const bundleContent = fs.readFileSync('scripts/ajeito-canvas.js', 'utf8');
@@ -440,7 +443,7 @@ describe('Fiber Inspector & Source Map Normalization', () => {
     });
 
     it('extractComponentStack inclui frames de servidor e filtra ruído do router do Next', () => {
-      const src = fs.readFileSync('src-canvas/core/fiber-inspector.ts', 'utf8');
+      const src = readFiberInspectorSource();
       assert.ok(src.includes('pushServerFrames()'));
       assert.ok(src.includes('LayoutRouterContext'));
       assert.ok(bundleContent.includes('function collectServerOwners'));
@@ -463,7 +466,7 @@ describe('Fiber Inspector & Source Map Normalization', () => {
     });
 
     it('HUD escapa props, motivo RSC e nome do componente antes de injetar no innerHTML', () => {
-      const hud = fs.readFileSync('src-canvas/ui/floating-hud.ts', 'utf8');
+      const hud = readFloatingHudSource();
       assert.ok(hud.includes('escapeHtml(JSON.stringify(primaryFrame.props'));
       assert.ok(hud.includes('escapeHtml(primaryFrame.rscReason'));
       assert.ok(hud.includes("escapeHtml(primaryFrame.fileName ? primaryFrame.fileName.split('/').pop()"), 'fallback <tag> do cabeçalho deve ser escapado');
@@ -471,7 +474,7 @@ describe('Fiber Inspector & Source Map Normalization', () => {
     });
 
     it('buildPayload envia props sem o alias memoizedProps duplicado', () => {
-      const store = fs.readFileSync('src-canvas/core/session-store.ts', 'utf8');
+      const store = readSessionStoreSource();
       assert.ok(store.includes('slimRecordForPayload'));
       assert.ok(/const { memoizedProps: _alias, ...rest } = frame;/.test(store));
       assert.ok(bundleContent.includes('slimRecordForPayload'));

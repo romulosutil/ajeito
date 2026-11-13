@@ -11,7 +11,8 @@ export type CanvasActionType =
   | 'drag-nudged'           // Pós-MVP
   | 'reordered'             // Pós-MVP
   | 'corner-radius-dragged' // Pós-MVP
-  | 'padding-dragged';      // Pós-MVP
+  | 'padding-dragged'       // Pós-MVP
+  | 'wcag-autofix';         // Auto-correção de contraste WCAG (botão do HUD)
 
 /**
  * Define ONDE a alteração de um componente deve ser aplicada pelo Agente:
@@ -108,7 +109,7 @@ export interface ComponentBehaviorInfo {
   isRSC?: boolean;
   renderEnv?: 'server' | 'client';
   rscReason?: string;
-  componentProps?: Record<string, any>;
+  componentProps?: PropBag;
 }
 
 export interface ComponentStackFrame {
@@ -118,8 +119,8 @@ export interface ComponentStackFrame {
   columnNumber?: number | null;
   isDesignSystemPrimitive: boolean; // true se o caminho contiver "/ui/", "/atoms/", "/molecules/", "/design-system/"
   atomicRole: AtomicDesignRole;     // Inferido pelo caminho da pasta ou estrutura do componente
-  props?: Record<string, any>;      // Props extraídas e higienizadas de memoizedProps
-  memoizedProps?: Record<string, any>; // Alias ergonômico direto para memoizedProps higienizadas
+  props?: PropBag;      // Props extraídas e higienizadas de memoizedProps
+  memoizedProps?: PropBag; // Alias ergonômico direto para memoizedProps higienizadas
   isServerComponent?: boolean;     // true se detectado como React Server Component (RSC)
   renderEnv?: 'server' | 'client';  // Ambiente de execução do componente ('server' para RSC, 'client' para RCC)
   rscReason?: string;               // Diagnóstico da heurística de detecção RSC
@@ -322,7 +323,7 @@ export type SSEEventName =
   | 'highlight'
   | 'selection-change';
 
-export interface SSEMessagePayload<T = any> {
+export interface SSEMessagePayload<T = unknown> {
   event: SSEEventName | string;
   data: T;
   clientId?: string;
@@ -378,3 +379,45 @@ export interface SafeWriteResult {
   formattedReport?: string;
   validation?: AstValidationResult;
 }
+
+/** Geometria do registro (width/height/nudge/anchor/grid) e a chave de dimensão espelhada de `styleDiff`. */
+export type GeometryDiffMap = NonNullable<ElementModificationRecord['geometryDiff']>;
+export type GeometryDimensionKey = 'width' | 'height';
+
+/** Opções de `recordStyleChange` (e de tudo que o encaminha: HUD, drag, undo/redo). */
+export interface StyleChangeOptions {
+  actionType?: CanvasActionType;
+  exactValueRequested?: boolean;
+  tailwindIntent?: string;
+  tokenName?: string;
+  stateTarget?: InteractiveStateTarget;
+  anchorCompensated?: boolean;
+  responsiveGuard?: ResponsiveGuardInfo;
+}
+
+/** Detalhes opcionais de `recordTextChange` (HTML antes/depois, filhos preservados, interpolações). */
+export interface TextEditDetails {
+  originalHtml?: string;
+  currentHtml?: string;
+  preservedChildren?: PreservedChildNodeInfo[];
+  hasInterpolations?: boolean;
+  interpolationHints?: string[];
+  richTextTags?: RichTextFormatTag[];
+  suggestedReplacement?: string;
+}
+
+/**
+ * `CSSStyleDeclaration` (inline ou computada) lida/escrita por nome dinâmico de propriedade
+ * (camelCase, vindo de `styleDiff`): o DOM tipa só as chaves conhecidas, daí o índice de string.
+ */
+export type CssPropertyBag = Record<string, string>;
+
+/**
+ * Internals de framework (React Fiber, `type`, `_debugOwner`, `_debugInfo`, props; instância Vue):
+ * API NÃO pública, o formato muda por versão e por bundler (Next/Vite), então não há tipo estável.
+ * Ficam como `any` nomeado e sempre defensivo (checam `typeof`/`Array.isArray` antes de usar).
+ */
+export type FrameworkInternal = any;
+
+/** Objeto de props genérico (props React/Vue extraídas e higienizadas): chaves e valores arbitrários. */
+export type PropBag = Record<string, unknown>;

@@ -1,13 +1,15 @@
+import { readShadowHostSource } from './helpers/shadow-host-source.mjs';
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { readSessionStoreSource } from './helpers/session-store-source.mjs';
 
 const bundleContent = fs.readFileSync('scripts/ajeito-canvas.js', 'utf8');
-const sessionStoreTs = fs.readFileSync('src-canvas/core/session-store.ts', 'utf8');
+const sessionStoreTs = readSessionStoreSource();
 const topbarTs = fs.readFileSync('src-canvas/ui/topbar-bridge.ts', 'utf8');
 const eventShieldTs = fs.readFileSync('src-canvas/core/event-shield.ts', 'utf8');
 const indexTs = fs.readFileSync('src-canvas/index.ts', 'utf8');
-const shadowHostTs = fs.readFileSync('src-canvas/ui/shadow-host.ts', 'utf8');
+const shadowHostTs = readShadowHostSource();
 
 describe('Histórico de Refazer (Redo) e Persistência de Sessão em localStorage', () => {
   describe('1. Contratos de Arquitetura e Presença no Bundle e TypeScript', () => {

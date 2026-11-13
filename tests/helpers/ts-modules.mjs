@@ -6,6 +6,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stripTypes, transformModuleCode } from '../../scripts/ajeito-bundler.mjs';
+import { sessionStoreFiles } from './session-store-source.mjs';
+import { floatingHudFiles } from './floating-hud-source.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -29,6 +31,11 @@ function assertNoImports(rel, code) {
   if (imports.length > 0) {
     throw new Error(`${rel} deveria ser um módulo puro, mas importa: ${imports.join(' | ')}`);
   }
+}
+
+/** Código do SessionStore (todos os módulos) no formato do bundle, pronto para concatenar. */
+export function sessionStoreBundleCode() {
+  return sessionStoreFiles().map((rel) => bundleStyleCode(rel)).join('\n');
 }
 
 /** Código do módulo no mesmo formato do bundle (sem import/export), pronto para concatenar. */
@@ -62,7 +69,7 @@ export function loadSessionStoreClass({ window, document, extra = {} } = {}) {
   const code = [
     // Módulo puro importado por session-store.ts (no bundle ele vem antes, na ordem topológica).
     fs.existsSync(path.join(ROOT, colorsRel)) ? bundleStyleCode(colorsRel) : '',
-    bundleStyleCode('src-canvas/core/session-store.ts'),
+    sessionStoreBundleCode(),
     'return { SessionStore };',
   ].join('\n');
   return new Function(...names, code)(...names.map((n) => deps[n])).SessionStore;
@@ -110,10 +117,11 @@ export function loadFloatingHudClasses({ window, document, HTMLElement, extra = 
   const code = [
     pure('src-canvas/core/tailwind-colors.ts'),
     pure('src-canvas/core/edit-target.ts'),
-    bundleStyleCode('src-canvas/core/session-store.ts'),
+    sessionStoreBundleCode(),
     bundleStyleCode('src-canvas/ui/icons.ts'),
-    bundleStyleCode('src-canvas/ui/floating-hud.ts'),
-    'return { SessionStore, FloatingHUD };',
+    // Módulos do HUD (src-canvas/ui/floating-hud/*) em ordem topológica + a entrada floating-hud.ts.
+    ...floatingHudFiles().map((rel) => bundleStyleCode(rel)),
+    'return { SessionStore, FloatingHUD, setCustomTailwindColors, clearCustomTailwindColors };',
   ].join('\n');
   const out = new Function(...names, code)(...names.map((n) => deps[n]));
   return out;

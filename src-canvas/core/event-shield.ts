@@ -16,6 +16,11 @@ export interface EventShieldCallbacks {
   onToggleLayersShortcut?: () => void;
 }
 
+/** Tipos de <input> sem entrada de texto (sem undo nativo): Ctrl+Z vai para o undo global. */
+const NON_TEXT_INPUT_TYPES = new Set([
+  'color', 'range', 'checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'image', 'hidden',
+]);
+
 export class EventShield {
   private active = false;
   private isInlineEditingText = false;
@@ -61,6 +66,32 @@ export class EventShield {
     if (el.isContentEditable) return true;
     const tag = typeof el.tagName === 'string' ? el.tagName.toUpperCase() : '';
     return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+  }
+
+  /**
+   * O alvo do teclado aceita digitação de texto (input textual/number editável, textarea, contenteditable)?
+   * Nesses campos Ctrl+Z / Ctrl+Y pertencem ao undo NATIVO do campo. Controles não textuais do HUD
+   * (input color/range/checkbox, botões, select, campos readonly/disabled) não têm undo nativo: ali o
+   * Ctrl+Z deve acionar o undo global do Ajeito.
+   */
+  public static isTextEntryTarget(e: Event): boolean {
+    let node: unknown = e.target;
+    if (typeof e.composedPath === 'function') {
+      const path = e.composedPath();
+      if (path && path.length > 0) node = path[0];
+    }
+    const el = node as HTMLElement | null;
+    if (!el) return false;
+    if (el.isContentEditable) return true;
+    const tag = typeof el.tagName === 'string' ? el.tagName.toUpperCase() : '';
+    if (tag === 'TEXTAREA') return !(el as HTMLTextAreaElement).readOnly && !(el as HTMLTextAreaElement).disabled;
+    if (tag === 'INPUT') {
+      const input = el as HTMLInputElement;
+      if (input.readOnly || input.disabled) return false;
+      const type = String(input.type || input.getAttribute?.('type') || 'text').toLowerCase();
+      return !NON_TEXT_INPUT_TYPES.has(type);
+    }
+    return false;
   }
 
   public enable(): void {
@@ -114,11 +145,35 @@ export class EventShield {
     e.stopImmediatePropagation();
   }
 
+  /** Trata Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z e Ctrl/Cmd+Y. Retorna true se o evento foi consumido. */
+  private dispatchUndoRedo(e: KeyboardEvent): boolean {
+    if (!(e.ctrlKey || e.metaKey) || typeof e.key !== 'string') return false;
+    if (e.key.toLowerCase() === 'z' && !e.shiftKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      this.callbacks.onUndoShortcut?.();
+      return true;
+    }
+    if ((e.key.toLowerCase() === 'z' && e.shiftKey) || (e.key.toLowerCase() === 'y' && !e.shiftKey)) {
+      e.preventDefault();
+      e.stopPropagation();
+      this.callbacks.onRedoShortcut?.();
+      return true;
+    }
+    return false;
+  }
+
   private handleKeydown(e: KeyboardEvent): void {
     if (!this.active) return;
 
     // Se o foco está num input dentro do #ajeito-root ou em edição de texto inline, não intercepta digitação
     if (EventShield.isEventInsideAjeitoUI(e) || this.isInlineEditingText) {
+      // Foco em controle NÃO textual do HUD (color, range, botões, scrubber em exibição): o undo/redo
+      // global funciona. Em campo de texto/number digitável, durante edição inline ou com menu aberto,
+      // o Ctrl+Z segue nativo.
+      if (!this.isInlineEditingText && EventShield.isEventInsideAjeitoUI(e) && !EventShield.isTextEntryTarget(e)) {
+        if (this.dispatchUndoRedo(e)) return;
+      }
       // Durante a edição inline o Esc pertence ao editor (cancelEdit). Se o shield fechasse o HUD
       // aqui, finishCurrentInlineEdit() confirmaria o texto antes do cancelamento.
       if (e.key === 'Escape' && !this.isInlineEditingText && this.callbacks.onEscapePressed) {
@@ -165,24 +220,8 @@ export class EventShield {
       return;
     }
 
-    // Atalho Global: Ctrl+Z / Cmd+Z para Desfazer última alteração no Ajeito
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
-      e.preventDefault();
-      e.stopPropagation();
-      this.callbacks.onUndoShortcut?.();
-      return;
-    }
-
-    // Atalho Global: Ctrl+Shift+Z / Cmd+Shift+Z ou Ctrl+Y / Cmd+Y para Refazer última alteração no Ajeito
-    if (
-      ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'z') ||
-      ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'y')
-    ) {
-      e.preventDefault();
-      e.stopPropagation();
-      this.callbacks.onRedoShortcut?.();
-      return;
-    }
+    // Atalho Global: Ctrl+Z / Cmd+Z (Desfazer) e Ctrl+Shift+Z / Cmd+Shift+Z / Ctrl+Y (Refazer)
+    if (this.dispatchUndoRedo(e)) return;
 
     // Atalho Global: Escape para limpar seleção atual
     if (e.key === 'Escape') {

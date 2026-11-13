@@ -1,10 +1,11 @@
+import { readShadowHostSource } from './helpers/shadow-host-source.mjs';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
 const bundleContent = fs.readFileSync('scripts/ajeito-canvas.js', 'utf8');
 const topbarTs = fs.readFileSync('src-canvas/ui/topbar-bridge.ts', 'utf8');
-const shadowHostTs = fs.readFileSync('src-canvas/ui/shadow-host.ts', 'utf8');
+const shadowHostTs = readShadowHostSource();
 
 describe('TopBar Bridge & HTTP Communication (Demanda 4 — MVP)', () => {
   it('garante que TopBar possui os botões essenciais de controle no TypeScript e no Bundle', () => {

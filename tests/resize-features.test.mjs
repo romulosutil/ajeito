@@ -1,12 +1,14 @@
+import { readShadowHostSource } from './helpers/shadow-host-source.mjs';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { readSessionStoreSource } from './helpers/session-store-source.mjs';
 
 const bundleContent = fs.readFileSync('scripts/ajeito-canvas.js', 'utf8');
 const selectionOverlayTs = fs.readFileSync('src-canvas/ui/selection-overlay.ts', 'utf8');
-const sessionStoreTs = fs.readFileSync('src-canvas/core/session-store.ts', 'utf8');
+const sessionStoreTs = readSessionStoreSource();
 const schemaTs = fs.readFileSync('src-canvas/types/schema.ts', 'utf8');
-const shadowHostTs = fs.readFileSync('src-canvas/ui/shadow-host.ts', 'utf8');
+const shadowHostTs = readShadowHostSource();
 
 describe('Redimensionamento Horizontal e Vertical Pro (Âncora O/N, Trava Proporção, Guards & Grid)', () => {
   describe('1. Compensação de Âncora nos Eixos Oeste e Norte (O/N)', () => {

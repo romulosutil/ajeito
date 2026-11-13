@@ -1,10 +1,12 @@
+import { readShadowHostSource } from './helpers/shadow-host-source.mjs';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { readFloatingHudSource } from './helpers/floating-hud-source.mjs';
 
 const bundleContent = fs.readFileSync('scripts/ajeito-canvas.js', 'utf8');
-const shadowHostTs = fs.readFileSync('src-canvas/ui/shadow-host.ts', 'utf8');
-const floatingHudTs = fs.readFileSync('src-canvas/ui/floating-hud.ts', 'utf8');
+const shadowHostTs = readShadowHostSource();
+const floatingHudTs = readFloatingHudSource();
 const iconsTs = fs.readFileSync('src-canvas/ui/icons.ts', 'utf8');
 
 describe('Floating HUD Layout & Styling (Regressão Bug HUD Horizontal Overflow)', () => {

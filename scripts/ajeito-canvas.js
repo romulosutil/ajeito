@@ -20,24 +20,24 @@
    * Define a comunicação entre o Canvas Interativo no navegador (Main World)
    * e a Agent Skill no Claude Code / Cursor via localhost:4747.
    */
-
-      // Pós-MVP
-
+  
+       // Auto-correção de contraste WCAG (botão do HUD)
+  
   /**
    * Define ONDE a alteração de um componente deve ser aplicada pelo Agente:
    * - 'instance-only': Edita apenas a chamada na tela/página atual (Call-Site override via className/props).
    * - 'component-definition': Edita o arquivo base do componente (ex: src/components/ui/button.tsx) afetando todo o app.
    * - 'design-system-and-docs': Edita o componente base, atualiza tokens globais (globals.css / tailwind.config) E documenta no DESIGN.md.
    */
-
-
+  
+  
   /**
    * Define como o Agente deve tratar medidas quebradas (ex: 13px, 23px) e cores fora dos tokens:
    * - 'snap-to-system': Arredonda arrastes próximos para a escala do Design System (ex: Grid de 4pt/8pt, tokens de cor e variantes de Átomos).
    * - 'exact-pixel': Força o uso exato do valor arbitrário escolhido pelo usuário (ex: p-[13px], bg-[#1a2b3c]), mesmo fora do múltiplo de 8.
    */
-
-
+  
+  
   /**
    * Classificação em Design Atômico inferida pelo caminho do arquivo e complexidade do componente:
    * - 'atom': Componentes base indivisíveis (/ui/, /atoms/, Button, Input, Badge, Icon, Avatar).
@@ -45,13 +45,13 @@
    * - 'organism': Seções complexas (/organisms/, Header, PricingTable, Sidebar, HeroSection).
    * - 'page': Templates ou rotas (/app/, /pages/, /views/).
    */
-
-
+  
+  
   /**
    * Define se a edição em um item repetido (.map) vale para toda a lista ou apenas para o índice clicado.
    */
-
-
+  
+  
   /**
    * Categorias de comportamentos interativos detectados em um componente:
    * - 'clickable': Elementos clicáveis (onClick, button, a[href], role="button", cursor pointer).
@@ -63,8 +63,8 @@
    * - 'form-control': Elemento de controle de formulário nativo ou customizado (input, textarea, select, form).
    * - 'animated': Possui transições CSS ou animações vinculadas a mudanças de estado.
    */
-
-
+  
+  
   /**
    * Estado alvo ativo para edição visual no HUD:
    * - 'default': Edita o estilo base padrão do elemento.
@@ -73,33 +73,58 @@
    * - 'active': Edita a variante pressionada/ativa (classes active:*).
    * - 'open': Edita a variante condicional de estado aberto (classes data-[state=open]:* ou aria-expanded:*).
    */
-
-
+  
+  
   /**
    * Informações completas sobre comportamentos e estados detectados em um componente.
    * Utilizado pelo Canvas para renderizar badges e seletores de estado no HUD, e pelo
    * Agente (Claude/Gemini/Cursor) para harmonizar regras CSS sem quebrar interatividade.
    */
                                                       
-
+  
   /**
    * Eventos trafegados no Canal SSE Bidirecional entre Navegador, Servidor e Agente
    */
-
-
+  
+  
   /**
    * Detalhes de um erro de sintaxe AST identificado antes da gravação em disco.
    */
-
-
+  
+  
   /**
    * Resultado da auditoria de sintaxe AST executada no Fast-Path / Handoff.
    */
-
-
+  
+  
   /**
    * Resultado da operação de gravação segura com proteção contra quebra de AST.
    */
+  
+  
+  /** Geometria do registro (width/height/nudge/anchor/grid) e a chave de dimensão espelhada de `styleDiff`. */
+  
+  
+  /** Opções de `recordStyleChange` (e de tudo que o encaminha: HUD, drag, undo/redo). */
+  
+  
+  /** Detalhes opcionais de `recordTextChange` (HTML antes/depois, filhos preservados, interpolações). */
+  
+  
+  /**
+   * `CSSStyleDeclaration` (inline ou computada) lida/escrita por nome dinâmico de propriedade
+   * (camelCase, vindo de `styleDiff`): o DOM tipa só as chaves conhecidas, daí o índice de string.
+   */
+  
+  
+  /**
+   * Internals de framework (React Fiber, `type`, `_debugOwner`, `_debugInfo`, props; instância Vue):
+   * API NÃO pública, o formato muda por versão e por bundler (Next/Vite), então não há tipo estável.
+   * Ficam como `any` nomeado e sempre defensivo (checam `typeof`/`Array.isArray` antes de usar).
+   */
+  
+  
+  /** Objeto de props genérico (props React/Vue extraídas e higienizadas): chaves e valores arbitrários. */
 
   // ============================================================================
   // MÓDULO: src-canvas/core/event-shield.ts
@@ -112,23 +137,28 @@
    * (`useCapture: true`), permitindo que o usuário clique em botões de Checkout/Login
    * para editá-los sem disparar as ações reais da aplicação.
    */
-
-
-
+  
+  
+  
+  /** Tipos de <input> sem entrada de texto (sem undo nativo): Ctrl+Z vai para o undo global. */
+  const NON_TEXT_INPUT_TYPES = new Set([
+    'color', 'range', 'checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'image', 'hidden',
+  ]);
+  
   class EventShield {
     active = false;
     isInlineEditingText = false;
     callbacks;
-
+  
     boundPointerInterceptor;
     boundKeydownInterceptor;
-
+  
     constructor(callbacks = {}) {
       this.callbacks = callbacks;
       this.boundPointerInterceptor = this.handlePointerOrFormEvent.bind(this);
       this.boundKeydownInterceptor = this.handleKeydown.bind(this);
     }
-
+  
     /**
      * Verifica se o evento originou dentro da UI isolada do próprio Ajeito (`#ajeito-root`).
      */
@@ -144,7 +174,7 @@
       const target = e.target;
       return Boolean(target && target.closest && target.closest('#ajeito-root'));
     }
-
+  
     /**
      * Alvo do teclado é um campo editável da PÁGINA (input/textarea/select/contenteditable)?
      * Usa o primeiro nó de composedPath() para enxergar dentro de Shadow DOM aberto.
@@ -161,45 +191,71 @@
       const tag = typeof el.tagName === 'string' ? el.tagName.toUpperCase() : '';
       return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
     }
-
+  
+    /**
+     * O alvo do teclado aceita digitação de texto (input textual/number editável, textarea, contenteditable)?
+     * Nesses campos Ctrl+Z / Ctrl+Y pertencem ao undo NATIVO do campo. Controles não textuais do HUD
+     * (input color/range/checkbox, botões, select, campos readonly/disabled) não têm undo nativo: ali o
+     * Ctrl+Z deve acionar o undo global do Ajeito.
+     */
+    static isTextEntryTarget(e) {
+      let node = e.target;
+      if (typeof e.composedPath === 'function') {
+        const path = e.composedPath();
+        if (path && path.length > 0) node = path[0];
+      }
+      const el = node;
+      if (!el) return false;
+      if (el.isContentEditable) return true;
+      const tag = typeof el.tagName === 'string' ? el.tagName.toUpperCase() : '';
+      if (tag === 'TEXTAREA') return !(el).readOnly && !(el).disabled;
+      if (tag === 'INPUT') {
+        const input = el;
+        if (input.readOnly || input.disabled) return false;
+        const type = String(input.type || input.getAttribute?.('type') || 'text').toLowerCase();
+        return !NON_TEXT_INPUT_TYPES.has(type);
+      }
+      return false;
+    }
+  
     enable() {
       if (this.active) return;
       this.active = true;
-
+  
       const blockedEvents = ['click', 'dblclick', 'submit', 'auxclick'];
       for (const evtName of blockedEvents) {
         window.addEventListener(evtName, this.boundPointerInterceptor, true);
       }
       window.addEventListener('keydown', this.boundKeydownInterceptor, true);
     }
-
+  
     disable() {
       if (!this.active) return;
       this.active = false;
-
+  
       const blockedEvents = ['click', 'dblclick', 'submit', 'auxclick'];
       for (const evtName of blockedEvents) {
         window.removeEventListener(evtName, this.boundPointerInterceptor, true);
       }
       window.removeEventListener('keydown', this.boundKeydownInterceptor, true);
     }
-
+  
     isActive() {
       return this.active;
     }
-
+  
     setInlineEditingText(editing) {
       this.isInlineEditingText = editing;
     }
-
+  
     handlePointerOrFormEvent(e) {
       if (!this.active) return;
-
+  
       // Nunca bloqueia interações dentro do HUD ou da TopBar do Ajeito
       if (EventShield.isEventInsideAjeitoUI(e)) {
         return;
       }
-
+  
       // Se o usuário está editando texto inline com contentEditable, permite posicionar o cursor
       if (this.isInlineEditingText) {
         const target = e.target;
@@ -207,17 +263,41 @@
           return;
         }
       }
-
+  
       e.preventDefault();
       e.stopPropagation();
       e.stopImmediatePropagation();
     }
-
+  
+    /** Trata Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z e Ctrl/Cmd+Y. Retorna true se o evento foi consumido. */
+    dispatchUndoRedo(e) {
+      if (!(e.ctrlKey || e.metaKey) || typeof e.key !== 'string') return false;
+      if (e.key.toLowerCase() === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        e.stopPropagation();
+        this.callbacks.onUndoShortcut?.();
+        return true;
+      }
+      if ((e.key.toLowerCase() === 'z' && e.shiftKey) || (e.key.toLowerCase() === 'y' && !e.shiftKey)) {
+        e.preventDefault();
+        e.stopPropagation();
+        this.callbacks.onRedoShortcut?.();
+        return true;
+      }
+      return false;
+    }
+  
     handleKeydown(e) {
       if (!this.active) return;
-
+  
       // Se o foco está num input dentro do #ajeito-root ou em edição de texto inline, não intercepta digitação
       if (EventShield.isEventInsideAjeitoUI(e) || this.isInlineEditingText) {
+        // Foco em controle NÃO textual do HUD (color, range, botões, scrubber em exibição): o undo/redo
+        // global funciona. Em campo de texto/number digitável, durante edição inline ou com menu aberto,
+        // o Ctrl+Z segue nativo.
+        if (!this.isInlineEditingText && EventShield.isEventInsideAjeitoUI(e) && !EventShield.isTextEntryTarget(e)) {
+          if (this.dispatchUndoRedo(e)) return;
+        }
         // Durante a edição inline o Esc pertence ao editor (cancelEdit). Se o shield fechasse o HUD
         // aqui, finishCurrentInlineEdit() confirmaria o texto antes do cancelamento.
         if (e.key === 'Escape' && !this.isInlineEditingText && this.callbacks.onEscapePressed) {
@@ -225,7 +305,7 @@
         }
         return;
       }
-
+  
       // Campo editável da página: Enter, setas e Ctrl+Z pertencem ao campo (só Esc segue global).
       if (EventShield.isEditableKeyTarget(e)) {
         if (e.key === 'Escape' && this.callbacks.onEscapePressed) {
@@ -235,10 +315,10 @@
         }
         return;
       }
-
+  
       // IME (composição): Enter confirma o candidato, nunca é "selecionar filho/pai".
       if (e.isComposing && e.key === 'Enter') return;
-
+  
       // Atalho Global: Shift+Enter para subir na hierarquia para o container/componente Pai (estilo Figma)
       if (e.key === 'Enter' && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && this.callbacks.onSelectParentShortcut) {
         e.preventDefault();
@@ -246,7 +326,7 @@
         this.callbacks.onSelectParentShortcut();
         return;
       }
-
+  
       // Atalho Global: Enter para descer na hierarquia para o elemento/componente Filho (estilo Figma drill-down)
       if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && this.callbacks.onSelectChildShortcut) {
         e.preventDefault();
@@ -254,7 +334,7 @@
         this.callbacks.onSelectChildShortcut();
         return;
       }
-
+  
       // Atalho Global: Alt+L para alternar gaveta de árvore de camadas (Layers)
       // e.code cobre macOS, onde Option+L gera key "¬"
       if ((e.altKey && e.key.toLowerCase() === 'l' || e.altKey && e.code === 'KeyL') && this.callbacks.onToggleLayersShortcut) {
@@ -263,26 +343,10 @@
         this.callbacks.onToggleLayersShortcut();
         return;
       }
-
-      // Atalho Global: Ctrl+Z / Cmd+Z para Desfazer última alteração no Ajeito
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
-        e.preventDefault();
-        e.stopPropagation();
-        this.callbacks.onUndoShortcut?.();
-        return;
-      }
-
-      // Atalho Global: Ctrl+Shift+Z / Cmd+Shift+Z ou Ctrl+Y / Cmd+Y para Refazer última alteração no Ajeito
-      if (
-        ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'z') ||
-        ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'y')
-      ) {
-        e.preventDefault();
-        e.stopPropagation();
-        this.callbacks.onRedoShortcut?.();
-        return;
-      }
-
+  
+      // Atalho Global: Ctrl+Z / Cmd+Z (Desfazer) e Ctrl+Shift+Z / Cmd+Shift+Z / Ctrl+Y (Refazer)
+      if (this.dispatchUndoRedo(e)) return;
+  
       // Atalho Global: Escape para limpar seleção atual
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -290,7 +354,7 @@
         this.callbacks.onEscapePressed?.();
         return;
       }
-
+  
       // Atalho: Setas do teclado para Nudge de espaçamento (1px normal, 8px com Shift)
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
         if (this.callbacks.onArrowNudge) {
@@ -381,28 +445,12 @@
   }
 
   // ============================================================================
-  // MÓDULO: src-canvas/core/fiber-inspector.ts
+  // MÓDULO: src-canvas/core/fiber-inspector/source-paths.ts
   // ============================================================================
 
   /**
-   * Ajeito — Fiber Inspector & Classificador de Design Atômico (Main World)
-   * Como o script do Ajeito roda diretamente no Main World da página (100% Skill),
-   * temos acesso nativo a `__reactFiber$`, `__vueParentComponent`, Svelte meta
-   * e atributos de compiladores sem precisar de ponte de extensão.
+   * Ajeito — Fiber Inspector: normalização de caminhos de arquivo e parser de stack trace (React 19 / SSR / Vite / Webpack).
    */
-
-
-
-  const ATOM_NAME_PATTERNS =
-    /^(Button|IconButton|Badge|Tag|Input|TextInput|Textarea|Select|Checkbox|Radio|Switch|Toggle|Avatar|Icon|Label|Tooltip|Spinner|Skeleton|Separator|Divider|Chip|Link|Text|Heading)$/i;
-
-  const MOLECULE_NAME_PATTERNS =
-    /(Card|Field|FormItem|InputGroup|SearchBar|MenuItem|NavItem|ListItem|Stat|Metric|Alert|Toast|Banner|Breadcrumb|Pagination|Tabs|Accordion|Dropdown|Popover|Dialog|Modal|EmptyState)/i;
-
-  const ORGANISM_NAME_PATTERNS =
-    /(Header|Navbar|Footer|Sidebar|Hero|Pricing|Section|Table|DataGrid|Form|Feed|Timeline|Kanban|Dashboard|Carousel|Gallery|Auth|Checkout)/i;
-
-  const PAGE_NAME_PATTERNS = /(Page|View|Screen|Layout|Template|Route)$/i;
 
   /**
    * Normaliza caminhos de arquivos absolutos ou URLs do bundler (Vite/Webpack/Next.js)
@@ -433,6 +481,61 @@
 
     return cleaned.replace(/^\/+/, '') || null;
   }
+
+  /**
+   * Extrai arquivo, linha e coluna de uma string de Error Stack do React 19 (`_debugStack.stack`).
+   */
+  function parseReact19DebugStack(stackString) {
+    const lines = stackString.split('\n');
+    for (const line of lines) {
+      // Ignora frames internos do node_modules ou chunks do próprio React
+      if (
+        line.includes('node_modules') ||
+        line.includes('react-dom') ||
+        line.includes('ajeito-canvas')
+      ) {
+        continue;
+      }
+
+      // Casa formatos: "at Button (http://localhost:3000/src/components/ui/button.tsx:18:11)"
+      // ou "http://localhost:5173/src/App.tsx:42:7" ou Windows "at Button (C:\Users\...\Button.tsx:18:11)"
+      const match = line.match(
+        /(?:\(|at\s+)(https?:\/\/[^\s)]+|webpack-internal:\/\/\/[^\s)]+|file:\/\/\/[^\s)]+|[a-zA-Z]:[\\/][^\s)]+|\/[^\s)]+):(\d+):(\d+)\)?/
+      );
+      if (match) {
+        const rawUrl = match[1];
+        const lineNum = parseInt(match[2], 10);
+        const colNum = parseInt(match[3], 10);
+        return {
+          fileName: normalizeSourceFilePath(rawUrl),
+          lineNumber: Number.isNaN(lineNum) ? null : lineNum,
+          columnNumber: Number.isNaN(colNum) ? null : colNum,
+        };
+      }
+    }
+    return { fileName: null, lineNumber: null, columnNumber: null };
+  }
+
+  // ============================================================================
+  // MÓDULO: src-canvas/core/fiber-inspector/atomic-design.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Fiber Inspector: classificação de Design Atômico (atom / molecule / organism / page) e detecção de primitivos do Design System.
+   */
+
+
+
+  const ATOM_NAME_PATTERNS =
+    /^(Button|IconButton|Badge|Tag|Input|TextInput|Textarea|Select|Checkbox|Radio|Switch|Toggle|Avatar|Icon|Label|Tooltip|Spinner|Skeleton|Separator|Divider|Chip|Link|Text|Heading)$/i;
+
+  const MOLECULE_NAME_PATTERNS =
+    /(Card|Field|FormItem|InputGroup|SearchBar|MenuItem|NavItem|ListItem|Stat|Metric|Alert|Toast|Banner|Breadcrumb|Pagination|Tabs|Accordion|Dropdown|Popover|Dialog|Modal|EmptyState)/i;
+
+  const ORGANISM_NAME_PATTERNS =
+    /(Header|Navbar|Footer|Sidebar|Hero|Pricing|Section|Table|DataGrid|Form|Feed|Timeline|Kanban|Dashboard|Carousel|Gallery|Auth|Checkout)/i;
+
+  const PAGE_NAME_PATTERNS = /(Page|View|Screen|Layout|Template|Route)$/i;
 
   /**
    * Determina se um arquivo ou componente pertence à camada de primitivos / Design System.
@@ -498,39 +601,15 @@
     return 'page';
   }
 
-  /**
-   * Extrai arquivo, linha e coluna de uma string de Error Stack do React 19 (`_debugStack.stack`).
-   */
-  function parseReact19DebugStack(stackString) {
-    const lines = stackString.split('\n');
-    for (const line of lines) {
-      // Ignora frames internos do node_modules ou chunks do próprio React
-      if (
-        line.includes('node_modules') ||
-        line.includes('react-dom') ||
-        line.includes('ajeito-canvas')
-      ) {
-        continue;
-      }
+  // ============================================================================
+  // MÓDULO: src-canvas/core/fiber-inspector/fiber-nodes.ts
+  // ============================================================================
 
-      // Casa formatos: "at Button (http://localhost:3000/src/components/ui/button.tsx:18:11)"
-      // ou "http://localhost:5173/src/App.tsx:42:7" ou Windows "at Button (C:\Users\...\Button.tsx:18:11)"
-      const match = line.match(
-        /(?:\(|at\s+)(https?:\/\/[^\s)]+|webpack-internal:\/\/\/[^\s)]+|file:\/\/\/[^\s)]+|[a-zA-Z]:[\\/][^\s)]+|\/[^\s)]+):(\d+):(\d+)\)?/
-      );
-      if (match) {
-        const rawUrl = match[1];
-        const lineNum = parseInt(match[2], 10);
-        const colNum = parseInt(match[3], 10);
-        return {
-          fileName: normalizeSourceFilePath(rawUrl),
-          lineNumber: Number.isNaN(lineNum) ? null : lineNum,
-          columnNumber: Number.isNaN(colNum) ? null : colNum,
-        };
-      }
-    }
-    return { fileName: null, lineNumber: null, columnNumber: null };
-  }
+  /**
+   * Ajeito — Fiber Inspector: acesso ao Fiber a partir do DOM (e vice-versa) e nome legível de componentes.
+   */
+
+
 
   /**
    * Localiza a referência interna do React Fiber diretamente no elemento DOM.
@@ -555,7 +634,8 @@
   function isDOMElement(node) {
     if (!node || typeof node !== 'object') return false;
     if (typeof HTMLElement !== 'undefined' && node instanceof HTMLElement) return true;
-    return Boolean(node.nodeType === 1 && typeof node.tagName === 'string');
+    const maybe = node;
+    return Boolean(maybe.nodeType === 1 && typeof maybe.tagName === 'string');
   }
 
   /**
@@ -618,6 +698,16 @@
       name
     );
   }
+
+  // ============================================================================
+  // MÓDULO: src-canvas/core/fiber-inspector/props.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Fiber Inspector: handlers conhecidos e higienização das props (`memoizedProps` / Vue `props`) para JSON seguro.
+   */
+
+
 
   const KNOWN_EVENT_HANDLERS = [
     'onClick',
@@ -726,14 +816,14 @@
           continue;
         }
         if (typeof Node !== 'undefined' && val instanceof Node) {
-          result[key] = `[DOM: <${(val).nodeName?.toLowerCase()}>]`;
+          result[key] = `[DOM: <${val.nodeName?.toLowerCase()}>]`;
           count++;
           continue;
         }
       }
 
       // Detecção de React Element ($$typeof)
-      if (val && typeof val === 'object' && (val.$$typeof || (val)._isReactElement)) {
+      if (val && typeof val === 'object' && (val.$$typeof || val._isReactElement)) {
         const elName =
           val.type?.displayName ||
           val.type?.name ||
@@ -812,6 +902,19 @@
 
     return {};
   }
+
+  // ============================================================================
+  // MÓDULO: src-canvas/core/fiber-inspector/rsc.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Fiber Inspector: detecção de React Server Components (RSC) vs Client Components.
+   */
+
+
+
+  /** Marcadores do stream RSC (Next.js Flight) que o framework pendura em `window`. */
+
 
   /**
    * Um Server Component não gera Fiber no navegador: no React 19 (dev) ele só existe como
@@ -1093,6 +1196,16 @@
     };
   }
 
+  // ============================================================================
+  // MÓDULO: src-canvas/core/fiber-inspector/component-stack.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Fiber Inspector: pilha hierárquica de componentes (`[Átomo, Molécula, Organismo, Página]`) de um elemento clicado.
+   */
+
+
+
   /**
    * Extrai a pilha hierárquica de componentes (até 4 níveis: `[Átomo, Molécula, Organismo, Página]`)
    * a partir de qualquer elemento HTML clicado na página.
@@ -1328,6 +1441,16 @@
     return stack;
   }
 
+  // ============================================================================
+  // MÓDULO: src-canvas/core/fiber-inspector/hierarchy.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Fiber Inspector: hierarquia de componentes React ligada ao DOM (breadcrumbs / salto) e seletor CSS determinístico.
+   */
+  
+  
+  
   /**
    * Extrai a hierarquia de componentes React com seus respectivos nós DOM vinculados,
    * permitindo o Salto entre componentes React na navegação hierárquica (Breadcrumbs).
@@ -1336,7 +1459,7 @@
   function getReactComponentHierarchy(el, maxDepth = 6) {
     const items = [];
     const seenSignatures = new Set();
-
+  
     // 1. Resolução via React Fiber no elemento clicado ou em seus ancestrais
     const startFiber = findReactFiberOnElement(el);
     if (startFiber) {
@@ -1349,21 +1472,21 @@
             let fileName = null;
             let lineNumber = null;
             let columnNumber = null;
-
+  
             const debugSource = curr._debugSource || curr._debugOwner?._debugSource;
             if (debugSource && debugSource.fileName) {
               fileName = normalizeSourceFilePath(debugSource.fileName);
               lineNumber = typeof debugSource.lineNumber === 'number' ? debugSource.lineNumber : null;
               columnNumber = typeof debugSource.columnNumber === 'number' ? debugSource.columnNumber : null;
             }
-
+  
             if (!fileName && curr._debugStack && typeof curr._debugStack.stack === 'string') {
               const parsed = parseReact19DebugStack(curr._debugStack.stack);
               fileName = parsed.fileName;
               lineNumber = parsed.lineNumber;
               columnNumber = parsed.columnNumber;
             }
-
+  
             const sig = `${compName}@${domEl === el ? 'current' : domEl.tagName}`;
             if (!seenSignatures.has(sig)) {
               seenSignatures.add(sig);
@@ -1384,7 +1507,7 @@
         curr = curr.return;
       }
     }
-
+  
     // 2. Fallback via anotações de componentes no DOM (Vite Inspector, data-component, data-ajeito-component)
     if (items.length === 0) {
       let domCursor = el;
@@ -1397,7 +1520,7 @@
           domCursor.getAttribute('data-ajeito-source') ||
           domCursor.getAttribute('data-v-inspector') ||
           domCursor.getAttribute('data-astro-source-file');
-
+  
         if (dataCompName || dataSource) {
           let fileName = normalizeSourceFilePath(dataSource);
           let lineNumber = null;
@@ -1406,11 +1529,11 @@
             fileName = parts[0];
             lineNumber = parseInt(parts[1], 10) || null;
           }
-
+  
           const compName =
             dataCompName ||
             (fileName ? fileName.split('/').pop()?.replace(/\.[a-z]+$/i, '') || 'Component' : 'Component');
-
+  
           const sig = `${compName}@${domCursor.tagName}`;
           if (!seenSignatures.has(sig)) {
             seenSignatures.add(sig);
@@ -1430,10 +1553,10 @@
         domCursor = domCursor.parentElement;
       }
     }
-
+  
     return items;
   }
-
+  
   /**
    * Localiza o componente React ancestral direto (pai) cujo nó DOM seja diferente do elemento atual.
    */
@@ -1446,7 +1569,7 @@
     }
     return null;
   }
-
+  
   /**
    * Localiza o primeiro componente React filho dentro do elemento atual.
    */
@@ -1464,7 +1587,7 @@
     }
     return null;
   }
-
+  
   /**
    * Gera um seletor CSS determinístico e legível para localizar o elemento no DOM.
    */
@@ -1472,28 +1595,28 @@
     if (el.id && !el.id.startsWith('radix-') && !el.id.startsWith('headlessui-')) {
       return `#${CSS.escape(el.id)}`;
     }
-
+  
     const segments = [];
     let current = el;
-
+  
     while (current && current !== document.body && segments.length < 5) {
       let segment = current.tagName.toLowerCase();
-
+  
       if (current.id && !current.id.startsWith('radix-')) {
         segment += `#${CSS.escape(current.id)}`;
         segments.unshift(segment);
         break;
       }
-
+  
       // Pega até 2 classes semânticas (evitando classes com caracteres especiais arbitrários)
       const cleanClasses = Array.from(current.classList)
         .filter((c) => /^[a-zA-Z0-9_-]+$/.test(c) && !c.startsWith('ajeito-'))
         .slice(0, 2);
-
+  
       if (cleanClasses.length > 0) {
         segment += `.${cleanClasses.join('.')}`;
       }
-
+  
       const parent = current.parentElement;
       if (parent) {
         const siblings = Array.from(parent.children).filter(
@@ -1504,13 +1627,23 @@
           segment += `:nth-child(${idx})`;
         }
       }
-
+  
       segments.unshift(segment);
       current = parent;
     }
-
+  
     return segments.join(' > ');
   }
+
+  // ============================================================================
+  // MÓDULO: src-canvas/core/fiber-inspector/behaviors.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Fiber Inspector: comportamentos, eventos e estados interativos de um componente (DOM + ARIA + Fiber + classes utilitárias).
+   */
+
+
 
   const NATIVE_INTERACTIVE_TAGS = new Set([
     'button',
@@ -1841,6 +1974,16 @@
     };
   }
 
+  // ============================================================================
+  // MÓDULO: src-canvas/core/fiber-inspector/text-structure.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Fiber Inspector: estrutura de texto editável (filhos JSX preservados, interpolações e tags rich-text).
+   */
+
+
+
   /**
    * Detecta nós filhos JSX estruturais que devem ser preservados durante edições de texto
    * (ícones SVG, componentes Lucide/Heroicons/FontAwesome, badges e slots).
@@ -2021,6 +2164,16 @@
     return tags;
   }
 
+  // ============================================================================
+  // MÓDULO: src-canvas/core/fiber-inspector/hud-sections.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Fiber Inspector: heurística de seções de accordion abertas por padrão no Floating HUD.
+   */
+
+
+
   const TEXT_PURE_TAGS = new Set([
     'H1',
     'H2',
@@ -2124,7 +2277,7 @@
       for (let i = 0; i < el.childNodes.length; i++) {
         const node = el.childNodes[i];
         if (node && (node.nodeType === 3 || (node).nodeType === 'text')) {
-          const text = (node.textContent || (node).nodeValue || '').trim();
+          const text = (node.textContent || node.nodeValue || '').trim();
           if (text.length > 0) {
             return true;
           }
@@ -2236,6 +2389,20 @@
   }
 
   // ============================================================================
+  // MÓDULO: src-canvas/core/fiber-inspector.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Fiber Inspector & Classificador de Design Atômico (Main World) — ponto de entrada.
+   * Como o script do Ajeito roda diretamente no Main World da página (100% Skill),
+   * temos acesso nativo a `__reactFiber$`, `__vueParentComponent`, Svelte meta
+   * e atributos de compiladores sem precisar de ponte de extensão.
+   *
+   * A implementação vive em `./fiber-inspector/*` (uma responsabilidade por módulo). Este arquivo só
+   * reexporta a API pública, para que os imports existentes continuem válidos.
+   */
+
+  // ============================================================================
   // MÓDULO: src-canvas/core/selection-engine.ts
   // ============================================================================
 
@@ -2245,14 +2412,14 @@
    * Átomo <-> Molécula <-> Organismo girando a roda do mouse com `Alt` pressionado,
    * subir para containers pais (Cards, Listas, Sections) e detectar listas repetidas.
    */
-
-
-
+  
+  
+  
              
-
+  
   /** Press sobre o selecionado (ou filho) cuja promoção ao pai só é decidida ao soltar. */
-
-
+  
+  
   const IGNORED_TAGS = new Set([
     'HTML',
     'HEAD',
@@ -2264,7 +2431,7 @@
     'BR',
     'ASTRO-DEV-TOOLBAR',
   ]);
-
+  
   class SelectionEngine {
     enabled = false;
     hoveredElement = null;
@@ -2275,13 +2442,13 @@
     lastPointerDownTarget = null;
     pendingPromote = null;
     callbacks;
-
+  
     boundMouseMove;
     boundMouseDown;
     boundPointerDown;
     boundDoubleClick;
     boundWheelDrilldown;
-
+  
     constructor(callbacks) {
       this.callbacks = callbacks;
       this.boundMouseMove = this.handleMouseMove.bind(this);
@@ -2290,7 +2457,7 @@
       this.boundDoubleClick = this.handleDoubleClick.bind(this);
       this.boundWheelDrilldown = this.handleWheelDrilldown.bind(this);
     }
-
+  
     enable() {
       if (this.enabled) return;
       this.enabled = true;
@@ -2300,7 +2467,7 @@
       window.addEventListener('dblclick', this.boundDoubleClick, true);
       window.addEventListener('wheel', this.boundWheelDrilldown, { capture: true, passive: false });
     }
-
+  
     disable() {
       if (!this.enabled) return;
       this.enabled = false;
@@ -2312,23 +2479,23 @@
       this.cancelPendingPromote();
       this.setHoveredElement(null);
     }
-
+  
     getSelectedElement() {
       return this.selectedElement;
     }
-
+  
     getSelectedElements() {
       return [...this.selectedElements];
     }
-
+  
     isElementSelected(el) {
       return this.selectedElements.includes(el);
     }
-
+  
     getHoveredElement() {
       return this.hoveredElement;
     }
-
+  
     selectElementProgrammatically(el, isMulti = false) {
       if (!el) {
         if (typeof document !== 'undefined') {
@@ -2342,7 +2509,7 @@
         this.callbacks.onMultiSelectChange?.([], null);
         return;
       }
-
+  
       if (isMulti) {
         const idx = this.selectedElements.indexOf(el);
         if (idx !== -1) {
@@ -2359,16 +2526,16 @@
         this.selectedElements = [el];
         this.selectedElement = el;
       }
-
+  
       const listCtx = this.selectedElement ? SelectionEngine.detectListContext(this.selectedElement) : null;
       this.callbacks.onSelectChange(this.selectedElement, listCtx, [...this.selectedElements]);
       this.callbacks.onMultiSelectChange?.([...this.selectedElements], this.selectedElement);
     }
-
+  
     toggleElementSelection(el) {
       this.selectElementProgrammatically(el, true);
     }
-
+  
     selectMultipleElements(els) {
       this.selectedElements = [...els];
       this.selectedElement = els[els.length - 1] || null;
@@ -2376,11 +2543,11 @@
       this.callbacks.onSelectChange(this.selectedElement, listCtx, [...this.selectedElements]);
       this.callbacks.onMultiSelectChange?.([...this.selectedElements], this.selectedElement);
     }
-
+  
     clearSelection() {
       this.selectElementProgrammatically(null);
     }
-
+  
     /**
      * Obtém a hierarquia de ancestrais visíveis de um elemento até o document.body
      * para exibição na barra de breadcrumbs.
@@ -2404,14 +2571,14 @@
       }
       return hierarchy;
     }
-
+  
     /**
      * Sobe um nível na árvore DOM (ex: do Átomo `<button>` ou link `<a>` para a Molécula `.card` pai).
      */
     selectParentElement() {
       const base = this.selectedElement || this.hoveredElement;
       if (!base) return null;
-
+  
       let parent = base.parentElement;
       while (parent && parent !== document.body && parent !== document.documentElement) {
         if (parent.id === 'ajeito-root' || parent.hasAttribute('data-ajeito-ignore')) {
@@ -2428,14 +2595,14 @@
       }
       return null;
     }
-
+  
     /**
      * Desce um nível na árvore DOM para o primeiro filho visível.
      */
     selectFirstChildElement() {
       const base = this.selectedElement || this.hoveredElement;
       if (!base) return null;
-
+  
       for (const child of Array.from(base.children)) {
         if (child instanceof HTMLElement && child.id !== 'ajeito-root' && !child.hasAttribute('data-ajeito-ignore')) {
           const rect = child.getBoundingClientRect();
@@ -2447,7 +2614,7 @@
       }
       return null;
     }
-
+  
     /**
      * Salto entre componentes React: sobe diretamente para o nó DOM do componente React pai,
      * saltando wrappers intermediários não-semânticos (divs, spans).
@@ -2455,32 +2622,32 @@
     selectParentComponent() {
       const base = this.selectedElement || this.hoveredElement;
       if (!base) return null;
-
+  
       const parentComp = findParentReactComponent(base);
       if (parentComp && parentComp.domElement) {
         this.selectElementProgrammatically(parentComp.domElement);
         return parentComp.domElement;
       }
-
+  
       return this.selectParentElement();
     }
-
+  
     /**
      * Salto entre componentes React: desce diretamente para o nó DOM do primeiro componente React filho.
      */
     selectChildComponent() {
       const base = this.selectedElement || this.hoveredElement;
       if (!base) return null;
-
+  
       const childComp = findChildReactComponent(base);
       if (childComp && childComp.domElement) {
         this.selectElementProgrammatically(childComp.domElement);
         return childComp.domElement;
       }
-
+  
       return this.selectFirstChildElement();
     }
-
+  
     /**
      * Navegação hierárquica ascendente combinada (Shift+Enter):
      * Tenta primeiro o salto para o componente React pai; se não houver componente distinto,
@@ -2489,7 +2656,7 @@
     selectParentComponentOrElement() {
       const base = this.selectedElement || this.hoveredElement;
       if (!base) return null;
-
+  
       const parentComp = findParentReactComponent(base);
       if (parentComp && parentComp.domElement && parentComp.domElement !== base) {
         this.selectElementProgrammatically(parentComp.domElement);
@@ -2499,7 +2666,7 @@
           isComponent: true,
         };
       }
-
+  
       const parent = this.selectParentElement();
       if (parent) {
         return {
@@ -2508,10 +2675,10 @@
           isComponent: false,
         };
       }
-
+  
       return null;
     }
-
+  
     /**
      * Navegação hierárquica descendente combinada (Enter):
      * Tenta primeiro o salto para o primeiro componente React filho; se não houver componente,
@@ -2520,7 +2687,7 @@
     selectChildComponentOrElement() {
       const base = this.selectedElement || this.hoveredElement;
       if (!base) return null;
-
+  
       const childComp = findChildReactComponent(base);
       if (childComp && childComp.domElement && childComp.domElement !== base) {
         this.selectElementProgrammatically(childComp.domElement);
@@ -2530,7 +2697,7 @@
           isComponent: true,
         };
       }
-
+  
       const child = this.selectFirstChildElement();
       if (child) {
         return {
@@ -2539,17 +2706,17 @@
           isComponent: false,
         };
       }
-
+  
       return null;
     }
-
+  
     /**
      * Obtém a hierarquia de componentes React para exibição nos Breadcrumbs.
      */
     static getReactComponentHierarchy(el, maxDepth = 6) {
       return getReactComponentHierarchy(el, maxDepth);
     }
-
+  
     /**
      * Detecta se um elemento faz parte de uma lista renderizada via `.map()` / `v-for`
      * analisando os elementos irmãos dentro do mesmo container pai.
@@ -2562,7 +2729,7 @@
       'active', 'selected', 'current', 'open', 'opened', 'disabled', 'checked', 'expanded', 'collapsed',
       'show', 'shown', 'visible', 'hover', 'focus', 'focused', 'highlight', 'highlighted',
     ]);
-
+  
     static meaningfulClasses(el) {
       return Array.from(el.classList).filter(
         (c) =>
@@ -2572,12 +2739,12 @@
           !c.startsWith('has-')
       );
     }
-
+  
     static sameClassSet(a, b) {
       const ac = Array.from(a.classList);
       return ac.length === b.classList.length && ac.every((c) => b.classList.contains(c));
     }
-
+  
     static detectListContext(el) {
       const defaultCtx = {
         isLikelyListItem: false,
@@ -2585,21 +2752,21 @@
         itemIndex: 0,
         listScope: 'all-items',
       };
-
+  
       // Verifica o próprio elemento ou o container imediato caso o usuário tenha clicado dentro de um card
       let candidate = el;
       for (let depth = 0; depth < 3 && candidate && candidate !== document.body; depth++) {
         const parent = candidate.parentElement;
         if (!parent) break;
-
+  
         const validChildren = Array.from(parent.children).filter(
           (c) => c instanceof HTMLElement && c.id !== 'ajeito-root'
         );
-
+  
         if (validChildren.length >= 2) {
           const targetTag = candidate.tagName;
           const targetClasses = SelectionEngine.meaningfulClasses(candidate);
-
+  
           const matchingSiblings = validChildren.filter((sib) => {
             if (sib.tagName !== targetTag) return false;
             if (sib === candidate) return true;
@@ -2610,7 +2777,7 @@
             // Sem classe significativa: só casa com irmão de conjunto de classes idêntico (inclui "sem classe")
             return SelectionEngine.sameClassSet(candidate, sib);
           });
-
+  
           if (matchingSiblings.length >= 2 && matchingSiblings.length >= validChildren.length * 0.6) {
             return {
               isLikelyListItem: true,
@@ -2622,18 +2789,18 @@
         }
         candidate = parent;
       }
-
+  
       return defaultCtx;
     }
-
+  
     resolveTargetElementAtPoint(clientX, clientY) {
       const rawEl = document.elementFromPoint(clientX, clientY);
       if (!rawEl) return null;
-
+  
       // Camada travada no painel de camadas (e UI interna) usa data-ajeito-ignore: nem hover nem seleção
       // pelo canvas, para o elemento e todos os seus descendentes.
       if (typeof rawEl.closest === 'function' && rawEl.closest('[data-ajeito-ignore]')) return null;
-
+  
       // Se for um elemento interno de um <svg> (<path>, <circle>, <rect>, <svg>), localiza o elemento clicável ou container HTML
       if (rawEl instanceof SVGElement) {
         const closestClickable = rawEl.closest('button, a, [role="button"]');
@@ -2648,13 +2815,13 @@
           return curr;
         }
       }
-
+  
       if (!(rawEl instanceof HTMLElement)) return null;
       if (rawEl.id === 'ajeito-root' || rawEl.closest('#ajeito-root')) return null;
       if (rawEl.closest('astro-dev-toolbar')) return null;
       if (rawEl.tagName.startsWith('ASTRO-')) return null;
       if (IGNORED_TAGS.has(rawEl.tagName)) return null;
-
+  
       // Tratamento de Stretched Link (Tailwind card pattern: <a class="absolute inset-0">)
       // Se o elemento clicado for um link <a> cujo tamanho cobre quase 100% do pai, o usuário clicou no card!
       if (rawEl.tagName === 'A' && rawEl.parentElement) {
@@ -2667,29 +2834,29 @@
             pRect.height > 24 &&
             Math.abs(aRect.width - pRect.width) <= 8 &&
             Math.abs(aRect.height - pRect.height) <= 8;
-
+  
           if (isStretchedOverlay && this.selectedElement !== parent) {
             return parent.closest('[data-ajeito-ignore]') ? null : parent;
           }
         }
       }
-
+  
       return rawEl;
     }
-
+  
     setHoveredElement(el) {
       if (this.hoveredElement === el) return;
       this.hoveredElement = el;
       this.callbacks.onHoverChange(el);
     }
-
+  
     handleMouseMove(e) {
       if (!this.enabled) return;
       if (EventShield.isEventInsideAjeitoUI(e)) {
         this.setHoveredElement(null);
         return;
       }
-
+  
       const target = this.resolveTargetElementAtPoint(e.clientX, e.clientY);
       if (target && (target.isContentEditable || (typeof target.closest === 'function' && target.closest('[contenteditable="true"]')))) {
         this.setHoveredElement(null);
@@ -2697,20 +2864,20 @@
       }
       this.setHoveredElement(target);
     }
-
+  
     handlePointerDown(e) {
       if (!this.enabled || e.button !== 0) return;
       if (EventShield.isEventInsideAjeitoUI(e)) return;
-
+  
       // Um novo press descarta qualquer promoção pendente de um press anterior que nunca foi solto.
       this.cancelPendingPromote();
-
+  
       const target = this.resolveTargetElementAtPoint(e.clientX, e.clientY);
       if (target) {
         if (target.isContentEditable || (typeof target.closest === 'function' && target.closest('[contenteditable="true"]'))) {
           return;
         }
-
+  
         e.preventDefault();
         e.stopPropagation();
         const now = Date.now();
@@ -2724,21 +2891,21 @@
         this.lastPointerDownTime = now;
         this.lastPointerDownTarget = target;
         this.lastHandledPointerTime = now;
-
+  
         // Multi-seleção com Shift+Click (sem arraste)
         if (e.shiftKey) {
           this.selectElementProgrammatically(target, true);
           return;
         }
-
+  
         // Se havia múltiplos elementos e o usuário clicou sem Shift, seleciona apenas este
         if (this.selectedElements.length > 1) {
           this.selectElementProgrammatically(target, false);
           return;
         }
-
+  
         const mods = { shiftKey: e.shiftKey, altKey: e.altKey };
-
+  
         // Press no elemento já selecionado (ou num filho): NÃO sobe para o pai agora. Se o usuário
         // arrastar (>= 6px) o selecionado é movido sem perder a seleção; só um clique (soltar sem
         // mover) promove ao container pai (Card / List / Div), resolvido em resolvePendingPromote.
@@ -2751,19 +2918,19 @@
           this.callbacks.onPointerDownOnSelection?.(e.clientX, e.clientY, mods);
           return;
         }
-
+  
         this.selectElementProgrammatically(target, false);
         this.callbacks.onPointerDownOnSelection?.(e.clientX, e.clientY, mods);
       }
     }
-
+  
     /**
      * Registra a promoção pendente e os ouvintes (window, captura) que a resolvem:
      * pointermove marca "arrastou" ao passar do limiar; pointerup decide; pointercancel descarta.
      */
     beginPendingPromote(x, y, target, selected) {
       this.cancelPendingPromote();
-
+  
       const onMove = (ev) => {
         const pending = this.pendingPromote;
         if (!pending || pending.dragged) return;
@@ -2781,11 +2948,11 @@
       };
       const onUp = (ev) => this.resolvePendingPromote(ev.clientX, ev.clientY);
       const onCancel = () => this.cancelPendingPromote();
-
+  
       window.addEventListener('pointermove', onMove, true);
       window.addEventListener('pointerup', onUp, true);
       window.addEventListener('pointercancel', onCancel, true);
-
+  
       this.pendingPromote = {
         x,
         y,
@@ -2799,13 +2966,13 @@
         },
       };
     }
-
+  
     resolvePendingPromote(endX, endY) {
       const pending = this.pendingPromote;
       if (!pending) return;
       this.cancelPendingPromote();
       if (!this.enabled) return;
-
+  
       const outcome = resolvePressOutcome({
         startX: pending.x,
         startY: pending.y,
@@ -2816,49 +2983,49 @@
       if (pending.dragged || outcome === 'drag') return;
       // A seleção mudou no meio do gesto (Esc, camadas, atalho): nada a promover.
       if (this.selectedElement !== pending.selected) return;
-
+  
       if (!this.selectParentElement()) {
         this.selectElementProgrammatically(pending.target, false);
       }
     }
-
+  
     cancelPendingPromote() {
       const pending = this.pendingPromote;
       this.pendingPromote = null;
       if (pending) pending.cleanup();
     }
-
+  
     handleMouseDown(e) {
       if (!this.enabled || e.button !== 0) return;
       if (EventShield.isEventInsideAjeitoUI(e)) return;
-
+  
       // Se o pointerdown acabou de processar este clique, ignora o mousedown sintético
       if (Date.now() - this.lastHandledPointerTime < 250) {
         return;
       }
-
+  
       const target = this.resolveTargetElementAtPoint(e.clientX, e.clientY);
       if (target) {
         if (target.isContentEditable || (typeof target.closest === 'function' && target.closest('[contenteditable="true"]'))) {
           return;
         }
-
+  
         e.preventDefault();
         e.stopPropagation();
-
+  
         if (e.shiftKey) {
           this.selectElementProgrammatically(target, true);
           return;
         }
-
+  
         this.selectElementProgrammatically(target, false);
       }
     }
-
+  
     handleDoubleClick(e) {
       if (!this.enabled) return;
       if (EventShield.isEventInsideAjeitoUI(e)) return;
-
+  
       const target = this.selectedElement || this.resolveTargetElementAtPoint(e.clientX, e.clientY);
       const isVoidOrExcluded =
         !target ||
@@ -2871,14 +3038,14 @@
         !isVoidOrExcluded &&
         hasText &&
         (target.children.length <= 6 || Array.from(target.children).every((c) => ['SVG', 'I', 'SPAN', 'STRONG', 'B', 'EM', 'U', 'CODE', 'SMALL', 'A'].includes(c.tagName.toUpperCase())));
-
+  
       if (target && isAcceptableTextContainer) {
         e.preventDefault();
         e.stopPropagation();
         this.callbacks.onDoubleClickInlineEdit(target);
       }
     }
-
+  
     /**
      * Scroll-Wheel Drill-down: Segurar `Alt` + Rolar o mouse navega pela hierarquia
      * (Rolar para cima = sobe para a Molécula/Organismo pai; Rolar para baixo = desce para o Átomo filho).
@@ -2886,14 +3053,14 @@
     handleWheelDrilldown(e) {
       if (!this.enabled || !e.altKey) return;
       if (EventShield.isEventInsideAjeitoUI(e)) return;
-
+  
       e.preventDefault();
       e.stopPropagation();
-
+  
       if (!this.selectedElement && this.hoveredElement) {
         this.selectElementProgrammatically(this.hoveredElement);
       }
-
+  
       if (e.deltaY < 0) {
         this.selectParentElement();
       } else if (e.deltaY > 0) {
@@ -3007,6 +3174,136 @@
     },
   };
 
+  // ------------------------------------------------------------------------------------------
+  // Cores do tema do projeto-alvo (tailwind.config v3 via GET /tailwind-theme; `--color-*` do
+  // @theme/:root no Tailwind v4, lidas do CSS no navegador). Um registro por fonte ('config' e 'css');
+  // 'css' vence em caso de nome repetido. O tema do projeto é autoritativo: sobrepõe a paleta oficial.
+  // ------------------------------------------------------------------------------------------
+
+  /** Cores válidas por fonte: nome ("brand-500", "primary") -> valor CSS original. */
+  const TAILWIND_CUSTOM_SOURCES = {};
+  /** Registro resolvido (mescla das fontes): `hex` só existe para cores opacas (#rrggbb minúsculo). */
+  let TAILWIND_CUSTOM_COLORS = {};
+  /** Sobe a cada mudança do registro: invalida o snapshot de classes pré-carregadas dos elementos. */
+  let TAILWIND_CUSTOM_VERSION = 0;
+
+  /** Achata `{ brand: { 500: '#111', DEFAULT: '#222' } }` em `{ 'brand-500': '#111', brand: '#222' }`. */
+  function tailwindFlattenColorTree(input, prefix, out, depth) {
+    if (!input || typeof input !== 'object' || Array.isArray(input) || depth > 6) return;
+    const tree = input;
+    for (const key of Object.keys(tree)) {
+      if (key === '__proto__') continue;
+      const v = tree[key];
+      const name = key === 'DEFAULT' ? prefix : prefix ? `${prefix}-${key}` : key;
+      if (typeof v === 'string') {
+        if (name) out[name] = v;
+      } else if (v && typeof v === 'object') {
+        tailwindFlattenColorTree(v, name, out, depth + 1);
+      }
+    }
+  }
+
+  function tailwindRebuildCustomColors() {
+    const merged = {};
+    for (const source of Object.keys(TAILWIND_CUSTOM_SOURCES).sort()) {
+      for (const [name, value] of Object.entries(TAILWIND_CUSTOM_SOURCES[source])) {
+        const rgba = parseCssColorToRgba(value);
+        const toHex = (n) => (n < 16 ? '0' : '') + n.toString(16);
+        const hex = rgba && rgba[3] >= 1 ? `#${toHex(rgba[0])}${toHex(rgba[1])}${toHex(rgba[2])}` : null;
+        merged[name] = { value, hex };
+      }
+    }
+    TAILWIND_CUSTOM_COLORS = merged;
+  }
+
+  /**
+   * Registra as cores custom de UMA fonte (`'config'` = tailwind.config via servidor; `'css'` =
+   * `--color-*` do navegador), substituindo as dela. Aceita mapa plano ou aninhado. Só entram nomes
+   * seguros e valores que o parser de cores entende (var(), `<alpha-value>` e lixo são descartados).
+   * Devolve true quando o registro mudou (e então a versão sobe).
+   */
+  function setCustomTailwindColors(source, colors) {
+    const flat = {};
+    tailwindFlattenColorTree(colors, '', flat, 0);
+    const clean = {};
+    for (const [name, raw] of Object.entries(flat)) {
+      if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(name)) continue;
+      if (/^(?:white|black|transparent|current|currentcolor|inherit)$/i.test(name)) continue;
+      const value = String(raw).trim();
+      if (!value || value.length > 200 || !parseCssColorToRgba(value)) continue;
+      clean[name] = value;
+    }
+    const previous = TAILWIND_CUSTOM_SOURCES[source] || {};
+    if (JSON.stringify(previous) === JSON.stringify(clean)) return false;
+    if (Object.keys(clean).length === 0) delete TAILWIND_CUSTOM_SOURCES[source];
+    else TAILWIND_CUSTOM_SOURCES[source] = clean;
+    tailwindRebuildCustomColors();
+    TAILWIND_CUSTOM_VERSION++;
+    return true;
+  }
+
+  /** Remove todas as cores custom (todas as fontes). */
+  function clearCustomTailwindColors() {
+    if (Object.keys(TAILWIND_CUSTOM_SOURCES).length === 0) return;
+    for (const source of Object.keys(TAILWIND_CUSTOM_SOURCES)) delete TAILWIND_CUSTOM_SOURCES[source];
+    tailwindRebuildCustomColors();
+    TAILWIND_CUSTOM_VERSION++;
+  }
+
+  function getTailwindCustomVersion() {
+    return TAILWIND_CUSTOM_VERSION;
+  }
+
+  /** Cópia do registro: nome -> valor CSS (hex quando opaca). */
+  function getCustomTailwindColors() {
+    const out = {};
+    for (const [name, entry] of Object.entries(TAILWIND_CUSTOM_COLORS)) out[name] = entry.hex || entry.value;
+    return out;
+  }
+
+  /** Token custom cuja cor opaca é exatamente `hex` (ex.: "brand-500"), ou null. */
+  function findCustomTailwindToken(hex) {
+    const target = String(hex || '').trim().toLowerCase();
+    if (!target) return null;
+    for (const [name, entry] of Object.entries(TAILWIND_CUSTOM_COLORS)) {
+      if (entry.hex === target) return name;
+    }
+    return null;
+  }
+
+  /**
+   * Cores custom opacas agrupadas como a paleta oficial (família -> tom -> hex): `brand-500` vira
+   * `brand` / `500` e `brand-dark-500` vira `brand-dark` / `500`. Nomes sem hífen (`primary`) ficam
+   * de fora (o HUD monta o token como `família-tom`); eles seguem resolvendo e no datalist.
+   */
+  function getCustomTailwindPalette() {
+    const out = {};
+    for (const [name, entry] of Object.entries(TAILWIND_CUSTOM_COLORS)) {
+      const dash = name.lastIndexOf('-');
+      if (!entry.hex || dash <= 0 || dash === name.length - 1) continue;
+      const family = name.slice(0, dash);
+      if (family === '__proto__') continue;
+      (out[family] = out[family] || {})[name.slice(dash + 1)] = entry.hex;
+    }
+    return out;
+  }
+
+  /**
+   * Cores custom opacas que NÃO entram em `getCustomTailwindPalette` por não terem família/tom (`primary`,
+   * `brand` do `DEFAULT`): nome do token -> hex. O HUD as mostra no grupo "Projeto" (token = o próprio nome,
+   * ex.: `bg-primary`).
+   */
+  function getCustomTailwindFlatColors() {
+    const out = {};
+    for (const [name, entry] of Object.entries(TAILWIND_CUSTOM_COLORS)) {
+      const dash = name.lastIndexOf('-');
+      const inPalette = dash > 0 && dash !== name.length - 1;
+      if (!entry.hex || inPalette || name === '__proto__') continue;
+      out[name] = entry.hex;
+    }
+    return out;
+  }
+
   /**
    * Resolve um token de cor do Tailwind para um valor CSS:
    *   "slate-700"      -> "#334155"
@@ -3071,10 +3368,21 @@
         return null;
       }
     } else {
-      const m = base.match(/^([a-z]+)-(\d{2,3})$/);
-      if (!m || !Object.prototype.hasOwnProperty.call(TAILWIND_PALETTE, m[1])) return null;
-      hex = TAILWIND_PALETTE[m[1]][m[2]] || null;
-      if (!hex) return null;
+      // Cor do tema do projeto (tailwind.config / @theme). `typeof`: os testes extraem esta função do
+      // bundle isoladamente, sem o registro; nesse caso só a paleta oficial vale.
+      const custom =
+        typeof TAILWIND_CUSTOM_COLORS !== 'undefined' && Object.prototype.hasOwnProperty.call(TAILWIND_CUSTOM_COLORS, base)
+          ? TAILWIND_CUSTOM_COLORS[base]
+          : null;
+      if (custom) {
+        if (custom.hex) hex = custom.hex;
+        else literal = custom.value;
+      } else {
+        const m = base.match(/^([a-z]+)-(\d{2,3})$/);
+        if (!m || !Object.prototype.hasOwnProperty.call(TAILWIND_PALETTE, m[1])) return null;
+        hex = TAILWIND_PALETTE[m[1]][m[2]] || null;
+        if (!hex) return null;
+      }
     }
 
     if (alpha === null || alpha >= 1) return hex || literal;
@@ -3640,592 +3948,636 @@
   }
 
   // ============================================================================
-  // MÓDULO: src-canvas/core/session-store.ts
+  // MÓDULO: src-canvas/core/session-store/contrast.ts
   // ============================================================================
 
   /**
-   * Ajeito — Session Store (Estado Before/After, TargetScope, DesignFidelity, WCAG 2.1 e Undo)
-   * Guarda todas as mutações feitas pelo usuário na sessão atual, calcula o contraste WCAG
-   * em tempo real e constrói o `AjeitoPayload` pronto para enviar ao Claude Code.
+   * Ajeito — Session Store (camada estática 1/2): contraste WCAG 2.1, amostragem de fundo
+   * (sólido/gradiente/imagem), auto-correção de cor e utilitários de conversão de cor.
+   * Só métodos estáticos; é a base da cadeia de herança que forma `SessionStore`.
    */
   
   
   
-                       
-  
-  class SessionStore {
-    sessionId;
-    records = new Map();
-    undoStack = [];
-    redoStack = [];
-    designFidelity = 'snap-to-system';
-    userNotes = '';
-    changeListeners = new Set();
-    counter = 0;
-    isPerformingRedo = false;
-    originalStyleAttrs = new WeakMap();
-    autoPersistenceEnabled = true;
-    customStorageKey;
-    customStorageProvider;
-    editModeEnabled = true;
-    /** Computed do elemento SEM estado (clone limpo), por elemento/propriedade. */
-    baseComputedCache = new WeakMap();
-    /** <div> descartável com o style inline ORIGINAL do elemento (leitura do valor autoral). */
-    authorialInlineProbes = new WeakMap();
-  
-    constructor() {
-      this.sessionId = `ajeito-${Date.now().toString(36)}`;
-    }
-  
-    onChange(listener) {
-      this.changeListeners.add(listener);
-      return () => this.changeListeners.delete(listener);
-    }
-  
-    emitChange() {
-      for (const listener of this.changeListeners) {
-        listener();
-      }
-    }
-  
-    getDesignFidelity() {
-      return this.designFidelity;
-    }
-  
-    setDesignFidelity(mode) {
-      this.designFidelity = mode;
-      this.persistToLocalStorage();
-      this.emitChange();
-    }
-  
-    getUserNotes() {
-      return this.userNotes;
-    }
-  
-    setUserNotes(notes) {
-      this.userNotes = notes;
-      this.persistToLocalStorage();
-    }
-  
-    isEditMode() {
-      return this.editModeEnabled;
-    }
-  
-    setEditMode(enabled) {
-      this.editModeEnabled = enabled;
-      this.persistToLocalStorage();
-      this.emitChange();
-    }
-  
-    canUndo() {
-      return this.undoStack.length > 0;
-    }
-  
-    canRedo() {
-      return this.redoStack.length > 0;
-    }
-  
-    getUndoCount() {
-      return this.undoStack.length;
-    }
-  
-    getRedoCount() {
-      return this.redoStack.length;
-    }
-  
-    clearUndoRedo() {
-      this.undoStack = [];
-      this.redoStack = [];
-      this.persistToLocalStorage();
-      this.emitChange();
-    }
-  
-    enableAutoPersistence(enabled = true) {
-      this.autoPersistenceEnabled = enabled;
-    }
-  
-    isAutoPersistenceEnabled() {
-      return this.autoPersistenceEnabled;
-    }
-  
-    setStorageKey(key) {
-      this.customStorageKey = key;
-    }
-  
-    setStorageProvider(storage) {
-      this.customStorageProvider = storage;
-    }
-  
-    getStorageKey() {
-      if (this.customStorageKey) return this.customStorageKey;
-      const path =
-        typeof window !== 'undefined' && window.location && window.location.pathname
-          ? window.location.pathname
-          : '';
-      return path ? `ajeito:session:${path}` : 'ajeito:session';
-    }
-  
-    getStorage() {
-      if (this.customStorageProvider) {
-        return this.customStorageProvider;
-      }
-      if (typeof localStorage !== 'undefined') {
-        return localStorage;
-      }
-      return null;
-    }
-  
+  class SessionStoreContrast {
     /**
-     * Quantos elementos têm modificação REAL. Registros vazios (ensureRecord de seleção, aba de
-     * estado, valor no-op) continuam existindo para o HUD, mas não contam: o payload já os filtra,
-     * e o contador habilita o botão "Ajeitar".
+     * Calcula a taxa de contraste WCAG 2.1 entre a cor do texto (`color`)
+     * e a cor de fundo efetiva (`backgroundColor`) do elemento ou de seus ancestrais.
+     * Suporta amostragem de gradientes (linear/radial) e imagens, identificando o pior caso
+     * de contraste (WCAG SC 1.4.3) e oferecendo sugestão matemática de auto-correção para 4.5:1.
      */
-    getModificationCount() {
-      let n = 0;
-      for (const rec of this.records.values()) {
-        if (SessionStore.hasModifications(rec)) n++;
+    static computeElementContrast(el, customFgHex, customBgHex) {
+      // Elementos com `transition-all`/`transition-colors`: logo após trocar a cor, o computed style
+      // devolve o valor NO MEIO da animação (ex.: #e9d5ff em vez de #2e1065) e o payload ia com um
+      // FAIL falso. Desliga a transição só durante a leitura e restaura o style inline intacto.
+      const style = el?.style;
+      if (!style || typeof style.setProperty !== 'function' || typeof style.cssText !== 'string') {
+        return SessionStoreContrast.computeElementContrastNow(el, customFgHex, customBgHex);
       }
-      return n;
+      const savedCssText = style.cssText;
+      try {
+        style.setProperty('transition', 'none', 'important');
+        return SessionStoreContrast.computeElementContrastNow(el, customFgHex, customBgHex);
+      } finally {
+        style.cssText = savedCssText;
+      }
     }
   
-    static hasModifications(rec) {
-      return (
-        Object.keys(rec.styleDiff).length > 0 ||
-        Boolean(rec.textDiff?.changed) ||
-        Boolean(rec.geometryDiff && Object.keys(rec.geometryDiff).length > 0) ||
-        Boolean(rec.layoutAction)
+    static computeElementContrastNow(el, customFgHex, customBgHex) {
+      const computed = window.getComputedStyle(el);
+      const fgRgb =
+        (customFgHex ? SessionStoreContrast.parseCssColorToRgb(customFgHex) : null) ||
+        SessionStoreContrast.parseCssColorToRgb(computed.color) || [15, 23, 42];
+      const fgHex = SessionStoreContrast.rgbToHex(fgRgb[0], fgRgb[1], fgRgb[2]);
+  
+      const sampling = SessionStoreContrast.resolveBackgroundSampling(el, customBgHex);
+      const lumFg = SessionStoreContrast.relativeLuminance(fgRgb[0], fgRgb[1], fgRgb[2]);
+  
+      let minRatio = Infinity;
+      let maxRatio = -Infinity;
+      let worstBgHex = sampling.primaryHex;
+  
+      for (const bgHex of sampling.sampledBackgrounds) {
+        const bgRgb = SessionStoreContrast.parseCssColorToRgb(bgHex) || [255, 255, 255];
+        const lumBg = SessionStoreContrast.relativeLuminance(bgRgb[0], bgRgb[1], bgRgb[2]);
+        const brightest = Math.max(lumFg, lumBg);
+        const darkest = Math.min(lumFg, lumBg);
+        const ratio = Math.round(((brightest + 0.05) / (darkest + 0.05)) * 100) / 100;
+        if (ratio < minRatio) {
+          minRatio = ratio;
+          worstBgHex = bgHex;
+        }
+        if (ratio > maxRatio) {
+          maxRatio = ratio;
+        }
+      }
+  
+      if (minRatio === Infinity) {
+        minRatio = 1.0;
+        maxRatio = 1.0;
+      }
+  
+      const fontSizePx = parseFloat(computed.fontSize || '16');
+      const fontWeight = parseInt(computed.fontWeight || '400', 10);
+      const isLargeText = fontSizePx >= 24 || (fontSizePx >= 18.66 && fontWeight >= 700);
+  
+      let wcagLevel = 'FAIL';
+      if (minRatio >= 7.0) {
+        wcagLevel = 'AAA';
+      } else if (minRatio >= 4.5) {
+        wcagLevel = 'AA';
+      } else if (minRatio >= 3.0 && isLargeText) {
+        wcagLevel = 'AA-Large';
+      }
+  
+      const autoFixResult = SessionStoreContrast.calculateAutoFixColor(
+        fgHex,
+        sampling.sampledBackgrounds,
+        4.5,
+        isLargeText
       );
-    }
   
-    getRecordForElement(el) {
-      return this.records.get(el);
-    }
-  
-    getRecord(el) {
-      return this.records.get(el);
-    }
-  
-    /**
-     * Cria ou recupera o registro de modificação para um elemento DOM.
-     */
-    ensureRecord(el, listContextOverride) {
-      let existing = this.records.get(el);
-      if (existing) return existing;
-  
-      // Guarda o atributo style original (antes de qualquer preview do Ajeito) para que
-      // Undo total / Limpar devolvam o elemento exatamente ao estado inicial.
-      if (!this.originalStyleAttrs.has(el) && typeof el.getAttribute === 'function') {
-        this.originalStyleAttrs.set(el, el.getAttribute('style') || '');
-      }
-  
-      this.counter += 1;
-      const parent = el.parentElement;
-      const parentComputed = parent ? window.getComputedStyle(parent) : null;
-      const stack = extractComponentStack(el);
-      const listContext = listContextOverride || SelectionEngine.detectListContext(el);
-      const behaviorContext = detectComponentBehaviors(el);
-  
-      const record = {
-        id: `ajeito-${this.counter}`,
-        tagName: el.tagName.toLowerCase(),
-        selectorPath: buildDeterministicSelector(el),
-        componentStack: stack,
-        targetScope: 'instance-only',
-        listContext,
-        behaviorContext,
-        originalClasses: typeof el.className === 'string' ? el.className : '',
-        computedContext: {
-          parentDisplay: parentComputed?.display || 'block',
-          parentFlexDirection: parentComputed?.flexDirection || undefined,
-          parentAlignItems: parentComputed?.alignItems || undefined,
-          parentJustifyContent: parentComputed?.justifyContent || undefined,
-          parentGap: parentComputed?.gap || undefined,
-          activeBreakpointWidth: window.innerWidth,
-        },
-        canvasActions: [],
-        styleDiff: {},
-        cascadeDiffs: {
-          default: {},
-          hover: {},
-          focus: {},
-          active: {},
-          open: {},
-          disabled: {},
-        },
-      };
-  
-      SessionStore.preloadExistingClasses(el, record);
-  
-      this.records.set(el, record);
-      return record;
-    }
-  
-    /** Flags que uma ação adicionou/removeu (para o undo/redo inverter exatamente isso). */
-    static flagDelta(before, after) {
-      const added = after.filter((f) => !before.includes(f));
-      const removed = before.filter((f) => !after.includes(f));
       return {
-        addedFlags: added.length > 0 ? added : undefined,
-        removedFlags: removed.length > 0 ? removed : undefined,
+        foregroundHex: fgHex,
+        backgroundHex: worstBgHex,
+        contrastRatio: minRatio,
+        wcagLevel,
+        isLargeText,
+        backgroundType: sampling.backgroundType,
+        sampledBackgrounds: sampling.sampledBackgrounds,
+        minContrastRatio: minRatio,
+        maxContrastRatio: maxRatio,
+        worstBackgroundHex: worstBgHex,
+        autoFixHex: autoFixResult.autoFixHex,
+        canAutoFix: minRatio < 4.5,
       };
     }
   
-    addActionFlag(record, action) {
-      if (!record.canvasActions.includes(action)) {
-        record.canvasActions.push(action);
-      }
-    }
-  
     /**
-     * Atualiza o escopo de aplicação (`instance-only`, `component-definition`, `design-system-and-docs`).
+     * Resolve a amostragem de fundo do elemento analisando hierarquia DOM,
+     * CSS gradients (linear, radial, conic), URLs de imagem de fundo e tags <img> sobrepostas.
      */
-    setElementTargetScope(el, scope) {
-      const record = this.ensureRecord(el);
-      record.targetScope = scope;
-      this.emitChange();
-    }
-  
-    /**
-     * Atualiza o escopo de lista (`all-items` vs `single-item`).
-     */
-    setElementListScope(el, listScope) {
-      const record = this.ensureRecord(el);
-      record.listContext.listScope = listScope;
-      this.emitChange();
-    }
-  
-    /**
-     * Atualiza o estado interativo alvo da edição no HUD ('default', 'hover', 'focus', 'active', 'open').
-     * Aplica preview em tempo real no elemento conforme a cascata CSS.
-     */
-    setElementStateTarget(el, target) {
-      const record = this.ensureRecord(el);
-      record.behaviorContext.activeStateTarget = target;
-      this.applyStatePreview(el, target);
-      this.emitChange();
-    }
-  
-    /**
-     * Aplica a cascata CSS no inline style do elemento para simulação ao vivo do estado ativo
-     * e sincroniza as regras de :hover / :focus / :active na folha de estilo de preview
-     * para não destruir o comportamento interativo nativo do componente.
-     */
-    applyStatePreview(el, target) {
-      const record = this.records.get(el);
-      if (!record) return;
-  
-      // Atribui ID determinístico para escopo da folha dinâmica
-      if (typeof el.setAttribute === 'function' && !el.getAttribute('data-ajeito-id')) {
-        el.setAttribute('data-ajeito-id', record.id);
+    static resolveBackgroundSampling(el, customBgHex) {
+      if (customBgHex) {
+        const hex = customBgHex.startsWith('#') ? customBgHex : `#${customBgHex}`;
+        return {
+          backgroundType: 'solid',
+          primaryHex: hex,
+          sampledBackgrounds: [hex],
+          worstBackgroundHex: hex,
+        };
       }
   
-      if (target !== 'default') {
-        if (typeof el.setAttribute === 'function') {
-          el.setAttribute('data-ajeito-state-target', target);
+      let curr = el;
+      let foundGradientStr = null;
+      let foundImageUrl = null;
+      let foundImageEl = null;
+      let foundSolidRgb = null;
+      let foundGradientEl = null;
+  
+      while (curr) {
+        if (typeof window !== 'undefined' && window.getComputedStyle) {
+          const comp = window.getComputedStyle(curr);
+          const bgImg = comp.backgroundImage || '';
+          if (bgImg && bgImg !== 'none') {
+            if (/gradient/i.test(bgImg)) {
+              if (!foundGradientStr) {
+                foundGradientStr = bgImg;
+                foundGradientEl = curr;
+              }
+            } else if (/url\(/i.test(bgImg)) {
+              if (!foundImageUrl) foundImageUrl = bgImg;
+            }
+          }
+  
+          // Detecta <img> ou <picture> próximo atuando como camada de fundo
+          if (!foundImageEl && curr.querySelector) {
+            const img = curr.querySelector('img, picture');
+            if (img && img instanceof HTMLElement && img !== el && !img.contains(el)) {
+              try {
+                const imgRect = img.getBoundingClientRect();
+                const elRect = el.getBoundingClientRect();
+                if (
+                  imgRect.width > 20 &&
+                  imgRect.height > 20 &&
+                  elRect.left >= imgRect.left - 10 &&
+                  elRect.right <= imgRect.right + 10 &&
+                  elRect.top >= imgRect.top - 10 &&
+                  elRect.bottom <= imgRect.bottom + 10
+                ) {
+                  foundImageEl = img;
+                }
+              } catch {
+                // noop
+              }
+            }
+          }
+  
+          if (!foundSolidRgb) {
+            const parsed = SessionStoreContrast.parseCssColorToRgb(comp.backgroundColor, true);
+            if (parsed) foundSolidRgb = parsed;
+          }
+  
+          if (foundGradientStr || foundImageUrl || foundImageEl) {
+            break;
+          }
         }
-        if (typeof el.removeAttribute === 'function') {
-          el.removeAttribute('data-ajeito-editing-base');
-        }
-      } else {
-        if (typeof el.removeAttribute === 'function') {
-          el.removeAttribute('data-ajeito-state-target');
-        }
-        if (typeof el.setAttribute === 'function') {
-          el.setAttribute('data-ajeito-editing-base', 'true');
+        curr = curr.parentElement;
+      }
+  
+      // 1. Caso Fundo com Gradiente
+      if (foundGradientStr) {
+        // Fundo sob o gradiente = background-color do próprio elemento + ancestrais (alpha blending)
+        const backdrop = foundGradientEl
+          ? SessionStoreContrast.compositeSolidBackground(foundGradientEl) || [255, 255, 255]
+          : null;
+        const extractedRgb = SessionStoreContrast.extractColorsFromCssString(foundGradientStr, backdrop);
+        if (extractedRgb.length > 0) {
+          const hexList = Array.from(
+            new Set(extractedRgb.map((c) => SessionStoreContrast.rgbToHex(c[0], c[1], c[2])))
+          );
+          return {
+            backgroundType: 'gradient',
+            primaryHex: hexList[0],
+            sampledBackgrounds: hexList,
+            worstBackgroundHex: hexList[0],
+            gradientCss: foundGradientStr,
+          };
         }
       }
   
-      // Propriedades registradas em qualquer nível da cascata
-      const propsToApply = new Set();
-      if (record.cascadeDiffs) {
-        for (const st of ['default', 'hover', 'focus', 'active', 'open', 'disabled']) {
-          const branch = record.cascadeDiffs[st];
-          if (branch) {
-            for (const k of Object.keys(branch)) {
-              propsToApply.add(k);
+      // 2. Caso Fundo com Imagem
+      if (foundImageUrl || foundImageEl) {
+        const sampledRgb = SessionStoreContrast.sampleImageBackground(foundImageEl || el);
+        const hexList = sampledRgb.map((c) => SessionStoreContrast.rgbToHex(c[0], c[1], c[2]));
+        if (hexList.length === 0) {
+          const fallbackHex = foundSolidRgb
+            ? SessionStoreContrast.rgbToHex(foundSolidRgb[0], foundSolidRgb[1], foundSolidRgb[2])
+            : '#1e293b';
+          hexList.push(fallbackHex);
+        }
+        return {
+          backgroundType: 'image',
+          primaryHex: hexList[0],
+          sampledBackgrounds: Array.from(new Set(hexList)),
+          worstBackgroundHex: hexList[0],
+        };
+      }
+  
+      // 3. Caso Fundo Sólido Padrão (com composição alfa de camadas translúcidas, ex.: bg-slate-800/60)
+      const composited = SessionStoreContrast.compositeSolidBackground(el);
+      const solidRgb = composited || foundSolidRgb;
+      const solidHex = solidRgb
+        ? SessionStoreContrast.rgbToHex(solidRgb[0], solidRgb[1], solidRgb[2])
+        : '#ffffff';
+  
+      return {
+        backgroundType: 'solid',
+        primaryHex: solidHex,
+        sampledBackgrounds: [solidHex],
+        worstBackgroundHex: solidHex,
+      };
+    }
+  
+    /**
+     * Compõe (alpha blending "source-over") os background-color translúcidos do elemento
+     * e de seus ancestrais até encontrar uma camada opaca (ou o branco do canvas do navegador).
+     * Retorna null se nenhuma camada tiver cor visível.
+     */
+    static compositeSolidBackground(el, ownColor) {
+      if (typeof window === 'undefined' || !window.getComputedStyle) return null;
+      const layers = [];
+      let curr = el;
+      // `ownColor`: valor de background-color da ABA ativa do HUD (ex.: pré-carregado
+      // rgba(51, 65, 85, 0.5)); sem ele, usa o computed real do elemento.
+      let useOwnColor = Boolean(ownColor);
+      while (curr) {
+        const bg = useOwnColor ? String(ownColor) : window.getComputedStyle(curr).backgroundColor || '';
+        useOwnColor = false;
+        const c = parseCssColorToRgba(bg);
+        if (c && c[3] > 0) {
+          layers.push([c[0], c[1], c[2], Math.min(1, c[3])]);
+          if (c[3] >= 1) break;
+        }
+        curr = curr.parentElement;
+      }
+      return compositeLayers(layers);
+    }
+  
+    /**
+     * Amostra pixels de um elemento <img> ou imagem de fundo via Canvas 2D offscreen.
+     */
+    static sampleImageBackground(imgOrEl, textRect) {
+      if (typeof document === 'undefined') return [];
+      try {
+        const img =
+          imgOrEl instanceof HTMLImageElement
+            ? imgOrEl
+            : (imgOrEl.querySelector('img'));
+  
+        if (img && img.complete && img.naturalWidth > 0) {
+          const canvas = document.createElement('canvas');
+          canvas.width = 64;
+          canvas.height = 64;
+          const ctx = canvas.getContext('2d', { willReadFrequently: true });
+          if (ctx) {
+            ctx.drawImage(img, 0, 0, 64, 64);
+            const coords = [
+              [8, 8],
+              [56, 8],
+              [32, 32],
+              [8, 56],
+              [56, 56],
+            ];
+            const samples = [];
+            for (const [x, y] of coords) {
+              const px = ctx.getImageData(x, y, 1, 1).data;
+              if (px[3] > 20) {
+                samples.push([px[0], px[1], px[2]]);
+              }
+            }
+            if (samples.length > 0) return samples;
+          }
+        }
+      } catch {
+        // Ignora silenciosamente em caso de restrição de segurança CORS
+      }
+      return [];
+    }
+  
+    /**
+     * Extrai e interpola pontos de cor a partir de definições de gradiente CSS
+     * (linear-gradient, radial-gradient, conic-gradient) para amostragem fiel.
+     */
+    static extractColorsFromCssString(cssStr, backdrop) {
+      if (!cssStr) return [];
+      const colors = [];
+  
+      // 1. Cores RGBA / RGB
+      const rgbRegex = /rgba?\(\s*\d+\s*[,\s]+\s*\d+\s*[,\s]+\s*\d+(?:\s*[,/\s]+\s*[\d.]+%?\s*)?\)/gi;
+      let rgbMatch;
+      while ((rgbMatch = rgbRegex.exec(cssStr)) !== null) {
+        // Paradas translúcidas (ex.: from-slate-800/80) são compostas sobre o fundo REAL por baixo
+        // do gradiente (backdrop), não sobre branco — antes, card escuro virava #a5a9b1 e FAIL falso.
+        if (backdrop) {
+          const m = rgbMatch[0].match(/rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)(?:[,/\s]+([\d.]+%?))?\s*\)/i);
+          if (m && m[4] !== undefined) {
+            const alpha = m[4].endsWith('%') ? parseFloat(m[4]) / 100 : parseFloat(m[4]);
+            if (Number.isFinite(alpha) && alpha < 1) {
+              const a = Math.max(0, alpha);
+              colors.push([
+                Math.round(parseInt(m[1], 10) * a + backdrop[0] * (1 - a)),
+                Math.round(parseInt(m[2], 10) * a + backdrop[1] * (1 - a)),
+                Math.round(parseInt(m[3], 10) * a + backdrop[2] * (1 - a)),
+              ]);
+              continue;
             }
           }
         }
+        const parsed = SessionStoreContrast.parseCssColorToRgb(rgbMatch[0]);
+        if (parsed) colors.push(parsed);
       }
   
-      // 1. Aplica o nível base (default). Sem diff no base, a propriedade volta ao valor INLINE
-      // AUTORAL (ex.: style="color:red" do próprio HTML), nunca a '' (isso apagava o style autoral).
-      for (const prop of propsToApply) {
-        const baseDiff = record.cascadeDiffs?.default?.[prop];
-        if (baseDiff) {
-          el.style[prop] = SessionStore.toInlinePreviewValue(prop, baseDiff);
-        } else {
-          el.style[prop] = this.getAuthorialInline(el, prop);
+      // 2. Cores Hex (#fff, #ffffff, #ffffffff)
+      const hexRegex = /#(?:[0-9a-fA-F]{3,8})\b/g;
+      let hexM;
+      while ((hexM = hexRegex.exec(cssStr)) !== null) {
+        const parsed = SessionStoreContrast.parseCssColorToRgb(hexM[0]);
+        if (parsed) colors.push(parsed);
+      }
+  
+      // 3. Cores HSL
+      const hslRegex = /hsla?\(\s*[\d.]+\s*(?:deg)?[,\s]+[\d.]+%[,\s]+[\d.]+(?:%|\s*[,/\s]+[\d.]+%?)?\)/gi;
+      let hslM;
+      while ((hslM = hslRegex.exec(cssStr)) !== null) {
+        const parsed = SessionStoreContrast.parseCssColorToRgb(hslM[0]);
+        if (parsed) colors.push(parsed);
+      }
+  
+      // Se houver 2 ou mais paradas, interpola pontos intermediários (50%) para amostragem contínua
+      if (colors.length >= 2) {
+        const interpolated = [];
+        for (let i = 0; i < colors.length - 1; i++) {
+          const c1 = colors[i];
+          const c2 = colors[i + 1];
+          interpolated.push(c1);
+          interpolated.push([
+            Math.round((c1[0] + c2[0]) / 2),
+            Math.round((c1[1] + c2[1]) / 2),
+            Math.round((c1[2] + c2[2]) / 2),
+          ]);
         }
-      }
-      // O background-image:none que o preview de um estado escreve não pode vazar ao voltar ao base
-      if (propsToApply.has('backgroundColor') && !propsToApply.has('backgroundImage')) {
-        el.style.backgroundImage = this.getAuthorialInline(el, 'backgroundImage');
+        interpolated.push(colors[colors.length - 1]);
+        return interpolated;
       }
   
-      // 2. Se o estado selecionado for uma pseudo-classe (hover, focus, active, open, disabled), aplica seus overrides subordinados
-      if (target !== 'default' && record.cascadeDiffs?.[target]) {
-        for (const [prop, diff] of Object.entries(record.cascadeDiffs[target])) {
-          el.style[prop] = SessionStore.toInlinePreviewValue(prop, diff);
+      return colors;
+    }
+  
+    /**
+     * Calcula matematicamente o ajuste mínimo de tom/luminosidade na cor do texto
+     * para atingir o contraste alvo WCAG (4.5:1 AA por padrão), preservando o matiz
+     * (Hue) e saturação da identidade visual do design original.
+     */
+    static calculateAutoFixColor(fgHex, backgroundHexes, targetRatio = 4.5, isLargeText = false) {
+      const bgList = Array.isArray(backgroundHexes) ? backgroundHexes : [backgroundHexes];
+      const safeBgList = bgList.length > 0 ? bgList : ['#ffffff'];
+  
+      const bgRgbList = safeBgList.map((bg) => {
+        return SessionStoreContrast.parseCssColorToRgb(bg) || [255, 255, 255];
+      });
+  
+      const fgRgb = SessionStoreContrast.parseCssColorToRgb(fgHex) || [15, 23, 42];
+      const [h, s, origL] = SessionStoreContrast.rgbToHsl(fgRgb[0], fgRgb[1], fgRgb[2]);
+  
+      const evalContrastAgainstAll = (testRgb) => {
+        const lumFg = SessionStoreContrast.relativeLuminance(testRgb[0], testRgb[1], testRgb[2]);
+        let minRatio = Infinity;
+        let worstHex = safeBgList[0];
+        for (let i = 0; i < bgRgbList.length; i++) {
+          const bgRgb = bgRgbList[i];
+          const lumBg = SessionStoreContrast.relativeLuminance(bgRgb[0], bgRgb[1], bgRgb[2]);
+          const brightest = Math.max(lumFg, lumBg);
+          const darkest = Math.min(lumFg, lumBg);
+          const ratio = Math.round(((brightest + 0.05) / (darkest + 0.05)) * 100) / 100;
+          if (ratio < minRatio) {
+            minRatio = ratio;
+            worstHex = safeBgList[i];
+          }
         }
-        if (record.cascadeDiffs[target]['backgroundColor'] && !record.cascadeDiffs[target]['backgroundImage']) {
-          el.style.backgroundImage = 'none';
-        }
-      }
+        return { minRatio, worstHex };
+      };
   
-      // 3. Sincroniza a folha de estilo de simulação dinâmica para preservar :hover e :focus reais
-      this.syncDynamicPreviewStylesheet(el, record, target);
-    }
-  
-    /**
-     * Valor inline AUTORAL (style="..." original do HTML/JSX, anterior a qualquer preview do Ajeito)
-     * de uma propriedade. '' quando o elemento não tinha essa propriedade inline.
-     */
-    getAuthorialInline(el, prop) {
-      if (typeof document === 'undefined') return '';
-      const original = this.originalStyleAttrs.get(el);
-      if (!original) return '';
-      let probe = this.authorialInlineProbes.get(el);
-      if (!probe) {
-        probe = document.createElement('div');
-        probe.setAttribute('style', original);
-        this.authorialInlineProbes.set(el, probe);
-      }
-      return String((probe.style)[prop] || '');
-    }
-  
-    /**
-     * Solta o preview de estado de um elemento que deixou de ser editado (outro elemento selecionado
-     * ou desseleção): reaplica só o nível default, remove os atributos de edição, zera o estado
-     * ativo e devolve à folha de preview TODAS as regras de estado (hover/focus reais voltam a
-     * funcionar). Sem isso o inline do Hover ficava preso no elemento anterior.
-     */
-    releaseStatePreview(el) {
-      if (!el) return;
-      const record = this.records.get(el);
-      if (record) {
-        if (record.behaviorContext) record.behaviorContext.activeStateTarget = 'default';
-        this.applyStatePreview(el, 'default');
-      }
-      if (typeof el.removeAttribute === 'function') {
-        el.removeAttribute('data-ajeito-state-target');
-        el.removeAttribute('data-ajeito-editing-base');
-      }
-      if (record) this.syncDynamicPreviewStylesheet(el, record, 'default');
-    }
-  
-    /**
-     * Converte tokens internos da cascata em CSS válido para o style inline do preview.
-     * `transitionProperty` guarda tokens do Tailwind ("colors", "shadow"); escrevê-los crus gerava
-     * `transition-property: colors` (inválido) e `transition` virava `all` (mais amplo que o Tailwind v3).
-     */
-    static toInlinePreviewValue(prop, diff) {
-      const value = diff?.after ?? '';
-      if (prop !== 'transitionProperty') return value;
-      const intent = (diff.tailwindIntent || '').replace(/^[a-z-]+:/, '');
-      const TW_DEFAULT =
-        'color, background-color, border-color, text-decoration-color, fill, stroke, opacity, box-shadow, transform, filter, backdrop-filter';
-      const TW_COLORS = 'color, background-color, border-color, text-decoration-color, fill, stroke';
-      if (intent === 'transition') return TW_DEFAULT;
-      const v = value.trim().toLowerCase();
-      if (v === 'colors') return TW_COLORS;
-      if (v === 'shadow') return 'box-shadow';
-      return value;
-    }
-  
-    /**
-     * Monta o shorthand `transition` com duração/easing em CADA propriedade da lista.
-     * `transition: color, background-color 200ms ease` só anima a última (as demais ficam 0s).
-     */
-    static buildTransitionShorthand(propList, duration, easing) {
-      const props = String(propList || 'all')
-        .split(',')
-        .map((p) => p.trim())
-        .filter(Boolean);
-      if (props.length === 0 || props.includes('none')) return 'none';
-      return props.map((p) => `${p} ${duration} ${easing}`).join(', ');
-    }
-  
-    syncDynamicPreviewStylesheet(el, record, activeTarget = record.behaviorContext?.activeStateTarget || 'default') {
-      if (typeof document === 'undefined') return;
-      let sheet = document.getElementById('ajeito-preview-sheet');
-      if (!sheet) {
-        sheet = document.createElement('style');
-        sheet.id = 'ajeito-preview-sheet';
-        document.head?.appendChild(sheet);
-      }
-  
-      const id = el.getAttribute ? el.getAttribute('data-ajeito-id') || record.id : record.id;
-      // Em edição (atributos de estado presentes) só as regras da aba ativa; solto, todas.
-      const isEditing =
-        typeof el.getAttribute === 'function' &&
-        Boolean(el.getAttribute('data-ajeito-state-target') || el.getAttribute('data-ajeito-editing-base'));
-      const css = buildPreviewCss(record, id, activeTarget, isEditing, SessionStore.toInlinePreviewValue);
-  
-      (this)._previewCssMap = (this)._previewCssMap || new Map();
-      (this)._previewCssMap.set(id, css);
-  
-      let fullCss = '';
-      for (const r of (this)._previewCssMap.values()) {
-        fullCss += r + '\n';
-      }
-      sheet.textContent = fullCss;
-    }
-  
-    /**
-     * Remove uma sobrescrita específica de um estado subordinado, fazendo a propriedade
-     * voltar a herdar o valor da base na cascata CSS.
-     */
-    removeStateStyleOverride(el, cssProperty, target) {
-      const record = this.records.get(el);
-      if (!record || !record.cascadeDiffs?.[target]) return;
-  
-      delete record.cascadeDiffs[target][cssProperty];
-      delete record.styleDiff[`${target}:${cssProperty}`];
-  
-      this.resetInlineIfUnused(el, record, cssProperty);
-      this.applyStatePreview(el, record.behaviorContext.activeStateTarget);
-      this.emitChange();
-    }
-  
-    /**
-     * applyStatePreview só itera propriedades que ainda existem na cascata; quando a última
-     * ocorrência de `prop` some (override removido ou valor revertido ao original), o inline que o
-     * preview escreveu ficava preso. Devolve a propriedade ao valor inline AUTORAL.
-     */
-    resetInlineIfUnused(el, record, prop) {
-      for (const branch of Object.values(record.cascadeDiffs || {})) {
-        if (branch && branch[prop]) return;
-      }
-      el.style[prop] = this.getAuthorialInline(el, prop);
-      if (prop === 'backgroundColor') {
-        let hasImage = false;
-        for (const branch of Object.values(record.cascadeDiffs || {})) {
-          if (branch && branch['backgroundImage']) hasImage = true;
-        }
-        if (!hasImage) el.style.backgroundImage = this.getAuthorialInline(el, 'backgroundImage');
-      }
-    }
-  
-    /**
-     * Obtém o estilo efetivo considerando a cascata CSS (Base -> Estado Ativo)
-     * e indica se o valor exibido é herdado da base ou sobrescrito no estado.
-     */
-    getEffectiveStyle(el, cssProperty, target) {
-      const record = this.records.get(el);
-      const activeTarget = target || record?.behaviorContext?.activeStateTarget || 'default';
-  
-      // 1. Se estiver em estado pseudo-classe e houver override específico para esse estado
-      if (activeTarget !== 'default' && record?.cascadeDiffs?.[activeTarget]?.[cssProperty]) {
-        const diff = record.cascadeDiffs[activeTarget][cssProperty];
+      // Se a cor atual já atinge o contraste exigido, preserva
+      const currentEval = evalContrastAgainstAll(fgRgb);
+      if (currentEval.minRatio >= targetRatio) {
         return {
-          value: diff.after,
-          isInherited: false,
-          tailwindIntent: diff.tailwindIntent,
-          isPreloaded: Boolean(diff.isPreloaded),
+          autoFixHex: fgHex,
+          targetRatio,
+          achievedRatio: currentEval.minRatio,
+          worstBackgroundHex: currentEval.worstHex,
         };
       }
   
-      // 2. Herança da Base (default)
-      if (record?.cascadeDiffs?.default?.[cssProperty]) {
-        const diff = record.cascadeDiffs.default[cssProperty];
-        return {
-          value: diff.after,
-          isInherited: activeTarget !== 'default',
-          tailwindIntent: diff.tailwindIntent,
-          isPreloaded: Boolean(diff.isPreloaded),
-        };
+      // Calcula luminância média do fundo para priorizar escurecer vs clarear
+      const avgBgLum =
+        bgRgbList.reduce((acc, c) => acc + SessionStoreContrast.relativeLuminance(c[0], c[1], c[2]), 0) /
+        bgRgbList.length;
+  
+      // 1. Busca por Escurecimento (diminuir Lightness mantendo Tom/Saturação)
+      let bestDarkenL = null;
+      let bestDarkenRatio = 0;
+      for (let l = origL; l >= 0; l--) {
+        const rgb = SessionStoreContrast.hslToRgb(h, s, l);
+        const { minRatio } = evalContrastAgainstAll(rgb);
+        if (minRatio >= targetRatio) {
+          bestDarkenL = l;
+          bestDarkenRatio = minRatio;
+          break; // Maior L que atinge targetRatio (menor alteração visual)
+        }
       }
   
-      // 3. Sem diff em nenhum nível: valor do base SEM estado. O computed do próprio elemento
-      // refletiria :hover/:focus/:disabled REAIS (cursor sobre o botão) e o preview do Ajeito.
-      const val = this.readBaseComputed(el, cssProperty) || el.style[cssProperty] || '';
+      // 2. Busca por Clareamento (aumentar Lightness mantendo Tom/Saturação)
+      let bestLightenL = null;
+      let bestLightenRatio = 0;
+      for (let l = origL; l <= 100; l++) {
+        const rgb = SessionStoreContrast.hslToRgb(h, s, l);
+        const { minRatio } = evalContrastAgainstAll(rgb);
+        if (minRatio >= targetRatio) {
+          bestLightenL = l;
+          bestLightenRatio = minRatio;
+          break; // Menor L que atinge targetRatio (menor alteração visual)
+        }
+      }
+  
+      let chosenRgb = null;
+      if (avgBgLum >= 0.179) {
+        // Fundo predominantemente claro: prioriza escurecer
+        if (bestDarkenL !== null) {
+          chosenRgb = SessionStoreContrast.hslToRgb(h, s, bestDarkenL);
+        } else if (bestLightenL !== null) {
+          chosenRgb = SessionStoreContrast.hslToRgb(h, s, bestLightenL);
+        }
+      } else {
+        // Fundo predominantemente escuro: prioriza clarear
+        if (bestLightenL !== null) {
+          chosenRgb = SessionStoreContrast.hslToRgb(h, s, bestLightenL);
+        } else if (bestDarkenL !== null) {
+          chosenRgb = SessionStoreContrast.hslToRgb(h, s, bestDarkenL);
+        }
+      }
+  
+      // Se mantendo a saturação ainda não alcança (ex: amarelo muito vivo ou fundo misto), desatura para preto ou branco
+      if (!chosenRgb) {
+        const blackEval = evalContrastAgainstAll([0, 0, 0]);
+        const whiteEval = evalContrastAgainstAll([255, 255, 255]);
+        chosenRgb = blackEval.minRatio >= whiteEval.minRatio ? [0, 0, 0] : [255, 255, 255];
+      }
+  
+      const finalEval = evalContrastAgainstAll(chosenRgb);
+      const autoFixHex = SessionStoreContrast.rgbToHex(chosenRgb[0], chosenRgb[1], chosenRgb[2]);
+  
       return {
-        value: val,
-        isInherited: activeTarget !== 'default',
+        autoFixHex,
+        targetRatio,
+        achievedRatio: finalEval.minRatio,
+        worstBackgroundHex: finalEval.worstHex,
       };
     }
   
+    static rgbToHsl(r, g, b) {
+      const rn = r / 255;
+      const gn = g / 255;
+      const bn = b / 255;
+      const max = Math.max(rn, gn, bn);
+      const min = Math.min(rn, gn, bn);
+      let h = 0;
+      let s = 0;
+      const l = (max + min) / 2;
+  
+      if (max !== min) {
+        const d = max - min;
+        s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+        switch (max) {
+          case rn:
+            h = ((gn - bn) / d + (gn < bn ? 6 : 0)) * 60;
+            break;
+          case gn:
+            h = ((bn - rn) / d + 2) * 60;
+            break;
+          case bn:
+            h = ((rn - gn) / d + 4) * 60;
+            break;
+        }
+      }
+      return [Math.round(h), Math.round(s * 100), Math.round(l * 100)];
+    }
+  
+    static hslToRgb(h, s, l) {
+      const hn = (((h % 360) + 360) % 360) / 360;
+      const sn = Math.max(0, Math.min(100, s)) / 100;
+      const ln = Math.max(0, Math.min(100, l)) / 100;
+  
+      if (sn === 0) {
+        const val = Math.round(ln * 255);
+        return [val, val, val];
+      }
+  
+      const hue2rgb = (p, q, t) => {
+        let tc = t;
+        if (tc < 0) tc += 1;
+        if (tc > 1) tc -= 1;
+        if (tc < 1 / 6) return p + (q - p) * 6 * tc;
+        if (tc < 1 / 2) return q;
+        if (tc < 2 / 3) return p + (q - p) * (2 / 3 - tc) * 6;
+        return p;
+      };
+  
+      const q = ln < 0.5 ? ln * (1 + sn) : ln + sn - ln * sn;
+      const p = 2 * ln - q;
+      const r = Math.round(hue2rgb(p, q, hn + 1 / 3) * 255);
+      const g = Math.round(hue2rgb(p, q, hn) * 255);
+      const b = Math.round(hue2rgb(p, q, hn - 1 / 3) * 255);
+  
+      return [r, g, b];
+    }
+  
+    static resolveEffectiveBackgroundRgb(el) {
+      let curr = el;
+      while (curr) {
+        const bg = window.getComputedStyle(curr).backgroundColor;
+        const parsed = SessionStoreContrast.parseCssColorToRgb(bg, true);
+        if (parsed) return parsed;
+        curr = curr.parentElement;
+      }
+      return [255, 255, 255];
+    }
+  
+    static parseCssColorToRgb(cssColor, ignoreTransparent = false) {
+      return parseCssColorToRgb(cssColor, ignoreTransparent);
+    }
+  
     /**
-     * Computed style de uma propriedade no elemento SEM nenhum estado (hover/focus/active/disabled)
-     * e sem o preview do Ajeito: lê um clone raso (sem data-ajeito-*, sem disabled, com o style
-     * inline autoral), invisível (visibility:hidden; position:fixed; pointer-events:none;
-     * transition:none), inserido logo após o elemento e removido em seguida. Cacheado por
-     * elemento/propriedade (invalida ao mudar class, style original ou largura da janela).
-     * Elementos customizados (tag com hífen) não são clonados (o construtor teria efeitos
-     * colaterais): nesse caso cai no getComputedStyle do próprio elemento, sem cache.
-     * Público para poder ser stubado nos testes.
+     * Cor CSS com alfa (`[r, g, b, a]`): rgb/hsl/hex/nomes e oklab/oklch/lab/lch/color()/color-mix().
      */
-    readBaseComputed(el, cssProperty) {
-      const cls = typeof el.className === 'string' ? el.className : '';
-      const original = this.originalStyleAttrs.get(el) ?? '';
-      const width = typeof window !== 'undefined' ? window.innerWidth : 0;
-      const key = cls + '|' + original + '|' + width;
-      let entry = this.baseComputedCache.get(el);
-      if (!entry || entry.key !== key) {
-        entry = { key, values: {} };
-        this.baseComputedCache.set(el, entry);
-      }
-      if (Object.prototype.hasOwnProperty.call(entry.values, cssProperty)) {
-        return entry.values[cssProperty];
-      }
-      const fromClone = this.readComputedOnCleanClone(el, cssProperty);
-      if (fromClone !== null) {
-        entry.values[cssProperty] = fromClone;
-        return fromClone;
-      }
-      return typeof window !== 'undefined' && typeof window.getComputedStyle === 'function'
-        ? String((window.getComputedStyle(el))[cssProperty] || '')
-        : '';
+    static parseCssColorToRgba(cssColor) {
+      return parseCssColorToRgba(cssColor);
     }
   
-    readComputedOnCleanClone(el, cssProperty) {
-      if (
-        typeof document === 'undefined' ||
-        typeof window === 'undefined' ||
-        typeof window.getComputedStyle !== 'function' ||
-        typeof el.cloneNode !== 'function' ||
-        !el.parentNode ||
-        el.isConnected === false ||
-        String(el.tagName || '').includes('-')
-      ) {
-        return null;
-      }
-      let clone = null;
-      try {
-        clone = el.cloneNode(false);
-        for (const attr of [
-          'data-ajeito-id',
-          'data-ajeito-state-target',
-          'data-ajeito-editing-base',
-          'disabled',
-          'aria-disabled',
-          'data-disabled',
-        ]) {
-          clone.removeAttribute(attr);
-        }
-        const authorial = this.originalStyleAttrs.has(el)
-          ? this.originalStyleAttrs.get(el) || ''
-          : (typeof el.getAttribute === 'function' && el.getAttribute('style')) || '';
-        const separator = authorial.trim() && !authorial.trim().endsWith(';') ? ';' : '';
-        clone.setAttribute(
-          'style',
-          authorial +
-            separator +
-            'visibility:hidden !important;position:fixed !important;pointer-events:none !important;transition:none !important;animation:none !important;'
-        );
-        el.parentNode.insertBefore(clone, el.nextSibling);
-        return String((window.getComputedStyle(clone))[cssProperty] || '');
-      } catch {
-        return null;
-      } finally {
-        if (clone) {
-          if (typeof clone.remove === 'function') clone.remove();
-          else clone.parentNode?.removeChild(clone);
-        }
-      }
+    static rgbToHex(r, g, b) {
+      const toHex = (n) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0');
+      return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
     }
   
+    static relativeLuminance(r, g, b) {
+      const [rs, gs, bs] = [r, g, b].map((c) => {
+        const s = c / 255;
+        return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+      });
+      return 0.2126 * rs + 0.7152 * gs + 0.0722 * bs;
+    }
+  }
+
+  // ============================================================================
+  // MÓDULO: src-canvas/core/session-store/tailwind-statics.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Session Store (camada estática 2/2): paleta/tokens do Tailwind, conversão classe -> CSS,
+   * pré-carga das classes existentes e inferência do `tailwindIntent`. Só métodos estáticos.
+   */
+  
+  
+  
+  /**
+   * Pilhas padrão de `font-sans` / `font-serif` / `font-mono` (iguais no Tailwind v3 e v4). A
+   * comparação ignora aspas, caixa e espaços; `sans` aceita também a pilha sem as fontes de emoji.
+   */
+  const TAILWIND_FONT_STACKS = {
+    sans: 'ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji"',
+    serif: 'ui-serif, Georgia, Cambria, "Times New Roman", Times, serif',
+    mono: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace',
+  };
+  
+  function tailwindNormalizeFontStack(value) {
+    return String(value || '')
+      .replace(/["']/g, '')
+      .replace(/\s*,\s*/g, ',')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .toLowerCase();
+  }
+  
+  /** 'sans' | 'serif' | 'mono' quando `value` é exatamente a pilha padrão do Tailwind; senão null. */
+  function tailwindFontStackKey(value) {
+    const v = tailwindNormalizeFontStack(value);
+    if (!v) return null;
+    if (v === 'ui-sans-serif,system-ui,sans-serif') return 'sans';
+    for (const key of Object.keys(TAILWIND_FONT_STACKS)) {
+      if (tailwindNormalizeFontStack(TAILWIND_FONT_STACKS[key]) === v) return key;
+    }
+    return null;
+  }
+  
+  /** `Open Sans, serif` -> `Open_Sans,serif` (espaço vira `_`, `_` literal vira `\_`, vírgulas sem espaço). */
+  function tailwindFontArbitrary(value) {
+    return String(value || '')
+      .trim()
+      .replace(/\s*,\s*/g, ',')
+      .replace(/_/g, '\\_')
+      .replace(/\s+/g, '_');
+  }
+  
+  /** Inverso de `tailwindFontArbitrary` (conteúdo de `font-[...]`): `_` vira espaço, `\_` vira `_`. */
+  function tailwindDecodeArbitrary(inner) {
+    return String(inner || '')
+      .replace(/\\_/g, '\uE000')
+      .replace(/_/g, ' ')
+      .replace(/\uE000/g, '_')
+      .trim();
+  }
+  
+  class SessionStoreTailwind extends SessionStoreContrast {
     /**
      * Verifica se uma medida em pixels foge do Grid padrão de 4pt/8pt (ex: 13px, 19px).
      */
@@ -4241,7 +4593,31 @@
      * Retorna a paleta completa de cores oficiais do Tailwind CSS.
      */
     static getTailwindPalette() {
-      return TAILWIND_PALETTE;
+      const custom = getCustomTailwindPalette();
+      if (Object.keys(custom).length === 0) return TAILWIND_PALETTE;
+      // Cores do tema do projeto: famílias novas entram depois das oficiais; tons repetidos sobrepõem.
+      const merged = {};
+      for (const [family, shades] of Object.entries(TAILWIND_PALETTE)) merged[family] = { ...shades };
+      for (const [family, shades] of Object.entries(custom)) {
+        merged[family] = { ...(merged[family] || {}), ...shades };
+      }
+      return merged;
+    }
+  
+    /**
+     * Cores do tema do projeto (tailwind.config v3 / `--color-*` do Tailwind v4): nome do token -> valor
+     * CSS (hex quando opaca). Inclui nomes sem hífen (`primary`), que a grade de famílias não mostra.
+     */
+    static getCustomTailwindColors() {
+      return getCustomTailwindColors();
+    }
+  
+    /**
+     * Cores do tema do projeto sem família/tom (`primary`, `brand`): nome -> hex. Complementa
+     * `getTailwindPalette` (que só agrupa `família-tom`); o HUD as lista no grupo "Projeto".
+     */
+    static getCustomTailwindFlatColors() {
+      return getCustomTailwindFlatColors();
     }
   
     /**
@@ -4259,6 +4635,18 @@
       const lower = hex.toLowerCase().trim();
       if (lower === '#ffffff') return { family: 'base', shade: 'white', token: 'white', hex: '#ffffff' };
       if (lower === '#000000') return { family: 'base', shade: 'black', token: 'black', hex: '#000000' };
+  
+      // Tema do projeto primeiro: é autoritativo (um `brand-500` vale mais que um `blue-500` igual)
+      const customToken = findCustomTailwindToken(lower);
+      if (customToken) {
+        const dash = customToken.lastIndexOf('-');
+        return {
+          family: dash > 0 ? customToken.slice(0, dash) : customToken,
+          shade: dash > 0 ? customToken.slice(dash + 1) : 'DEFAULT',
+          token: customToken,
+          hex: lower,
+        };
+      }
   
       for (const [family, shades] of Object.entries(TAILWIND_PALETTE)) {
         for (const [shade, h] of Object.entries(shades)) {
@@ -4283,6 +4671,10 @@
         for (const [shade, hex] of Object.entries(shades)) {
           options.push(`<option value="${hex}">${family}-${shade}</option>`);
         }
+      }
+      // Cores do tema do projeto (nomes e valores já validados em `setCustomTailwindColors`)
+      for (const [name, value] of Object.entries(getCustomTailwindColors())) {
+        if (/^#[0-9a-f]{6}$/.test(value)) options.push(`<option value="${value}">${name}</option>`);
       }
       return `<datalist id="${id}">${options.join('')}</datalist>`;
     }
@@ -4340,6 +4732,24 @@
         if (weights[rest]) return { fontWeight: weights[rest] };
         const arb = rest.match(/^\[(\d+)\]$/);
         if (arb) return { fontWeight: arb[1] };
+        const weightHint = rest.match(/^\[weight:(\d+)\]$/);
+        if (weightHint) return { fontWeight: weightHint[1] };
+  
+        // Família tipográfica: font-sans/serif/mono (pilhas padrão), font-[Inter,sans-serif],
+        // font-['Open_Sans'], font-[family-name:var(--x)] e (v4) font-(family-name:--x)
+        if (rest === 'sans' || rest === 'serif' || rest === 'mono') {
+          return { fontFamily: TAILWIND_FONT_STACKS[rest] };
+        }
+        const famVar = rest.match(/^\((?:family-name:)?(--[\w-]+)\)$/);
+        if (famVar) return { fontFamily: `var(${famVar[1]})` };
+        const famArb = rest.match(/^\[([^\]]+)\]$/);
+        if (famArb) {
+          const hint = famArb[1].match(/^([a-z-]+):(.*)$/);
+          // Qualquer outra dica de tipo (weight:, length:...) não é família
+          if (hint && hint[1] !== 'family-name' && hint[1] !== 'family') return null;
+          const decoded = tailwindDecodeArbitrary(hint ? hint[2] : famArb[1]);
+          if (decoded) return { fontFamily: decoded };
+        }
       }
   
       // 4. Border width, color, style
@@ -4468,8 +4878,71 @@
     }
   
     /**
+     * Divide uma classe Tailwind em variantes, utilitária e marcador de importância, respeitando
+     * colchetes/parênteses (`data-[state=open]:`, `bg-[color:var(--x)]`):
+     *   "hover:!p-4"    -> { variants: ['hover'], utility: 'p-4', important: true }   (v3: `!` antes da utilitária)
+     *   "bg-red-500!"   -> { variants: [], utility: 'bg-red-500', important: true }   (v4: `!` no fim)
+     *   "!bg-red-500"   -> { variants: [], utility: 'bg-red-500', important: true }   (v4 ainda aceita o prefixo)
+     */
+    static splitTailwindToken(token) {
+      const raw = String(token || '').trim();
+      const segments = [];
+      let depth = 0;
+      let start = 0;
+      for (let i = 0; i < raw.length; i++) {
+        const ch = raw[i];
+        if (ch === '\\') {
+          i++;
+        } else if (ch === '[' || ch === '(') {
+          depth++;
+        } else if ((ch === ']' || ch === ')') && depth > 0) {
+          depth--;
+        } else if (ch === ':' && depth === 0) {
+          segments.push(raw.slice(start, i));
+          start = i + 1;
+        }
+      }
+      let utility = raw.slice(start);
+      const variants = segments.filter(Boolean);
+      let important = false;
+      if (utility.startsWith('!')) {
+        important = true;
+        utility = utility.slice(1);
+      }
+      if (utility.endsWith('!')) {
+        important = true;
+        utility = utility.slice(0, -1);
+      }
+      // `!hover:p-4`: marcador antes das variantes
+      if (variants.length > 0 && variants[0].startsWith('!')) {
+        important = true;
+        variants[0] = variants[0].slice(1);
+      }
+      return { variants, utility, important };
+    }
+  
+    /** True quando a intenção/classe (ex.: "hover:!bg-red-500", "bg-red-500!") é marcada como importante. */
+    static isImportantTailwindIntent(intent) {
+      return intent ? SessionStoreTailwind.splitTailwindToken(intent).important : false;
+    }
+  
+    /** Marca a utilitária como importante com o `!` do v3 (vale no v3 e no v4): "hover:p-4" -> "hover:!p-4". */
+    static markTailwindImportant(intent) {
+      const parts = SessionStoreTailwind.splitTailwindToken(intent);
+      if (parts.important) return intent;
+      return [...parts.variants, `!${parts.utility}`].join(':');
+    }
+  
+    /**
      * Pré-carrega classes utilitárias existentes no HTML/JSX do elemento para a estrutura de cascata,
      * indexando estilos da base e de modificadores (:hover, :focus, :active, :disabled, open).
+     * - Variantes lidas: hover, focus, focus-visible, focus-within (as três na aba Foco; vale a
+     *   precedência da folha do Tailwind: focus-within < focus < focus-visible), active, disabled,
+     *   data-[state=open|active] e aria-expanded. Classes com outras variantes (md:, dark:, group-*)
+     *   ou combinadas (md:hover:) são ignoradas.
+     * - Importância (`!p-4`, `hover:!p-4`, `p-4!`): uma classe importante vence a não importante da
+     *   mesma propriedade/estado, independentemente da ordem no atributo.
+     * - Nunca sobrescreve um override já gravado (diff não pré-carregado) na mesma propriedade/estado.
      */
     static preloadExistingClasses(el, record) {
       const rawClass = typeof el.className === 'string' ? el.className : '';
@@ -4484,36 +4957,49 @@
         disabled: {},
       };
   
+      // Variante -> [aba de estado, precedência dentro da aba]
+      const stateVariants = {
+        hover: ['hover', 1],
+        'focus-within': ['focus', 1],
+        focus: ['focus', 2],
+        'focus-visible': ['focus', 3],
+        active: ['active', 1],
+        disabled: ['disabled', 1],
+        'data-[state=open]': ['open', 1],
+        'data-[state=active]': ['open', 1],
+        'aria-expanded': ['open', 1],
+      };
+      const seen = {};
       const tokens = rawClass.split(/\s+/).filter(Boolean);
   
       for (const token of tokens) {
-        let stateTarget = 'default';
-        let utility = token;
+        const parts = SessionStoreTailwind.splitTailwindToken(token);
+        if (parts.variants.length > 1) continue;
   
-        if (token.startsWith('hover:')) {
-          stateTarget = 'hover';
-          utility = token.slice(6);
-        } else if (token.startsWith('focus:') || token.startsWith('focus-visible:') || token.startsWith('focus-within:')) {
-          stateTarget = 'focus';
-          utility = token.replace(/^focus(-visible|-within)?:/, '');
-        } else if (token.startsWith('active:')) {
-          stateTarget = 'active';
-          utility = token.slice(7);
-        } else if (token.startsWith('disabled:')) {
-          stateTarget = 'disabled';
-          utility = token.slice(9);
-        } else if (token.startsWith('data-[state=open]:') || token.startsWith('data-[state=active]:') || token.startsWith('aria-expanded:')) {
-          stateTarget = 'open';
-          utility = token.replace(/^(data-\[state=(open|active)\]:|aria-expanded:)/, '');
-        } else if (token.includes(':')) {
-          continue;
+        let stateTarget = 'default';
+        let rank = 0;
+        if (parts.variants.length === 1) {
+          const mapped = Object.prototype.hasOwnProperty.call(stateVariants, parts.variants[0])
+            ? stateVariants[parts.variants[0]]
+            : null;
+          if (!mapped) continue;
+          stateTarget = mapped[0];
+          rank = mapped[1];
         }
   
         record.cascadeDiffs[stateTarget] = record.cascadeDiffs[stateTarget] || {};
   
-        const parsed = SessionStore.parseTailwindUtility(utility);
+        const parsed = SessionStoreTailwind.parseTailwindUtility(parts.utility);
         if (parsed) {
           for (const [prop, val] of Object.entries(parsed)) {
+            const current = record.cascadeDiffs[stateTarget][prop];
+            if (current && !current.isPreloaded) continue;
+            const key = `${stateTarget}|${prop}`;
+            const previous = seen[key];
+            if (previous && (previous.important ? !parts.important || previous.rank > rank : !parts.important && previous.rank > rank)) {
+              continue;
+            }
+            seen[key] = { important: parts.important, rank };
             record.cascadeDiffs[stateTarget][prop] = {
               before: val,
               after: val,
@@ -4695,6 +5181,13 @@
           bold: 'font-bold',
         };
         baseIntent = weightMap[value.toLowerCase()] || `font-[${value}]`;
+      } else if (cssProperty === 'fontFamily') {
+        // Pilhas padrão -> font-sans/serif/mono; qualquer outra -> font-[<valor>] (espaço vira `_`)
+        const stack = value.trim();
+        if (stack) {
+          const key = tailwindFontStackKey(stack);
+          baseIntent = key ? `font-${key}` : `font-[${tailwindFontArbitrary(stack)}]`;
+        }
       } else if (cssProperty === 'borderWidth') {
         const borderMap = {
           '0': 'border-0',
@@ -4799,7 +5292,909 @@
   
       return baseIntent;
     }
+  }
+
+  // ============================================================================
+  // MÓDULO: src-canvas/core/session-store/base.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Session Store (base de instância): estado da sessão, listeners, configurações
+   * (fidelidade, notas, modo de edição), contadores de undo/redo, chave/provider do storage e
+   * `persistToLocalStorage`. Todos os demais métodos de instância herdam daqui. Também declara os
+   * tipos públicos (entrada de undo/redo e formato serializado no localStorage).
+   */
   
+  
+  
+                       
+  
+  /**
+   * Métodos implementados em subclasses (`state-preview.ts`) que `records.ts` (mais acima na cadeia de
+   * herança) precisa chamar: declarados aqui só para o TypeScript (mesclagem de interface, sem código).
+   */
+  
+  
+  class SessionStoreBase extends SessionStoreTailwind {
+    sessionId;
+    records = new Map();
+    undoStack = [];
+    redoStack = [];
+    designFidelity = 'snap-to-system';
+    userNotes = '';
+    changeListeners = new Set();
+    counter = 0;
+    isPerformingRedo = false;
+    /** > 0 enquanto uma operação em lote roda: `emitChange` fica silencioso (ver `rollbackToUndoDepth`). */
+    emitSuppressionDepth = 0;
+    originalStyleAttrs = new WeakMap();
+    autoPersistenceEnabled = true;
+    customStorageKey;
+    customStorageProvider;
+    editModeEnabled = true;
+    /** Computed do elemento SEM estado (clone limpo), por elemento/propriedade. */
+    baseComputedCache = new WeakMap();
+    /** <div> descartável com o style inline ORIGINAL do elemento (leitura do valor autoral). */
+    authorialInlineProbes = new WeakMap();
+    /**
+     * Snapshot das classes usado no pré-carregamento (`className` + versão das cores do tema) por
+     * elemento: se mudar (HMR, tema carregado depois), o pré-carregamento é refeito (records.ts).
+     */
+    preloadKeys = new WeakMap();
+    /** Regras CSS de preview por id de elemento (criado sob demanda em `syncDynamicPreviewStylesheet`). */
+    _previewCssMap;
+  
+    constructor() {
+      super();
+      this.sessionId = `ajeito-${Date.now().toString(36)}`;
+    }
+  
+    onChange(listener) {
+      this.changeListeners.add(listener);
+      return () => this.changeListeners.delete(listener);
+    }
+  
+    emitChange() {
+      // Operações em lote (ex.: `rollbackToUndoDepth`) suprimem as notificações intermediárias e emitem uma só no fim.
+      if (this.emitSuppressionDepth > 0) return;
+      for (const listener of this.changeListeners) {
+        listener();
+      }
+    }
+  
+    getDesignFidelity() {
+      return this.designFidelity;
+    }
+  
+    setDesignFidelity(mode) {
+      this.designFidelity = mode;
+      this.persistToLocalStorage();
+      this.emitChange();
+    }
+  
+    getUserNotes() {
+      return this.userNotes;
+    }
+  
+    setUserNotes(notes) {
+      this.userNotes = notes;
+      this.persistToLocalStorage();
+    }
+  
+    isEditMode() {
+      return this.editModeEnabled;
+    }
+  
+    setEditMode(enabled) {
+      this.editModeEnabled = enabled;
+      this.persistToLocalStorage();
+      this.emitChange();
+    }
+  
+    canUndo() {
+      return this.undoStack.length > 0;
+    }
+  
+    canRedo() {
+      return this.redoStack.length > 0;
+    }
+  
+    getUndoCount() {
+      return this.undoStack.length;
+    }
+  
+    getRedoCount() {
+      return this.redoStack.length;
+    }
+  
+    clearUndoRedo() {
+      this.undoStack = [];
+      this.redoStack = [];
+      this.persistToLocalStorage();
+      this.emitChange();
+    }
+  
+    enableAutoPersistence(enabled = true) {
+      this.autoPersistenceEnabled = enabled;
+    }
+  
+    isAutoPersistenceEnabled() {
+      return this.autoPersistenceEnabled;
+    }
+  
+    setStorageKey(key) {
+      this.customStorageKey = key;
+    }
+  
+    setStorageProvider(storage) {
+      this.customStorageProvider = storage;
+    }
+  
+    getStorageKey() {
+      if (this.customStorageKey) return this.customStorageKey;
+      const path =
+        typeof window !== 'undefined' && window.location && window.location.pathname
+          ? window.location.pathname
+          : '';
+      return path ? `ajeito:session:${path}` : 'ajeito:session';
+    }
+  
+    getStorage() {
+      if (this.customStorageProvider) {
+        return this.customStorageProvider;
+      }
+      if (typeof localStorage !== 'undefined') {
+        return localStorage;
+      }
+      return null;
+    }
+  
+    /**
+     * Contraste WCAG do elemento, resolvido pela classe concreta (`this.constructor`): o código dos
+     * módulos superiores não pode referenciar `SessionStore` (dependência circular) e, assim, quem
+     * substitui `SessionStore.computeElementContrast` (testes/harness) continua sendo respeitado.
+     */
+    computeContrast(el) {
+      return (this.constructor).computeElementContrast(el);
+    }
+  
+    /**
+     * Persiste o estado completo da sessão no localStorage.
+     */
+    persistToLocalStorage(customKey) {
+      if (!this.autoPersistenceEnabled) return false;
+      const storage = this.getStorage();
+      if (!storage) return false;
+  
+      const key = customKey || this.getStorageKey();
+  
+      try {
+        const activeRecords = [];
+        for (const [el, rec] of this.records.entries()) {
+          const hasStyles = Object.keys(rec.styleDiff).length > 0;
+          const hasText = Boolean(rec.textDiff?.changed);
+          const hasGeo = Boolean(rec.geometryDiff && Object.keys(rec.geometryDiff).length > 0);
+          const hasLayout = Boolean(rec.layoutAction);
+  
+          if (hasStyles || hasText || hasGeo || hasLayout) {
+            activeRecords.push({
+              selectorPath: rec.selectorPath || buildDeterministicSelector(el),
+              tagName: rec.tagName,
+              targetScope: rec.targetScope,
+              originalClasses: rec.originalClasses,
+              styleDiff: rec.styleDiff,
+              cascadeDiffs: rec.cascadeDiffs,
+              textDiff: rec.textDiff,
+              canvasActions: rec.canvasActions,
+              geometryDiff: rec.geometryDiff,
+              layoutAction: rec.layoutAction,
+            });
+          }
+        }
+  
+        // Preferências (fidelidade, modo Interagindo) NÃO são lixo de sessão: se diferirem do padrão,
+        // vivem na MESMA chave, num estado "vazio" (sem registros/pilhas), e sobrevivem ao reload.
+        // clearSession remove a sessão e re-persiste só as preferências (ver clearSession).
+        const hasNonDefaultPrefs = this.designFidelity !== 'snap-to-system' || !this.editModeEnabled;
+        if (
+          activeRecords.length === 0 &&
+          this.undoStack.length === 0 &&
+          this.redoStack.length === 0 &&
+          !this.userNotes &&
+          !hasNonDefaultPrefs
+        ) {
+          storage.removeItem(key);
+          return true;
+        }
+  
+        // Local de propósito: os testes extraem este método isolado do bundle (sem helpers/estáticos).
+        const serializeEntry = (entry) => ({
+          selectorPath: entry.selectorPath || (entry.element ? buildDeterministicSelector(entry.element) : ''),
+          type: entry.type,
+          cssProperty: entry.cssProperty,
+          previousInlineValue: entry.previousInlineValue,
+          newValue: entry.newValue,
+          styleOptions: entry.styleOptions,
+          previousText: entry.previousText,
+          newText: entry.newText,
+          previousHtml: entry.previousHtml,
+          newHtml: entry.newHtml,
+          previousDiffEntry: entry.previousDiffEntry,
+          parentSelector: entry.parent ? (entry.parentSelector || buildDeterministicSelector(entry.parent)) : undefined,
+          previousIndex: entry.previousIndex,
+          newIndex: entry.newIndex,
+          previousSiblingIndex: entry.previousSiblingIndex,
+          addedFlags: entry.addedFlags,
+          removedFlags: entry.removedFlags,
+          geometryKey: entry.geometryKey,
+          previousGeometryEntry: entry.previousGeometryEntry,
+          autoInline: entry.autoInline,
+          autoStyleDiffKeys: entry.autoStyleDiffKeys,
+          previousTextDiff: entry.previousTextDiff,
+        });
+        const serializedUndo = this.undoStack.map(serializeEntry);
+        const serializedRedo = this.redoStack.map(serializeEntry);
+  
+        const state = {
+          version: 1,
+          sessionId: this.sessionId,
+          url: typeof window !== 'undefined' && window.location ? window.location.href : '',
+          timestamp: Date.now(),
+          designFidelity: this.designFidelity,
+          userNotes: this.userNotes,
+          editModeEnabled: this.editModeEnabled,
+          records: activeRecords,
+          undoStack: serializedUndo,
+          redoStack: serializedRedo,
+        };
+  
+        try {
+          storage.setItem(key, JSON.stringify(state));
+        } catch {
+          // Quota excedida (as pilhas, com HTML/diffs, são a parte pesada): regrava ao menos os
+          // registros e as preferências, sem undo/redo, em vez de deixar o estado salvo desatualizado.
+          storage.setItem(key, JSON.stringify({ ...state, undoStack: [], redoStack: [] }));
+        }
+        return true;
+      } catch {
+        return false;
+      }
+    }
+  }
+
+  // ============================================================================
+  // MÓDULO: src-canvas/core/session-store/records.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Session Store (registros): criação/consulta de `ElementModificationRecord`, contagem de
+   * modificações reais, flags de ação, escopo (instance/component/list) e limpeza de registros vazios.
+   */
+  
+  
+  
+  class SessionStoreRecords extends SessionStoreBase {
+    /**
+     * Quantos elementos têm modificação REAL. Registros vazios (ensureRecord de seleção, aba de
+     * estado, valor no-op) continuam existindo para o HUD, mas não contam: o payload já os filtra,
+     * e o contador habilita o botão "Ajeitar".
+     */
+    getModificationCount() {
+      let n = 0;
+      for (const rec of this.records.values()) {
+        if (SessionStoreRecords.hasModifications(rec)) n++;
+      }
+      return n;
+    }
+  
+    static hasModifications(rec) {
+      return (
+        Object.keys(rec.styleDiff).length > 0 ||
+        Boolean(rec.textDiff?.changed) ||
+        Boolean(rec.geometryDiff && Object.keys(rec.geometryDiff).length > 0) ||
+        Boolean(rec.layoutAction)
+      );
+    }
+  
+    getRecordForElement(el) {
+      return this.records.get(el);
+    }
+  
+    getRecord(el) {
+      return this.records.get(el);
+    }
+  
+    /**
+     * Cria ou recupera o registro de modificação para um elemento DOM.
+     */
+    ensureRecord(el, listContextOverride) {
+      let existing = this.records.get(el);
+      if (existing) {
+        // HMR pode ter trocado `className`: o pré-carregamento acompanha as classes atuais
+        this.syncPreloadedClasses(el, existing);
+        return existing;
+      }
+  
+      // Guarda o atributo style original (antes de qualquer preview do Ajeito) para que
+      // Undo total / Limpar devolvam o elemento exatamente ao estado inicial.
+      if (!this.originalStyleAttrs.has(el) && typeof el.getAttribute === 'function') {
+        this.originalStyleAttrs.set(el, el.getAttribute('style') || '');
+      }
+  
+      this.counter += 1;
+      const parent = el.parentElement;
+      const parentComputed = parent ? window.getComputedStyle(parent) : null;
+      const stack = extractComponentStack(el);
+      const listContext = listContextOverride || SelectionEngine.detectListContext(el);
+      const behaviorContext = detectComponentBehaviors(el);
+  
+      const record = {
+        id: `ajeito-${this.counter}`,
+        tagName: el.tagName.toLowerCase(),
+        selectorPath: buildDeterministicSelector(el),
+        componentStack: stack,
+        targetScope: 'instance-only',
+        listContext,
+        behaviorContext,
+        originalClasses: typeof el.className === 'string' ? el.className : '',
+        computedContext: {
+          parentDisplay: parentComputed?.display || 'block',
+          parentFlexDirection: parentComputed?.flexDirection || undefined,
+          parentAlignItems: parentComputed?.alignItems || undefined,
+          parentJustifyContent: parentComputed?.justifyContent || undefined,
+          parentGap: parentComputed?.gap || undefined,
+          activeBreakpointWidth: window.innerWidth,
+        },
+        canvasActions: [],
+        styleDiff: {},
+        cascadeDiffs: {
+          default: {},
+          hover: {},
+          focus: {},
+          active: {},
+          open: {},
+          disabled: {},
+        },
+      };
+  
+      SessionStoreTailwind.preloadExistingClasses(el, record);
+      this.preloadKeys.set(el, SessionStoreRecords.preloadKeyFor(el));
+  
+      this.records.set(el, record);
+      return record;
+    }
+  
+    /** Snapshot das classes do pré-carregamento: `className` atual + versão das cores do tema do projeto. */
+    static preloadKeyFor(el) {
+      return `${typeof el.className === 'string' ? el.className : ''}|${getTailwindCustomVersion()}`;
+    }
+  
+    /**
+     * Refaz o pré-carregamento das classes de `el` se elas mudaram desde o snapshot (HMR trocou
+     * `className`/`class`, ou as cores do tema chegaram depois). Devolve true se recalculou.
+     * Nunca toca em override do usuário: só as entradas `isPreloaded` são descartadas e recalculadas.
+     */
+    refreshPreloadedClasses(el) {
+      const record = this.records.get(el);
+      return record ? this.syncPreloadedClasses(el, record) : false;
+    }
+  
+    syncPreloadedClasses(el, record) {
+      const key = SessionStoreRecords.preloadKeyFor(el);
+      const previous = this.preloadKeys.get(el);
+      if (previous === undefined) {
+        this.preloadKeys.set(el, key);
+        return false;
+      }
+      if (previous === key) return false;
+      this.preloadKeys.set(el, key);
+  
+      // 1. Descarta o que o snapshot antigo pré-carregou (os overrides do usuário não têm isPreloaded)
+      const droppedProps = new Set();
+      for (const branch of Object.values(record.cascadeDiffs || {})) {
+        if (!branch) continue;
+        for (const [prop, diff] of Object.entries(branch)) {
+          if (diff && diff.isPreloaded) {
+            delete branch[prop];
+            droppedProps.add(prop);
+          }
+        }
+      }
+      // 2. Relê as classes atuais (sem sobrescrever overrides) e atualiza o contexto enviado ao agente
+      SessionStoreTailwind.preloadExistingClasses(el, record);
+      record.originalClasses = typeof el.className === 'string' ? el.className : '';
+      // 3. Propriedades que as classes novas não definem mais voltam ao inline autoral
+      for (const prop of droppedProps) this.resetInlineIfUnused(el, record, prop);
+      // 4. Se o elemento já estava em preview, reaplica a cascata com o snapshot novo
+      if (typeof el.getAttribute === 'function' && el.getAttribute('data-ajeito-id')) {
+        this.applyStatePreview(el, record.behaviorContext?.activeStateTarget || 'default');
+      }
+      return true;
+    }
+  
+    /** Flags que uma ação adicionou/removeu (para o undo/redo inverter exatamente isso). */
+    static flagDelta(before, after) {
+      const added = after.filter((f) => !before.includes(f));
+      const removed = before.filter((f) => !after.includes(f));
+      return {
+        addedFlags: added.length > 0 ? added : undefined,
+        removedFlags: removed.length > 0 ? removed : undefined,
+      };
+    }
+  
+    addActionFlag(record, action) {
+      if (!record.canvasActions.includes(action)) {
+        record.canvasActions.push(action);
+      }
+    }
+  
+    /**
+     * Atualiza o escopo de aplicação (`instance-only`, `component-definition`, `design-system-and-docs`).
+     */
+    setElementTargetScope(el, scope) {
+      const record = this.ensureRecord(el);
+      record.targetScope = scope;
+      this.emitChange();
+    }
+  
+    /**
+     * Atualiza o escopo de lista (`all-items` vs `single-item`).
+     */
+    setElementListScope(el, listScope) {
+      const record = this.ensureRecord(el);
+      record.listContext.listScope = listScope;
+      this.emitChange();
+    }
+  
+    cleanupEmptyRecord(el) {
+      const rec = this.records.get(el);
+      if (!rec) return;
+      const hasStyles = Object.keys(rec.styleDiff).length > 0;
+      const hasText = Boolean(rec.textDiff?.changed);
+      const hasGeo = Boolean(rec.geometryDiff && Object.keys(rec.geometryDiff).length > 0);
+      const hasLayout = Boolean(rec.layoutAction);
+      if (!hasStyles && !hasText && !hasGeo && !hasLayout) {
+        this.restoreOriginalInlineStyles(el, rec);
+        this.records.delete(el);
+      }
+    }
+  
+    /**
+     * Devolve ao elemento os valores inline originais de todas as propriedades que o preview
+     * do Ajeito escreveu (inclusive as pré-carregadas das classes, ex.: font-weight/color),
+     * e remove as regras de preview (:hover/:focus) e atributos de estado associados.
+     * Sem isso, um Undo total deixava `color`/`font-weight` inline que anulam `hover:`/`md:`.
+     */
+    restoreOriginalInlineStyles(el, rec) {
+      if (typeof document === 'undefined' || !el?.style) return;
+      const props = new Set();
+      for (const branch of Object.values(rec.cascadeDiffs || {})) {
+        for (const k of Object.keys(branch || {})) props.add(k);
+      }
+      for (const k of Object.keys(rec.styleDiff || {})) {
+        props.add(k.includes(':') ? k.split(':').pop(): k);
+      }
+  
+      const originalAttr = this.originalStyleAttrs.get(el) ?? '';
+      const tmp = document.createElement('div');
+      tmp.setAttribute('style', originalAttr);
+      for (const prop of props) {
+        el.style[prop] = (tmp.style)[prop] || '';
+      }
+      if (props.has('backgroundColor')) {
+        el.style.backgroundImage = tmp.style.backgroundImage || '';
+      }
+      if (!originalAttr && el.getAttribute('style') === '') {
+        el.removeAttribute('style');
+      }
+  
+      el.removeAttribute?.('data-ajeito-state-target');
+      el.removeAttribute?.('data-ajeito-editing-base');
+      const id = (el.getAttribute?.('data-ajeito-id')) || rec.id;
+      const map = this._previewCssMap;
+      if (map?.delete(id)) {
+        const sheet = document.getElementById('ajeito-preview-sheet');
+        if (sheet) sheet.textContent = Array.from(map.values()).join('\n');
+      }
+    }
+  }
+
+  // ============================================================================
+  // MÓDULO: src-canvas/core/session-store/state-preview.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Session Store (estado/cascata): aba de estado ativa (default/hover/focus/active/open/disabled),
+   * preview ao vivo no inline style + folha de simulação, estilo efetivo (base -> estado) e leitura do
+   * computed do elemento SEM estado.
+   */
+  
+  
+  
+  class SessionStoreStatePreview extends SessionStoreRecords {
+    /**
+     * Atualiza o estado interativo alvo da edição no HUD ('default', 'hover', 'focus', 'active', 'open').
+     * Aplica preview em tempo real no elemento conforme a cascata CSS.
+     */
+    setElementStateTarget(el, target) {
+      const record = this.ensureRecord(el);
+      record.behaviorContext.activeStateTarget = target;
+      this.applyStatePreview(el, target);
+      this.emitChange();
+    }
+  
+    /**
+     * Aplica a cascata CSS no inline style do elemento para simulação ao vivo do estado ativo
+     * e sincroniza as regras de :hover / :focus / :active na folha de estilo de preview
+     * para não destruir o comportamento interativo nativo do componente.
+     */
+    applyStatePreview(el, target) {
+      const record = this.records.get(el);
+      if (!record) return;
+  
+      // Atribui ID determinístico para escopo da folha dinâmica
+      if (typeof el.setAttribute === 'function' && !el.getAttribute('data-ajeito-id')) {
+        el.setAttribute('data-ajeito-id', record.id);
+      }
+  
+      if (target !== 'default') {
+        if (typeof el.setAttribute === 'function') {
+          el.setAttribute('data-ajeito-state-target', target);
+        }
+        if (typeof el.removeAttribute === 'function') {
+          el.removeAttribute('data-ajeito-editing-base');
+        }
+      } else {
+        if (typeof el.removeAttribute === 'function') {
+          el.removeAttribute('data-ajeito-state-target');
+        }
+        if (typeof el.setAttribute === 'function') {
+          el.setAttribute('data-ajeito-editing-base', 'true');
+        }
+      }
+  
+      // Propriedades registradas em qualquer nível da cascata
+      const propsToApply = new Set();
+      if (record.cascadeDiffs) {
+        for (const st of ['default', 'hover', 'focus', 'active', 'open', 'disabled']) {
+          const branch = record.cascadeDiffs[st];
+          if (branch) {
+            for (const k of Object.keys(branch)) {
+              propsToApply.add(k);
+            }
+          }
+        }
+      }
+  
+      // 1. Aplica o nível base (default). Sem diff no base, a propriedade volta ao valor INLINE
+      // AUTORAL (ex.: style="color:red" do próprio HTML), nunca a '' (isso apagava o style autoral).
+      for (const prop of propsToApply) {
+        const baseDiff = record.cascadeDiffs?.default?.[prop];
+        if (baseDiff) {
+          SessionStoreStatePreview.writeInlinePreview(el, prop, baseDiff);
+        } else {
+          el.style[prop] = this.getAuthorialInline(el, prop);
+        }
+      }
+      // O background-image:none que o preview de um estado escreve não pode vazar ao voltar ao base
+      if (propsToApply.has('backgroundColor') && !propsToApply.has('backgroundImage')) {
+        el.style.backgroundImage = this.getAuthorialInline(el, 'backgroundImage');
+      }
+  
+      // 2. Se o estado selecionado for uma pseudo-classe (hover, focus, active, open, disabled), aplica seus overrides subordinados
+      if (target !== 'default' && record.cascadeDiffs?.[target]) {
+        for (const [prop, diff] of Object.entries(record.cascadeDiffs[target])) {
+          SessionStoreStatePreview.writeInlinePreview(el, prop, diff);
+        }
+        if (record.cascadeDiffs[target]['backgroundColor'] && !record.cascadeDiffs[target]['backgroundImage']) {
+          el.style.backgroundImage = 'none';
+        }
+      }
+  
+      // 3. Sincroniza a folha de estilo de simulação dinâmica para preservar :hover e :focus reais
+      this.syncDynamicPreviewStylesheet(el, record, target);
+    }
+  
+    /**
+     * Valor inline AUTORAL (style="..." original do HTML/JSX, anterior a qualquer preview do Ajeito)
+     * de uma propriedade. '' quando o elemento não tinha essa propriedade inline.
+     */
+    getAuthorialInline(el, prop) {
+      if (typeof document === 'undefined') return '';
+      const original = this.originalStyleAttrs.get(el);
+      if (!original) return '';
+      let probe = this.authorialInlineProbes.get(el);
+      if (!probe) {
+        probe = document.createElement('div');
+        probe.setAttribute('style', original);
+        this.authorialInlineProbes.set(el, probe);
+      }
+      return String((probe.style)[prop] || '');
+    }
+  
+    /**
+     * Solta o preview de estado de um elemento que deixou de ser editado (outro elemento selecionado
+     * ou desseleção): reaplica só o nível default, remove os atributos de edição, zera o estado
+     * ativo e devolve à folha de preview TODAS as regras de estado (hover/focus reais voltam a
+     * funcionar). Sem isso o inline do Hover ficava preso no elemento anterior.
+     */
+    releaseStatePreview(el) {
+      if (!el) return;
+      const record = this.records.get(el);
+      if (record) {
+        if (record.behaviorContext) record.behaviorContext.activeStateTarget = 'default';
+        this.applyStatePreview(el, 'default');
+      }
+      if (typeof el.removeAttribute === 'function') {
+        el.removeAttribute('data-ajeito-state-target');
+        el.removeAttribute('data-ajeito-editing-base');
+      }
+      if (record) this.syncDynamicPreviewStylesheet(el, record, 'default');
+    }
+  
+    /**
+     * Escreve o valor do diff no inline do preview. Override do usuário marcado importante (`!bg-red-500`
+     * herdado da classe da página) é escrito com prioridade `important`; sem isso a classe `!` da página
+     * venceria o inline e a edição não apareceria na tela. Entradas pré-carregadas (valor que a página
+     * já tem) e elementos sem `style.setProperty` seguem a atribuição simples.
+     */
+    static writeInlinePreview(el, prop, diff) {
+      const value = SessionStoreStatePreview.toInlinePreviewValue(prop, diff);
+      if (
+        value &&
+        !diff.isPreloaded &&
+        SessionStoreStatePreview.isImportantTailwindIntent(diff.tailwindIntent) &&
+        typeof el.style.setProperty === 'function'
+      ) {
+        el.style.setProperty(prop.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`), value, 'important');
+        return;
+      }
+      el.style[prop] = value;
+    }
+  
+    /**
+     * Converte tokens internos da cascata em CSS válido para o style inline do preview.
+     * `transitionProperty` guarda tokens do Tailwind ("colors", "shadow"); escrevê-los crus gerava
+     * `transition-property: colors` (inválido) e `transition` virava `all` (mais amplo que o Tailwind v3).
+     */
+    static toInlinePreviewValue(prop, diff) {
+      const value = diff?.after ?? '';
+      if (prop !== 'transitionProperty') return value;
+      const intent = (diff.tailwindIntent || '').replace(/^[a-z-]+:/, '');
+      const TW_DEFAULT =
+        'color, background-color, border-color, text-decoration-color, fill, stroke, opacity, box-shadow, transform, filter, backdrop-filter';
+      const TW_COLORS = 'color, background-color, border-color, text-decoration-color, fill, stroke';
+      if (intent === 'transition') return TW_DEFAULT;
+      const v = value.trim().toLowerCase();
+      if (v === 'colors') return TW_COLORS;
+      if (v === 'shadow') return 'box-shadow';
+      return value;
+    }
+  
+    /**
+     * Monta o shorthand `transition` com duração/easing em CADA propriedade da lista.
+     * `transition: color, background-color 200ms ease` só anima a última (as demais ficam 0s).
+     */
+    static buildTransitionShorthand(propList, duration, easing) {
+      const props = String(propList || 'all')
+        .split(',')
+        .map((p) => p.trim())
+        .filter(Boolean);
+      if (props.length === 0 || props.includes('none')) return 'none';
+      return props.map((p) => `${p} ${duration} ${easing}`).join(', ');
+    }
+  
+    syncDynamicPreviewStylesheet(el, record, activeTarget = record.behaviorContext?.activeStateTarget || 'default') {
+      if (typeof document === 'undefined') return;
+      let sheet = document.getElementById('ajeito-preview-sheet');
+      if (!sheet) {
+        sheet = document.createElement('style');
+        sheet.id = 'ajeito-preview-sheet';
+        document.head?.appendChild(sheet);
+      }
+  
+      const id = el.getAttribute ? el.getAttribute('data-ajeito-id') || record.id : record.id;
+      // Em edição (atributos de estado presentes) só as regras da aba ativa; solto, todas.
+      const isEditing =
+        typeof el.getAttribute === 'function' &&
+        Boolean(el.getAttribute('data-ajeito-state-target') || el.getAttribute('data-ajeito-editing-base'));
+      const css = buildPreviewCss(record, id, activeTarget, isEditing, SessionStoreStatePreview.toInlinePreviewValue);
+  
+      const previewMap = (this._previewCssMap = this._previewCssMap || new Map());
+      previewMap.set(id, css);
+  
+      let fullCss = '';
+      for (const r of previewMap.values()) {
+        fullCss += r + '\n';
+      }
+      sheet.textContent = fullCss;
+    }
+  
+    /**
+     * Remove uma sobrescrita específica de um estado subordinado, fazendo a propriedade
+     * voltar a herdar o valor da base na cascata CSS.
+     */
+    removeStateStyleOverride(el, cssProperty, target) {
+      const record = this.records.get(el);
+      if (!record || !record.cascadeDiffs?.[target]) return;
+  
+      delete record.cascadeDiffs[target][cssProperty];
+      delete record.styleDiff[`${target}:${cssProperty}`];
+  
+      this.resetInlineIfUnused(el, record, cssProperty);
+      this.applyStatePreview(el, record.behaviorContext.activeStateTarget);
+      this.emitChange();
+    }
+  
+    /**
+     * applyStatePreview só itera propriedades que ainda existem na cascata; quando a última
+     * ocorrência de `prop` some (override removido ou valor revertido ao original), o inline que o
+     * preview escreveu ficava preso. Devolve a propriedade ao valor inline AUTORAL.
+     */
+    resetInlineIfUnused(el, record, prop) {
+      for (const branch of Object.values(record.cascadeDiffs || {})) {
+        if (branch && branch[prop]) return;
+      }
+      el.style[prop] = this.getAuthorialInline(el, prop);
+      if (prop === 'backgroundColor') {
+        let hasImage = false;
+        for (const branch of Object.values(record.cascadeDiffs || {})) {
+          if (branch && branch['backgroundImage']) hasImage = true;
+        }
+        if (!hasImage) el.style.backgroundImage = this.getAuthorialInline(el, 'backgroundImage');
+      }
+    }
+  
+    /**
+     * Obtém o estilo efetivo considerando a cascata CSS (Base -> Estado Ativo)
+     * e indica se o valor exibido é herdado da base ou sobrescrito no estado.
+     */
+    getEffectiveStyle(el, cssProperty, target) {
+      const record = this.records.get(el);
+      // HMR pode ter trocado as classes do elemento: o pré-carregamento é refeito antes de ler
+      if (record) this.syncPreloadedClasses(el, record);
+      const activeTarget = target || record?.behaviorContext?.activeStateTarget || 'default';
+  
+      // 1. Se estiver em estado pseudo-classe e houver override específico para esse estado
+      if (activeTarget !== 'default' && record?.cascadeDiffs?.[activeTarget]?.[cssProperty]) {
+        const diff = record.cascadeDiffs[activeTarget][cssProperty];
+        // `!` na classe do base (bg-red-500!) vence a classe do estado SEM `!` (hover:bg-blue-500):
+        // no CSS real o importante ganha de qualquer variante, então o valor efetivo é o do base.
+        const baseDiff = record.cascadeDiffs.default?.[cssProperty];
+        if (
+          diff.isPreloaded &&
+          baseDiff &&
+          SessionStoreStatePreview.isImportantTailwindIntent(baseDiff.tailwindIntent) &&
+          !SessionStoreStatePreview.isImportantTailwindIntent(diff.tailwindIntent)
+        ) {
+          return {
+            value: baseDiff.after,
+            isInherited: true,
+            tailwindIntent: baseDiff.tailwindIntent,
+            isPreloaded: Boolean(baseDiff.isPreloaded),
+          };
+        }
+        return {
+          value: diff.after,
+          isInherited: false,
+          tailwindIntent: diff.tailwindIntent,
+          isPreloaded: Boolean(diff.isPreloaded),
+        };
+      }
+  
+      // 2. Herança da Base (default)
+      if (record?.cascadeDiffs?.default?.[cssProperty]) {
+        const diff = record.cascadeDiffs.default[cssProperty];
+        return {
+          value: diff.after,
+          isInherited: activeTarget !== 'default',
+          tailwindIntent: diff.tailwindIntent,
+          isPreloaded: Boolean(diff.isPreloaded),
+        };
+      }
+  
+      // 3. Sem diff em nenhum nível: valor do base SEM estado. O computed do próprio elemento
+      // refletiria :hover/:focus/:disabled REAIS (cursor sobre o botão) e o preview do Ajeito.
+      const val = this.readBaseComputed(el, cssProperty) || el.style[cssProperty] || '';
+      return {
+        value: val,
+        isInherited: activeTarget !== 'default',
+      };
+    }
+  
+    /**
+     * Computed style de uma propriedade no elemento SEM nenhum estado (hover/focus/active/disabled)
+     * e sem o preview do Ajeito: lê um clone raso (sem data-ajeito-*, sem disabled, com o style
+     * inline autoral), invisível (visibility:hidden; position:fixed; pointer-events:none;
+     * transition:none), inserido logo após o elemento e removido em seguida. Cacheado por
+     * elemento/propriedade (invalida ao mudar class, style original ou largura da janela).
+     * Elementos customizados (tag com hífen) não são clonados (o construtor teria efeitos
+     * colaterais): nesse caso cai no getComputedStyle do próprio elemento, sem cache.
+     * Público para poder ser stubado nos testes.
+     */
+    readBaseComputed(el, cssProperty) {
+      const cls = typeof el.className === 'string' ? el.className : '';
+      const original = this.originalStyleAttrs.get(el) ?? '';
+      const width = typeof window !== 'undefined' ? window.innerWidth : 0;
+      const key = cls + '|' + original + '|' + width;
+      let entry = this.baseComputedCache.get(el);
+      if (!entry || entry.key !== key) {
+        entry = { key, values: {} };
+        this.baseComputedCache.set(el, entry);
+      }
+      if (Object.prototype.hasOwnProperty.call(entry.values, cssProperty)) {
+        return entry.values[cssProperty];
+      }
+      const fromClone = this.readComputedOnCleanClone(el, cssProperty);
+      if (fromClone !== null) {
+        entry.values[cssProperty] = fromClone;
+        return fromClone;
+      }
+      return typeof window !== 'undefined' && typeof window.getComputedStyle === 'function'
+        ? String((window.getComputedStyle(el))[cssProperty] || '')
+        : '';
+    }
+  
+    readComputedOnCleanClone(el, cssProperty) {
+      if (
+        typeof document === 'undefined' ||
+        typeof window === 'undefined' ||
+        typeof window.getComputedStyle !== 'function' ||
+        typeof el.cloneNode !== 'function' ||
+        !el.parentNode ||
+        el.isConnected === false ||
+        String(el.tagName || '').includes('-')
+      ) {
+        return null;
+      }
+      let clone = null;
+      try {
+        clone = el.cloneNode(false);
+        for (const attr of [
+          'data-ajeito-id',
+          'data-ajeito-state-target',
+          'data-ajeito-editing-base',
+          'disabled',
+          'aria-disabled',
+          'data-disabled',
+        ]) {
+          clone.removeAttribute(attr);
+        }
+        const authorial = this.originalStyleAttrs.has(el)
+          ? this.originalStyleAttrs.get(el) || ''
+          : (typeof el.getAttribute === 'function' && el.getAttribute('style')) || '';
+        const separator = authorial.trim() && !authorial.trim().endsWith(';') ? ';' : '';
+        clone.setAttribute(
+          'style',
+          authorial +
+            separator +
+            'visibility:hidden !important;position:fixed !important;pointer-events:none !important;transition:none !important;animation:none !important;'
+        );
+        el.parentNode.insertBefore(clone, el.nextSibling);
+        return String((window.getComputedStyle(clone))[cssProperty] || '');
+      } catch {
+        return null;
+      } finally {
+        if (clone) {
+          if (typeof clone.remove === 'function') clone.remove();
+          else clone.parentNode?.removeChild(clone);
+        }
+      }
+    }
+  }
+
+  // ============================================================================
+  // MÓDULO: src-canvas/core/session-store/style-records.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Session Store (edição de estilo): `recordStyleChange` (diff Tailwind, cascata, geometria,
+   * efeitos automáticos, contraste, undo) e registros de âncora, grid-span e trava de proporção.
+   */
+  
+  
+  
+  class SessionStoreStyleRecords extends SessionStoreStatePreview {
     /**
      * Aplica e registra uma mutação de estilo CSS no elemento, calculando contraste WCAG
      * sempre que cores forem alteradas e preservando a flag `exactValueRequested`.
@@ -4807,7 +6202,7 @@
     recordStyleChange(el, cssProperty, newValue, options = {}) {
       // Alvo ausente ou removido do DOM (evento tardio de um controle cujo elemento já saiu da tela):
       // não há o que pintar, e gravar criaria um record fantasma (e undo) para um nó morto.
-      if (!el || !el.style || (el).isConnected === false) return;
+      if (!el || !el.style || el.isConnected === false) return;
   
       const previousInline = el.style[cssProperty] || '';
   
@@ -4816,7 +6211,7 @@
       const flagsBefore = [...record.canvasActions];
       const geometryKey =
         cssProperty === 'width' ? 'width' : cssProperty === 'height' || cssProperty === 'minHeight' ? 'height' : undefined;
-      const previousGeometryEntry = geometryKey ? (record.geometryDiff)?.[geometryKey] : undefined;
+      const previousGeometryEntry = geometryKey ? record.geometryDiff?.[geometryKey] : undefined;
       const autoInline = {};
       const autoStyleDiffKeys = [];
       // Valor do base SEM estado (clone limpo): o computed real refletiria :hover/:focus sob o cursor
@@ -4875,12 +6270,12 @@
         options.tokenName ||
         ((cssProperty === 'backgroundColor' || cssProperty === 'color' || cssProperty === 'borderColor') &&
         newValue.startsWith('#')
-          ? SessionStore.findTailwindToken(newValue)?.token
+          ? SessionStoreTailwind.findTailwindToken(newValue)?.token
           : undefined);
   
       const isExact =
         options.exactValueRequested ??
-        (this.designFidelity === 'exact-pixel' || (detectedToken ? false : SessionStore.isNonGridPixelValue(newValue)));
+        (this.designFidelity === 'exact-pixel' || (detectedToken ? false : SessionStoreTailwind.isNonGridPixelValue(newValue)));
   
       const primaryRole = record.componentStack[0]?.atomicRole || 'atom';
       // Cor que corresponde a um token oficial da paleta: a intenção é a classe do token
@@ -4893,10 +6288,27 @@
       let twIntent =
         options.tailwindIntent ||
         tokenIntent ||
-        SessionStore.inferTailwindIntent(cssProperty, newValue, stateTarget, { atomicRole: primaryRole });
+        SessionStoreTailwind.inferTailwindIntent(cssProperty, newValue, stateTarget, { atomicRole: primaryRole });
   
-      if (twIntent && stateTarget !== 'default' && !twIntent.startsWith(`${stateTarget}:`)) {
+      // `inferTailwindIntent` já devolve a variante do estado (`open` => `data-[state=open]:`); só prefixa o
+      // que ainda não carrega a variante (intenções do chamador), senão saía `open:data-[state=open]:...`.
+      const stateVariantPrefixes = stateTarget === 'open' ? ['open:', 'data-[state=open]:'] : [`${stateTarget}:`];
+      if (twIntent && stateTarget !== 'default' && !stateVariantPrefixes.some((pre) => twIntent.startsWith(pre))) {
         twIntent = `${stateTarget}:${twIntent}`;
+      }
+  
+      // A classe que o usuário está substituindo era importante (`!bg-red-500`, `hover:p-4!`), ou o
+      // estado edita uma propriedade cujo base é importante (que venceria o estado): a nova intenção
+      // gerada herda o `!`, senão a mudança não teria efeito no código. Intenção dada pelo chamador
+      // (options.tailwindIntent) nunca é alterada.
+      if (twIntent && !options.tailwindIntent) {
+        const baseIntent = stateTarget !== 'default' ? record.cascadeDiffs?.default?.[cssProperty]?.tailwindIntent : undefined;
+        if (
+          SessionStoreTailwind.isImportantTailwindIntent(existingDiff?.tailwindIntent) ||
+          SessionStoreTailwind.isImportantTailwindIntent(baseIntent)
+        ) {
+          twIntent = SessionStoreTailwind.markTailwindImportant(twIntent);
+        }
       }
   
       const diffEntry = {
@@ -4937,10 +6349,10 @@
       if (['transitionProperty', 'transitionDuration', 'transitionTimingFunction', 'transition'].includes(cssProperty)) {
         try {
           const propDiff = record.cascadeDiffs?.[stateTarget]?.transitionProperty || record.cascadeDiffs?.default?.transitionProperty;
-          const prop = propDiff ? SessionStore.toInlinePreviewValue('transitionProperty', propDiff) : 'all';
+          const prop = propDiff ? SessionStoreStatePreview.toInlinePreviewValue('transitionProperty', propDiff) : 'all';
           const dur = record.cascadeDiffs?.[stateTarget]?.transitionDuration?.after || record.cascadeDiffs?.default?.transitionDuration?.after || '200ms';
           const ease = record.cascadeDiffs?.[stateTarget]?.transitionTimingFunction?.after || record.cascadeDiffs?.default?.transitionTimingFunction?.after || 'ease-in-out';
-          el.style.transition = SessionStore.buildTransitionShorthand(prop, dur, ease);
+          el.style.transition = SessionStoreStatePreview.buildTransitionShorthand(prop, dur, ease);
         } catch {}
       }
   
@@ -5016,7 +6428,7 @@
         // Reverteu ao original: a geometria derivada e as flags acompanham o diff removido
         const siblingProp = cssProperty === 'height' ? 'minHeight' : cssProperty === 'minHeight' ? 'height' : null;
         if (geometryKey && record.geometryDiff && !(siblingProp && record.styleDiff[siblingProp])) {
-          delete (record.geometryDiff)[geometryKey];
+          delete record.geometryDiff[geometryKey];
           if (Object.keys(record.geometryDiff).length === 0) delete record.geometryDiff;
         }
         if (Object.keys(record.styleDiff).length === 0) {
@@ -5075,7 +6487,7 @@
       }
   
       // Sempre recalcula o contraste WCAG para manter o badge de acessibilidade atualizado
-      record.accessibilityCheck = SessionStore.computeElementContrast(el);
+      record.accessibilityCheck = this.computeContrast(el);
   
       this.undoStack.push({
         element: el,
@@ -5086,7 +6498,7 @@
         newValue,
         previousDiffEntry: existingDiff ? { ...existingDiff } : undefined,
         styleOptions: { ...options, stateTarget },
-        ...SessionStore.flagDelta(flagsBefore, record.canvasActions),
+        ...SessionStoreRecords.flagDelta(flagsBefore, record.canvasActions),
         geometryKey,
         previousGeometryEntry,
         autoInline: Object.keys(autoInline).length > 0 ? autoInline : undefined,
@@ -5173,7 +6585,20 @@
       record.geometryDiff.aspectRatioLocked = locked;
       this.emitChange();
     }
+  }
+
+  // ============================================================================
+  // MÓDULO: src-canvas/core/session-store/text-layout-records.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Session Store (texto e layout): edição de texto inline, nudge de posição, animação FLIP e
+   * reordenação de irmãos no DOM (com `layoutAction` para o agente).
+   */
   
+  
+  
+  class SessionStoreTextLayoutRecords extends SessionStoreStyleRecords {
     /**
      * Registra edição de texto inline (`dblclick`), com suporte à preservação cirúrgica de nós filhos
      * (ícones JSX, badges e slots), detecção de interpolações dinâmicas e formatação rich-text.
@@ -5248,7 +6673,7 @@
         newHtml: details?.currentHtml,
         textDetails: details,
         previousTextDiff,
-        ...SessionStore.flagDelta(flagsBefore, record.canvasActions),
+        ...SessionStoreRecords.flagDelta(flagsBefore, record.canvasActions),
       });
   
       if (!this.isPerformingRedo) {
@@ -5532,7 +6957,7 @@
       const isMapList = listCtx.isLikelyListItem || hasAnyKeys;
   
       // Mutação DOM sob Animação Fluida FLIP
-      SessionStore.animateFlip(parent, () => {
+      SessionStoreTextLayoutRecords.animateFlip(parent, () => {
         if (newIndex > previousIndex) {
           parent.insertBefore(el, targetSibling.nextSibling);
         } else {
@@ -5575,7 +7000,7 @@
         previousSibling,
         previousSiblingIndex,
         targetSibling: newIndex > previousIndex ? targetSibling.nextSibling : targetSibling,
-        ...SessionStore.flagDelta(flagsBefore, record.canvasActions),
+        ...SessionStoreRecords.flagDelta(flagsBefore, record.canvasActions),
       });
   
       if (!this.isPerformingRedo) {
@@ -5585,7 +7010,20 @@
       this.persistToLocalStorage();
       this.emitChange();
     }
+  }
+
+  // ============================================================================
+  // MÓDULO: src-canvas/core/session-store/undo-redo.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Session Store (undo/redo): `undoLastAction` e `redoLastAction` (estilo, texto e reorder),
+   * revertendo flags, geometria e efeitos automáticos gravados em cada `UndoEntry`.
+   */
   
+  
+  
+  class SessionStoreUndoRedo extends SessionStoreTextLayoutRecords {
     /**
      * Desfaz a última alteração realizada na sessão (`Ctrl+Z`).
      */
@@ -5599,9 +7037,9 @@
         if (last.geometryKey) {
           if (last.previousGeometryEntry) {
             rec.geometryDiff = rec.geometryDiff || {};
-            (rec.geometryDiff)[last.geometryKey] = last.previousGeometryEntry;
+            rec.geometryDiff[last.geometryKey] = last.previousGeometryEntry;
           } else if (rec.geometryDiff) {
-            delete (rec.geometryDiff)[last.geometryKey];
+            delete rec.geometryDiff[last.geometryKey];
             if (Object.keys(rec.geometryDiff).length === 0) delete rec.geometryDiff;
           }
         }
@@ -5661,7 +7099,7 @@
               rec.canvasActions = rec.canvasActions.filter((a) => a !== 'drag-nudged');
             }
           }
-          rec.accessibilityCheck = SessionStore.computeElementContrast(last.element);
+          rec.accessibilityCheck = this.computeContrast(last.element);
           this.cleanupEmptyRecord(last.element);
         }
       } else if (last.type === 'text') {
@@ -5690,7 +7128,7 @@
           );
           prevSibling = others[last.previousSiblingIndex] || null;
         }
-        SessionStore.animateFlip(parent, () => {
+        SessionStoreTextLayoutRecords.animateFlip(parent, () => {
           parent.insertBefore(element, prevSibling);
         });
         const rec = this.records.get(element);
@@ -5705,6 +7143,30 @@
       this.persistToLocalStorage();
       this.emitChange();
       return last.element;
+    }
+  
+    /**
+     * Reverte (e DESCARTA) as entradas de undo acima de `depth`: usa a mesma lógica de `undoLastAction`, mas
+     * não deixa as entradas desfeitas na pilha redo (o gesto revertido "nunca aconteceu") e notifica/persiste
+     * uma única vez no fim. `depth` >= profundidade atual (ou inválido) é no-op.
+     */
+    rollbackToUndoDepth(depth) {
+      const target = Number.isFinite(depth) ? Math.max(0, Math.floor(depth)) : Infinity;
+      if (this.undoStack.length <= target) return;
+  
+      this.emitSuppressionDepth++;
+      try {
+        while (this.undoStack.length > target) {
+          const redoBefore = this.redoStack.length;
+          if (!this.undoLastAction()) break;
+          if (this.redoStack.length > redoBefore) this.redoStack.pop();
+        }
+      } finally {
+        this.emitSuppressionDepth--;
+      }
+  
+      this.persistToLocalStorage();
+      this.emitChange();
     }
   
     /**
@@ -5741,162 +7203,20 @@
       this.emitChange();
       return entry.element;
     }
+  }
+
+  // ============================================================================
+  // MÓDULO: src-canvas/core/session-store/persistence.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Session Store (persistência): restauração do estado salvo no localStorage (re-aplica os
+   * diffs no DOM), limpeza do storage e `clearSession`. A gravação (`persistToLocalStorage`) fica em base.ts.
+   */
   
-    cleanupEmptyRecord(el) {
-      const rec = this.records.get(el);
-      if (!rec) return;
-      const hasStyles = Object.keys(rec.styleDiff).length > 0;
-      const hasText = Boolean(rec.textDiff?.changed);
-      const hasGeo = Boolean(rec.geometryDiff && Object.keys(rec.geometryDiff).length > 0);
-      const hasLayout = Boolean(rec.layoutAction);
-      if (!hasStyles && !hasText && !hasGeo && !hasLayout) {
-        this.restoreOriginalInlineStyles(el, rec);
-        this.records.delete(el);
-      }
-    }
   
-    /**
-     * Devolve ao elemento os valores inline originais de todas as propriedades que o preview
-     * do Ajeito escreveu (inclusive as pré-carregadas das classes, ex.: font-weight/color),
-     * e remove as regras de preview (:hover/:focus) e atributos de estado associados.
-     * Sem isso, um Undo total deixava `color`/`font-weight` inline que anulam `hover:`/`md:`.
-     */
-    restoreOriginalInlineStyles(el, rec) {
-      if (typeof document === 'undefined' || !el?.style) return;
-      const props = new Set();
-      for (const branch of Object.values(rec.cascadeDiffs || {})) {
-        for (const k of Object.keys(branch || {})) props.add(k);
-      }
-      for (const k of Object.keys(rec.styleDiff || {})) {
-        props.add(k.includes(':') ? k.split(':').pop(): k);
-      }
   
-      const originalAttr = this.originalStyleAttrs.get(el) ?? '';
-      const tmp = document.createElement('div');
-      tmp.setAttribute('style', originalAttr);
-      for (const prop of props) {
-        el.style[prop] = (tmp.style)[prop] || '';
-      }
-      if (props.has('backgroundColor')) {
-        el.style.backgroundImage = tmp.style.backgroundImage || '';
-      }
-      if (!originalAttr && el.getAttribute('style') === '') {
-        el.removeAttribute('style');
-      }
-  
-      el.removeAttribute?.('data-ajeito-state-target');
-      el.removeAttribute?.('data-ajeito-editing-base');
-      const id = (el.getAttribute?.('data-ajeito-id')) || rec.id;
-      const map = (this)._previewCssMap;
-      if (map?.delete(id)) {
-        const sheet = document.getElementById('ajeito-preview-sheet');
-        if (sheet) sheet.textContent = Array.from(map.values()).join('\n');
-      }
-    }
-  
-    /**
-     * Persiste o estado completo da sessão no localStorage.
-     */
-    persistToLocalStorage(customKey) {
-      if (!this.autoPersistenceEnabled) return false;
-      const storage = this.getStorage();
-      if (!storage) return false;
-  
-      const key = customKey || this.getStorageKey();
-  
-      try {
-        const activeRecords = [];
-        for (const [el, rec] of this.records.entries()) {
-          const hasStyles = Object.keys(rec.styleDiff).length > 0;
-          const hasText = Boolean(rec.textDiff?.changed);
-          const hasGeo = Boolean(rec.geometryDiff && Object.keys(rec.geometryDiff).length > 0);
-          const hasLayout = Boolean(rec.layoutAction);
-  
-          if (hasStyles || hasText || hasGeo || hasLayout) {
-            activeRecords.push({
-              selectorPath: rec.selectorPath || buildDeterministicSelector(el),
-              tagName: rec.tagName,
-              targetScope: rec.targetScope,
-              originalClasses: rec.originalClasses,
-              styleDiff: rec.styleDiff,
-              cascadeDiffs: rec.cascadeDiffs,
-              textDiff: rec.textDiff,
-              canvasActions: rec.canvasActions,
-              geometryDiff: rec.geometryDiff,
-              layoutAction: rec.layoutAction,
-            });
-          }
-        }
-  
-        // Preferências (fidelidade, modo Interagindo) NÃO são lixo de sessão: se diferirem do padrão,
-        // vivem na MESMA chave, num estado "vazio" (sem registros/pilhas), e sobrevivem ao reload.
-        // clearSession remove a sessão e re-persiste só as preferências (ver clearSession).
-        const hasNonDefaultPrefs = this.designFidelity !== 'snap-to-system' || !this.editModeEnabled;
-        if (
-          activeRecords.length === 0 &&
-          this.undoStack.length === 0 &&
-          this.redoStack.length === 0 &&
-          !this.userNotes &&
-          !hasNonDefaultPrefs
-        ) {
-          storage.removeItem(key);
-          return true;
-        }
-  
-        // Local de propósito: os testes extraem este método isolado do bundle (sem helpers/estáticos).
-        const serializeEntry = (entry) => ({
-          selectorPath: entry.selectorPath || (entry.element ? buildDeterministicSelector(entry.element) : ''),
-          type: entry.type,
-          cssProperty: entry.cssProperty,
-          previousInlineValue: entry.previousInlineValue,
-          newValue: entry.newValue,
-          styleOptions: entry.styleOptions,
-          previousText: entry.previousText,
-          newText: entry.newText,
-          previousHtml: entry.previousHtml,
-          newHtml: entry.newHtml,
-          previousDiffEntry: entry.previousDiffEntry,
-          parentSelector: entry.parent ? (entry.parentSelector || buildDeterministicSelector(entry.parent)) : undefined,
-          previousIndex: entry.previousIndex,
-          newIndex: entry.newIndex,
-          previousSiblingIndex: entry.previousSiblingIndex,
-          addedFlags: entry.addedFlags,
-          removedFlags: entry.removedFlags,
-          geometryKey: entry.geometryKey,
-          previousGeometryEntry: entry.previousGeometryEntry,
-          autoInline: entry.autoInline,
-          autoStyleDiffKeys: entry.autoStyleDiffKeys,
-          previousTextDiff: entry.previousTextDiff,
-        });
-        const serializedUndo = this.undoStack.map(serializeEntry);
-        const serializedRedo = this.redoStack.map(serializeEntry);
-  
-        const state = {
-          version: 1,
-          sessionId: this.sessionId,
-          url: typeof window !== 'undefined' && window.location ? window.location.href : '',
-          timestamp: Date.now(),
-          designFidelity: this.designFidelity,
-          userNotes: this.userNotes,
-          editModeEnabled: this.editModeEnabled,
-          records: activeRecords,
-          undoStack: serializedUndo,
-          redoStack: serializedRedo,
-        };
-  
-        try {
-          storage.setItem(key, JSON.stringify(state));
-        } catch {
-          // Quota excedida (as pilhas, com HTML/diffs, são a parte pesada): regrava ao menos os
-          // registros e as preferências, sem undo/redo, em vez de deixar o estado salvo desatualizado.
-          storage.setItem(key, JSON.stringify({ ...state, undoStack: [], redoStack: [] }));
-        }
-        return true;
-      } catch {
-        return false;
-      }
-    }
-  
+  class SessionStorePersistence extends SessionStoreUndoRedo {
     /**
      * Restaura o estado da sessão a partir do localStorage, aplicando modificações de volta ao DOM.
      */
@@ -5935,7 +7255,14 @@
             if (item.canvasActions) rec.canvasActions = item.canvasActions;
             if (item.geometryDiff) rec.geometryDiff = item.geometryDiff;
             if (item.layoutAction) rec.layoutAction = item.layoutAction;
-            if (item.cascadeDiffs) rec.cascadeDiffs = item.cascadeDiffs;
+            if (item.cascadeDiffs) {
+              rec.cascadeDiffs = item.cascadeDiffs;
+              // O pré-carregamento salvo vale para as classes de quando foi salvo: se o HMR as mudou
+              // entre sessões, a próxima leitura detecta a diferença e recalcula (sem tocar nos overrides).
+              if (typeof item.originalClasses === 'string') {
+                this.preloadKeys.set(el, `${item.originalClasses}|${getTailwindCustomVersion()}`);
+              }
+            }
             if (item.styleDiff) rec.styleDiff = item.styleDiff;
             if (item.textDiff) rec.textDiff = item.textDiff;
   
@@ -5963,7 +7290,7 @@
               this.applyStatePreview(el, rec.behaviorContext?.activeStateTarget || 'default');
             }
   
-            rec.accessibilityCheck = SessionStore.computeElementContrast(el);
+            rec.accessibilityCheck = this.computeContrast(el);
             restoredCount++;
           }
         }
@@ -6089,564 +7416,23 @@
       this.clearLocalStorage();
       this.emitChange();
     }
+  }
+
+  // ============================================================================
+  // MÓDULO: src-canvas/core/session-store/store.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Session Store (Estado Before/After, TargetScope, DesignFidelity, WCAG 2.1 e Undo)
+   * Classe final `SessionStore`: guarda todas as mutações feitas pelo usuário na sessão atual, calcula o
+   * contraste WCAG em tempo real e constrói o `AjeitoPayload` pronto para enviar ao Claude Code.
+   * A implementação é uma cadeia de herança por responsabilidade (contrast -> tailwind-statics -> base ->
+   * records -> state-preview -> style-records -> text-layout-records -> undo-redo -> persistence -> store).
+   */
   
-    /**
-     * Calcula a taxa de contraste WCAG 2.1 entre a cor do texto (`color`)
-     * e a cor de fundo efetiva (`backgroundColor`) do elemento ou de seus ancestrais.
-     * Suporta amostragem de gradientes (linear/radial) e imagens, identificando o pior caso
-     * de contraste (WCAG SC 1.4.3) e oferecendo sugestão matemática de auto-correção para 4.5:1.
-     */
-    static computeElementContrast(el, customFgHex, customBgHex) {
-      // Elementos com `transition-all`/`transition-colors`: logo após trocar a cor, o computed style
-      // devolve o valor NO MEIO da animação (ex.: #e9d5ff em vez de #2e1065) e o payload ia com um
-      // FAIL falso. Desliga a transição só durante a leitura e restaura o style inline intacto.
-      const style = (el)?.style;
-      if (!style || typeof style.setProperty !== 'function' || typeof style.cssText !== 'string') {
-        return SessionStore.computeElementContrastNow(el, customFgHex, customBgHex);
-      }
-      const savedCssText = style.cssText;
-      try {
-        style.setProperty('transition', 'none', 'important');
-        return SessionStore.computeElementContrastNow(el, customFgHex, customBgHex);
-      } finally {
-        style.cssText = savedCssText;
-      }
-    }
   
-    static computeElementContrastNow(el, customFgHex, customBgHex) {
-      const computed = window.getComputedStyle(el);
-      const fgRgb =
-        (customFgHex ? SessionStore.parseCssColorToRgb(customFgHex) : null) ||
-        SessionStore.parseCssColorToRgb(computed.color) || [15, 23, 42];
-      const fgHex = SessionStore.rgbToHex(fgRgb[0], fgRgb[1], fgRgb[2]);
   
-      const sampling = SessionStore.resolveBackgroundSampling(el, customBgHex);
-      const lumFg = SessionStore.relativeLuminance(fgRgb[0], fgRgb[1], fgRgb[2]);
-  
-      let minRatio = Infinity;
-      let maxRatio = -Infinity;
-      let worstBgHex = sampling.primaryHex;
-  
-      for (const bgHex of sampling.sampledBackgrounds) {
-        const bgRgb = SessionStore.parseCssColorToRgb(bgHex) || [255, 255, 255];
-        const lumBg = SessionStore.relativeLuminance(bgRgb[0], bgRgb[1], bgRgb[2]);
-        const brightest = Math.max(lumFg, lumBg);
-        const darkest = Math.min(lumFg, lumBg);
-        const ratio = Math.round(((brightest + 0.05) / (darkest + 0.05)) * 100) / 100;
-        if (ratio < minRatio) {
-          minRatio = ratio;
-          worstBgHex = bgHex;
-        }
-        if (ratio > maxRatio) {
-          maxRatio = ratio;
-        }
-      }
-  
-      if (minRatio === Infinity) {
-        minRatio = 1.0;
-        maxRatio = 1.0;
-      }
-  
-      const fontSizePx = parseFloat(computed.fontSize || '16');
-      const fontWeight = parseInt(computed.fontWeight || '400', 10);
-      const isLargeText = fontSizePx >= 24 || (fontSizePx >= 18.66 && fontWeight >= 700);
-  
-      let wcagLevel = 'FAIL';
-      if (minRatio >= 7.0) {
-        wcagLevel = 'AAA';
-      } else if (minRatio >= 4.5) {
-        wcagLevel = 'AA';
-      } else if (minRatio >= 3.0 && isLargeText) {
-        wcagLevel = 'AA-Large';
-      }
-  
-      const autoFixResult = SessionStore.calculateAutoFixColor(
-        fgHex,
-        sampling.sampledBackgrounds,
-        4.5,
-        isLargeText
-      );
-  
-      return {
-        foregroundHex: fgHex,
-        backgroundHex: worstBgHex,
-        contrastRatio: minRatio,
-        wcagLevel,
-        isLargeText,
-        backgroundType: sampling.backgroundType,
-        sampledBackgrounds: sampling.sampledBackgrounds,
-        minContrastRatio: minRatio,
-        maxContrastRatio: maxRatio,
-        worstBackgroundHex: worstBgHex,
-        autoFixHex: autoFixResult.autoFixHex,
-        canAutoFix: minRatio < 4.5,
-      };
-    }
-  
-    /**
-     * Resolve a amostragem de fundo do elemento analisando hierarquia DOM,
-     * CSS gradients (linear, radial, conic), URLs de imagem de fundo e tags <img> sobrepostas.
-     */
-    static resolveBackgroundSampling(el, customBgHex) {
-      if (customBgHex) {
-        const hex = customBgHex.startsWith('#') ? customBgHex : `#${customBgHex}`;
-        return {
-          backgroundType: 'solid',
-          primaryHex: hex,
-          sampledBackgrounds: [hex],
-          worstBackgroundHex: hex,
-        };
-      }
-  
-      let curr = el;
-      let foundGradientStr = null;
-      let foundImageUrl = null;
-      let foundImageEl = null;
-      let foundSolidRgb = null;
-      let foundGradientEl = null;
-  
-      while (curr) {
-        if (typeof window !== 'undefined' && window.getComputedStyle) {
-          const comp = window.getComputedStyle(curr);
-          const bgImg = comp.backgroundImage || '';
-          if (bgImg && bgImg !== 'none') {
-            if (/gradient/i.test(bgImg)) {
-              if (!foundGradientStr) {
-                foundGradientStr = bgImg;
-                foundGradientEl = curr;
-              }
-            } else if (/url\(/i.test(bgImg)) {
-              if (!foundImageUrl) foundImageUrl = bgImg;
-            }
-          }
-  
-          // Detecta <img> ou <picture> próximo atuando como camada de fundo
-          if (!foundImageEl && curr.querySelector) {
-            const img = curr.querySelector('img, picture');
-            if (img && img instanceof HTMLElement && img !== el && !img.contains(el)) {
-              try {
-                const imgRect = img.getBoundingClientRect();
-                const elRect = el.getBoundingClientRect();
-                if (
-                  imgRect.width > 20 &&
-                  imgRect.height > 20 &&
-                  elRect.left >= imgRect.left - 10 &&
-                  elRect.right <= imgRect.right + 10 &&
-                  elRect.top >= imgRect.top - 10 &&
-                  elRect.bottom <= imgRect.bottom + 10
-                ) {
-                  foundImageEl = img;
-                }
-              } catch {
-                // noop
-              }
-            }
-          }
-  
-          if (!foundSolidRgb) {
-            const parsed = SessionStore.parseCssColorToRgb(comp.backgroundColor, true);
-            if (parsed) foundSolidRgb = parsed;
-          }
-  
-          if (foundGradientStr || foundImageUrl || foundImageEl) {
-            break;
-          }
-        }
-        curr = curr.parentElement;
-      }
-  
-      // 1. Caso Fundo com Gradiente
-      if (foundGradientStr) {
-        // Fundo sob o gradiente = background-color do próprio elemento + ancestrais (alpha blending)
-        const backdrop = foundGradientEl
-          ? SessionStore.compositeSolidBackground(foundGradientEl) || [255, 255, 255]
-          : null;
-        const extractedRgb = SessionStore.extractColorsFromCssString(foundGradientStr, backdrop);
-        if (extractedRgb.length > 0) {
-          const hexList = Array.from(
-            new Set(extractedRgb.map((c) => SessionStore.rgbToHex(c[0], c[1], c[2])))
-          );
-          return {
-            backgroundType: 'gradient',
-            primaryHex: hexList[0],
-            sampledBackgrounds: hexList,
-            worstBackgroundHex: hexList[0],
-            gradientCss: foundGradientStr,
-          };
-        }
-      }
-  
-      // 2. Caso Fundo com Imagem
-      if (foundImageUrl || foundImageEl) {
-        const sampledRgb = SessionStore.sampleImageBackground(foundImageEl || el);
-        const hexList = sampledRgb.map((c) => SessionStore.rgbToHex(c[0], c[1], c[2]));
-        if (hexList.length === 0) {
-          const fallbackHex = foundSolidRgb
-            ? SessionStore.rgbToHex(foundSolidRgb[0], foundSolidRgb[1], foundSolidRgb[2])
-            : '#1e293b';
-          hexList.push(fallbackHex);
-        }
-        return {
-          backgroundType: 'image',
-          primaryHex: hexList[0],
-          sampledBackgrounds: Array.from(new Set(hexList)),
-          worstBackgroundHex: hexList[0],
-        };
-      }
-  
-      // 3. Caso Fundo Sólido Padrão (com composição alfa de camadas translúcidas, ex.: bg-slate-800/60)
-      const composited = SessionStore.compositeSolidBackground(el);
-      const solidRgb = composited || foundSolidRgb;
-      const solidHex = solidRgb
-        ? SessionStore.rgbToHex(solidRgb[0], solidRgb[1], solidRgb[2])
-        : '#ffffff';
-  
-      return {
-        backgroundType: 'solid',
-        primaryHex: solidHex,
-        sampledBackgrounds: [solidHex],
-        worstBackgroundHex: solidHex,
-      };
-    }
-  
-    /**
-     * Compõe (alpha blending "source-over") os background-color translúcidos do elemento
-     * e de seus ancestrais até encontrar uma camada opaca (ou o branco do canvas do navegador).
-     * Retorna null se nenhuma camada tiver cor visível.
-     */
-    static compositeSolidBackground(el, ownColor) {
-      if (typeof window === 'undefined' || !window.getComputedStyle) return null;
-      const layers = [];
-      let curr = el;
-      // `ownColor`: valor de background-color da ABA ativa do HUD (ex.: pré-carregado
-      // rgba(51, 65, 85, 0.5)); sem ele, usa o computed real do elemento.
-      let useOwnColor = Boolean(ownColor);
-      while (curr) {
-        const bg = useOwnColor ? String(ownColor) : window.getComputedStyle(curr).backgroundColor || '';
-        useOwnColor = false;
-        const c = parseCssColorToRgba(bg);
-        if (c && c[3] > 0) {
-          layers.push([c[0], c[1], c[2], Math.min(1, c[3])]);
-          if (c[3] >= 1) break;
-        }
-        curr = curr.parentElement;
-      }
-      return compositeLayers(layers);
-    }
-  
-    /**
-     * Amostra pixels de um elemento <img> ou imagem de fundo via Canvas 2D offscreen.
-     */
-    static sampleImageBackground(imgOrEl, textRect) {
-      if (typeof document === 'undefined') return [];
-      try {
-        const img =
-          imgOrEl instanceof HTMLImageElement
-            ? imgOrEl
-            : (imgOrEl.querySelector('img'));
-  
-        if (img && img.complete && img.naturalWidth > 0) {
-          const canvas = document.createElement('canvas');
-          canvas.width = 64;
-          canvas.height = 64;
-          const ctx = canvas.getContext('2d', { willReadFrequently: true });
-          if (ctx) {
-            ctx.drawImage(img, 0, 0, 64, 64);
-            const coords = [
-              [8, 8],
-              [56, 8],
-              [32, 32],
-              [8, 56],
-              [56, 56],
-            ];
-            const samples = [];
-            for (const [x, y] of coords) {
-              const px = ctx.getImageData(x, y, 1, 1).data;
-              if (px[3] > 20) {
-                samples.push([px[0], px[1], px[2]]);
-              }
-            }
-            if (samples.length > 0) return samples;
-          }
-        }
-      } catch {
-        // Ignora silenciosamente em caso de restrição de segurança CORS
-      }
-      return [];
-    }
-  
-    /**
-     * Extrai e interpola pontos de cor a partir de definições de gradiente CSS
-     * (linear-gradient, radial-gradient, conic-gradient) para amostragem fiel.
-     */
-    static extractColorsFromCssString(cssStr, backdrop) {
-      if (!cssStr) return [];
-      const colors = [];
-  
-      // 1. Cores RGBA / RGB
-      const rgbRegex = /rgba?\(\s*\d+\s*[,\s]+\s*\d+\s*[,\s]+\s*\d+(?:\s*[,/\s]+\s*[\d.]+%?\s*)?\)/gi;
-      let rgbMatch;
-      while ((rgbMatch = rgbRegex.exec(cssStr)) !== null) {
-        // Paradas translúcidas (ex.: from-slate-800/80) são compostas sobre o fundo REAL por baixo
-        // do gradiente (backdrop), não sobre branco — antes, card escuro virava #a5a9b1 e FAIL falso.
-        if (backdrop) {
-          const m = rgbMatch[0].match(/rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)(?:[,/\s]+([\d.]+%?))?\s*\)/i);
-          if (m && m[4] !== undefined) {
-            const alpha = m[4].endsWith('%') ? parseFloat(m[4]) / 100 : parseFloat(m[4]);
-            if (Number.isFinite(alpha) && alpha < 1) {
-              const a = Math.max(0, alpha);
-              colors.push([
-                Math.round(parseInt(m[1], 10) * a + backdrop[0] * (1 - a)),
-                Math.round(parseInt(m[2], 10) * a + backdrop[1] * (1 - a)),
-                Math.round(parseInt(m[3], 10) * a + backdrop[2] * (1 - a)),
-              ]);
-              continue;
-            }
-          }
-        }
-        const parsed = SessionStore.parseCssColorToRgb(rgbMatch[0]);
-        if (parsed) colors.push(parsed);
-      }
-  
-      // 2. Cores Hex (#fff, #ffffff, #ffffffff)
-      const hexRegex = /#(?:[0-9a-fA-F]{3,8})\b/g;
-      let hexM;
-      while ((hexM = hexRegex.exec(cssStr)) !== null) {
-        const parsed = SessionStore.parseCssColorToRgb(hexM[0]);
-        if (parsed) colors.push(parsed);
-      }
-  
-      // 3. Cores HSL
-      const hslRegex = /hsla?\(\s*[\d.]+\s*(?:deg)?[,\s]+[\d.]+%[,\s]+[\d.]+(?:%|\s*[,/\s]+[\d.]+%?)?\)/gi;
-      let hslM;
-      while ((hslM = hslRegex.exec(cssStr)) !== null) {
-        const parsed = SessionStore.parseCssColorToRgb(hslM[0]);
-        if (parsed) colors.push(parsed);
-      }
-  
-      // Se houver 2 ou mais paradas, interpola pontos intermediários (50%) para amostragem contínua
-      if (colors.length >= 2) {
-        const interpolated = [];
-        for (let i = 0; i < colors.length - 1; i++) {
-          const c1 = colors[i];
-          const c2 = colors[i + 1];
-          interpolated.push(c1);
-          interpolated.push([
-            Math.round((c1[0] + c2[0]) / 2),
-            Math.round((c1[1] + c2[1]) / 2),
-            Math.round((c1[2] + c2[2]) / 2),
-          ]);
-        }
-        interpolated.push(colors[colors.length - 1]);
-        return interpolated;
-      }
-  
-      return colors;
-    }
-  
-    /**
-     * Calcula matematicamente o ajuste mínimo de tom/luminosidade na cor do texto
-     * para atingir o contraste alvo WCAG (4.5:1 AA por padrão), preservando o matiz
-     * (Hue) e saturação da identidade visual do design original.
-     */
-    static calculateAutoFixColor(fgHex, backgroundHexes, targetRatio = 4.5, isLargeText = false) {
-      const bgList = Array.isArray(backgroundHexes) ? backgroundHexes : [backgroundHexes];
-      const safeBgList = bgList.length > 0 ? bgList : ['#ffffff'];
-  
-      const bgRgbList = safeBgList.map((bg) => {
-        return SessionStore.parseCssColorToRgb(bg) || [255, 255, 255];
-      });
-  
-      const fgRgb = SessionStore.parseCssColorToRgb(fgHex) || [15, 23, 42];
-      const [h, s, origL] = SessionStore.rgbToHsl(fgRgb[0], fgRgb[1], fgRgb[2]);
-  
-      const evalContrastAgainstAll = (testRgb) => {
-        const lumFg = SessionStore.relativeLuminance(testRgb[0], testRgb[1], testRgb[2]);
-        let minRatio = Infinity;
-        let worstHex = safeBgList[0];
-        for (let i = 0; i < bgRgbList.length; i++) {
-          const bgRgb = bgRgbList[i];
-          const lumBg = SessionStore.relativeLuminance(bgRgb[0], bgRgb[1], bgRgb[2]);
-          const brightest = Math.max(lumFg, lumBg);
-          const darkest = Math.min(lumFg, lumBg);
-          const ratio = Math.round(((brightest + 0.05) / (darkest + 0.05)) * 100) / 100;
-          if (ratio < minRatio) {
-            minRatio = ratio;
-            worstHex = safeBgList[i];
-          }
-        }
-        return { minRatio, worstHex };
-      };
-  
-      // Se a cor atual já atinge o contraste exigido, preserva
-      const currentEval = evalContrastAgainstAll(fgRgb);
-      if (currentEval.minRatio >= targetRatio) {
-        return {
-          autoFixHex: fgHex,
-          targetRatio,
-          achievedRatio: currentEval.minRatio,
-          worstBackgroundHex: currentEval.worstHex,
-        };
-      }
-  
-      // Calcula luminância média do fundo para priorizar escurecer vs clarear
-      const avgBgLum =
-        bgRgbList.reduce((acc, c) => acc + SessionStore.relativeLuminance(c[0], c[1], c[2]), 0) /
-        bgRgbList.length;
-  
-      // 1. Busca por Escurecimento (diminuir Lightness mantendo Tom/Saturação)
-      let bestDarkenL = null;
-      let bestDarkenRatio = 0;
-      for (let l = origL; l >= 0; l--) {
-        const rgb = SessionStore.hslToRgb(h, s, l);
-        const { minRatio } = evalContrastAgainstAll(rgb);
-        if (minRatio >= targetRatio) {
-          bestDarkenL = l;
-          bestDarkenRatio = minRatio;
-          break; // Maior L que atinge targetRatio (menor alteração visual)
-        }
-      }
-  
-      // 2. Busca por Clareamento (aumentar Lightness mantendo Tom/Saturação)
-      let bestLightenL = null;
-      let bestLightenRatio = 0;
-      for (let l = origL; l <= 100; l++) {
-        const rgb = SessionStore.hslToRgb(h, s, l);
-        const { minRatio } = evalContrastAgainstAll(rgb);
-        if (minRatio >= targetRatio) {
-          bestLightenL = l;
-          bestLightenRatio = minRatio;
-          break; // Menor L que atinge targetRatio (menor alteração visual)
-        }
-      }
-  
-      let chosenRgb = null;
-      if (avgBgLum >= 0.179) {
-        // Fundo predominantemente claro: prioriza escurecer
-        if (bestDarkenL !== null) {
-          chosenRgb = SessionStore.hslToRgb(h, s, bestDarkenL);
-        } else if (bestLightenL !== null) {
-          chosenRgb = SessionStore.hslToRgb(h, s, bestLightenL);
-        }
-      } else {
-        // Fundo predominantemente escuro: prioriza clarear
-        if (bestLightenL !== null) {
-          chosenRgb = SessionStore.hslToRgb(h, s, bestLightenL);
-        } else if (bestDarkenL !== null) {
-          chosenRgb = SessionStore.hslToRgb(h, s, bestDarkenL);
-        }
-      }
-  
-      // Se mantendo a saturação ainda não alcança (ex: amarelo muito vivo ou fundo misto), desatura para preto ou branco
-      if (!chosenRgb) {
-        const blackEval = evalContrastAgainstAll([0, 0, 0]);
-        const whiteEval = evalContrastAgainstAll([255, 255, 255]);
-        chosenRgb = blackEval.minRatio >= whiteEval.minRatio ? [0, 0, 0] : [255, 255, 255];
-      }
-  
-      const finalEval = evalContrastAgainstAll(chosenRgb);
-      const autoFixHex = SessionStore.rgbToHex(chosenRgb[0], chosenRgb[1], chosenRgb[2]);
-  
-      return {
-        autoFixHex,
-        targetRatio,
-        achievedRatio: finalEval.minRatio,
-        worstBackgroundHex: finalEval.worstHex,
-      };
-    }
-  
-    static rgbToHsl(r, g, b) {
-      const rn = r / 255;
-      const gn = g / 255;
-      const bn = b / 255;
-      const max = Math.max(rn, gn, bn);
-      const min = Math.min(rn, gn, bn);
-      let h = 0;
-      let s = 0;
-      const l = (max + min) / 2;
-  
-      if (max !== min) {
-        const d = max - min;
-        s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
-        switch (max) {
-          case rn:
-            h = ((gn - bn) / d + (gn < bn ? 6 : 0)) * 60;
-            break;
-          case gn:
-            h = ((bn - rn) / d + 2) * 60;
-            break;
-          case bn:
-            h = ((rn - gn) / d + 4) * 60;
-            break;
-        }
-      }
-      return [Math.round(h), Math.round(s * 100), Math.round(l * 100)];
-    }
-  
-    static hslToRgb(h, s, l) {
-      const hn = (((h % 360) + 360) % 360) / 360;
-      const sn = Math.max(0, Math.min(100, s)) / 100;
-      const ln = Math.max(0, Math.min(100, l)) / 100;
-  
-      if (sn === 0) {
-        const val = Math.round(ln * 255);
-        return [val, val, val];
-      }
-  
-      const hue2rgb = (p, q, t) => {
-        let tc = t;
-        if (tc < 0) tc += 1;
-        if (tc > 1) tc -= 1;
-        if (tc < 1 / 6) return p + (q - p) * 6 * tc;
-        if (tc < 1 / 2) return q;
-        if (tc < 2 / 3) return p + (q - p) * (2 / 3 - tc) * 6;
-        return p;
-      };
-  
-      const q = ln < 0.5 ? ln * (1 + sn) : ln + sn - ln * sn;
-      const p = 2 * ln - q;
-      const r = Math.round(hue2rgb(p, q, hn + 1 / 3) * 255);
-      const g = Math.round(hue2rgb(p, q, hn) * 255);
-      const b = Math.round(hue2rgb(p, q, hn - 1 / 3) * 255);
-  
-      return [r, g, b];
-    }
-  
-    static resolveEffectiveBackgroundRgb(el) {
-      let curr = el;
-      while (curr) {
-        const bg = window.getComputedStyle(curr).backgroundColor;
-        const parsed = SessionStore.parseCssColorToRgb(bg, true);
-        if (parsed) return parsed;
-        curr = curr.parentElement;
-      }
-      return [255, 255, 255];
-    }
-  
-    static parseCssColorToRgb(cssColor, ignoreTransparent = false) {
-      return parseCssColorToRgb(cssColor, ignoreTransparent);
-    }
-  
-    /**
-     * Cor CSS com alfa (`[r, g, b, a]`): rgb/hsl/hex/nomes e oklab/oklch/lab/lch/color()/color-mix().
-     */
-    static parseCssColorToRgba(cssColor) {
-      return parseCssColorToRgba(cssColor);
-    }
-  
-    static rgbToHex(r, g, b) {
-      const toHex = (n) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0');
-      return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
-    }
-  
-    static relativeLuminance(r, g, b) {
-      const [rs, gs, bs] = [r, g, b].map((c) => {
-        const s = c / 255;
-        return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
-      });
-      return 0.2126 * rs + 0.7152 * gs + 0.0722 * bs;
-    }
-  
+  class SessionStore extends SessionStorePersistence {
     /**
      * Exporta o payload completo da sessão para enviar via `POST /apply` ao servidor do Ajeito.
      */
@@ -6684,6 +7470,16 @@
   }
 
   // ============================================================================
+  // MÓDULO: src-canvas/core/session-store.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Session Store (ponto de entrada).
+   * A implementação vive em `./session-store/*` (uma camada por responsabilidade; ver store.ts).
+   * Este arquivo só reexporta a API pública, para que os imports existentes continuem válidos.
+   */
+
+  // ============================================================================
   // MÓDULO: src-canvas/core/edit-target.ts
   // ============================================================================
 
@@ -6708,7 +7504,7 @@
   /** Elemento utilizável como alvo: existe e não foi removido do DOM (`isConnected === false`). */
   function isEditableTarget(el) {
     if (!el || typeof el !== 'object') return false;
-    return (el).isConnected !== false;
+    return el.isConnected !== false;
   }
 
   /** Captura o alvo de edição: cópia defensiva da seleção, sem null/duplicados; o primário sempre entra. */
@@ -7162,21 +7958,13 @@
   };
 
   // ============================================================================
-  // MÓDULO: src-canvas/ui/floating-hud.ts
+  // MÓDULO: src-canvas/ui/floating-hud/hud-helpers.ts
   // ============================================================================
 
   /**
-   * Ajeito — Floating HUD (Inspector Visual estilo Figma UI3 / Linear Dark)
-   * Exibe os controles contextuais ao lado do elemento selecionado:
-   * 1. Header fixo: papel · nome · arquivo, abas `Design | Código` e trilha única (React ou DOM) + pai/filho
-   * 2. Contexto: `Aplicar em` (Esta tela / Componente / Design system), `Lista` e `Estado` da cascata
-   *    (pontos nos estados já existentes, chip de breakpoint, "Adicionar anel" no Foco vazio)
-   * 3. Seções Layout · Cor · Texto · Borda · Aparência · Transição com fields 24px em grade de 2 colunas,
-   *    scrubber no prefixo (Pointer Lock + Shift/Alt/Ctrl) e menu de presets por field
-   * 4. Cor: swatch + hex mono, conta-gotas, paleta Tailwind e contraste WCAG 2.1 ao vivo
-   * 5. Edição de texto inline ao dar duplo clique
+   * Ajeito — Floating HUD: helpers puros
+   * Escape de HTML, rótulos pt-BR, normalizadores de CSS e item de menu de presets (sem estado).
    */
-  
   
   
   
@@ -7188,6 +7976,131 @@
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
   }
+  
+  /** Variantes de toast aceitas pelo HUD (espelha `AjeitoToastVariant` do shadow host). */
+  
+  
+  /** Rótulos curtos (sentence case) dos papéis do Design Atômico. */
+  const ROLE_LABELS = {
+    atom: 'Átomo',
+    molecule: 'Molécula',
+    organism: 'Organismo',
+    page: 'Página',
+  };
+  
+  /** Rótulos de escopo (glossário da UI). */
+  const SCOPE_LABELS = {
+    'instance-only': 'Esta tela',
+    'component-definition': 'Componente',
+    'design-system-and-docs': 'Design system',
+  };
+  
+  const FONT_WEIGHT_LABELS = {
+    '100': 'Fino',
+    '200': 'Extraleve',
+    '300': 'Leve',
+    '400': 'Regular',
+    '500': 'Médio',
+    '600': 'Semibold',
+    '700': 'Negrito',
+    '800': 'Extranegrito',
+    '900': 'Black',
+  };
+  
+  const CURSOR_LABELS = {
+    default: 'Padrão',
+    auto: 'Automático',
+    pointer: 'Mão',
+    'not-allowed': 'Bloqueado',
+    text: 'Texto',
+  };
+  
+  const TRANSITION_PROP_LABELS = {
+    none: 'Nenhuma',
+    colors: 'Cores',
+    all: 'Tudo',
+    opacity: 'Opacidade',
+    transform: 'Transformação',
+  };
+  
+  const TRANSITION_EASE_LABELS = {
+    linear: 'Linear',
+    'ease-in': 'Entrada',
+    'ease-out': 'Saída',
+    'ease-in-out': 'Entrada e saída',
+    ease: 'Suave',
+  };
+  
+  /** Tooltip único do prefixo arrastável (scrubber) dos fields numéricos. */
+  const SCRUBBER_HINT = 'Arraste para ajustar · Shift ×10 · Alt precisão';
+  
+  /** Normaliza `transition-property` computado para uma das chaves de preset. */
+  function normalizeTransitionProp(value) {
+    const v = String(value || '').trim().toLowerCase();
+    if (!v || v === 'none') return 'none';
+    if (v === 'all') return 'all';
+    if (v === 'opacity') return 'opacity';
+    if (v === 'transform') return 'transform';
+    if (v.includes('background-color') && v.includes('color')) return 'colors';
+    if (v === 'colors') return 'colors';
+    return v;
+  }
+  
+  /** Converte uma duração CSS (`0.2s`, `200ms`) em milissegundos inteiros. */
+  function durationToMs(value) {
+    const v = String(value || '').split(',')[0].trim().toLowerCase();
+    const num = parseFloat(v);
+    if (Number.isNaN(num)) return null;
+    return Math.round(v.endsWith('ms') ? num : num * 1000);
+  }
+  
+  /** Texto curto do badge de contraste: "AA 4.8" / "Falha 3.1". */
+  function formatContrastBadgeText(contrast) {
+    const level =
+      contrast.wcagLevel === 'FAIL' ? 'Falha' : contrast.wcagLevel === 'AA-Large' ? 'AA' : contrast.wcagLevel;
+    const ratio = Number(contrast.contrastRatio);
+    // Trunca (não arredonda): 4.47 reprovado não pode aparecer como "Falha 4.5"
+    return `${level} ${Number.isFinite(ratio) ? (Math.floor(ratio * 10) / 10).toFixed(1) : '—'}`;
+  }
+  
+  /** Resume uma nota de impacto (fiber-inspector) numa linha curta; a nota completa vai para o tooltip. */
+  function summarizeImpactNote(note) {
+    const text = String(note || '');
+    if (/:hover/.test(text)) return 'Tem estilo :hover — revise o contraste.';
+    if (/foco|focus/i.test(text)) return 'Tem anel de foco — mantenha-o visível.';
+    if (/disabled|desabilitad/i.test(text)) return 'Tem estado desativado — mantenha a opacidade.';
+    if (/transi/i.test(text)) return 'Tem transição — a mudança será animada.';
+    if (/aberto|expandido/i.test(text)) return 'Tem estado aberto — revise as duas variantes.';
+    const first = text.split(/[.(]/)[0].trim();
+    if (!first) return 'Revise o impacto nos estados.';
+    return first.length > 60 ? `${first.slice(0, 57)}…` : `${first}.`;
+  }
+  
+  /**
+   * Item do menu de presets. `attrs` carrega os mesmos `data-prop`/`data-transition-*`
+   * que os antigos chips usavam, para reaproveitar a mesma lógica de aplicação.
+   */
+  function renderMenuItem(attrs, label, isCurrent, hint = '') {
+    return `<button type="button" class="ajeito-menu-item${isCurrent ? ' ajeito-menu-item--current' : ''}" role="menuitemradio" aria-checked="${isCurrent ? 'true' : 'false'}" tabindex="-1" ${attrs}><span class="ajeito-menu-item-check" aria-hidden="true">${AjeitoIcons.check(12)}</span><span class="ajeito-menu-item-label">${label}</span>${hint ? `<span class="ajeito-menu-item-hint">${hint}</span>` : ''}</button>`;
+  }
+  
+  /** Valor mínimo aceito pelos campos numéricos/scrubbers do HUD (fontSize >= 1px; demais >= 0px). */
+  function getScrubberMinValue(cssProp) {
+    return cssProp === 'fontSize' ? 1 : 0;
+  }
+  
+  /** Contexto compartilhado pelos módulos `bind-*`: o alvo capturado no render e os helpers de gravação. */
+
+  // ============================================================================
+  // MÓDULO: src-canvas/ui/floating-hud/code-generation.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Floating HUD: geração de código
+   * Dev Mode: classe de CSS Module, regra `.module.css`, merge de classes Tailwind e diff de JSX.
+   */
+  
+  
   
   function detectCssModuleClass(rawClasses, componentName, tagName) {
     if (rawClasses) {
@@ -7302,6 +8215,7 @@
     borderWidth: 'border-width',
     borderColor: 'border-color',
     borderStyle: 'border-style',
+    fontFamily: 'font-family',
     fontSize: 'font-size',
     fontWeight: 'font-weight',
     lineHeight: 'line-height',
@@ -7346,8 +8260,11 @@
     const baseEntries = Object.entries(baseDiffs).filter(([_, d]) => !d.isPreloaded);
   
     const nudge = record.geometryDiff?.nudgeOffset;
-    const geomW = record.geometryDiff?.width;
-    const geomH = record.geometryDiff?.height;
+    // geometryDiff espelha width/height/minHeight de cascadeDiffs.default: só emite aqui o que o
+    // bloco base ainda não trouxe (senão a propriedade sairia duplicada).
+    const baseProps = new Set(baseEntries.map(([prop]) => prop));
+    const geomW = baseProps.has('width') ? undefined : record.geometryDiff?.width;
+    const geomH = baseProps.has('height') || baseProps.has('minHeight') ? undefined : record.geometryDiff?.height;
   
     const hasBaseContent = baseEntries.length > 0 || Boolean(nudge) || Boolean(geomW) || Boolean(geomH);
   
@@ -7371,12 +8288,12 @@
       }
   
       if (geomW) {
-        diffLines.push(`+  width: ${geomW.value}px;`);
-        cleanLines.push(`  width: ${geomW.value}px;`);
+        diffLines.push(`+  width: ${tidyCssValue(geomW.after)};`);
+        cleanLines.push(`  width: ${tidyCssValue(geomW.after)};`);
       }
       if (geomH) {
-        diffLines.push(`+  height: ${geomH.value}px;`);
-        cleanLines.push(`  height: ${geomH.value}px;`);
+        diffLines.push(`+  height: ${tidyCssValue(geomH.after)};`);
+        cleanLines.push(`  height: ${tidyCssValue(geomH.after)};`);
       }
     } else {
       diffLines.push(`   /* Nenhuma propriedade base alterada */`);
@@ -7636,113 +8553,2862 @@
   
     return { rawDiff, formattedHtml, hasChanges };
   }
+
+  // ============================================================================
+  // MÓDULO: src-canvas/ui/floating-hud/field-menu.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Floating HUD: menu de presets dos fields
+   * `position: fixed` no ui-layer, teclado ↑↓/Home/End/Enter/Esc. O preset grava no alvo capturado ao ABRIR o menu
+   * (`openMenu.editCtx`), nunca na seleção do momento do clique. Funções com `this` = FloatingHUD.
+   */
   
-  /** Variantes de toast aceitas pelo HUD (espelha `AjeitoToastVariant` do shadow host). */
   
   
-  /** Rótulos curtos (sentence case) dos papéis do Design Atômico. */
-  const ROLE_LABELS = {
-    atom: 'Átomo',
-    molecule: 'Molécula',
-    organism: 'Organismo',
-    page: 'Página',
-  };
+  function createFieldMenu() {
+    if (typeof document === 'undefined' || typeof document.createElement !== 'function') return;
+    const menu = document.createElement('div');
+    menu.className = 'ajeito-menu ajeito-hud-menu';
+    menu.setAttribute('role', 'menu');
+    menu.hidden = true;
+    this.uiLayer.appendChild(menu);
+    this.menuEl = menu;
   
-  /** Rótulos de escopo (glossário da UI). */
-  const SCOPE_LABELS = {
-    'instance-only': 'Esta tela',
-    'component-definition': 'Componente',
-    'design-system-and-docs': 'Design system',
-  };
+    // Rolar o corpo do HUD reposiciona o menu junto do field
+    this.hudEl.addEventListener('scroll', () => this.positionFieldMenu(), true);
   
-  const FONT_WEIGHT_LABELS = {
-    '100': 'Fino',
-    '200': 'Extraleve',
-    '300': 'Leve',
-    '400': 'Regular',
-    '500': 'Médio',
-    '600': 'Semibold',
-    '700': 'Negrito',
-    '800': 'Extranegrito',
-    '900': 'Black',
-  };
+    menu.addEventListener('click', (e) => {
+      const item = (e.target)?.closest('.ajeito-menu-item');
+      if (!item) return;
+      e.preventDefault();
+      const trigger = this.openMenu?.trigger || null;
+      // O alvo é o capturado ao ABRIR o menu. Sem menu aberto (clique tardio num item que sobrou de
+      // outra seleção) não há alvo: ignora em vez de adivinhar pela seleção atual.
+      const editCtx = this.openMenu?.editCtx || null;
+      this.closeFieldMenu();
+      if (!editCtx) return;
+      this.applyPresetFromItem(item, editCtx);
+      // Devolve o foco ao field equivalente após o re-render
+      const key = trigger?.dataset.fieldMenu;
+      if (key) {
+        (this.hudEl.querySelector(`[data-field-menu="${key}"]`))?.focus?.();
+      }
+    });
   
-  const CURSOR_LABELS = {
-    default: 'Padrão',
-    auto: 'Automático',
-    pointer: 'Mão',
-    'not-allowed': 'Bloqueado',
-    text: 'Texto',
-  };
+    menu.addEventListener('keydown', (e) => {
+      const items = Array.from(menu.querySelectorAll('.ajeito-menu-item'));
+      if (items.length === 0) return;
+      const root = menu.getRootNode();
+      const active = (root && root.activeElement);
+      const idx = active ? items.indexOf(active) : -1;
+      const focusAt = (i) => {
+        const next = items[(i + items.length) % items.length];
+        items.forEach((it) => it.classList.remove('ajeito-menu-item--focused'));
+        next.classList.add('ajeito-menu-item--focused');
+        next.focus({ preventScroll: true });
+      };
   
-  const TRANSITION_PROP_LABELS = {
-    none: 'Nenhuma',
-    colors: 'Cores',
-    all: 'Tudo',
-    opacity: 'Opacidade',
-    transform: 'Transformação',
-  };
-  
-  const TRANSITION_EASE_LABELS = {
-    linear: 'Linear',
-    'ease-in': 'Entrada',
-    'ease-out': 'Saída',
-    'ease-in-out': 'Entrada e saída',
-    ease: 'Suave',
-  };
-  
-  /** Tooltip único do prefixo arrastável (scrubber) dos fields numéricos. */
-  const SCRUBBER_HINT = 'Arraste para ajustar · Shift ×10 · Alt precisão';
-  
-  /** Normaliza `transition-property` computado para uma das chaves de preset. */
-  function normalizeTransitionProp(value) {
-    const v = String(value || '').trim().toLowerCase();
-    if (!v || v === 'none') return 'none';
-    if (v === 'all') return 'all';
-    if (v === 'opacity') return 'opacity';
-    if (v === 'transform') return 'transform';
-    if (v.includes('background-color') && v.includes('color')) return 'colors';
-    if (v === 'colors') return 'colors';
-    return v;
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        focusAt(idx + 1);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        focusAt(idx <= 0 ? items.length - 1 : idx - 1);
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        focusAt(0);
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        focusAt(items.length - 1);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        const trigger = this.openMenu?.trigger;
+        this.closeFieldMenu();
+        trigger?.focus?.();
+      } else if (e.key === 'Tab') {
+        this.closeFieldMenu();
+      }
+    });
   }
   
-  /** Converte uma duração CSS (`0.2s`, `200ms`) em milissegundos inteiros. */
-  function durationToMs(value) {
-    const v = String(value || '').split(',')[0].trim().toLowerCase();
-    const num = parseFloat(v);
-    if (Number.isNaN(num)) return null;
-    return Math.round(v.endsWith('ms') ? num : num * 1000);
+  function toggleFieldMenu(key, trigger, editCtx) {
+    if (this.openMenu && this.openMenu.key === key) {
+      this.closeFieldMenu();
+      return;
+    }
+    this.openFieldMenu(key, trigger, true, editCtx);
   }
   
-  /** Texto curto do badge de contraste: "AA 4.8" / "Falha 3.1". */
-  function formatContrastBadgeText(contrast) {
-    const level =
-      contrast.wcagLevel === 'FAIL' ? 'Falha' : contrast.wcagLevel === 'AA-Large' ? 'AA' : contrast.wcagLevel;
-    const ratio = Number(contrast.contrastRatio);
-    // Trunca (não arredonda): 4.47 reprovado não pode aparecer como "Falha 4.5"
-    return `${level} ${Number.isFinite(ratio) ? (Math.floor(ratio * 10) / 10).toFixed(1) : '—'}`;
+  function openFieldMenu(key, trigger, focusItem = true, editCtx = this.renderEditCtx) {
+    const menu = this.menuEl;
+    const html = this.fieldMenus.get(key);
+    if (!menu || !html) return;
+  
+    if (this.openMenu && this.openMenu.trigger !== trigger) {
+      this.openMenu.trigger.setAttribute('aria-expanded', 'false');
+    }
+  
+    // Enquanto o menu está aberto, o Esc pertence a ele (o EventShield não limpa a seleção)
+    let suppressedShield = this.openMenu?.suppressedShield || false;
+    if (!suppressedShield && !this.activeInlineEdit) {
+      this.shield.setInlineEditingText(true);
+      suppressedShield = true;
+    }
+  
+    if (menu.innerHTML !== html) menu.innerHTML = html;
+    menu.hidden = false;
+    trigger.setAttribute('aria-expanded', 'true');
+    this.openMenu = { key, trigger, suppressedShield, editCtx };
+    this.positionFieldMenu();
+  
+    if (typeof window !== 'undefined') {
+      window.addEventListener('pointerdown', this.boundMenuOutsidePointer, true);
+      window.addEventListener('resize', this.boundMenuViewportChange);
+    }
+  
+    if (focusItem) {
+      const target =
+        (menu.querySelector('.ajeito-menu-item--current')) ||
+        (menu.querySelector('.ajeito-menu-item'));
+      if (target) {
+        target.classList.add('ajeito-menu-item--focused');
+        target.focus?.({ preventScroll: true });
+      }
+    }
   }
   
-  /** Resume uma nota de impacto (fiber-inspector) numa linha curta; a nota completa vai para o tooltip. */
-  function summarizeImpactNote(note) {
-    const text = String(note || '');
-    if (/:hover/.test(text)) return 'Tem estilo :hover — revise o contraste.';
-    if (/foco|focus/i.test(text)) return 'Tem anel de foco — mantenha-o visível.';
-    if (/disabled|desabilitad/i.test(text)) return 'Tem estado desativado — mantenha a opacidade.';
-    if (/transi/i.test(text)) return 'Tem transição — a mudança será animada.';
-    if (/aberto|expandido/i.test(text)) return 'Tem estado aberto — revise as duas variantes.';
-    const first = text.split(/[.(]/)[0].trim();
-    if (!first) return 'Revise o impacto nos estados.';
-    return first.length > 60 ? `${first.slice(0, 57)}…` : `${first}.`;
+  function positionFieldMenu() {
+    const menu = this.menuEl;
+    if (!menu || !this.openMenu || menu.hidden) return;
+    const trigger = this.openMenu.trigger;
+    const anchor = (trigger.closest('.ajeito-field')) || trigger;
+    if (typeof anchor.getBoundingClientRect !== 'function') return;
+    const rect = anchor.getBoundingClientRect();
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 1024;
+    const vh = typeof window !== 'undefined' ? window.innerHeight : 768;
+  
+    menu.style.minWidth = `${Math.round(Math.max(120, rect.width))}px`;
+    const menuW = menu.offsetWidth || Math.max(120, rect.width);
+    const menuH = menu.offsetHeight || 160;
+  
+    let left = rect.left;
+    left = Math.max(8, Math.min(vw - menuW - 8, left));
+    let top = rect.bottom + 4;
+    if (top + menuH > vh - 8) {
+      top = Math.max(8, rect.top - menuH - 4);
+    }
+    menu.style.left = `${Math.round(left)}px`;
+    menu.style.top = `${Math.round(top)}px`;
+  }
+  
+  function handleMenuOutsidePointer(e) {
+    if (!this.openMenu || !this.menuEl) return;
+    const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
+    if (path.includes(this.menuEl)) return;
+    // Clique no próprio gatilho: o handler de click alterna (fecha)
+    if (path.includes(this.openMenu.trigger)) return;
+    this.closeFieldMenu();
+  }
+  
+  function closeFieldMenu() {
+    const state = this.openMenu;
+    this.openMenu = null;
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('pointerdown', this.boundMenuOutsidePointer, true);
+      window.removeEventListener('resize', this.boundMenuViewportChange);
+    }
+    if (this.menuEl) {
+      this.menuEl.hidden = true;
+      this.menuEl.innerHTML = '';
+    }
+    if (state) {
+      state.trigger.setAttribute('aria-expanded', 'false');
+      if (state.suppressedShield && !this.activeInlineEdit) {
+        this.shield.setInlineEditingText(false);
+      }
+    }
+  }
+  
+  /** Aplica o preset escolhido num item de menu (mesmos data-attrs dos antigos chips). */
+  function applyPresetFromItem(item, ctx) {
+    const data = item.dataset;
+    if (data.fontFamilyReset !== undefined) {
+      // "Padrão do elemento": remove a sobrescrita de família de CADA alvo capturado (volta ao original)
+      this.resetEditToOriginal(ctx, 'fontFamily');
+    } else if (data.prop) {
+      const prop = data.prop;
+      const val = data.val || '';
+      this.applyEdit(ctx, prop, val, {
+        exactValueRequested: false,
+        ...(data.twIntent ? { tailwindIntent: data.twIntent } : {}),
+      });
+      if (prop === 'borderWidth' && val !== '0px') {
+        this.applyEdit(ctx, 'borderStyle', 'solid');
+      }
+    } else if (data.transitionProp !== undefined) {
+      this.applyEdit(ctx, 'transitionProperty', data.transitionProp || 'none');
+    } else if (data.transitionDuration !== undefined) {
+      this.applyEdit(ctx, 'transitionDuration', data.transitionDuration || '200ms');
+    } else if (data.transitionEase !== undefined) {
+      this.applyEdit(ctx, 'transitionTimingFunction', data.transitionEase || 'ease-in-out');
+    } else {
+      return;
+    }
+    // Só redesenha o painel se ele ainda descreve o alvo do preset (senão pertence a outra seleção)
+    if (ctx.epoch === this.renderEpoch) this.renderContent();
+    this.onUpdateOverlay();
+  }
+
+  // ============================================================================
+  // MÓDULO: src-canvas/ui/floating-hud/field-controls.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Floating HUD: controles reutilizáveis (HTML)
+   * Accordion, field numérico 24px com scrubber e field-dropdown. Funções com `this` = FloatingHUD.
+   */
+
+
+
+  function renderAccordionSection(sectionId, title, statusHtml, bodyHtml) {
+    const isOpen = this.openSections.has(sectionId);
+    return `
+        <div class="ajeito-accordion-item ${isOpen ? 'ajeito-accordion-item--open' : ''}" data-accordion-id="${sectionId}">
+          <div class="ajeito-accordion-header" role="button" tabindex="0" aria-expanded="${isOpen ? 'true' : 'false'}" aria-controls="ajeito-accordion-body-${sectionId}" data-accordion-header="${sectionId}">
+            <div class="ajeito-accordion-title">
+              <span class="ajeito-accordion-chevron" aria-hidden="true">${AjeitoIcons.chevronRight(12)}</span>
+              <span class="ajeito-accordion-heading">${title}</span>
+            </div>
+            <div class="ajeito-accordion-status">
+              ${statusHtml}
+            </div>
+          </div>
+          <div class="ajeito-accordion-body" id="ajeito-accordion-body-${sectionId}"${isOpen ? '' : ' hidden'}>
+            ${bodyHtml}
+          </div>
+        </div>
+      `;
+  }
+
+  /** Field numérico 24px estilo Figma: [prefixo/scrubber][input mono][unidade][menu de presets]. */
+  function renderNumberField(opts) {
+    const prefix = opts.scrubbable !== false
+      ? `<span class="ajeito-field-prefix ajeito-scrubber-label" title="${SCRUBBER_HINT}">${opts.icon}</span>`
+      : `<span class="ajeito-field-prefix ajeito-field-prefix--static" aria-hidden="true">${opts.icon}</span>`;
+    const menuBtn = opts.menuKey
+      ? `<button type="button" class="ajeito-field-menu-btn" data-field-menu="${opts.menuKey}" aria-haspopup="menu" aria-expanded="false" aria-label="Valores de ${opts.label.toLowerCase()}" title="Valores predefinidos">${AjeitoIcons.chevronDown(12)}</button>`
+      : '';
+    return `
+        <div class="ajeito-prop">
+          <label class="ajeito-prop-caption" for="${opts.inputId}">${opts.label}</label>
+          <div class="ajeito-field ajeito-scrubber-field" id="${opts.fieldId}">
+            ${prefix}
+            <input type="number" class="ajeito-field-input" id="${opts.inputId}" value="${opts.value}" inputmode="decimal" />
+            <span class="ajeito-field-suffix">${opts.unit}</span>
+            ${menuBtn}
+          </div>
+        </div>`;
+  }
+
+  /** Field-dropdown: o field inteiro abre o menu de opções. */
+  function renderSelectField(label, valueLabel, menuKey) {
+    return `
+        <div class="ajeito-prop">
+          <span class="ajeito-prop-caption">${label}</span>
+          <button type="button" class="ajeito-field ajeito-field--select" data-field-menu="${menuKey}" aria-haspopup="menu" aria-expanded="false" aria-label="${label}: ${escapeHtml(valueLabel)}">
+            <span class="ajeito-field-value">${escapeHtml(valueLabel)}</span>
+            <span class="ajeito-field-chevron" aria-hidden="true">${AjeitoIcons.chevronDown(12)}</span>
+          </button>
+        </div>`;
+  }
+
+  // ============================================================================
+  // MÓDULO: src-canvas/ui/floating-hud/inline-edit.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Floating HUD: edição de texto inline
+   * `contentEditable` com preservação de filhos JSX, rich-text e barra flutuante. Funções com `this` = FloatingHUD.
+   */
+
+
+
+  /**
+   * Localiza o primeiro nó de texto editável direto dentro do elemento ou de seus filhos,
+   * ignorando elementos marcados como protegidos (ilhas void de ícones/badges).
+   */
+  function findFirstEditableTextNode(node) {
+    if (node.nodeType === 3 /* Node.TEXT_NODE */) {
+      if ((node.textContent || '').trim().length > 0) {
+        return node;
+      }
+    }
+    for (let i = 0; i < node.childNodes.length; i++) {
+      const child = node.childNodes[i];
+      if (child.nodeType === 1 /* Node.ELEMENT_NODE */) {
+        const childEl = child;
+        if (
+          childEl.getAttribute('contenteditable') === 'false' ||
+          childEl.getAttribute('data-ajeito-preserved') === 'true'
+        ) {
+          continue; // Pula ícones e nós filhos protegidos
+        }
+      }
+      const found = this.findFirstEditableTextNode(child);
+      if (found) return found;
+    }
+    return null;
+  }
+
+  function toggleInlineCodeFormat(containerEl) {
+    if (typeof window === 'undefined') return;
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0) return;
+    const range = sel.getRangeAt(0);
+
+    let parent = sel.anchorNode?.parentElement;
+    let codeEl = null;
+    while (parent && containerEl.contains(parent)) {
+      if (parent.tagName === 'CODE') {
+        codeEl = parent;
+        break;
+      }
+      parent = parent.parentElement;
+    }
+
+    if (codeEl) {
+      const parentNode = codeEl.parentNode;
+      if (parentNode) {
+        while (codeEl.firstChild) {
+          parentNode.insertBefore(codeEl.firstChild, codeEl);
+        }
+        parentNode.removeChild(codeEl);
+      }
+    } else if (!range.collapsed) {
+      const content = range.extractContents();
+      const codeNode = document.createElement('code');
+      codeNode.appendChild(content);
+      range.insertNode(codeNode);
+      range.selectNodeContents(codeNode);
+    }
+  }
+
+  function removeInlineToolbar() {
+    if (this.inlineToolbarEl) {
+      this.inlineToolbarEl.remove();
+      this.inlineToolbarEl = null;
+    }
+  }
+
+  /**
+   * Ativa edição de texto inline (`contentEditable`) ao dar duplo clique em um elemento de texto/botão,
+   * garantindo a preservação cirúrgica de nós filhos JSX (ícones SVG, badges e slots), detecção
+   * de interpolações dinâmicas e suporte completo a atalhos e barra flutuante de rich-text.
+   */
+  function enableInlineTextEdit(el) {
+    if (this.activeInlineEdit) {
+      this.finishCurrentInlineEdit();
+    }
+
+    const originalHtml = el.innerHTML;
+    const originalText = el.textContent || '';
+
+    this.removeInlineToolbar();
+
+    // 1. ANÁLISE DE FILHOS ESTRUTURAIS E INTERPOLAÇÕES
+    const preservedChildren = detectPreservedChildren(el);
+    const interpInfo = detectInterpolations(el);
+    const hasPreserved = preservedChildren.length > 0;
+    const hasInterp = interpInfo.hasInterpolations;
+
+    const protectedElements = [];
+
+    // 2. ISOLAMENTO E PROTEÇÃO DE NÓS FILHOS (Ícones, Badges, Slots)
+    Array.from(el.childNodes).forEach((node) => {
+      if (node.nodeType === 1 /* Node.ELEMENT_NODE */) {
+        const childEl = node;
+        const tag = childEl.tagName.toLowerCase();
+        const isRichTextFormatTag = ['strong', 'b', 'em', 'i', 'u', 'code', 's', 'del', 'br'].includes(tag);
+        if (!isRichTextFormatTag) {
+          protectedElements.push({
+            el: childEl,
+            prevContentEditable: childEl.getAttribute('contenteditable'),
+            prevUserSelect: childEl.style.userSelect,
+            prevPointerEvents: childEl.style.pointerEvents,
+          });
+          childEl.setAttribute('contenteditable', 'false');
+          childEl.setAttribute('data-ajeito-preserved', 'true');
+          childEl.style.userSelect = 'none';
+          childEl.style.pointerEvents = 'none';
+        }
+      }
+    });
+
+    // Atributo `contenteditable` ORIGINAL do elemento (null = ausente): restaurado exatamente na saída,
+    // em vez de deixar `contenteditable="false"` (que mudaria o DOM/semântica do app do usuário).
+    const prevContentEditableAttr = el.getAttribute('contenteditable');
+    const restoreContentEditable = () => {
+      if (prevContentEditableAttr === null) {
+        el.removeAttribute('contenteditable');
+      } else {
+        el.setAttribute('contenteditable', prevContentEditableAttr);
+      }
+    };
+
+    this.shield.setInlineEditingText(true);
+    el.setAttribute('contenteditable', 'true');
+    if (typeof el.focus === 'function') el.focus();
+
+    // 3. SELEÇÃO CIRÚRGICA: Seleciona apenas o nó de texto, NUNCA o elemento inteiro
+    if (typeof window !== 'undefined' && typeof window.getSelection === 'function' && typeof document.createRange === 'function') {
+      const selection = window.getSelection();
+      if (selection) {
+        const range = document.createRange();
+        const targetTextNode = this.findFirstEditableTextNode(el);
+        if (targetTextNode) {
+          range.selectNodeContents(targetTextNode);
+        } else {
+          range.selectNodeContents(el);
+        }
+        selection.removeAllRanges();
+        selection.addRange(range);
+      }
+    }
+
+    // 4. BARRA DE FERRAMENTAS FLUTUANTE DE RICH-TEXT & PRESERVAÇÃO
+    let toolbar = null;
+    let positionToolbar = () => {};
+    let updateButtonStates = () => {};
+
+    if (typeof document !== 'undefined' && typeof document.createElement === 'function' && this.uiLayer) {
+      toolbar = document.createElement('div');
+      toolbar.className = 'ajeito-inline-toolbar';
+
+      let badgesHtml = '';
+      if (hasPreserved) {
+        const count = preservedChildren.length;
+        const label = count === 1 ? '1 ícone preservado' : `${count} ícones preservados`;
+        badgesHtml += `<span class="ajeito-inline-badge ajeito-inline-badge--preserved" title="Ícones e filhos JSX ficam protegidos durante a edição">${AjeitoIcons.lock(10)}${label}</span>`;
+      }
+      if (hasInterp) {
+        badgesHtml += `<span class="ajeito-inline-badge ajeito-inline-badge--interp" title="Expressão dinâmica detectada — será mantida no código">${AjeitoIcons.code(10)}Expressão JSX</span>`;
+      }
+
+      toolbar.setAttribute('role', 'toolbar');
+      toolbar.setAttribute('aria-label', 'Formatação do texto');
+      toolbar.innerHTML = `
+          ${badgesHtml ? `${badgesHtml}<div class="ajeito-inline-divider" aria-hidden="true"></div>` : ''}
+          <div class="ajeito-inline-group">
+            <button type="button" class="ajeito-inline-btn" data-cmd="bold" aria-label="Negrito (Ctrl+B)" title="Negrito (Ctrl+B)">${AjeitoIcons.bold(14)}</button>
+            <button type="button" class="ajeito-inline-btn" data-cmd="italic" aria-label="Itálico (Ctrl+I)" title="Itálico (Ctrl+I)">${AjeitoIcons.italic(14)}</button>
+            <button type="button" class="ajeito-inline-btn" data-cmd="underline" aria-label="Sublinhado (Ctrl+U)" title="Sublinhado (Ctrl+U)">${AjeitoIcons.underline(14)}</button>
+            <button type="button" class="ajeito-inline-btn" data-cmd="code" aria-label="Código (Ctrl+E)" title="Código (Ctrl+E)">${AjeitoIcons.code(14)}</button>
+          </div>
+          <div class="ajeito-inline-divider" aria-hidden="true"></div>
+          <button type="button" class="ajeito-inline-action ajeito-inline-action--confirm" data-action="confirm" aria-label="Confirmar (Enter)" title="Confirmar (Enter)">${AjeitoIcons.check(14)}</button>
+          <button type="button" class="ajeito-inline-action ajeito-inline-action--cancel" data-action="cancel" aria-label="Cancelar (Esc)" title="Cancelar (Esc)">${AjeitoIcons.x(14)}</button>
+        `;
+
+      this.uiLayer.appendChild(toolbar);
+      this.inlineToolbarEl = toolbar;
+
+      positionToolbar = () => {
+        if (!toolbar || typeof el.getBoundingClientRect !== 'function') return;
+        const rect = el.getBoundingClientRect();
+        const tbWidth = toolbar.offsetWidth || 230;
+        const winWidth = typeof window !== 'undefined' ? window.innerWidth : 1024;
+        let left = rect.left + rect.width / 2 - tbWidth / 2;
+        left = Math.max(12, Math.min(winWidth - tbWidth - 12, left));
+        let top = rect.top - 42;
+        if (top < 10) {
+          top = rect.bottom + 8;
+        }
+        toolbar.style.left = `${Math.round(left)}px`;
+        toolbar.style.top = `${Math.round(top)}px`;
+      };
+      positionToolbar();
+
+      updateButtonStates = () => {
+        if (!toolbar || typeof document.queryCommandState !== 'function') return;
+        const isBold = document.queryCommandState('bold');
+        const isItalic = document.queryCommandState('italic');
+        const isUnderline = document.queryCommandState('underline');
+        const setPressed = (cmd, on) => {
+          const btn = toolbar?.querySelector(`[data-cmd="${cmd}"]`);
+          btn?.classList.toggle('ajeito-inline-btn--active', on);
+          btn?.setAttribute('aria-pressed', on ? 'true' : 'false');
+        };
+        setPressed('bold', Boolean(isBold));
+        setPressed('italic', Boolean(isItalic));
+        setPressed('underline', Boolean(isUnderline));
+      };
+
+      toolbar.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const target = (e.target)?.closest('button');
+        if (!target) return;
+
+        const cmd = target.dataset.cmd;
+        const action = target.dataset.action;
+
+        if (cmd === 'bold' || cmd === 'italic' || cmd === 'underline') {
+          if (typeof document.execCommand === 'function') {
+            document.execCommand(cmd, false);
+            updateButtonStates();
+          }
+        } else if (cmd === 'code') {
+          this.toggleInlineCodeFormat(el);
+        } else if (action === 'confirm') {
+          finishEdit();
+        } else if (action === 'cancel') {
+          cancelEdit();
+        }
+      });
+    }
+
+    const cleanupProtectedElements = () => {
+      protectedElements.forEach(({ el: child, prevContentEditable, prevUserSelect, prevPointerEvents }) => {
+        if (prevContentEditable !== null) {
+          child.setAttribute('contenteditable', prevContentEditable);
+        } else {
+          child.removeAttribute('contenteditable');
+        }
+        child.removeAttribute('data-ajeito-preserved');
+        child.style.userSelect = prevUserSelect;
+        child.style.pointerEvents = prevPointerEvents;
+      });
+    };
+
+    let isDone = false;
+
+    const onWindowPointerDown = (e) => {
+      const target = e.target;
+      if (!target) return;
+      if (el.contains(target) || (toolbar && toolbar.contains(target))) {
+        return;
+      }
+      finishEdit();
+    };
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('pointerdown', onWindowPointerDown, true);
+    }
+
+    const cancelEdit = () => {
+      if (isDone) return;
+      isDone = true;
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('pointerdown', onWindowPointerDown, true);
+      }
+      this.activeInlineEdit = null;
+      el.removeEventListener('blur', onBlur);
+      el.removeEventListener('keydown', onKey);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('selectionchange', updateButtonStates);
+      }
+
+      el.innerHTML = originalHtml;
+      cleanupProtectedElements();
+      restoreContentEditable();
+      this.shield.setInlineEditingText(false);
+      this.removeInlineToolbar();
+      this.onUpdateOverlay();
+    };
+
+    const finishEdit = () => {
+      if (isDone) return;
+      isDone = true;
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('pointerdown', onWindowPointerDown, true);
+      }
+      this.activeInlineEdit = null;
+      el.removeEventListener('blur', onBlur);
+      el.removeEventListener('keydown', onKey);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('selectionchange', updateButtonStates);
+      }
+
+      cleanupProtectedElements();
+      restoreContentEditable();
+      this.shield.setInlineEditingText(false);
+      this.removeInlineToolbar();
+
+      const updatedText = el.textContent || '';
+      const updatedHtml = el.innerHTML;
+      const richTextTags = extractRichTextTags(el);
+
+      if (originalText !== updatedText || originalHtml !== updatedHtml) {
+        this.store.recordTextChange(el, originalText, updatedText, {
+          originalHtml,
+          currentHtml: updatedHtml,
+          preservedChildren,
+          hasInterpolations: hasInterp,
+          interpolationHints: interpInfo.interpolationHints,
+          richTextTags,
+        });
+      }
+
+      this.onUpdateOverlay();
+    };
+
+    const onBlur = (e) => {
+      if (toolbar && e.relatedTarget && toolbar.contains(e.relatedTarget)) {
+        return;
+      }
+      finishEdit();
+    };
+
+    const onKey = (e) => {
+      const isMac = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform);
+      const mod = isMac ? e.metaKey : e.ctrlKey;
+
+      if (mod && e.key.toLowerCase() === 'b') {
+        e.preventDefault();
+        if (typeof document.execCommand === 'function') {
+          document.execCommand('bold', false);
+          updateButtonStates();
+        }
+      } else if (mod && e.key.toLowerCase() === 'i') {
+        e.preventDefault();
+        if (typeof document.execCommand === 'function') {
+          document.execCommand('italic', false);
+          updateButtonStates();
+        }
+      } else if (mod && e.key.toLowerCase() === 'u') {
+        e.preventDefault();
+        if (typeof document.execCommand === 'function') {
+          document.execCommand('underline', false);
+          updateButtonStates();
+        }
+      } else if (mod && (e.key === '`' || e.key.toLowerCase() === 'e')) {
+        e.preventDefault();
+        this.toggleInlineCodeFormat(el);
+      } else if (e.key === 'Enter') {
+        if (!e.shiftKey) {
+          e.preventDefault();
+          finishEdit();
+        }
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        cancelEdit();
+      }
+    };
+
+    el.addEventListener('blur', onBlur);
+    el.addEventListener('keydown', onKey);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('selectionchange', updateButtonStates);
+    }
+
+    this.activeInlineEdit = {
+      element: el,
+      finish: finishEdit,
+      cancel: cancelEdit,
+    };
+  }
+
+  // ============================================================================
+  // MÓDULO: src-canvas/ui/floating-hud/font-family.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Floating HUD: família tipográfica (lógica PURA, sem DOM nem imports).
+   * Presets Tailwind (Sans/Serif/Mono), rótulos pt-BR e validação do valor personalizado.
+   * Importado pelos testes via `stripTypes`: sem enums e sem parameter properties.
+   */
+  
+  /** Stacks oficiais do Tailwind (`font-sans`, `font-serif`, `font-mono`) com o rótulo exibido no HUD. */
+  
+  
+  const FONT_FAMILY_PRESETS = [
+    {
+      key: 'sans',
+      label: 'Sans',
+      value: 'ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji"',
+      intent: 'font-sans',
+    },
+    {
+      key: 'serif',
+      label: 'Serif',
+      value: 'ui-serif, Georgia, Cambria, "Times New Roman", Times, serif',
+      intent: 'font-serif',
+    },
+    {
+      key: 'mono',
+      label: 'Mono',
+      value: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace',
+      intent: 'font-mono',
+    },
+  ];
+  
+  /** Rótulo do item "sem sobrescrita": o elemento mantém a família que o app dele define. */
+  const FONT_FAMILY_DEFAULT_LABEL = 'Padrão do elemento';
+  
+  /** Normaliza uma lista de famílias para comparação (sem aspas, minúscula, sem espaços em volta das vírgulas). */
+  function normalizeFontFamilyList(value) {
+    return String(value || '')
+      .toLowerCase()
+      .replace(/["']/g, '')
+      .split(',')
+      .map((part) => part.trim())
+      .filter(Boolean)
+      .join(',');
+  }
+  
+  /** Chave do preset Tailwind (`sans` | `serif` | `mono`) cujo stack é igual ao valor, ou `null`. */
+  function classifyFontFamily(value) {
+    const normalized = normalizeFontFamilyList(value);
+    if (!normalized) return null;
+    const hit = FONT_FAMILY_PRESETS.find((p) => normalizeFontFamilyList(p.value) === normalized);
+    return hit ? hit.key : null;
+  }
+  
+  /** Primeira família da lista, sem aspas (`"Inter", sans-serif` -> `Inter`). */
+  function firstFontFamilyName(value) {
+    const first = splitFontFamilyList(String(value || ''))[0] || '';
+    return first.replace(/^["']|["']$/g, '').trim();
+  }
+  
+  /** Texto exibido no field Família: preset (Sans/Serif/Mono), 1ª família do valor próprio ou o padrão. */
+  function fontFamilyLabel(value, hasOverride) {
+    if (!hasOverride) return FONT_FAMILY_DEFAULT_LABEL;
+    const key = classifyFontFamily(value);
+    const preset = FONT_FAMILY_PRESETS.find((p) => p.key === key);
+    if (preset) return preset.label;
+    return firstFontFamilyName(value) || FONT_FAMILY_DEFAULT_LABEL;
+  }
+  
+  /** Divide uma lista de famílias por vírgulas FORA de aspas e parênteses. */
+  function splitFontFamilyList(value) {
+    const parts = [];
+    let current = '';
+    let quote = '';
+    let depth = 0;
+    for (const ch of value) {
+      if (quote) {
+        current += ch;
+        if (ch === quote) quote = '';
+        continue;
+      }
+      if (ch === '"' || ch === "'") {
+        quote = ch;
+        current += ch;
+      } else if (ch === '(') {
+        depth += 1;
+        current += ch;
+      } else if (ch === ')') {
+        depth -= 1;
+        current += ch;
+      } else if (ch === ',' && depth === 0) {
+        parts.push(current.trim());
+        current = '';
+      } else {
+        current += ch;
+      }
+    }
+    parts.push(current.trim());
+    return parts;
+  }
+  
+   
+  
+  const FONT_FAMILY_MAX_LENGTH = 200;
+  /** Identificador CSS (nome de família sem aspas): não começa com dígito; aceita Unicode e hífens. */
+  const FONT_IDENT = '-?[A-Za-z_\\u00A0-\\uFFFF][\\w\\u00A0-\\uFFFF-]*';
+  const UNQUOTED_FAMILY_RE = new RegExp('^' + FONT_IDENT + '(?:\\s+' + FONT_IDENT + ')*$');
+  const QUOTED_FAMILY_RE = /^(?:"[^"\\\n]+"|'[^'\\\n]+')$/;
+  const VAR_FAMILY_RE = /^var\(\s*--[\w-]+\s*(?:,\s*[^()]+)?\)$/;
+  
+  /**
+   * Valida o valor digitado no campo de família personalizada. Aceita só uma lista de famílias CSS
+   * (nomes, nomes entre aspas, genéricas e `var(--x)`); recusa tudo o que pudesse escapar da declaração
+   * (`;`, `{}`, `<>`, `url()`, `!important`, quebras de linha) ou virar CSS inválido.
+   */
+  function validateFontFamilyInput(raw) {
+    const text = typeof raw === 'string' ? raw.trim() : '';
+    if (!text) return { ok: false, reason: 'empty' };
+    const invalid = (message) => ({ ok: false, reason: 'invalid', message });
+    if (text.length > FONT_FAMILY_MAX_LENGTH) return invalid(`Use até ${FONT_FAMILY_MAX_LENGTH} caracteres.`);
+    if (/[;{}<>\\@\u0000-\u001f]/.test(text) || /!\s*important|url\s*\(|expression\s*\(/i.test(text)) {
+      return invalid('Use só nomes de fonte separados por vírgula.');
+    }
+    const families = splitFontFamilyList(text);
+    for (const family of families) {
+      if (!family) return invalid('Há uma vírgula sobrando ou um nome vazio.');
+      if (!(UNQUOTED_FAMILY_RE.test(family) || QUOTED_FAMILY_RE.test(family) || VAR_FAMILY_RE.test(family))) {
+        return invalid('Nome inválido. Ex.: Inter, "Open Sans", sans-serif');
+      }
+    }
+    const value = families.join(', ');
+    // Rede de segurança no navegador real: o próprio CSS decide se a declaração vale.
+    if (typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && !CSS.supports('font-family', value)) {
+      return invalid('O navegador não aceitou esse valor.');
+    }
+    return { ok: true, value };
+  }
+
+  // ============================================================================
+  // MÓDULO: src-canvas/ui/floating-hud/field-menu-presets.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Floating HUD: presets dos menus
+   * Monta o HTML dos menus de presets (gap, padding, peso, tamanho, borda, raio, opacidade, cursor, transição).
+   */
+  
+  
+  
+  /** Valores atuais (lidos da cascata) que marcam o item corrente de cada menu. */
+         
+  
+  /** Registra em `fieldMenus` o HTML dos presets de cada field (mesmos data-attrs dos antigos chips). */
+  function registerFieldMenuPresets(values) {
+    const {
+      currentGap,
+      currentPadding,
+      currentFontWeight,
+      currentFontFamilyKey,
+      fontFamilyIsDefault,
+      currentFontSize,
+      currentBorderWidth,
+      currentRadius,
+      currentOpacity,
+      currentCursor,
+      currentTransProp,
+      currentTransDurMs,
+      currentTransEase,
+    } = values;
+    this.fieldMenus.set(
+      'gap',
+      [0, 4, 8, 12, 16, 24, 32]
+        .map((v) => renderMenuItem(`data-prop="gap" data-val="${v}px"`, `${v}`, currentGap === v, 'px'))
+        .join('')
+    );
+    this.fieldMenus.set(
+      'padding',
+      [0, 4, 8, 12, 16, 24, 32]
+        .map((v) => renderMenuItem(`data-prop="padding" data-val="${v}px"`, `${v}`, currentPadding === v, 'px'))
+        .join('')
+    );
+    this.fieldMenus.set(
+      'fontWeight',
+      [
+        { val: '400', label: 'Regular' },
+        { val: '500', label: 'Médio' },
+        { val: '600', label: 'Semibold' },
+        { val: '700', label: 'Negrito' },
+      ]
+        .map((w) => renderMenuItem(`data-prop="fontWeight" data-val="${w.val}"`, w.label, currentFontWeight === w.val, w.val))
+        .join('')
+    );
+    this.fieldMenus.set('fontFamily', buildFontFamilyMenuHtml(currentFontFamilyKey, fontFamilyIsDefault));
+    this.fieldMenus.set(
+      'fontSize',
+      [12, 14, 16, 18, 20, 24]
+        .map((s) => renderMenuItem(`data-prop="fontSize" data-val="${s}px"`, `${s}`, currentFontSize === s, 'px'))
+        .join('')
+    );
+    this.fieldMenus.set(
+      'borderWidth',
+      [0, 1, 2, 4]
+        .map((bw) => renderMenuItem(`data-prop="borderWidth" data-val="${bw}px"`, `${bw}`, currentBorderWidth === bw, 'px'))
+        .join('')
+    );
+    this.fieldMenus.set(
+      'borderRadius',
+      [0, 4, 8, 12, 16, 9999]
+        .map((v) =>
+          renderMenuItem(
+            `data-prop="borderRadius" data-val="${v}px"`,
+            v === 9999 ? 'Total' : `${v}`,
+            v === 9999 ? currentRadius >= 9999 : currentRadius === v,
+            v === 9999 ? '9999' : 'px'
+          )
+        )
+        .join('')
+    );
+    this.fieldMenus.set(
+      'opacity',
+      [
+        { val: '1', label: '100' },
+        { val: '0.75', label: '75' },
+        { val: '0.6', label: '60' },
+        { val: '0.5', label: '50' },
+        { val: '0.25', label: '25' },
+      ]
+        .map((op) => renderMenuItem(`data-prop="opacity" data-val="${op.val}"`, op.label, String(currentOpacity) === op.val, '%'))
+        .join('')
+    );
+    this.fieldMenus.set(
+      'cursor',
+      [
+        { val: 'default', label: 'Padrão' },
+        { val: 'pointer', label: 'Mão' },
+        { val: 'not-allowed', label: 'Bloqueado' },
+      ]
+        .map((c) => renderMenuItem(`data-prop="cursor" data-val="${c.val}"`, c.label, currentCursor === c.val, c.val))
+        .join('')
+    );
+    this.fieldMenus.set(
+      'transitionProperty',
+      [
+        { val: 'none', label: 'Nenhuma' },
+        { val: 'colors', label: 'Cores' },
+        { val: 'all', label: 'Tudo' },
+        { val: 'opacity', label: 'Opacidade' },
+        { val: 'transform', label: 'Transformação' },
+      ]
+        .map((p) => renderMenuItem(`data-transition-prop="${p.val}"`, p.label, currentTransProp === p.val))
+        .join('')
+    );
+    this.fieldMenus.set(
+      'transitionDuration',
+      [
+        { val: '150ms', ms: 150 },
+        { val: '200ms', ms: 200 },
+        { val: '300ms', ms: 300 },
+        { val: '500ms', ms: 500 },
+      ]
+        .map((d) => renderMenuItem(`data-transition-duration="${d.val}"`, `${d.ms}`, currentTransDurMs === d.ms, 'ms'))
+        .join('')
+    );
+    this.fieldMenus.set(
+      'transitionEase',
+      [
+        { val: 'linear', label: 'Linear' },
+        { val: 'ease-in', label: 'Entrada' },
+        { val: 'ease-out', label: 'Saída' },
+        { val: 'ease-in-out', label: 'Entrada e saída' },
+      ]
+        .map((e) => renderMenuItem(`data-transition-ease="${e.val}"`, e.label, currentTransEase === e.val))
+        .join('')
+    );
   }
   
   /**
-   * Item do menu de presets. `attrs` carrega os mesmos `data-prop`/`data-transition-*`
-   * que os antigos chips usavam, para reaproveitar a mesma lógica de aplicação.
+   * Menu do field Família: "Padrão do elemento" (remove a sobrescrita) + Sans/Serif/Mono do Tailwind.
+   * Os presets carregam o valor CSS do stack e a intenção Tailwind (`font-sans`...) nos data-attrs.
    */
-  function renderMenuItem(attrs, label, isCurrent, hint = '') {
-    return `<button type="button" class="ajeito-menu-item${isCurrent ? ' ajeito-menu-item--current' : ''}" role="menuitemradio" aria-checked="${isCurrent ? 'true' : 'false'}" tabindex="-1" ${attrs}><span class="ajeito-menu-item-check" aria-hidden="true">${AjeitoIcons.check(12)}</span><span class="ajeito-menu-item-label">${label}</span>${hint ? `<span class="ajeito-menu-item-hint">${hint}</span>` : ''}</button>`;
+  function buildFontFamilyMenuHtml(currentKey, isDefault) {
+    const reset = renderMenuItem('data-font-family-reset="true"', FONT_FAMILY_DEFAULT_LABEL, isDefault);
+    const presets = FONT_FAMILY_PRESETS.map((p) =>
+      renderMenuItem(
+        `data-prop="fontFamily" data-val="${escapeHtml(p.value)}" data-tw-intent="${p.intent}"`,
+        p.label,
+        !isDefault && currentKey === p.key,
+        p.intent
+      )
+    ).join('');
+    return reset + presets;
   }
+
+  // ============================================================================
+  // MÓDULO: src-canvas/ui/floating-hud/view-model.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Floating HUD: view-model do render
+   * Lê a cascata efetiva e deriva todos os valores que os templates do painel usam (sem escrever HTML).
+   */
+  
+  
+  
+  /** Resultado de `buildHudViewModel`: tudo o que os templates do painel precisam. */
+  
+  
+  /**
+   * Deriva os valores do render a partir da cascata efetiva do elemento. Efeitos colaterais, na mesma ordem de
+   * sempre: `hudEl.dataset.scope`, limpeza de `fieldMenus` e registro dos presets de cada menu.
+   */
+  function buildHudViewModel(el) {
+    const record = this.store.ensureRecord(el);
+    const primaryFrame = record.componentStack[0] || {
+      componentName: `<${record.tagName}>`,
+      atomicRole: 'atom',
+      fileName: null,
+    };
+    const activeTarget = record.behaviorContext.activeStateTarget || 'default';
+  
+    // Borda temática por escopo no HUD
+    this.hudEl.dataset.scope = record.targetScope;
+  
+    // Lê estilos efetivos com base na cascata CSS (Base -> Pseudo-classes/Estados)
+    const bgStyle = this.store.getEffectiveStyle(el, 'backgroundColor', activeTarget);
+    const fgStyle = this.store.getEffectiveStyle(el, 'color', activeTarget);
+    const weightStyle = this.store.getEffectiveStyle(el, 'fontWeight', activeTarget);
+    const familyStyle = this.store.getEffectiveStyle(el, 'fontFamily', activeTarget);
+    const sizeStyle = this.store.getEffectiveStyle(el, 'fontSize', activeTarget);
+    const borderWidthStyle = this.store.getEffectiveStyle(el, 'borderWidth', activeTarget);
+    const borderColorStyle = this.store.getEffectiveStyle(el, 'borderColor', activeTarget);
+    const radiusStyle = this.store.getEffectiveStyle(el, 'borderRadius', activeTarget);
+    const paddingStyle = this.store.getEffectiveStyle(el, 'paddingTop', activeTarget);
+    const gapStyle = this.store.getEffectiveStyle(el, 'gap', activeTarget);
+    const opacityStyle = this.store.getEffectiveStyle(el, 'opacity', activeTarget);
+    const cursorStyle = this.store.getEffectiveStyle(el, 'cursor', activeTarget);
+    const transPropStyle = this.store.getEffectiveStyle(el, 'transitionProperty', activeTarget);
+    const transDurStyle = this.store.getEffectiveStyle(el, 'transitionDuration', activeTarget);
+    const transEaseStyle = this.store.getEffectiveStyle(el, 'transitionTimingFunction', activeTarget);
+  
+    // Fundo próprio transparente (ex.: <h2> dentro de card escuro): o contraste e o swatch
+    // devem usar o fundo efetivo herdado dos ancestrais, nunca um #FFFFFF fictício.
+    const ownBgRgb = SessionStore.parseCssColorToRgb(bgStyle.value, true);
+    const bgIsInherited = !ownBgRgb;
+    // Fundo próprio translúcido (rgb(r g b / 50%), rgba(), hex8, oklch(... / .5); ex.: bg-slate-700/50).
+    const ownBgAlpha = SessionStore.parseCssColorToRgba(bgStyle.value)?.[3] ?? 1;
+    const ownBgIsTranslucent = Boolean(ownBgRgb) && ownBgAlpha < 1;
+    // O campo Fundo mostra o valor DA ABA (cor própria + alfa); a cor composta sobre os ancestrais
+    // (valor da aba sobre o fundo real) só alimenta o cálculo de contraste.
+    const compositedOwnBg = ownBgIsTranslucent ? SessionStore.compositeSolidBackground(el, bgStyle.value) : null;
+    const bgHex = compositedOwnBg
+      ? SessionStore.rgbToHex(...compositedOwnBg)
+      : ownBgRgb
+        ? SessionStore.rgbToHex(...ownBgRgb)
+        : SessionStore.resolveBackgroundSampling(el).primaryHex;
+    const bgOwnHex = ownBgRgb ? SessionStore.rgbToHex(...ownBgRgb) : bgHex;
+    const bgAlphaPct = ownBgIsTranslucent ? String(Math.round(ownBgAlpha * 1000) / 10) : '';
+    const bgSwatchCss =
+      ownBgRgb && ownBgIsTranslucent
+        ? `rgba(${ownBgRgb[0]}, ${ownBgRgb[1]}, ${ownBgRgb[2]}, ${Math.round(ownBgAlpha * 1000) / 1000})`
+        : bgOwnHex;
+    const fgHex = SessionStore.rgbToHex(
+      ...(SessionStore.parseCssColorToRgb(fgStyle.value) || [15, 23, 42])
+    );
+    const borderHex = SessionStore.rgbToHex(
+      ...(SessionStore.parseCssColorToRgb(borderColorStyle.value, true) || [203, 213, 225])
+    );
+  
+    // Menu de presets aberto antes do re-render: reabre no field equivalente (ou fecha se sumiu)
+    const reopenMenuKey = this.openMenu ? this.openMenu.key : null;
+    this.fieldMenus.clear();
+  
+    // Reconhecimento de Tokens Oficiais da Paleta Tailwind CSS (tailwind.config)
+    const bgToken = SessionStore.findTailwindToken(bgOwnHex);
+    const fgToken = SessionStore.findTailwindToken(fgHex);
+    const borderToken = SessionStore.findTailwindToken(borderHex);
+  
+    const palette = SessionStore.getTailwindPalette();
+    // Cores do tema sem família/tom (`primary`, `brand`) não cabem na grade `família-tom`: ganham o grupo "Projeto".
+    const projectColors = SessionStore.getCustomTailwindFlatColors();
+    const projectEntries = Object.entries(projectColors);
+    const PROJECT_GROUP = '@projeto';
+    const isProjectGroup = this.selectedPaletteFamily === PROJECT_GROUP && projectEntries.length > 0;
+    // Família pedida que não existe mais (ex.: grupo "Projeto" sumiu do tema): cai em `blue`, com o token certo.
+    const requestedFamily = this.selectedPaletteFamily || 'blue';
+    const currentFamily = isProjectGroup ? 'Projeto' : palette[requestedFamily] ? requestedFamily : 'blue';
+    const shadesObj = isProjectGroup ? {} : palette[currentFamily] || {};
+    const activePaletteHex = (
+      this.activePaletteTarget === 'bg' ? bgOwnHex : this.activePaletteTarget === 'fg' ? fgHex : borderHex
+    ).toLowerCase();
+  
+    const renderFamilyBtn = (id, label, dotColor, isActive) =>
+      `<button type="button" class="ajeito-palette-family-btn ${isActive ? 'ajeito-palette-family-btn--active' : ''}" data-palette-family="${id}" aria-pressed="${isActive ? 'true' : 'false'}" aria-label="${label}" title="${label}"><span class="ajeito-family-dot" style="--swatch:${dotColor};"></span></button>`;
+    const paletteFamiliesHtml =
+      Object.keys(palette)
+        .map((family) =>
+          renderFamilyBtn(family, family, palette[family]['500'] || '#3b82f6', !isProjectGroup && family === currentFamily)
+        )
+        .join('') +
+      (projectEntries.length > 0 ? renderFamilyBtn(PROJECT_GROUP, 'Projeto', projectEntries[0][1], isProjectGroup) : '');
+  
+    const renderPaletteShade = (tokenName, hex) => {
+      const isCurrentVal = activePaletteHex === hex.toLowerCase();
+      const activeClass = isCurrentVal ? 'ajeito-palette-swatch-btn--active' : '';
+      return `<button type="button" class="ajeito-palette-swatch-btn ${activeClass}" data-palette-hex="${hex}" data-palette-token="${tokenName}" style="--swatch:${hex};" aria-label="${tokenName}" title="${tokenName} · ${hex.toUpperCase()}"></button>`;
+    };
+    const paletteShadesHtml =
+      (isProjectGroup
+        ? projectEntries.map(([name, hex]) => renderPaletteShade(name, hex))
+        : Object.entries(shadesObj).map(([shade, hex]) => renderPaletteShade(`${currentFamily}-${shade}`, String(hex)))
+      ).join('') +
+      renderPaletteShade('white', '#ffffff') +
+      renderPaletteShade('black', '#000000');
+  
+    const contrast = SessionStore.computeElementContrast(el, fgHex, bgIsInherited ? undefined : bgHex);
+    const wcagPass = contrast.wcagLevel !== 'FAIL';
+    const wcagClass = wcagPass ? 'ajeito-wcag-badge--pass' : 'ajeito-wcag-badge--fail';
+    const canAutoFix = Boolean(contrast.canAutoFix && contrast.autoFixHex);
+    const contrastTypeIcon =
+      contrast.backgroundType === 'gradient'
+        ? AjeitoIcons.palette(10)
+        : contrast.backgroundType === 'image'
+          ? AjeitoIcons.image(10)
+          : '';
+    const contrastTooltip =
+      contrast.backgroundType && contrast.backgroundType !== 'solid'
+        ? `Contraste WCAG 2.1 em ${contrast.backgroundType === 'gradient' ? 'gradiente' : 'imagem'}: mín. ${contrast.minContrastRatio}:1 (${contrast.worstBackgroundHex}), máx. ${contrast.maxContrastRatio}:1 em ${contrast.sampledBackgrounds?.length || 0} pontos`
+        : `Contraste WCAG 2.1: ${contrast.contrastRatio}:1 entre texto (${contrast.foregroundHex}) e fundo (${contrast.backgroundHex})${contrast.wcagLevel === 'AA-Large' ? ' · AA só para texto grande' : ''}`;
+  
+    const currentPadding = Math.round(parseFloat(paddingStyle.value || '0'));
+    const currentRadius = Math.round(parseFloat(radiusStyle.value || '0'));
+    const currentGap = Math.round(parseFloat(gapStyle.value || '0')) || 0;
+    const currentFontSize = Math.round(parseFloat(sizeStyle.value || '16'));
+    const rawFontWeight = weightStyle.value ? weightStyle.value.toString().toLowerCase() : '400';
+    const currentFontWeight = rawFontWeight === 'normal' ? '400' : rawFontWeight === 'bold' ? '700' : rawFontWeight;
+    // Família: só conta como "sobrescrita" um diff do usuário (isPreloaded === false); a família que o app
+    // já define (classe/estilo original) é o "Padrão do elemento".
+    const currentFontFamily = String(familyStyle.value || '');
+    const fontFamilyIsDefault = familyStyle.isPreloaded !== false;
+    const currentFontFamilyKey = fontFamilyIsDefault ? null : classifyFontFamily(currentFontFamily);
+    const fontFamilyCustomValue = !fontFamilyIsDefault && !currentFontFamilyKey ? currentFontFamily : '';
+    const currentBorderWidth = Math.round(parseFloat(borderWidthStyle.value || '0'));
+    const currentOpacity = opacityStyle.value || '1';
+    const currentOpacityPct = Math.round((parseFloat(String(currentOpacity)) || 0) * 100);
+    const currentCursor = cursorStyle.value || 'default';
+    const currentTransProp = normalizeTransitionProp(transPropStyle.value || 'none');
+    const currentTransDurMs = durationToMs(transDurStyle.value || '200ms');
+    const currentTransEase = String(transEaseStyle.value || 'ease-in-out').split(',')[0].trim();
+  
+    // Layout: direção/centralização reais lidas do estilo computado
+    const computedLayout =
+      typeof window !== 'undefined' && typeof window.getComputedStyle === 'function' ? window.getComputedStyle(el) : null;
+    const isFlexLayout = Boolean(computedLayout && /flex/.test(computedLayout.display || ''));
+    const flexDir = isFlexLayout ? String(computedLayout?.flexDirection || 'row') : '';
+    const isRowDir = isFlexLayout && flexDir.startsWith('row');
+    const isColumnDir = isFlexLayout && flexDir.startsWith('column');
+    const isCentered =
+      isFlexLayout && computedLayout?.alignItems === 'center' && computedLayout?.justifyContent === 'center';
+  
+    // Breakpoint ativo (escala Tailwind) para a cascata responsiva
+    const winW = window.innerWidth;
+    const bpName =
+      winW >= 1536 ? '2xl' : winW >= 1280 ? 'xl' : winW >= 1024 ? 'lg' : winW >= 768 ? 'md' : winW >= 640 ? 'sm' : 'xs';
+  
+    // Status de herança vs sobrescrita no header das seções (só fora do estado Padrão)
+    const renderInheritanceBadge = (isOverridden, revertKey) => {
+      if (activeTarget === 'default') {
+        return '';
+      }
+      if (isOverridden) {
+        return `<span class="ajeito-badge ajeito-badge--accent" title="Alterado em :${activeTarget}">Alterado</span><button type="button" class="ajeito-icon-btn ajeito-revert-btn" data-revert="${revertKey}" aria-label="Voltar ao valor base" title="Voltar ao valor base">${AjeitoIcons.rotateCcw(12)}</button>`;
+      }
+      return '<span class="ajeito-section-inherited" title="Herdado do estado Padrão">Herdado</span>';
+    };
+  
+    const colorsStatusHtml =
+      renderInheritanceBadge(!bgStyle.isInherited || !fgStyle.isInherited, 'colors') +
+      // Seção recolhida: o problema de contraste continua visível no header (some quando aberta)
+      `<button type="button" class="ajeito-icon-btn ajeito-autofix-hint" id="ajeito-action-autofix-contrast" aria-label="Corrigir contraste" title="Corrigir contraste para 4.5:1 (${contrast.autoFixHex || ''})"${canAutoFix ? '' : ' hidden'}>${AjeitoIcons.alertTriangle(12)}</button>`;
+    const typoStatusHtml = renderInheritanceBadge(!weightStyle.isInherited || !sizeStyle.isInherited || !familyStyle.isInherited, 'typography');
+    const borderStatusHtml = renderInheritanceBadge(!borderWidthStyle.isInherited || !borderColorStyle.isInherited || !radiusStyle.isInherited, 'borders');
+    const spacingStatusHtml = renderInheritanceBadge(!paddingStyle.isInherited || !gapStyle.isInherited, 'spacing');
+    const opacityStatusHtml = renderInheritanceBadge(!opacityStyle.isInherited || !cursorStyle.isInherited, 'opacity');
+    const transitionStatusHtml = renderInheritanceBadge(!transPropStyle.isInherited || !transDurStyle.isInherited || !transEaseStyle.isInherited, 'transitions');
+  
+    // Trilha hierárquica (Breadcrumbs DOM)
+    const crumbSeparator = `<span class="ajeito-crumb-sep" aria-hidden="true">${AjeitoIcons.chevronRight(10)}</span>`;
+    const hierarchy = SelectionEngine.getElementHierarchy(el, 5);
+    const breadcrumbsHtml = hierarchy
+      .slice()
+      .reverse()
+      .map((ancestor) => {
+        const isCurrent = ancestor === el;
+        const tag = ancestor.tagName.toLowerCase();
+        const firstCls = ancestor.classList[0] ? `.${ancestor.classList[0]}` : '';
+        const name = `${tag}${firstCls}`;
+        const cls = isCurrent ? 'ajeito-crumb-pill ajeito-crumb-pill--current' : 'ajeito-crumb-pill';
+        return `<button type="button" class="${cls}" data-ancestor-idx="${hierarchy.indexOf(ancestor)}" title="Selecionar &lt;${tag}&gt;"${isCurrent ? ' aria-current="true"' : ''}>${escapeHtml(name)}</button>`;
+      })
+      .join(crumbSeparator);
+  
+    // Trilha de Componentes React (Salto entre componentes React)
+    const reactHierarchy = SelectionEngine.getReactComponentHierarchy(el, 5);
+    const hasReactHierarchy = reactHierarchy.length > 0;
+    const reactBreadcrumbsHtml = hasReactHierarchy
+      ? reactHierarchy
+          .slice()
+          .reverse()
+          .map((item) => {
+            const isCurrent = item.domElement === el;
+            const cls = isCurrent
+              ? 'ajeito-crumb-pill ajeito-crumb-pill--react ajeito-crumb-pill--current'
+              : 'ajeito-crumb-pill ajeito-crumb-pill--react';
+            const roleDot = `<span class="ajeito-role-dot ajeito-role-dot--${item.atomicRole}" aria-hidden="true"></span>`;
+            const fileInfo = item.fileName
+              ? ` · ${item.fileName.split('/').pop()}${item.lineNumber ? `:${item.lineNumber}` : ''}`
+              : '';
+            return `<button type="button" class="${cls}" data-react-comp-idx="${reactHierarchy.indexOf(item)}" title="Selecionar &lt;${escapeHtml(item.componentName)}&gt;${escapeHtml(fileInfo)}"${isCurrent ? ' aria-current="true"' : ''}>${roleDot}&lt;${escapeHtml(item.componentName)}&gt;</button>`;
+          })
+          .join(crumbSeparator)
+      : '';
+  
+    // Verifica se elemento possui estado de foco
+    const hasFocusState =
+      record.behaviorContext.detectedStates.includes('focus') ||
+      record.behaviorContext.detectedStates.includes('focus-visible') ||
+      (record.cascadeDiffs && record.cascadeDiffs.focus && Object.keys(record.cascadeDiffs.focus).length > 0);
+  
+    // Estados que o elemento já possui (ponto no segmento correspondente)
+    const detectedStates = record.behaviorContext.detectedStates || [];
+    const behavioralClasses = record.behaviorContext.behavioralClasses || [];
+    const hasStateDiffs = (st) => {
+      const branch = record.cascadeDiffs ? (record.cascadeDiffs)[st] : null;
+      return Boolean(branch && Object.keys(branch).length > 0);
+    };
+    const stateExists = {
+      hover:
+        detectedStates.includes('hover') ||
+        behavioralClasses.some((c) => c.startsWith('hover:') || c.startsWith('group-hover:')) ||
+        hasStateDiffs('hover'),
+      focus: Boolean(hasFocusState),
+      disabled:
+        detectedStates.includes('disabled') ||
+        behavioralClasses.some((c) => c.startsWith('disabled:')) ||
+        hasStateDiffs('disabled'),
+      open:
+        detectedStates.some((s) => s === 'data-state=open' || s === 'data-open' || s === 'aria-expanded=true' || s === 'active') ||
+        behavioralClasses.some((c) => c.startsWith('active:') || c.startsWith('open:') || c.startsWith('data-[state=open]:')) ||
+        hasStateDiffs('open'),
+    };
+    const stateDot = (st) => (stateExists[st] ? '<span class="ajeito-state-dot" aria-hidden="true"></span>' : '');
+    const stateTitle = (base, st) => (stateExists[st] ? `${base} · já definido` : base);
+    const statePressed = (st) => (activeTarget === st ? 'true' : 'false');
+  
+    const impactNotes = record.behaviorContext.cssImpactNotes || [];
+  
+    // Lista de classes do Tailwind compiladas para o Dev Mode
+    const compiledTailwindClasses = [];
+    if (record.cascadeDiffs) {
+      for (const [st, branch] of Object.entries(record.cascadeDiffs)) {
+        if (!branch) continue;
+        for (const diff of Object.values(branch)) {
+          if (diff?.tailwindIntent && !diff.isPreloaded) {
+            compiledTailwindClasses.push(diff.tailwindIntent);
+          }
+        }
+      }
+    }
+    if (record.geometryDiff?.nudgeOffset?.suggestedCss) {
+      const nudgeCls = record.geometryDiff.nudgeOffset.suggestedCss;
+      if (!compiledTailwindClasses.includes(nudgeCls)) {
+        compiledTailwindClasses.push(nudgeCls);
+      }
+    }
+  
+    // Preparação dos dados para o Dev Mode (JSX Diff & CSS Modules)
+    const cssModInfo = detectCssModuleClass(record.originalClasses, primaryFrame.componentName, record.tagName);
+    const cssModFileName = resolveCssModuleFileName(record.originalClasses, primaryFrame.fileName, primaryFrame.componentName);
+    const cssRuleResult = generateCssModuleRule(record, cssModInfo.className);
+    const jsxDiffResult = generateJsxDiffSnippet(record, primaryFrame, this.devModeFormat, el);
+  
+    const cssModHtml = cssRuleResult.diffLines
+      .map((line) => {
+        if (line.startsWith('- ')) {
+          return `<div class="ajeito-diff-line ajeito-diff-line--del">${escapeHtml(line)}</div>`;
+        }
+        if (line.startsWith('+ ')) {
+          return `<div class="ajeito-diff-line ajeito-diff-line--add">${escapeHtml(line)}</div>`;
+        }
+        if (line.trimStart().startsWith('/*')) {
+          return `<div class="ajeito-diff-line ajeito-diff-line--hint">${escapeHtml(line)}</div>`;
+        }
+        return `<div class="ajeito-diff-line ajeito-diff-line--ctx">${escapeHtml(line)}</div>`;
+      })
+      .join('');
+  
+    const propsCount = primaryFrame.props ? Object.keys(primaryFrame.props).length : 0;
+    const frameLine = 'lineNumber' in primaryFrame && primaryFrame.lineNumber ? `:${primaryFrame.lineNumber}` : '';
+    const fileTooltip = primaryFrame.fileName ? `${primaryFrame.fileName}${frameLine}` : `<${record.tagName}>`;
+    const roleKey = String(primaryFrame.atomicRole || 'atom');
+    const roleLabel = ROLE_LABELS[roleKey] || roleKey;
+  
+  
+    // ---------------------------------------------------------------------
+    // Menus de presets dos fields (mesmos data-attrs dos antigos chips)
+    // ---------------------------------------------------------------------
+    registerFieldMenuPresets.call(this, {
+      currentGap,
+      currentPadding,
+      currentFontWeight,
+      currentFontFamilyKey,
+      fontFamilyIsDefault,
+      currentFontSize,
+      currentBorderWidth,
+      currentRadius,
+      currentOpacity,
+      currentCursor,
+      currentTransProp,
+      currentTransDurMs,
+      currentTransEase,
+    });
+  
+    const fontWeightLabel = FONT_WEIGHT_LABELS[currentFontWeight] || currentFontWeight;
+    const familyLabel = fontFamilyLabel(currentFontFamily, !fontFamilyIsDefault);
+    const cursorLabel = CURSOR_LABELS[currentCursor] || currentCursor;
+    const transPropLabel = TRANSITION_PROP_LABELS[currentTransProp] || currentTransProp;
+    const transDurLabel = currentTransDurMs === null ? '—' : `${currentTransDurMs} ms`;
+    const transEaseLabel = TRANSITION_EASE_LABELS[currentTransEase] || currentTransEase;
+  
+    const scopeIcon =
+      record.targetScope === 'design-system-and-docs'
+        ? AjeitoIcons.bookOpen(10)
+        : record.targetScope === 'component-definition'
+          ? AjeitoIcons.component(10)
+          : AjeitoIcons.mapPin(10);
+  
+    return {
+     el, record, primaryFrame, activeTarget, bgIsInherited, bgOwnHex, bgAlphaPct, bgSwatchCss, fgHex,
+     borderHex, reopenMenuKey, bgToken, fgToken, borderToken, currentFamily, paletteFamiliesHtml,
+     paletteShadesHtml, contrast, wcagClass, canAutoFix, contrastTypeIcon, contrastTooltip, currentPadding,
+     currentRadius, currentGap, currentFontSize, currentBorderWidth, currentOpacityPct, isRowDir,
+     isColumnDir, isCentered, winW, bpName, colorsStatusHtml, typoStatusHtml, borderStatusHtml,
+     spacingStatusHtml, opacityStatusHtml, transitionStatusHtml, breadcrumbsHtml, hasReactHierarchy,
+     reactBreadcrumbsHtml, hasFocusState, stateDot, stateTitle, statePressed, impactNotes,
+     compiledTailwindClasses, cssModFileName, jsxDiffResult, cssModHtml, propsCount, frameLine, fileTooltip,
+     roleKey, roleLabel, fontWeightLabel, familyLabel, fontFamilyCustomValue, cursorLabel, transPropLabel, transDurLabel, transEaseLabel,
+     scopeIcon,
+    };
+  }
+
+  // ============================================================================
+  // MÓDULO: src-canvas/ui/floating-hud/render-code-tab.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Floating HUD: aba Código
+   * Template HTML da aba Código (Dev Mode).
+   */
+
+
+
+  /** Aba Código: diff do JSX, classes Tailwind / regra CSS Module, arquivo, seletor, ambiente e props. */
+  function renderHudCodeTab(v) {
+    const {
+      record, primaryFrame, compiledTailwindClasses, cssModFileName, jsxDiffResult, cssModHtml, propsCount,
+      frameLine,
+    } = v;
+    return `
+        <!-- ================= ABA CÓDIGO ================= -->
+        <div class="ajeito-devmode-container">
+          <div class="ajeito-devmode-tabs" role="group" aria-label="Formato">
+            <button type="button" class="ajeito-devmode-tab-btn ${this.devModeFormat === 'tailwind' ? 'ajeito-devmode-tab-btn--active' : ''}" aria-pressed="${this.devModeFormat === 'tailwind' ? 'true' : 'false'}" data-dev-format="tailwind">Tailwind</button>
+            <button type="button" class="ajeito-devmode-tab-btn ${this.devModeFormat === 'css-modules' ? 'ajeito-devmode-tab-btn--active' : ''}" aria-pressed="${this.devModeFormat === 'css-modules' ? 'true' : 'false'}" data-dev-format="css-modules">CSS Modules</button>
+          </div>
+
+          <!-- Diff do JSX ao vivo -->
+          <div class="ajeito-code-block">
+            <div class="ajeito-code-block-header">
+              <span class="ajeito-code-block-title">Diff do JSX <span class="ajeito-live-badge" title="Atualiza a cada alteração"><span class="ajeito-live-dot" aria-hidden="true"></span>ao vivo</span></span>
+              <button type="button" class="ajeito-icon-btn ajeito-copy-btn" id="ajeito-copy-jsx" aria-label="Copiar JSX" title="Copiar JSX">${AjeitoIcons.copy(12)}</button>
+            </div>
+            <div class="ajeito-code-snippet ajeito-diff-container" id="ajeito-jsx-diff-preview">
+              ${jsxDiffResult.formattedHtml}
+            </div>
+          </div>
+
+          ${
+            this.devModeFormat === 'tailwind'
+              ? `
+          <div class="ajeito-code-block">
+            <div class="ajeito-code-block-header">
+              <span class="ajeito-code-block-title">Classes Tailwind</span>
+              <button type="button" class="ajeito-icon-btn ajeito-copy-btn" id="ajeito-copy-tw" aria-label="Copiar classes" title="Copiar classes">${AjeitoIcons.copy(12)}</button>
+            </div>
+            <div class="ajeito-code-snippet${compiledTailwindClasses.length > 0 ? '' : ' ajeito-code-snippet--empty'}" id="ajeito-tw-classes-preview">${compiledTailwindClasses.length > 0 ? escapeHtml(compiledTailwindClasses.join(' ')) : '/* Nenhuma classe alterada */'}</div>
+          </div>
+          `
+              : `
+          <div class="ajeito-code-block">
+            <div class="ajeito-code-block-header">
+              <span class="ajeito-code-block-title">Regra CSS Module <code class="ajeito-code-block-sub" title="${escapeHtml(cssModFileName)}">${escapeHtml(cssModFileName)}</code></span>
+              <button type="button" class="ajeito-icon-btn ajeito-copy-btn" id="ajeito-copy-cssmodule" aria-label="Copiar CSS" title="Copiar CSS">${AjeitoIcons.copy(12)}</button>
+            </div>
+            <div class="ajeito-code-snippet ajeito-diff-container" id="ajeito-cssmodule-preview">
+              ${cssModHtml}
+            </div>
+          </div>
+          <!-- Compatibilidade com seletores Tailwind existentes -->
+          <div id="ajeito-tw-classes-preview" hidden>${escapeHtml(compiledTailwindClasses.join(' '))}</div>
+          <button type="button" id="ajeito-copy-tw" hidden tabindex="-1" aria-hidden="true"></button>
+          `
+          }
+
+          <div class="ajeito-code-block">
+            <div class="ajeito-code-block-header">
+              <span class="ajeito-code-block-title">Arquivo</span>
+            </div>
+            <div class="ajeito-code-snippet">
+              ${
+                this.devModeFormat === 'css-modules'
+                  ? `${escapeHtml(primaryFrame.fileName || 'Component.tsx')} <span class="ajeito-code-arrow" aria-hidden="true">${AjeitoIcons.arrowRight(10)}</span> ${escapeHtml(cssModFileName)}`
+                  : escapeHtml(primaryFrame.fileName ? `${primaryFrame.fileName}${frameLine}` : 'Layout / HTML estático')
+              }
+            </div>
+          </div>
+
+          <div class="ajeito-code-block">
+            <div class="ajeito-code-block-header">
+              <span class="ajeito-code-block-title">Seletor</span>
+            </div>
+            <div class="ajeito-code-snippet ajeito-code-snippet--muted">${escapeHtml(record.selectorPath || '')}</div>
+          </div>
+
+          <div class="ajeito-code-block">
+            <div class="ajeito-code-block-header">
+              <span class="ajeito-code-block-title">Ambiente & Renderização</span>
+            </div>
+            <div class="ajeito-code-snippet ajeito-code-env">
+              <span class="ajeito-code-env-kind">${primaryFrame.isServerComponent ? `${AjeitoIcons.zap(12)} Server Component (RSC)` : `${AjeitoIcons.mousePointer(12)} Client Component`}</span>
+              ${primaryFrame.rscReason ? `<span class="ajeito-code-env-reason">Origem: ${escapeHtml(primaryFrame.rscReason)}</span>` : ''}
+            </div>
+          </div>
+
+          <div class="ajeito-code-block">
+            <div class="ajeito-code-block-header">
+              <span class="ajeito-code-block-title">Props do Componente <span class="ajeito-code-block-count">${propsCount}</span></span>
+              ${propsCount > 0 ? `<button type="button" class="ajeito-icon-btn ajeito-copy-btn" id="ajeito-copy-props" aria-label="Copiar props" title="Copiar props (JSON)">${AjeitoIcons.copy(12)}</button>` : ''}
+            </div>
+            <div class="ajeito-code-snippet ajeito-code-snippet--scroll${propsCount > 0 ? '' : ' ajeito-code-snippet--empty'}" id="ajeito-props-snippet">${propsCount > 0 ? escapeHtml(JSON.stringify(primaryFrame.props, null, 2)) : '/* Nenhuma prop capturada */'}</div>
+          </div>
+
+          ${
+            record.layoutAction
+              ? `
+          <div class="ajeito-code-block">
+            <div class="ajeito-code-block-header">
+              <span class="ajeito-code-block-title">Reordenação <span class="ajeito-code-block-count">${record.layoutAction.isMapList ? '.map()' : 'posição no pai'}</span></span>
+            </div>
+            <div class="ajeito-code-snippet">${
+              record.layoutAction.isMapList
+                ? escapeHtml(`// Item #${record.layoutAction.previousIndex + 1} → #${record.layoutAction.newIndex + 1} no array do .map()${record.layoutAction.itemKey ? ` (key: "${record.layoutAction.itemKey}")` : ''}`)
+                : escapeHtml(`// Nó JSX: posição #${record.layoutAction.previousIndex + 1} → #${record.layoutAction.newIndex + 1}`)
+            }</div>
+          </div>
+          `
+              : ''
+          }
+        </div>
+        `;
+  }
+
+  // ============================================================================
+  // MÓDULO: src-canvas/ui/floating-hud/render-design-sections.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Floating HUD: seções de propriedades
+   * Accordions Layout · Cor · Texto · Borda · Aparência · Transição (templates HTML).
+   */
+  
+  
+  
+  /** Accordion Layout (direção, centralizar, gap, padding). */
+  function renderLayoutSection(v) {
+    const { currentPadding, currentGap, isRowDir, isColumnDir, isCentered, spacingStatusHtml } = v;
+    return this.renderAccordionSection(
+            'spacing',
+            'Layout',
+            spacingStatusHtml,
+            `
+            <div class="ajeito-prop">
+              <span class="ajeito-prop-caption">Direção</span>
+              <div class="ajeito-prop-row">
+                <div class="ajeito-segmented ajeito-segmented--icons" role="group" aria-label="Direção">
+                  <button type="button" class="ajeito-seg-btn ${isRowDir ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${isRowDir ? 'true' : 'false'}" data-flex-dir="row" aria-label="Horizontal" title="Horizontal">${AjeitoIcons.arrowRight(14)}</button>
+                  <button type="button" class="ajeito-seg-btn ${isColumnDir ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${isColumnDir ? 'true' : 'false'}" data-flex-dir="column" aria-label="Vertical" title="Vertical">${AjeitoIcons.arrowDown(14)}</button>
+                </div>
+                <button type="button" class="ajeito-icon-btn" data-flex-center="true" aria-pressed="${isCentered ? 'true' : 'false'}" aria-label="Centralizar" title="Centralizar">${AjeitoIcons.alignCenter(14)}</button>
+              </div>
+            </div>
+            <div class="ajeito-prop-grid">
+              ${this.renderNumberField({ fieldId: 'ajeito-scrubber-gap', inputId: 'ajeito-input-gap', label: 'Gap', icon: AjeitoIcons.gap(12), value: currentGap, unit: 'px', menuKey: 'gap' })}
+              ${this.renderNumberField({ fieldId: 'ajeito-scrubber-padding', inputId: 'ajeito-input-padding', label: 'Padding', icon: AjeitoIcons.padding(12), value: currentPadding, unit: 'px', menuKey: 'padding' })}
+            </div>
+            `
+    );
+  }
+  
+  /** Accordion Cor (fundo, texto, contraste WCAG, paleta Tailwind). */
+  function renderColorsSection(v) {
+    const {
+      record, bgIsInherited, bgOwnHex, bgAlphaPct, bgSwatchCss, fgHex, bgToken, fgToken, currentFamily,
+      paletteFamiliesHtml, paletteShadesHtml, contrast, wcagClass, canAutoFix, contrastTypeIcon,
+      contrastTooltip, colorsStatusHtml, scopeIcon,
+    } = v;
+    return this.renderAccordionSection(
+            'colors',
+            'Cor',
+            colorsStatusHtml,
+            `
+            <div class="ajeito-color-row">
+              <span class="ajeito-prop-label">Fundo</span>
+              <div class="ajeito-color-chip${bgIsInherited ? ' ajeito-color-chip--inherited' : ''}${bgToken ? ' ajeito-color-chip--token' : ''}" id="ajeito-chip-bg" data-bg-inherited="${bgIsInherited ? 'true' : 'false'}" role="button" tabindex="0" aria-label="Cor de fundo ${bgOwnHex.toUpperCase()}${bgAlphaPct ? ` com ${bgAlphaPct}% de opacidade` : ''}${bgIsInherited ? ' (herdada)' : ''}" title="${bgIsInherited ? `Herdado do container · ${bgToken ? `${bgToken.token} ` : ''}${bgOwnHex.toUpperCase()}` : `Fundo · ${bgToken ? `${bgToken.token}${bgAlphaPct ? `/${bgAlphaPct}` : ''} ` : ''}${bgOwnHex.toUpperCase()}${bgAlphaPct ? ` · ${bgAlphaPct}%` : ''}`}">
+                <span class="ajeito-swatch-preview" style="--swatch:${bgSwatchCss};"></span>
+                <span class="ajeito-swatch-hex">${bgOwnHex.toUpperCase()}</span>
+                ${bgToken ? `<span class="ajeito-token-pill">${bgToken.token}${bgAlphaPct ? `/${bgAlphaPct}` : ''}</span>` : bgAlphaPct ? `<span class="ajeito-token-pill">${bgAlphaPct}%</span>` : ''}
+                <input type="color" class="ajeito-color-input" id="ajeito-color-bg" value="${bgOwnHex}" list="ajeito-tailwind-palette" tabindex="-1" aria-hidden="true" />
+              </div>
+              ${
+                'EyeDropper' in window
+                  ? `<button type="button" class="ajeito-icon-btn" id="ajeito-eyedropper" aria-label="Conta-gotas" title="Capturar cor da tela">${AjeitoIcons.pipette(14)}</button>`
+                  : ''
+              }
+              <button type="button" class="ajeito-icon-btn" id="ajeito-btn-toggle-palette" aria-pressed="${this.isPaletteOpen ? 'true' : 'false'}" aria-controls="ajeito-palette-panel" aria-label="Paleta Tailwind" title="Paleta Tailwind">${AjeitoIcons.palette(14)}</button>
+            </div>
+            <div class="ajeito-color-row">
+              <span class="ajeito-prop-label">Texto</span>
+              <div class="ajeito-color-chip${fgToken ? ' ajeito-color-chip--token' : ''}" id="ajeito-chip-fg" role="button" tabindex="0" aria-label="Cor do texto ${fgHex.toUpperCase()}" title="Texto · ${fgToken ? `${fgToken.token} ` : ''}${fgHex.toUpperCase()}">
+                <span class="ajeito-swatch-preview" style="--swatch:${fgHex};"></span>
+                <span class="ajeito-swatch-hex">${fgHex.toUpperCase()}</span>
+                ${fgToken ? `<span class="ajeito-token-pill">${fgToken.token}</span>` : ''}
+                <input type="color" class="ajeito-color-input" id="ajeito-color-fg" value="${fgHex}" list="ajeito-tailwind-palette" tabindex="-1" aria-hidden="true" />
+              </div>
+              <span class="ajeito-wcag-badge ${wcagClass}" title="${escapeHtml(contrastTooltip)}">${contrastTypeIcon}${formatContrastBadgeText(contrast)}</span>
+              <button type="button" class="ajeito-btn ajeito-btn--ghost ajeito-autofix-btn" id="ajeito-btn-autofix-color" title="Corrigir contraste para 4.5:1 (${contrast.autoFixHex || ''})"${canAutoFix ? '' : ' hidden'}>${AjeitoIcons.wand2(12)}Corrigir</button>
+            </div>
+  
+            <!-- Painel da paleta oficial Tailwind -->
+            <div class="ajeito-tailwind-palette-panel" id="ajeito-palette-panel"${this.isPaletteOpen ? '' : ' hidden'}>
+              <div class="ajeito-palette-header">
+                <div class="ajeito-palette-targets" role="group" aria-label="Aplicar cor em">
+                  <button type="button" class="ajeito-palette-target-btn ${this.activePaletteTarget === 'bg' ? 'ajeito-palette-target-btn--active' : ''}" aria-pressed="${this.activePaletteTarget === 'bg' ? 'true' : 'false'}" data-palette-target="bg">Fundo</button>
+                  <button type="button" class="ajeito-palette-target-btn ${this.activePaletteTarget === 'fg' ? 'ajeito-palette-target-btn--active' : ''}" aria-pressed="${this.activePaletteTarget === 'fg' ? 'true' : 'false'}" data-palette-target="fg">Texto</button>
+                  <button type="button" class="ajeito-palette-target-btn ${this.activePaletteTarget === 'border' ? 'ajeito-palette-target-btn--active' : ''}" aria-pressed="${this.activePaletteTarget === 'border' ? 'true' : 'false'}" data-palette-target="border">Borda</button>
+                </div>
+                <span class="ajeito-palette-scope-badge ${record.targetScope === 'design-system-and-docs' ? 'ajeito-palette-scope-badge--ds' : record.targetScope === 'instance-only' ? 'ajeito-palette-scope-badge--inst' : ''}" title="Escopo da cor: ${SCOPE_LABELS[record.targetScope] || record.targetScope}">${scopeIcon}${SCOPE_LABELS[record.targetScope] || record.targetScope}</span>
+              </div>
+              <div class="ajeito-palette-families-bar" role="group" aria-label="Família de cor">
+                ${paletteFamiliesHtml}
+              </div>
+              <div class="ajeito-palette-shades-grid" role="group" aria-label="Tons de ${currentFamily}">
+                ${paletteShadesHtml}
+              </div>
+            </div>
+            `
+    );
+  }
+  
+  /** Accordion Texto (família, peso e tamanho). */
+  function renderTypographySection(v) {
+    const { currentFontSize, typoStatusHtml, fontWeightLabel, familyLabel, fontFamilyCustomValue } = v;
+    return this.renderAccordionSection(
+            'typography',
+            'Texto',
+            typoStatusHtml,
+            `
+            <div class="ajeito-prop-grid">
+              <div class="ajeito-prop ajeito-prop--wide">
+                <span class="ajeito-prop-caption">Família</span>
+                <button type="button" class="ajeito-field ajeito-field--select" data-field-menu="fontFamily" aria-haspopup="menu" aria-expanded="false" aria-label="Família: ${escapeHtml(familyLabel)}">
+                  <span class="ajeito-field-value">${escapeHtml(familyLabel)}</span>
+                  <span class="ajeito-field-chevron" aria-hidden="true">${AjeitoIcons.chevronDown(12)}</span>
+                </button>
+              </div>
+              <div class="ajeito-prop ajeito-prop--wide">
+                <label class="ajeito-prop-caption" for="ajeito-input-font-family">Valor personalizado</label>
+                <div class="ajeito-field ajeito-field--text">
+                  <input type="text" class="ajeito-field-input ajeito-field-input--text" id="ajeito-input-font-family" value="${escapeHtml(fontFamilyCustomValue)}" placeholder="Inter, sans-serif" spellcheck="false" autocomplete="off" autocapitalize="off" maxlength="200" aria-describedby="ajeito-font-family-hint" aria-invalid="false" />
+                </div>
+                <span class="ajeito-field-hint" id="ajeito-font-family-hint" role="status" aria-live="polite" hidden></span>
+              </div>
+              ${this.renderSelectField('Peso', fontWeightLabel, 'fontWeight')}
+              ${this.renderNumberField({ fieldId: 'ajeito-scrubber-font-size', inputId: 'ajeito-input-font-size', label: 'Tamanho', icon: AjeitoIcons.aLargeSmall(12), value: currentFontSize, unit: 'px', menuKey: 'fontSize' })}
+            </div>
+            `
+    );
+  }
+  
+  /** Accordion Borda (espessura, cor e raio). */
+  function renderBordersSection(v) {
+    const { borderHex, borderToken, currentRadius, currentBorderWidth, borderStatusHtml } = v;
+    return this.renderAccordionSection(
+            'borders',
+            'Borda',
+            borderStatusHtml,
+            `
+            <div class="ajeito-prop-grid">
+              ${this.renderNumberField({ fieldId: 'ajeito-scrubber-border-width', inputId: 'ajeito-input-border-width', label: 'Espessura', icon: AjeitoIcons.square(12), value: currentBorderWidth, unit: 'px', menuKey: 'borderWidth' })}
+              <div class="ajeito-prop">
+                <span class="ajeito-prop-caption">Cor</span>
+                <div class="ajeito-color-chip" id="ajeito-chip-border" role="button" tabindex="0" aria-label="Cor da borda ${borderHex.toUpperCase()}" title="Borda ${borderToken ? `· ${borderToken.token}` : borderHex.toUpperCase()}">
+                  <span class="ajeito-swatch-preview" style="--swatch:${borderHex};"></span>
+                  <span class="ajeito-swatch-hex">${borderHex.toUpperCase()}</span>
+                  <input type="color" class="ajeito-color-input" id="ajeito-color-border" value="${borderHex}" list="ajeito-tailwind-palette" tabindex="-1" aria-hidden="true" />
+                </div>
+              </div>
+              ${this.renderNumberField({ fieldId: 'ajeito-scrubber-radius', inputId: 'ajeito-input-radius', label: 'Raio', icon: AjeitoIcons.radius(12), value: currentRadius, unit: 'px', menuKey: 'borderRadius' })}
+            </div>
+            `
+    );
+  }
+  
+  /** Accordion Aparência (opacidade e cursor). */
+  function renderAppearanceSection(v) {
+    const { currentOpacityPct, opacityStatusHtml, cursorLabel } = v;
+    return this.renderAccordionSection(
+            'disabled',
+            'Aparência',
+            opacityStatusHtml,
+            `
+            <div class="ajeito-prop-grid">
+              ${this.renderNumberField({ fieldId: 'ajeito-field-opacity', inputId: 'ajeito-input-opacity', label: 'Opacidade', icon: AjeitoIcons.droplet(12), value: currentOpacityPct, unit: '%', menuKey: 'opacity', scrubbable: false })}
+              ${this.renderSelectField('Cursor', cursorLabel, 'cursor')}
+            </div>
+            `
+    );
+  }
+  
+  /** Accordion Transição (propriedade, duração e curva). */
+  function renderTransitionSection(v) {
+    const { transitionStatusHtml, transPropLabel, transDurLabel, transEaseLabel } = v;
+    return this.renderAccordionSection(
+            'motion',
+            'Transição',
+            transitionStatusHtml,
+            `
+            <div class="ajeito-prop-grid">
+              ${this.renderSelectField('Propriedade', transPropLabel, 'transitionProperty')}
+              ${this.renderSelectField('Duração', transDurLabel, 'transitionDuration')}
+              ${this.renderSelectField('Curva', transEaseLabel, 'transitionEase')}
+            </div>
+            `
+    );
+  }
+
+  // ============================================================================
+  // MÓDULO: src-canvas/ui/floating-hud/render-design-tab.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Floating HUD: aba Design
+   * Template HTML da aba Design: contexto (escopo/lista/estado) e grupo de accordions.
+   */
+
+
+
+
+  /** Contexto: `Aplicar em`, `Lista` e `Estado` da cascata (+ anel de foco vazio e aviso de impacto). */
+  function renderHudContextSection(v) {
+    const {
+      record, activeTarget, winW, bpName, hasFocusState, stateDot, stateTitle, statePressed, impactNotes,
+    } = v;
+    return `<!-- A. Contexto: onde aplicar, lista e estado da cascata -->
+        <div class="ajeito-section ajeito-section--behaviors ajeito-hud-context">
+          <div class="ajeito-context-group">
+            <span class="ajeito-context-label">Aplicar em</span>
+            <div class="ajeito-segmented ajeito-hud-scope" role="group" aria-label="Aplicar em">
+              <button type="button" class="ajeito-seg-btn ${record.targetScope === 'instance-only' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${record.targetScope === 'instance-only' ? 'true' : 'false'}" data-scope="instance-only" title="Só nesta página">Esta tela</button>
+              <button type="button" class="ajeito-seg-btn ${record.targetScope === 'component-definition' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${record.targetScope === 'component-definition' ? 'true' : 'false'}" data-scope="component-definition" title="Altera o componente em todo o app">Componente</button>
+              <button type="button" class="ajeito-seg-btn ${record.targetScope === 'design-system-and-docs' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${record.targetScope === 'design-system-and-docs' ? 'true' : 'false'}" data-scope="design-system-and-docs" title="Atualiza componente, tokens e DESIGN.md">Design system</button>
+            </div>
+          </div>
+
+          ${
+            record.listContext.isLikelyListItem
+              ? `
+          <div class="ajeito-context-group">
+            <span class="ajeito-context-label">Lista</span>
+            <div class="ajeito-segmented ajeito-segmented--2" role="group" aria-label="Lista">
+              <button type="button" class="ajeito-seg-btn ${record.listContext.listScope === 'all-items' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${record.listContext.listScope === 'all-items' ? 'true' : 'false'}" data-list-scope="all-items" title="Aplica nos ${record.listContext.siblingCount} itens da lista">Todos (${record.listContext.siblingCount})</button>
+              <button type="button" class="ajeito-seg-btn ${record.listContext.listScope === 'single-item' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${record.listContext.listScope === 'single-item' ? 'true' : 'false'}" data-list-scope="single-item" title="Só o item #${record.listContext.itemIndex + 1}">Só este</button>
+            </div>
+          </div>
+          `
+              : ''
+          }
+
+          <div class="ajeito-context-group" title="Cascata: ${activeTarget === 'default' ? 'Padrão' : `Padrão → :${activeTarget}`}">
+            <div class="ajeito-context-label-row">
+              <span class="ajeito-context-label">Estado</span>
+              <span class="ajeito-badge ajeito-badge--mono ajeito-bp-chip" title="Breakpoint ativo">${bpName} · ${winW}</span>
+            </div>
+            <div class="ajeito-segmented ajeito-segmented--states ajeito-behavior-chips" role="group" aria-label="Estado">
+              <button type="button" class="ajeito-seg-btn ${activeTarget === 'default' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${statePressed('default')}" data-state-target="default" title="Estilo base">Padrão</button>
+              <button type="button" class="ajeito-seg-btn ${activeTarget === 'hover' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${statePressed('hover')}" data-state-target="hover" title="${stateTitle('Variante hover:', 'hover')}">Hover${stateDot('hover')}</button>
+              <button type="button" class="ajeito-seg-btn ${activeTarget === 'focus' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${statePressed('focus')}" data-state-target="focus" title="${stateTitle('Variante focus: / focus-visible:', 'focus')}">Foco${stateDot('focus')}</button>
+              <button type="button" class="ajeito-seg-btn ${activeTarget === 'disabled' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${statePressed('disabled')}" data-state-target="disabled" title="${stateTitle('Variante disabled:', 'disabled')}">Desativado${stateDot('disabled')}</button>
+              <button type="button" class="ajeito-seg-btn ${activeTarget === 'open' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${statePressed('open')}" data-state-target="open" title="${stateTitle('Aberto / ativo (data-[state=open], active:)', 'open')}">Aberto${stateDot('open')}</button>
+            </div>
+          </div>
+
+          ${
+            activeTarget === 'focus' && !hasFocusState
+              ? `
+          <div class="ajeito-empty-row">
+            <span>Sem estilo de foco.</span>
+            <button type="button" class="ajeito-btn ajeito-btn--ghost" id="ajeito-action-add-focus" title="Adicionar Estado de Foco (anel acessível)">${AjeitoIcons.plus(12)}Adicionar anel</button>
+          </div>
+          `
+              : ''
+          }
+
+          ${
+            impactNotes.length > 0
+              ? `
+          <div class="ajeito-behavior-warning" title="${escapeHtml(impactNotes.join('\n'))}">
+            <span class="ajeito-behavior-warning-icon" aria-hidden="true">${AjeitoIcons.alertTriangle(12)}</span>
+            <span class="ajeito-behavior-warning-text">${escapeHtml(summarizeImpactNote(impactNotes[0]))}</span>
+            ${impactNotes.length > 1 ? `<span class="ajeito-behavior-warning-more">+${impactNotes.length - 1}</span>` : ''}
+          </div>
+          `
+              : ''
+          }
+        </div>`;
+  }
+
+  /** Grupo de accordions de propriedades subordinadas à cascata. */
+  function renderHudAccordions(v) {
+    return `<!-- B. Propriedades subordinadas à cascata (accordions) -->
+        <div class="ajeito-accordion-group">
+          <!-- 1. Layout -->
+          ${renderLayoutSection.call(this, v)}
+
+          <!-- 2. Cor -->
+          ${renderColorsSection.call(this, v)}
+
+          <!-- 3. Texto -->
+          ${renderTypographySection.call(this, v)}
+
+          <!-- 4. Borda -->
+          ${renderBordersSection.call(this, v)}
+
+          <!-- 5. Aparência -->
+          ${renderAppearanceSection.call(this, v)}
+
+          <!-- 6. Transição -->
+          ${renderTransitionSection.call(this, v)}
+        </div>`;
+  }
+
+  /** Aba Design: contexto da cascata + accordions de propriedades. */
+  function renderHudDesignTab(v) {
+    return `
+        <!-- ================= ABA DESIGN ================= -->
+
+        ${renderHudContextSection.call(this, v)}
+
+        ${renderHudAccordions.call(this, v)}
+        `;
+  }
+
+  // ============================================================================
+  // MÓDULO: src-canvas/ui/floating-hud/bind-chrome.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Floating HUD: listeners de navegação e cascata
+   * Todos recebem `HudBindContext` (alvo capturado no render); funções com `this` = FloatingHUD.
+   */
+  
+  
+  
+  
+  /** Fechar, accordions (clique/teclado), abas Design/Código e formato do Dev Mode. */
+  function bindHeaderAndTabs(b) {
+    const { el } = b;
+    // Fechar HUD
+    this.hudEl.querySelector('#ajeito-hud-close')?.addEventListener('click', () => {
+      this.showForElement(null);
+    });
+  
+    // Alternar Accordions (Clique e Acessibilidade por Teclado: Enter / Espaço)
+    this.hudEl.querySelectorAll('.ajeito-accordion-header').forEach((header) => {
+      const sectionId = header.dataset.accordionHeader;
+      if (!sectionId) return;
+  
+      const toggle = () => {
+        const item = this.hudEl.querySelector(`.ajeito-accordion-item[data-accordion-id="${sectionId}"]`);
+        const body = item?.querySelector('.ajeito-accordion-body');
+        const willBeOpen = !this.openSections.has(sectionId);
+  
+        if (willBeOpen) {
+          this.openSections.add(sectionId);
+          item?.classList.add('ajeito-accordion-item--open');
+          header.setAttribute('aria-expanded', 'true');
+          if (body) body.hidden = false;
+        } else {
+          this.openSections.delete(sectionId);
+          item?.classList.remove('ajeito-accordion-item--open');
+          header.setAttribute('aria-expanded', 'false');
+          if (body) body.hidden = true;
+          if (this.openMenu && body && body.contains(this.openMenu.trigger)) {
+            this.closeFieldMenu();
+          }
+        }
+  
+        this.recordUserSectionOverride(el, sectionId, willBeOpen);
+      };
+  
+      // Ações no header (reverter, corrigir contraste) não alternam a seção
+      const isHeaderAction = (target) =>
+        Boolean((target)?.closest?.('.ajeito-revert-btn, button'));
+  
+      header.addEventListener('click', (e) => {
+        if (isHeaderAction(e.target)) {
+          return;
+        }
+        toggle();
+      });
+  
+      header.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          if (isHeaderAction(e.target)) {
+            return;
+          }
+          e.preventDefault();
+          toggle();
+        }
+      });
+    });
+  
+    // Alternar Abas (Design vs Dev Mode)
+    this.hudEl.querySelectorAll('[data-hud-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.currentTab = (btn.dataset.hudTab) || 'design';
+        this.renderContent();
+      });
+    });
+  
+    // Alternar Formato no Dev Mode (Tailwind vs CSS Modules)
+    this.hudEl.querySelectorAll('[data-dev-format]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.devModeFormat = (btn.dataset.devFormat) || 'tailwind';
+        this.renderContent();
+      });
+    });
+  }
+  
+  /** Aba Código: copiar diff JSX, regra CSS Module, classes Tailwind e props. */
+  function bindCodeCopy(b) {
+    const { el, record } = b;
+    const primaryFrame = record.componentStack[0] || {
+      componentName: 'Unknown',
+      atomicRole: 'atom',
+      fileName: null,
+    };
+  
+    // Copiar (aba Código): ícone vira "Copiado" por 1,5 s e volta ao estado original
+    const flashCopied = (btn) => {
+      if (!btn) return;
+      const idleHtml = btn.innerHTML;
+      const idleLabel = btn.getAttribute('aria-label') || '';
+      btn.classList.add('ajeito-copy-btn--done');
+      btn.innerHTML = `${AjeitoIcons.check(12)}<span>Copiado</span>`;
+      btn.setAttribute('aria-label', 'Copiado');
+      setTimeout(() => {
+        btn.classList.remove('ajeito-copy-btn--done');
+        btn.innerHTML = idleHtml;
+        btn.setAttribute('aria-label', idleLabel);
+      }, 1500);
+    };
+    const copyToClipboard = async (text, btnSelector) => {
+      const btn = this.hudEl.querySelector(btnSelector);
+      try {
+        if (!navigator.clipboard) throw new Error('clipboard indisponível');
+        await navigator.clipboard.writeText(text);
+        flashCopied(btn);
+      } catch {
+        this.onToast?.('Não foi possível copiar. Selecione o texto e copie manualmente.', 'error');
+      }
+    };
+  
+    // Copiar Diff JSX ao Vivo no Dev Mode
+    this.hudEl.querySelector('#ajeito-copy-jsx')?.addEventListener('click', () => {
+      const jsxDiff = generateJsxDiffSnippet(record, primaryFrame, this.devModeFormat, el);
+      void copyToClipboard(jsxDiff.rawDiff, '#ajeito-copy-jsx');
+    });
+  
+    // Copiar Regra CSS Module no Dev Mode
+    this.hudEl.querySelector('#ajeito-copy-cssmodule')?.addEventListener('click', () => {
+      const cssMod = detectCssModuleClass(record.originalClasses, primaryFrame.componentName, record.tagName);
+      const rule = generateCssModuleRule(record, cssMod.className);
+      void copyToClipboard(rule.cleanCss, '#ajeito-copy-cssmodule');
+    });
+  
+    // Copiar classes Tailwind no Dev Mode
+    this.hudEl.querySelector('#ajeito-copy-tw')?.addEventListener('click', () => {
+      const snippet = this.hudEl.querySelector('#ajeito-tw-classes-preview')?.textContent?.trim() || '';
+      void copyToClipboard(snippet, '#ajeito-copy-tw');
+    });
+  
+    // Copiar Props do Componente no Dev Mode
+    this.hudEl.querySelector('#ajeito-copy-props')?.addEventListener('click', () => {
+      const snippet = this.hudEl.querySelector('#ajeito-props-snippet')?.textContent?.trim() || '';
+      void copyToClipboard(snippet, '#ajeito-copy-props');
+    });
+  }
+  
+  /** Gatilhos dos menus de presets, breadcrumbs DOM/React, saltos pai/filho e anel de foco. */
+  function bindMenusAndBreadcrumbs(b) {
+    const { el, ctx, edit } = b;
+    // Menus de presets: gatilhos (botão de chevron do field ou field-dropdown inteiro)
+    this.hudEl.querySelectorAll('[data-field-menu]').forEach((trigger) => {
+      const key = trigger.dataset.fieldMenu || '';
+      trigger.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.toggleFieldMenu(key, trigger, ctx);
+      });
+      trigger.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowDown' && !(this.openMenu && this.openMenu.key === key)) {
+          e.preventDefault();
+          this.openFieldMenu(key, trigger, true, ctx);
+        }
+      });
+    });
+  
+    // Trilha de uma linha: mantém o item atual visível (rolagem horizontal escondida)
+    const trail = this.hudEl.querySelector('.ajeito-breadcrumbs-trail');
+    if (trail) {
+      trail.scrollLeft = trail.scrollWidth;
+    }
+  
+    // Cliques nos Breadcrumbs DOM
+    const hierarchy = SelectionEngine.getElementHierarchy(el, 5);
+    this.hudEl.querySelectorAll('[data-ancestor-idx]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = parseInt(btn.dataset.ancestorIdx || '0', 10);
+        const targetAncestor = hierarchy[idx];
+        if (targetAncestor && this.onSelectElement) {
+          this.onSelectElement(targetAncestor);
+        }
+      });
+    });
+  
+    // Cliques nos Breadcrumbs de Componentes React (Salto entre componentes React)
+    const reactHierarchy = SelectionEngine.getReactComponentHierarchy(el, 5);
+    this.hudEl.querySelectorAll('[data-react-comp-idx]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = parseInt(btn.dataset.reactCompIdx || '0', 10);
+        const targetComp = reactHierarchy[idx];
+        if (targetComp && targetComp.domElement && this.onSelectElement) {
+          this.onSelectElement(targetComp.domElement);
+        }
+      });
+    });
+  
+    // Botões de Ação Rápida de Salto na Barra de Breadcrumbs (Shift+Enter / Enter)
+    this.hudEl.querySelector('#ajeito-jump-parent')?.addEventListener('click', () => {
+      this.onJumpParent?.();
+    });
+  
+    this.hudEl.querySelector('#ajeito-jump-child')?.addEventListener('click', () => {
+      this.onJumpChild?.();
+    });
+  
+    // Ação: Adicionar Estado de Foco (Borda / Ring)
+    this.hudEl.querySelector('#ajeito-action-add-focus')?.addEventListener('click', () => {
+      this.store.setElementStateTarget(el, 'focus');
+      edit('borderWidth', '2px', { stateTarget: 'focus' });
+      edit('borderColor', '#38bdf8', { stateTarget: 'focus' });
+      edit('borderStyle', 'solid', { stateTarget: 'focus' });
+      this.renderContent();
+      this.onUpdateOverlay();
+    });
+  }
+  
+  /** Arrastar o HUD pelo título e botões de escopo, lista e estado da cascata. */
+  function bindDragAndCascadeContext(b) {
+    const { el } = b;
+    // Arrastar HUD pela barra de título
+    const dragHeader = this.hudEl.querySelector('#ajeito-hud-drag');
+    dragHeader?.addEventListener('mousedown', (e) => {
+      if ((e.target).closest('#ajeito-hud-close')) return;
+      e.preventDefault();
+      const rect = this.hudEl.getBoundingClientRect();
+      const offsetX = e.clientX - rect.left;
+      const offsetY = e.clientY - rect.top;
+  
+      const onMove = (moveEvt) => {
+        const x = Math.max(8, Math.min(window.innerWidth - rect.width - 8, moveEvt.clientX - offsetX));
+        const y = Math.max(8, Math.min(window.innerHeight - rect.height - 8, moveEvt.clientY - offsetY));
+        this.userDraggedPosition = { x, y };
+        this.hudEl.style.left = `${x}px`;
+        this.hudEl.style.top = `${y}px`;
+      };
+      const onUp = () => {
+        window.removeEventListener('mousemove', onMove, true);
+        window.removeEventListener('mouseup', onUp, true);
+      };
+      window.addEventListener('mousemove', onMove, true);
+      window.addEventListener('mouseup', onUp, true);
+    });
+  
+    // Botões de Escopo (TargetScopeMode)
+    this.hudEl.querySelectorAll('[data-scope]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const scope = btn.dataset.scope;
+        this.store.setElementTargetScope(el, scope);
+        this.renderContent();
+        this.onUpdateOverlay();
+      });
+    });
+  
+    // Botões de Escopo de Lista (ListScopeMode)
+    this.hudEl.querySelectorAll('[data-list-scope]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const listScope = btn.dataset.listScope;
+        this.store.setElementListScope(el, listScope);
+        this.renderContent();
+      });
+    });
+  
+    // Botões de Estado Alvo (InteractiveStateTarget: default, hover, focus, active, open)
+    this.hudEl.querySelectorAll('[data-state-target]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = btn.dataset.stateTarget;
+        this.store.setElementStateTarget(el, target);
+        if (target === 'disabled') {
+          this.openSections.add('disabled');
+        }
+        this.renderContent();
+        this.onUpdateOverlay();
+      });
+    });
+  }
+  
+  /** Reverter uma seção do estado ativo para o valor herdado do Padrão. */
+  function bindCascadeRevert(b) {
+    const { el, record } = b;
+    // Botões de Reversão de Cascata (Voltar a herdar da base)
+    this.hudEl.querySelectorAll('[data-revert]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const section = btn.dataset.revert;
+        const target = record.behaviorContext.activeStateTarget;
+        if (target === 'default') return;
+  
+        if (section === 'colors') {
+          this.store.removeStateStyleOverride(el, 'backgroundColor', target);
+          this.store.removeStateStyleOverride(el, 'color', target);
+        } else if (section === 'typography') {
+          this.store.removeStateStyleOverride(el, 'fontFamily', target);
+          this.store.removeStateStyleOverride(el, 'fontWeight', target);
+          this.store.removeStateStyleOverride(el, 'fontSize', target);
+        } else if (section === 'borders') {
+          this.store.removeStateStyleOverride(el, 'borderWidth', target);
+          this.store.removeStateStyleOverride(el, 'borderColor', target);
+          this.store.removeStateStyleOverride(el, 'borderRadius', target);
+        } else if (section === 'spacing') {
+          this.store.removeStateStyleOverride(el, 'padding', target);
+          this.store.removeStateStyleOverride(el, 'paddingTop', target);
+          this.store.removeStateStyleOverride(el, 'gap', target);
+        } else if (section === 'opacity') {
+          this.store.removeStateStyleOverride(el, 'opacity', target);
+          this.store.removeStateStyleOverride(el, 'cursor', target);
+        } else if (section === 'transitions') {
+          this.store.removeStateStyleOverride(el, 'transitionProperty', target);
+          this.store.removeStateStyleOverride(el, 'transitionDuration', target);
+          this.store.removeStateStyleOverride(el, 'transitionTimingFunction', target);
+        }
+  
+        this.renderContent();
+        this.onUpdateOverlay();
+      });
+    });
+  }
+
+  // ============================================================================
+  // MÓDULO: src-canvas/ui/floating-hud/bind-colors.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Floating HUD: controles de cor
+   * `edit`/`stateTargetNow`/`isLive` vêm do contexto capturado no render: eventos tardios gravam no alvo original.
+   */
+
+
+
+  /** API nativa EyeDropper (ainda fora do lib.dom do TS): abre o conta-gotas e resolve com a cor escolhida. */
+
+
+  /** Cores: fundo/texto/borda (input nativo + chip), badge WCAG ao vivo, auto-correção, paleta Tailwind e EyeDropper. */
+  function bindColorControls(b) {
+    const { el, isLive, edit, stateTargetNow } = b;
+    // Função de atualização em tempo real do badge de acessibilidade WCAG
+    // Enquanto o fundo for herdado (transparente) e o usuário não escolher um novo,
+    // o contraste é resolvido pelos ancestrais (inclui gradientes/imagens).
+    let bgPicked = false;
+    const getContrastBg = () =>
+      bgPicked || bgInput?.closest('[data-bg-inherited="false"]') ? bgInput?.value : undefined;
+    const updateWCAGBadge = () => {
+      const bgVal = getContrastBg();
+      const fgVal = fgInput?.value;
+      const contrast = SessionStore.computeElementContrast(el, fgVal, bgVal);
+      const badge = this.hudEl.querySelector('.ajeito-wcag-badge');
+      if (badge) {
+        const wcagPass = contrast.wcagLevel !== 'FAIL';
+        const wcagClass = wcagPass ? 'ajeito-wcag-badge--pass' : 'ajeito-wcag-badge--fail';
+        const typeIcon =
+          contrast.backgroundType === 'gradient'
+            ? AjeitoIcons.palette(10)
+            : contrast.backgroundType === 'image'
+              ? AjeitoIcons.image(10)
+              : '';
+        badge.className = `ajeito-wcag-badge ${wcagClass}`;
+        let tooltip = `Contraste WCAG 2.1: ${contrast.contrastRatio}:1 entre texto (${contrast.foregroundHex}) e fundo (${contrast.backgroundHex})`;
+        if (contrast.backgroundType && contrast.backgroundType !== 'solid') {
+          tooltip += ` · fundo ${contrast.backgroundType === 'gradient' ? 'gradiente' : 'imagem'}: mín. ${contrast.minContrastRatio}:1 (${contrast.worstBackgroundHex}), máx. ${contrast.maxContrastRatio}:1 em ${contrast.sampledBackgrounds?.length || 0} pontos`;
+        }
+        badge.title = tooltip;
+        badge.innerHTML = `${typeIcon}${formatContrastBadgeText(contrast)}`;
+      }
+
+      // Atualiza botões de auto-correção (o do header só aparece com a seção recolhida, via CSS)
+      const autofixBtn1 = this.hudEl.querySelector('#ajeito-action-autofix-contrast');
+      const autofixBtn2 = this.hudEl.querySelector('#ajeito-btn-autofix-color');
+      const shouldShow = Boolean(contrast.canAutoFix && contrast.autoFixHex);
+
+      for (const btn of [autofixBtn1, autofixBtn2]) {
+        if (!btn) continue;
+        btn.hidden = !shouldShow;
+        if (contrast.autoFixHex) {
+          btn.title = `Corrigir contraste para 4.5:1 (${contrast.autoFixHex})`;
+        }
+      }
+    };
+
+    // Atualiza swatch/hex de um chip de cor no lugar (sem re-render: o input nativo continua aberto)
+    const updateColorChip = (chip, hex) => {
+      if (!chip) return;
+      const preview = chip.querySelector('.ajeito-swatch-preview');
+      const hexSpan = chip.querySelector('.ajeito-swatch-hex');
+      if (preview) preview.style.setProperty('--swatch', hex);
+      if (hexSpan) hexSpan.textContent = hex.toUpperCase();
+      // Valor escolhido manualmente: deixa de ser token/herdado
+      chip.querySelector('.ajeito-token-pill')?.remove();
+      chip.querySelector('.ajeito-swatch-label')?.remove();
+      chip.classList.remove('ajeito-color-chip--inherited', 'ajeito-color-chip--token');
+    };
+
+    // Handler do Botão de Auto-correção para 4.5:1 (WCAG AA)
+    const handleAutoFix = () => {
+      const currentContrast = SessionStore.computeElementContrast(el, fgInput?.value, getContrastBg());
+      if (!currentContrast.autoFixHex) return;
+      const targetHex = currentContrast.autoFixHex;
+
+      this.store.recordStyleChange(el, 'color', targetHex, {
+        actionType: 'wcag-autofix',
+        exactValueRequested: true,
+      });
+
+      if (fgInput) fgInput.value = targetHex;
+      updateColorChip(this.hudEl.querySelector('#ajeito-chip-fg'), targetHex);
+
+      updateWCAGBadge();
+      this.onUpdateOverlay();
+      this.onToast?.(`Contraste corrigido · texto ${targetHex.toUpperCase()}`, 'success');
+    };
+
+    this.hudEl.querySelector('#ajeito-action-autofix-contrast')?.addEventListener('click', handleAutoFix);
+    this.hudEl.querySelector('#ajeito-btn-autofix-color')?.addEventListener('click', handleAutoFix);
+
+    // Pickers de Cor com Swatches
+    const bgInput = this.hudEl.querySelector('#ajeito-color-bg');
+    const bgChip = this.hudEl.querySelector('#ajeito-chip-bg');
+    bgChip?.addEventListener('click', (e) => {
+      this.activePaletteTarget = 'bg';
+      if (e.target !== bgInput) bgInput?.click();
+    });
+
+    // Chips de cor são role="button": Enter/Espaço abrem o seletor nativo
+    this.hudEl.querySelectorAll('.ajeito-color-chip[role="button"]').forEach((chip) => {
+      chip.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          (chip.querySelector('.ajeito-color-input'))?.click();
+        }
+      });
+    });
+
+    const handleBgColorChange = () => {
+      if (!bgInput) return;
+      // O seletor nativo entrega sempre #rrggbb; qualquer outra coisa (vazio, "transparent", "#GGG") é ruído.
+      if (!isValidHexColor(bgInput.value)) return;
+      bgPicked = true;
+      const activeTarget = stateTargetNow();
+      edit('backgroundColor', bgInput.value, { stateTarget: activeTarget });
+      edit('backgroundImage', 'none', { stateTarget: activeTarget });
+      updateColorChip(bgChip, bgInput.value);
+      bgChip?.setAttribute('data-bg-inherited', 'false');
+      // Órfão: o badge/botões de contraste que existem agora pertencem a OUTRO elemento
+      if (isLive()) updateWCAGBadge();
+      this.onUpdateOverlay();
+    };
+    bgInput?.addEventListener('input', handleBgColorChange);
+    bgInput?.addEventListener('change', handleBgColorChange);
+
+    const fgInput = this.hudEl.querySelector('#ajeito-color-fg');
+    const fgChip = this.hudEl.querySelector('#ajeito-chip-fg');
+    fgChip?.addEventListener('click', (e) => {
+      this.activePaletteTarget = 'fg';
+      if (e.target !== fgInput) fgInput?.click();
+    });
+
+    const handleFgColorChange = () => {
+      if (!fgInput) return;
+      if (!isValidHexColor(fgInput.value)) return;
+      edit('color', fgInput.value, { stateTarget: stateTargetNow() });
+      updateColorChip(fgChip, fgInput.value);
+      if (isLive()) updateWCAGBadge();
+      this.onUpdateOverlay();
+    };
+    fgInput?.addEventListener('input', handleFgColorChange);
+    fgInput?.addEventListener('change', handleFgColorChange);
+
+    // Cor da Borda (borderColor)
+    const borderInput = this.hudEl.querySelector('#ajeito-color-border');
+    const borderChip = this.hudEl.querySelector('#ajeito-chip-border');
+    borderChip?.addEventListener('click', (e) => {
+      this.activePaletteTarget = 'border';
+      if (e.target !== borderInput) borderInput?.click();
+    });
+
+    const handleBorderColorChange = () => {
+      if (!borderInput) return;
+      if (!isValidHexColor(borderInput.value)) return;
+      const activeTarget = stateTargetNow();
+      edit('borderColor', borderInput.value, { stateTarget: activeTarget });
+      edit('borderStyle', 'solid', { stateTarget: activeTarget });
+      updateColorChip(borderChip, borderInput.value);
+      this.onUpdateOverlay();
+    };
+    borderInput?.addEventListener('input', handleBorderColorChange);
+    borderInput?.addEventListener('change', handleBorderColorChange);
+
+    // Toggle e Seleção da Paleta Oficial Tailwind CSS (tailwind.config)
+    this.hudEl.querySelector('#ajeito-btn-toggle-palette')?.addEventListener('click', () => {
+      this.isPaletteOpen = !this.isPaletteOpen;
+      this.renderContent();
+    });
+
+    this.hudEl.querySelectorAll('[data-palette-target]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.activePaletteTarget = (btn.dataset.paletteTarget) || 'bg';
+        this.renderContent();
+      });
+    });
+
+    this.hudEl.querySelectorAll('[data-palette-family]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.selectedPaletteFamily = btn.dataset.paletteFamily || 'blue';
+        this.renderContent();
+      });
+    });
+
+    this.hudEl.querySelectorAll('[data-palette-hex]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const hex = btn.dataset.paletteHex;
+        const token = btn.dataset.paletteToken;
+        const target = this.activePaletteTarget;
+        const prop = target === 'bg' ? 'backgroundColor' : target === 'fg' ? 'color' : 'borderColor';
+        const twPrefix = target === 'bg' ? 'bg' : target === 'fg' ? 'text' : 'border';
+
+        const activeTarget = stateTargetNow();
+        const statePrefix = activeTarget !== 'default' ? `${activeTarget}:` : '';
+        const fullTwClass = `${statePrefix}${twPrefix}-${token}`;
+
+        edit(prop, hex, {
+          tailwindIntent: fullTwClass,
+          tokenName: token,
+          exactValueRequested: false,
+          stateTarget: activeTarget,
+        });
+
+        if (target === 'bg') {
+          // Garante que gradiente/background-image não cubra a cor sólida selecionada
+          edit('backgroundImage', 'none', {
+            stateTarget: activeTarget,
+          });
+        }
+
+        if (target === 'border') {
+          edit('borderStyle', 'solid', { stateTarget: activeTarget });
+        }
+
+        if (target === 'bg' && bgInput) bgInput.value = hex;
+        if (target === 'fg' && fgInput) fgInput.value = hex;
+        if (target === 'border' && borderInput) borderInput.value = hex;
+
+        // Sem toast: o swatch e o token atualizados no HUD já mostram o resultado
+        if (isLive()) this.renderContent();
+        this.onUpdateOverlay();
+      });
+    });
+
+    // EyeDropper nativo do navegador
+    this.hudEl.querySelector('#ajeito-eyedropper')?.addEventListener('click', async () => {
+      try {
+        const dropper = new (window).EyeDropper();
+        const result = await dropper.open();
+        // A promessa resolve DEPOIS de o usuário clicar na tela (e a seleção pode ter mudado): o alvo é o
+        // capturado ao renderizar o botão (`ctx`), nunca a seleção lida agora.
+        if (result?.sRGBHex && isValidHexColor(result.sRGBHex)) {
+          edit('backgroundColor', result.sRGBHex, {
+            exactValueRequested: true,
+            stateTarget: stateTargetNow(),
+          });
+          bgPicked = true;
+          if (bgInput) bgInput.value = result.sRGBHex;
+          updateColorChip(bgChip, result.sRGBHex);
+          bgChip?.setAttribute('data-bg-inherited', 'false');
+          if (isLive()) updateWCAGBadge();
+          this.onUpdateOverlay();
+        }
+      } catch {
+        // Cancelado pelo usuário
+      }
+    });
+  }
+
+  // ============================================================================
+  // MÓDULO: src-canvas/ui/floating-hud/bind-scrubber.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Floating HUD: scrubber
+   * Arraste infinito no prefixo do field (Pointer Lock API) com aceleração por teclas modificadoras.
+   */
+
+
+
+  /** Fields numéricos com scrubber (Pointer Lock, Shift/Ctrl/Alt) e digitação direta. */
+  function bindScrubberFields(b) {
+    const { ctx, isLive, edit } = b;
+    // Helper: Scrubber Inputs Estilo Figma com Pointer Lock API (arraste infinito) e Aceleração por Teclas Modificadoras
+    const bindScrubberField = (
+      containerSelector,
+      inputSelector,
+      cssProp,
+      gridStep
+    ) => {
+      const container = this.hudEl.querySelector(containerSelector);
+      const input = this.hudEl.querySelector(inputSelector);
+      const label = container?.querySelector('.ajeito-scrubber-label');
+      if (!input || !label) return;
+
+      // Piso por propriedade: CSS rejeita padding/radius/gap negativos e fontSize <= 0 esconde o texto.
+      // Sem essa guarda, "-5" era descartado pelo navegador mas gravado como "-5px" no payload.
+      const minValue = getScrubberMinValue(cssProp);
+      input.min = String(minValue);
+
+      // Espessura de borda sem border-style não aparece: garante 'solid' uma vez por field
+      let borderStyleEnsured = false;
+      const ensureBorderStyle = (num) => {
+        if (cssProp !== 'borderWidth' || num <= 0 || borderStyleEnsured) return;
+        borderStyleEnsured = true;
+        const currentStyle = isEditableTarget(ctx.primary) ? window.getComputedStyle(ctx.primary).borderTopStyle : 'solid';
+        if (!currentStyle || currentStyle === 'none' || currentStyle === 'hidden') {
+          edit('borderStyle', 'solid');
+        }
+      };
+
+      // Evento de digitação direta (atualiza instantaneamente em 'input' e em 'change')
+      const handleInputOrChange = (evt) => {
+        const num = parseFloat(input.value);
+        if (!Number.isFinite(num) || num < minValue) {
+          // Valor intermediário/inválido: não grava. No blur/Enter ('change'), restaura o valor real
+          // do elemento DONO deste campo (capturado), não do que estiver selecionado agora.
+          if (evt.type === 'change' && isEditableTarget(ctx.primary)) {
+            const current = parseFloat(window.getComputedStyle(ctx.primary)[cssProp]);
+            input.value = String(Number.isNaN(current) ? minValue : Math.max(minValue, current));
+          }
+          return;
+        }
+        edit(cssProp, `${num}px`, {
+          exactValueRequested: true,
+        });
+        ensureBorderStyle(num);
+        this.onUpdateOverlay();
+      };
+      input.addEventListener('input', handleInputOrChange);
+      input.addEventListener('change', handleInputOrChange);
+
+      // Micro-interação de Arraste Infinito com Pointer Lock API e Teclas Modificadoras
+      label.addEventListener('mousedown', (e) => {
+        // Apenas botão principal (esquerdo)
+        if (e.button !== 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+
+        const initialVal = parseFloat(input.value) || 0;
+        let virtualVal = initialVal;
+        let lastApplied = initialVal;
+        let lastClientX = e.clientX;
+        let isDragging = true;
+
+        // Solicita Pointer Lock API para arraste infinito além dos limites da tela
+        try {
+          // Navegadores novos devolvem Promise; os antigos, void
+          const lockPromise = label.requestPointerLock?.();
+          if (lockPromise && typeof lockPromise.catch === 'function') {
+            lockPromise.catch(() => {
+              // Silencioso se negado pelo navegador (ex: permissões de iframe ou restrição de foco)
+            });
+          }
+        } catch {
+          // Fallback gracioso caso Pointer Lock não seja suportado no ambiente
+        }
+
+        // Estilos visuais e cursor de arraste ativo
+        label.classList.add('is-dragging', 'ajeito-scrubber-label--dragging');
+        container?.classList.add('is-dragging', 'ajeito-scrubber-field--dragging');
+        const prevBodyCursor = document.body.style.cursor;
+        document.body.style.cursor = 'ew-resize';
+
+        const updateModifierVisuals = (evt) => {
+          if (evt.shiftKey) {
+            label.classList.add('ajeito-scrubber-label--accelerated');
+            label.classList.remove('ajeito-scrubber-label--precision');
+          } else if (evt.altKey) {
+            label.classList.add('ajeito-scrubber-label--precision');
+            label.classList.remove('ajeito-scrubber-label--accelerated');
+          } else {
+            label.classList.remove('ajeito-scrubber-label--accelerated', 'ajeito-scrubber-label--precision');
+          }
+        };
+
+        const onMove = (moveEvt) => {
+          if (!isDragging) return;
+          // Rede de segurança: se a seleção mudou sem passar pelo cancelamento, encerra sem aplicar nada
+          if (!isLive()) {
+            cleanupDrag(false);
+            return;
+          }
+
+          // Arraste Infinito: prioriza movementX nativo do Pointer Lock API; fallback para clientX delta
+          let dx = 0;
+          if (typeof moveEvt.movementX === 'number' && !Number.isNaN(moveEvt.movementX) && moveEvt.movementX !== 0) {
+            dx = moveEvt.movementX;
+          } else {
+            dx = moveEvt.clientX - lastClientX;
+          }
+          lastClientX = moveEvt.clientX;
+
+          if (dx === 0) return;
+
+          updateModifierVisuals(moveEvt);
+
+          // Cálculo de Aceleração com Teclas Modificadoras:
+          // - Shift + (Ctrl|Meta): Super Turbo 100x
+          // - Shift: Turbo 10x (Aceleração Rápida padrão Figma)
+          // - Ctrl | Meta: Aceleração Secundária 5x
+          // - Alt: Modo Precisão Fina 0.25x (ajuste pixel-a-pixel exato sem snap)
+          // - Normal: 1x (respeita gridStep se snap-to-system ou 1px se exact-pixel)
+          const isShift = moveEvt.shiftKey;
+          const isCtrlMeta = moveEvt.ctrlKey || moveEvt.metaKey;
+          const isAlt = moveEvt.altKey;
+          const isFidelityExact = this.store.getDesignFidelity() === 'exact-pixel';
+
+          let speedMultiplier = 1;
+          let isExact = isFidelityExact;
+
+          if (isShift && isCtrlMeta) {
+            speedMultiplier = 100;
+            isExact = true;
+          } else if (isShift) {
+            speedMultiplier = 10;
+          } else if (isCtrlMeta) {
+            speedMultiplier = 5;
+          } else if (isAlt) {
+            speedMultiplier = 0.25;
+            isExact = true;
+          }
+
+          const baseStep = isExact ? 1 : gridStep;
+          const deltaValue = (dx / 3) * speedMultiplier * baseStep;
+          virtualVal += deltaValue;
+
+          // Clampa no piso zero (padding, radius, gap e fontSize não admitem valores negativos em CSS)
+          if (virtualVal < minValue) {
+            virtualVal = minValue;
+          }
+
+          let nextVal = 0;
+          if (isExact) {
+            nextVal = Math.max(minValue, Math.round(virtualVal));
+          } else {
+            nextVal = Math.max(minValue, Math.round(virtualVal / gridStep) * gridStep);
+          }
+
+          if (nextVal !== lastApplied) {
+            lastApplied = nextVal;
+            input.value = String(nextVal);
+            edit(cssProp, `${nextVal}px`, {
+              exactValueRequested: isExact,
+            });
+            ensureBorderStyle(nextVal);
+            this.onUpdateOverlay();
+          }
+        };
+
+        const cleanupDrag = (rerender = true) => {
+          if (!isDragging) return;
+          isDragging = false;
+          if (this.activeScrub === scrubHandle) this.activeScrub = null;
+
+          window.removeEventListener('mousemove', onMove, true);
+          window.removeEventListener('mouseup', onUp, true);
+          document.removeEventListener('pointerlockchange', onLockChange);
+          document.removeEventListener('pointerlockerror', onLockChange);
+          window.removeEventListener('keydown', onKeyDown, true);
+
+          const rootNode = label.getRootNode();
+          const isLocked = document.pointerLockElement === label ||
+            (rootNode && rootNode.pointerLockElement === label) ||
+            Boolean(document.pointerLockElement);
+
+          if (isLocked) {
+            try {
+              document.exitPointerLock?.();
+            } catch {
+              // Silencioso se já liberado
+            }
+          }
+
+          label.classList.remove(
+            'is-dragging',
+            'ajeito-scrubber-label--dragging',
+            'ajeito-scrubber-label--accelerated',
+            'ajeito-scrubber-label--precision'
+          );
+          container?.classList.remove('is-dragging', 'ajeito-scrubber-field--dragging');
+          document.body.style.cursor = prevBodyCursor;
+
+          // Seleção trocada durante o arraste: quem chamou (showForElement) já redesenha o painel novo
+          if (rerender && isLive()) this.renderContent();
+        };
+
+        // Handle do scrub em andamento: showForElement o cancela se a seleção mudar no meio do arraste
+        const scrubHandle = { cancel: () => cleanupDrag(false) };
+        this.activeScrub?.cancel();
+        this.activeScrub = scrubHandle;
+
+        const onUp = () => {
+          cleanupDrag();
+        };
+
+        const onLockChange = () => {
+          const rootNode = label.getRootNode();
+          const currentLock = (rootNode && rootNode.pointerLockElement) || document.pointerLockElement;
+          if (!currentLock && isDragging) {
+            cleanupDrag();
+          }
+        };
+
+        const onKeyDown = (keyEvt) => {
+          if (keyEvt.key === 'Escape') {
+            cleanupDrag();
+          }
+        };
+
+        window.addEventListener('mousemove', onMove, true);
+        window.addEventListener('mouseup', onUp, true);
+        document.addEventListener('pointerlockchange', onLockChange);
+        document.addEventListener('pointerlockerror', onLockChange);
+        window.addEventListener('keydown', onKeyDown, true);
+      });
+    };
+
+    bindScrubberField('#ajeito-scrubber-padding', '#ajeito-input-padding', 'padding', 4);
+    bindScrubberField('#ajeito-scrubber-radius', '#ajeito-input-radius', 'borderRadius', 2);
+    bindScrubberField('#ajeito-scrubber-gap', '#ajeito-input-gap', 'gap', 4);
+    bindScrubberField('#ajeito-scrubber-font-size', '#ajeito-input-font-size', 'fontSize', 2);
+    bindScrubberField('#ajeito-scrubber-border-width', '#ajeito-input-border-width', 'borderWidth', 1);
+  }
+
+  // ============================================================================
+  // MÓDULO: src-canvas/ui/floating-hud/bind-fields.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Floating HUD: fields de opacidade e layout
+   * Opacidade em %, direção do flex e centralização.
+   */
+  
+  
+  
+  
+  /** Opacidade digitada em % (0–100) -> opacity 0–1. */
+  function bindOpacityField(b) {
+    const { ctx, edit } = b;
+    // Transições e presets (Grid 4pt/8pt -> exactValueRequested: false) vêm dos menus dos fields:
+    // ver applyPresetFromItem(), que grava no alvo capturado ao abrir o menu (multi-seleção).
+  
+    // Opacidade digitada em % (0–100) -> opacity 0–1
+    const opacityInput = this.hudEl.querySelector('#ajeito-input-opacity');
+    if (opacityInput) {
+      opacityInput.min = '0';
+      opacityInput.max = '100';
+      const handleOpacityInput = (evt) => {
+        const pct = parseFloat(opacityInput.value);
+        if (!Number.isFinite(pct) || pct < 0 || pct > 100) {
+          if (evt.type === 'change' && isEditableTarget(ctx.primary)) {
+            const current = parseFloat(window.getComputedStyle(ctx.primary).opacity);
+            opacityInput.value = String(Math.round((Number.isNaN(current) ? 1 : current) * 100));
+          }
+          return;
+        }
+        edit('opacity', String(Math.round(pct) / 100), {
+          exactValueRequested: true,
+        });
+        this.onUpdateOverlay();
+      };
+      opacityInput.addEventListener('input', handleOpacityInput);
+      opacityInput.addEventListener('change', handleOpacityInput);
+    }
+  }
+  
+  /**
+   * Família tipográfica personalizada: campo de texto com validação. Grava só em `change`/Enter (digitar
+   * "Int" a cada tecla empilharia lixo no undo); enquanto digita só mostra o aviso de valor inválido.
+   * Grava no alvo capturado (`edit`) e atualiza o field/menu da família NO LUGAR (sem re-render, para não
+   * roubar o foco de quem confirma com Tab).
+   */
+  function bindFontFamilyField(b) {
+    const { isLive, edit } = b;
+    const input = this.hudEl.querySelector('#ajeito-input-font-family');
+    if (!input) return;
+    const hint = this.hudEl.querySelector('#ajeito-font-family-hint');
+    const renderedValue = input.value;
+  
+    const setInvalid = (message) => {
+      input.setAttribute('aria-invalid', 'true');
+      if (hint) {
+        hint.textContent = message;
+        hint.hidden = false;
+      }
+    };
+    const clearInvalid = () => {
+      input.setAttribute('aria-invalid', 'false');
+      if (hint) {
+        hint.textContent = '';
+        hint.hidden = true;
+      }
+    };
+  
+    input.addEventListener('input', () => {
+      const result = validateFontFamilyInput(input.value);
+      if (result.ok || result.reason === 'empty') clearInvalid();
+      else setInvalid(result.message || 'Valor inválido.');
+    });
+  
+    const commit = () => {
+      const result = validateFontFamilyInput(input.value);
+      if (!result.ok) {
+        if (result.reason === 'empty') {
+          // Vazio não grava nada: volta ao valor do render (use "Padrão do elemento" para remover)
+          input.value = renderedValue;
+          clearInvalid();
+        } else {
+          setInvalid(result.message || 'Valor inválido.');
+        }
+        return;
+      }
+      clearInvalid();
+      const value = result.value;
+      edit('fontFamily', value, { exactValueRequested: true });
+      this.onUpdateOverlay();
+      // Só atualiza o painel se ele ainda descreve o alvo desta gravação
+      if (!isLive()) return;
+      input.value = value;
+      const label = fontFamilyLabel(value, true);
+      const trigger = this.hudEl.querySelector('[data-field-menu="fontFamily"]');
+      const valueEl = trigger?.querySelector('.ajeito-field-value');
+      if (valueEl) valueEl.textContent = label;
+      trigger?.setAttribute('aria-label', `Família: ${label}`);
+      this.fieldMenus.set('fontFamily', buildFontFamilyMenuHtml(classifyFontFamily(value), false));
+    };
+    input.addEventListener('change', commit);
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        commit();
+      }
+    });
+  }
+  
+  /** Direção do flex e centralização. */
+  function bindFlexControls(b) {
+    const { isLive, edit } = b;
+    // Direção do flex (segmented com estado ativo real, lido do estilo computado no render)
+    this.hudEl.querySelectorAll('[data-flex-dir]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (btn.getAttribute('aria-pressed') === 'true') return;
+        const dir = btn.dataset.flexDir;
+        edit('display', 'flex');
+        edit('flexDirection', dir);
+        if (isLive()) this.renderContent();
+        this.onUpdateOverlay();
+      });
+    });
+  
+    // Centralizar (toggle): liga centraliza nos dois eixos; desliga volta ao alinhamento padrão
+    const centerBtn = this.hudEl.querySelector('[data-flex-center]');
+    centerBtn?.addEventListener('click', () => {
+      const isOn = centerBtn.getAttribute('aria-pressed') === 'true';
+      if (isOn) {
+        edit('alignItems', 'normal');
+        edit('justifyContent', 'normal');
+      } else {
+        edit('display', 'flex');
+        edit('alignItems', 'center');
+        edit('justifyContent', 'center');
+      }
+      if (isLive()) this.renderContent();
+      this.onUpdateOverlay();
+    });
+  }
+
+  // ============================================================================
+  // MÓDULO: src-canvas/ui/floating-hud/bind-listeners.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Floating HUD: listeners do painel
+   * Captura o alvo de edição (`ctx`) e delega cada grupo de controles aos módulos `bind-*`.
+   */
+  
+  
+  
+  
+  /**
+   * Liga os controles do painel recém-renderizado.
+   *
+   * ALVO DAS EDIÇÕES: capturado AQUI, no render. Cada handler grava em `ctx` (snapshot), nunca
+   * na seleção do momento do evento: `input`/`change` tardios do seletor de cor, scrub arrastado,
+   * promessa do EyeDropper etc. continuam pertencendo ao elemento cujo painel os criou.
+   */
+  function bindHUDListeners(el) {
+    const record = this.store.ensureRecord(el);
+  
+    const ctx = this.captureEditContext(el, record);
+    this.renderEditCtx = ctx;
+    // Painel ainda vigente? Falso = controle órfão: grava no alvo capturado, mas não toca no painel atual.
+    const isLive = () => ctx.epoch === this.renderEpoch;
+    const edit = (prop, val, options) =>
+      this.applyEdit(ctx, prop, val, options);
+    const stateTargetNow = () => this.resolveEditStateTarget(ctx);
+    const b = { el, record, ctx, isLive, edit, stateTargetNow };
+  
+    bindHeaderAndTabs.call(this, b);
+    bindCodeCopy.call(this, b);
+    bindMenusAndBreadcrumbs.call(this, b);
+    bindDragAndCascadeContext.call(this, b);
+    bindColorControls.call(this, b);
+    bindCascadeRevert.call(this, b);
+    bindOpacityField.call(this, b);
+    bindScrubberFields.call(this, b);
+    bindFontFamilyField.call(this, b);
+    bindFlexControls.call(this, b);
+  }
+
+  // ============================================================================
+  // MÓDULO: src-canvas/ui/floating-hud/render-content.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Floating HUD: render do painel
+   * Orquestra view-model + templates (cabeçalho, aba Código, aba Design) e religa os listeners.
+   */
+
+
+
+
+  /**
+   * Redesenha o painel do elemento selecionado (`activeElement`) e religa os listeners. O alvo das edições é
+   * capturado em `bindHUDListeners`, nunca lido dos handlers.
+   */
+  function renderContent() {
+    const el = this.activeElement;
+    if (!el) return;
+
+    const v = buildHudViewModel.call(this, el);
+    const { reopenMenuKey } = v;
+
+    this.hudEl.innerHTML = `${renderHudHeader.call(this, v)}
+
+        <div class="ajeito-hud-body">
+        ${this.currentTab === 'dev' ? renderHudCodeTab.call(this, v) : renderHudDesignTab.call(this, v)}
+        </div>
+        ${SessionStore.generateTailwindColorDatalistHtml('ajeito-tailwind-palette')}
+      `;
+
+    bindHUDListeners.call(this, el);
+
+    // Mantém o menu de presets aberto sobre o field equivalente; fecha se o field sumiu
+    if (reopenMenuKey) {
+      const nextTrigger = this.hudEl.querySelector(`[data-field-menu="${reopenMenuKey}"]`);
+      if (nextTrigger && this.fieldMenus.has(reopenMenuKey)) {
+        this.openFieldMenu(reopenMenuKey, nextTrigger, false);
+      } else {
+        this.closeFieldMenu();
+      }
+    }
+  }
+
+  /** Cabeçalho fixo: papel · nome · arquivo, abas `Design | Código` e trilha de breadcrumbs. */
+  function renderHudHeader(v) {
+    const {
+      record, primaryFrame, breadcrumbsHtml, hasReactHierarchy, reactBreadcrumbsHtml, fileTooltip, roleKey,
+      roleLabel,
+    } = v;
+    return `
+        <div class="ajeito-hud-sticky-header">
+          <!-- Linha de título (arrastável) -->
+          <div class="ajeito-hud-header" id="ajeito-hud-drag">
+            <div class="ajeito-hud-title">
+              <span class="ajeito-badge ajeito-hud-role ajeito-hud-role--${roleKey}" title="Papel no Design Atômico">${escapeHtml(roleLabel)}</span>
+              ${primaryFrame.isServerComponent ? `<span class="ajeito-badge ajeito-badge--accent ajeito-rsc-pill--server" title="${escapeHtml(primaryFrame.rscReason || 'React Server Component')}">RSC</span>` : ''}
+              <span class="ajeito-hud-name" title="${escapeHtml(primaryFrame.componentName)}">${escapeHtml(primaryFrame.componentName)}</span>
+              <span class="ajeito-hud-file" title="${escapeHtml(fileTooltip)}">${escapeHtml(primaryFrame.fileName ? primaryFrame.fileName.split('/').pop() || '' : `<${record.tagName}>`)}</span>
+            </div>
+            <button type="button" class="ajeito-icon-btn" id="ajeito-hud-close" aria-label="Fechar (Esc)" title="Fechar (Esc)">${AjeitoIcons.x(14)}</button>
+          </div>
+
+          ${
+            this.allSelectedElements.length > 1
+              ? `<div class="ajeito-hud-multi-banner">${AjeitoIcons.layers(12)}<span>${this.allSelectedElements.length} itens selecionados</span></div>`
+              : ''
+          }
+
+          <!-- Abas: Design | Código -->
+          <div class="ajeito-hud-tabs" role="tablist" aria-label="Painel">
+            <button type="button" role="tab" class="ajeito-hud-tab ${this.currentTab === 'design' ? 'ajeito-hud-tab--active' : ''}" aria-selected="${this.currentTab === 'design' ? 'true' : 'false'}" data-hud-tab="design">Design</button>
+            <button type="button" role="tab" class="ajeito-hud-tab ${this.currentTab === 'dev' ? 'ajeito-hud-tab--active' : ''}" aria-selected="${this.currentTab === 'dev' ? 'true' : 'false'}" data-hud-tab="dev">Código</button>
+          </div>
+
+          <!-- Trilha única (React quando existir; senão DOM) + saltos pai/filho -->
+          <div class="ajeito-breadcrumbs-section">
+            ${
+              hasReactHierarchy
+                ? `<nav class="ajeito-breadcrumbs-trail ajeito-breadcrumbs-trail--react" aria-label="Componentes React" title="Componentes React">${reactBreadcrumbsHtml}</nav>`
+                : `<nav class="ajeito-breadcrumbs-trail" aria-label="Hierarquia DOM" title="Hierarquia DOM">${breadcrumbsHtml}</nav>`
+            }
+            <div class="ajeito-breadcrumbs-actions">
+              <button type="button" class="ajeito-icon-btn" id="ajeito-jump-parent" aria-label="Selecionar pai (Shift+Enter)" title="Selecionar pai (Shift+Enter)">${AjeitoIcons.arrowUp(14)}</button>
+              <button type="button" class="ajeito-icon-btn" id="ajeito-jump-child" aria-label="Selecionar filho (Enter)" title="Selecionar filho (Enter)">${AjeitoIcons.arrowDown(14)}</button>
+            </div>
+          </div>
+        </div>`;
+  }
+
+  // ============================================================================
+  // MÓDULO: src-canvas/ui/floating-hud.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Floating HUD (Inspector Visual estilo Figma UI3 / Linear Dark)
+   * Exibe os controles contextuais ao lado do elemento selecionado:
+   * 1. Header fixo: papel · nome · arquivo, abas `Design | Código` e trilha única (React ou DOM) + pai/filho
+   * 2. Contexto: `Aplicar em` (Esta tela / Componente / Design system), `Lista` e `Estado` da cascata
+   *    (pontos nos estados já existentes, chip de breakpoint, "Adicionar anel" no Foco vazio)
+   * 3. Seções Layout · Cor · Texto · Borda · Aparência · Transição com fields 24px em grade de 2 colunas,
+   *    scrubber no prefixo (Pointer Lock + Shift/Alt/Ctrl) e menu de presets por field
+   * 4. Cor: swatch + hex mono, conta-gotas, paleta Tailwind e contraste WCAG 2.1 ao vivo
+   * 5. Edição de texto inline ao dar duplo clique
+   *
+   * Este arquivo é o ponto de entrada (API pública) e guarda o estado do HUD. A lógica foi dividida em
+   * `./floating-hud/*` (menus, controles, edição inline, view-model, templates e listeners): cada módulo exporta
+   * funções com `this: FloatingHUD`, chamadas pelos métodos da classe via `.call(this)`.
+   */
+  
+  
+  
+  
+  
   
   class FloatingHUD {
     uiLayer;
@@ -7853,26 +11519,6 @@
       }
     }
   
-    renderAccordionSection(sectionId, title, statusHtml, bodyHtml) {
-      const isOpen = this.openSections.has(sectionId);
-      return `
-        <div class="ajeito-accordion-item ${isOpen ? 'ajeito-accordion-item--open' : ''}" data-accordion-id="${sectionId}">
-          <div class="ajeito-accordion-header" role="button" tabindex="0" aria-expanded="${isOpen ? 'true' : 'false'}" aria-controls="ajeito-accordion-body-${sectionId}" data-accordion-header="${sectionId}">
-            <div class="ajeito-accordion-title">
-              <span class="ajeito-accordion-chevron" aria-hidden="true">${AjeitoIcons.chevronRight(12)}</span>
-              <span class="ajeito-accordion-heading">${title}</span>
-            </div>
-            <div class="ajeito-accordion-status">
-              ${statusHtml}
-            </div>
-          </div>
-          <div class="ajeito-accordion-body" id="ajeito-accordion-body-${sectionId}"${isOpen ? '' : ' hidden'}>
-            ${bodyHtml}
-          </div>
-        </div>
-      `;
-    }
-  
     constructor(uiLayer, store, shield, onUpdateOverlay, onSelectElement, onJumpParent, onJumpChild, onToast) {
       this.uiLayer = uiLayer;
       this.store = store;
@@ -7895,230 +11541,80 @@
     }
   
     // ---------------------------------------------------------------------------
-    // Menu de presets dos fields (position: fixed no ui-layer, teclado ↑↓/Enter/Esc)
+    // Delegação: a lógica vive em `./floating-hud/*` (funções com `this` = FloatingHUD)
     // ---------------------------------------------------------------------------
   
+    renderAccordionSection(sectionId, title, statusHtml, bodyHtml) {
+      return renderAccordionSection.call(this, sectionId, title, statusHtml, bodyHtml);
+    }
+  
+    /** Menu de presets dos fields (position: fixed no ui-layer, teclado ↑↓/Enter/Esc). */
     createFieldMenu() {
-      if (typeof document === 'undefined' || typeof document.createElement !== 'function') return;
-      const menu = document.createElement('div');
-      menu.className = 'ajeito-menu ajeito-hud-menu';
-      menu.setAttribute('role', 'menu');
-      menu.hidden = true;
-      this.uiLayer.appendChild(menu);
-      this.menuEl = menu;
-  
-      // Rolar o corpo do HUD reposiciona o menu junto do field
-      this.hudEl.addEventListener('scroll', () => this.positionFieldMenu(), true);
-  
-      menu.addEventListener('click', (e) => {
-        const item = (e.target)?.closest('.ajeito-menu-item');
-        if (!item) return;
-        e.preventDefault();
-        const trigger = this.openMenu?.trigger || null;
-        // O alvo é o capturado ao ABRIR o menu. Sem menu aberto (clique tardio num item que sobrou de
-        // outra seleção) não há alvo: ignora em vez de adivinhar pela seleção atual.
-        const editCtx = this.openMenu?.editCtx || null;
-        this.closeFieldMenu();
-        if (!editCtx) return;
-        this.applyPresetFromItem(item, editCtx);
-        // Devolve o foco ao field equivalente após o re-render
-        const key = trigger?.dataset.fieldMenu;
-        if (key) {
-          (this.hudEl.querySelector(`[data-field-menu="${key}"]`))?.focus?.();
-        }
-      });
-  
-      menu.addEventListener('keydown', (e) => {
-        const items = Array.from(menu.querySelectorAll('.ajeito-menu-item'));
-        if (items.length === 0) return;
-        const root = menu.getRootNode();
-        const active = (root && (root).activeElement);
-        const idx = active ? items.indexOf(active) : -1;
-        const focusAt = (i) => {
-          const next = items[(i + items.length) % items.length];
-          items.forEach((it) => it.classList.remove('ajeito-menu-item--focused'));
-          next.classList.add('ajeito-menu-item--focused');
-          next.focus({ preventScroll: true });
-        };
-  
-        if (e.key === 'ArrowDown') {
-          e.preventDefault();
-          focusAt(idx + 1);
-        } else if (e.key === 'ArrowUp') {
-          e.preventDefault();
-          focusAt(idx <= 0 ? items.length - 1 : idx - 1);
-        } else if (e.key === 'Home') {
-          e.preventDefault();
-          focusAt(0);
-        } else if (e.key === 'End') {
-          e.preventDefault();
-          focusAt(items.length - 1);
-        } else if (e.key === 'Escape') {
-          e.preventDefault();
-          e.stopPropagation();
-          const trigger = this.openMenu?.trigger;
-          this.closeFieldMenu();
-          trigger?.focus?.();
-        } else if (e.key === 'Tab') {
-          this.closeFieldMenu();
-        }
-      });
+      createFieldMenu.call(this);
     }
   
     toggleFieldMenu(key, trigger, editCtx) {
-      if (this.openMenu && this.openMenu.key === key) {
-        this.closeFieldMenu();
-        return;
-      }
-      this.openFieldMenu(key, trigger, true, editCtx);
+      toggleFieldMenu.call(this, key, trigger, editCtx);
     }
   
     openFieldMenu(key, trigger, focusItem = true, editCtx = this.renderEditCtx) {
-      const menu = this.menuEl;
-      const html = this.fieldMenus.get(key);
-      if (!menu || !html) return;
-  
-      if (this.openMenu && this.openMenu.trigger !== trigger) {
-        this.openMenu.trigger.setAttribute('aria-expanded', 'false');
-      }
-  
-      // Enquanto o menu está aberto, o Esc pertence a ele (o EventShield não limpa a seleção)
-      let suppressedShield = this.openMenu?.suppressedShield || false;
-      if (!suppressedShield && !this.activeInlineEdit) {
-        this.shield.setInlineEditingText(true);
-        suppressedShield = true;
-      }
-  
-      if (menu.innerHTML !== html) menu.innerHTML = html;
-      menu.hidden = false;
-      trigger.setAttribute('aria-expanded', 'true');
-      this.openMenu = { key, trigger, suppressedShield, editCtx };
-      this.positionFieldMenu();
-  
-      if (typeof window !== 'undefined') {
-        window.addEventListener('pointerdown', this.boundMenuOutsidePointer, true);
-        window.addEventListener('resize', this.boundMenuViewportChange);
-      }
-  
-      if (focusItem) {
-        const target =
-          (menu.querySelector('.ajeito-menu-item--current')) ||
-          (menu.querySelector('.ajeito-menu-item'));
-        if (target) {
-          target.classList.add('ajeito-menu-item--focused');
-          target.focus?.({ preventScroll: true });
-        }
-      }
+      openFieldMenu.call(this, key, trigger, focusItem, editCtx);
     }
   
     positionFieldMenu() {
-      const menu = this.menuEl;
-      if (!menu || !this.openMenu || menu.hidden) return;
-      const trigger = this.openMenu.trigger;
-      const anchor = (trigger.closest('.ajeito-field')) || trigger;
-      if (typeof anchor.getBoundingClientRect !== 'function') return;
-      const rect = anchor.getBoundingClientRect();
-      const vw = typeof window !== 'undefined' ? window.innerWidth : 1024;
-      const vh = typeof window !== 'undefined' ? window.innerHeight : 768;
-  
-      menu.style.minWidth = `${Math.round(Math.max(120, rect.width))}px`;
-      const menuW = menu.offsetWidth || Math.max(120, rect.width);
-      const menuH = menu.offsetHeight || 160;
-  
-      let left = rect.left;
-      left = Math.max(8, Math.min(vw - menuW - 8, left));
-      let top = rect.bottom + 4;
-      if (top + menuH > vh - 8) {
-        top = Math.max(8, rect.top - menuH - 4);
-      }
-      menu.style.left = `${Math.round(left)}px`;
-      menu.style.top = `${Math.round(top)}px`;
+      positionFieldMenu.call(this);
     }
   
     handleMenuOutsidePointer(e) {
-      if (!this.openMenu || !this.menuEl) return;
-      const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
-      if (path.includes(this.menuEl)) return;
-      // Clique no próprio gatilho: o handler de click alterna (fecha)
-      if (path.includes(this.openMenu.trigger)) return;
-      this.closeFieldMenu();
+      handleMenuOutsidePointer.call(this, e);
     }
   
     closeFieldMenu() {
-      const state = this.openMenu;
-      this.openMenu = null;
-      if (typeof window !== 'undefined') {
-        window.removeEventListener('pointerdown', this.boundMenuOutsidePointer, true);
-        window.removeEventListener('resize', this.boundMenuViewportChange);
-      }
-      if (this.menuEl) {
-        this.menuEl.hidden = true;
-        this.menuEl.innerHTML = '';
-      }
-      if (state) {
-        state.trigger.setAttribute('aria-expanded', 'false');
-        if (state.suppressedShield && !this.activeInlineEdit) {
-          this.shield.setInlineEditingText(false);
-        }
-      }
+      closeFieldMenu.call(this);
     }
   
     /** Aplica o preset escolhido num item de menu (mesmos data-attrs dos antigos chips). */
     applyPresetFromItem(item, ctx) {
-      const data = item.dataset;
-      if (data.prop) {
-        const prop = data.prop;
-        const val = data.val || '';
-        this.applyEdit(ctx, prop, val, {
-          exactValueRequested: false,
-        });
-        if (prop === 'borderWidth' && val !== '0px') {
-          this.applyEdit(ctx, 'borderStyle', 'solid');
-        }
-      } else if (data.transitionProp !== undefined) {
-        this.applyEdit(ctx, 'transitionProperty', data.transitionProp || 'none');
-      } else if (data.transitionDuration !== undefined) {
-        this.applyEdit(ctx, 'transitionDuration', data.transitionDuration || '200ms');
-      } else if (data.transitionEase !== undefined) {
-        this.applyEdit(ctx, 'transitionTimingFunction', data.transitionEase || 'ease-in-out');
-      } else {
-        return;
-      }
-      // Só redesenha o painel se ele ainda descreve o alvo do preset (senão pertence a outra seleção)
-      if (ctx.epoch === this.renderEpoch) this.renderContent();
-      this.onUpdateOverlay();
+      applyPresetFromItem.call(this, item, ctx);
     }
   
     /** Field numérico 24px estilo Figma: [prefixo/scrubber][input mono][unidade][menu de presets]. */
     renderNumberField(opts) {
-      const prefix = opts.scrubbable !== false
-        ? `<span class="ajeito-field-prefix ajeito-scrubber-label" title="${SCRUBBER_HINT}">${opts.icon}</span>`
-        : `<span class="ajeito-field-prefix ajeito-field-prefix--static" aria-hidden="true">${opts.icon}</span>`;
-      const menuBtn = opts.menuKey
-        ? `<button type="button" class="ajeito-field-menu-btn" data-field-menu="${opts.menuKey}" aria-haspopup="menu" aria-expanded="false" aria-label="Valores de ${opts.label.toLowerCase()}" title="Valores predefinidos">${AjeitoIcons.chevronDown(12)}</button>`
-        : '';
-      return `
-        <div class="ajeito-prop">
-          <label class="ajeito-prop-caption" for="${opts.inputId}">${opts.label}</label>
-          <div class="ajeito-field ajeito-scrubber-field" id="${opts.fieldId}">
-            ${prefix}
-            <input type="number" class="ajeito-field-input" id="${opts.inputId}" value="${opts.value}" inputmode="decimal" />
-            <span class="ajeito-field-suffix">${opts.unit}</span>
-            ${menuBtn}
-          </div>
-        </div>`;
+      return renderNumberField.call(this, opts);
     }
   
     /** Field-dropdown: o field inteiro abre o menu de opções. */
     renderSelectField(label, valueLabel, menuKey) {
-      return `
-        <div class="ajeito-prop">
-          <span class="ajeito-prop-caption">${label}</span>
-          <button type="button" class="ajeito-field ajeito-field--select" data-field-menu="${menuKey}" aria-haspopup="menu" aria-expanded="false" aria-label="${label}: ${escapeHtml(valueLabel)}">
-            <span class="ajeito-field-value">${escapeHtml(valueLabel)}</span>
-            <span class="ajeito-field-chevron" aria-hidden="true">${AjeitoIcons.chevronDown(12)}</span>
-          </button>
-        </div>`;
+      return renderSelectField.call(this, label, valueLabel, menuKey);
+    }
+  
+    findFirstEditableTextNode(node) {
+      return findFirstEditableTextNode.call(this, node);
+    }
+  
+    toggleInlineCodeFormat(containerEl) {
+      toggleInlineCodeFormat.call(this, containerEl);
+    }
+  
+    removeInlineToolbar() {
+      removeInlineToolbar.call(this);
+    }
+  
+    /**
+     * Ativa edição de texto inline (`contentEditable`) ao dar duplo clique em um elemento de texto/botão,
+     * garantindo a preservação cirúrgica de nós filhos JSX (ícones SVG, badges e slots), detecção
+     * de interpolações dinâmicas e suporte completo a atalhos e barra flutuante de rich-text.
+     */
+    enableInlineTextEdit(el) {
+      enableInlineTextEdit.call(this, el);
+    }
+  
+    renderContent() {
+      renderContent.call(this);
+    }
+  
+    bindHUDListeners(el) {
+      bindHUDListeners.call(this, el);
     }
   
     isInlineEditing() {
@@ -8231,373 +11727,30 @@
       );
     }
   
+    /**
+     * Remove a sobrescrita de `prop` APENAS nos elementos do snapshot, devolvendo cada um ao valor original
+     * dele ("Padrão do elemento"). Na aba Padrão regrava o `before` do diff do usuário (o store trata como
+     * "voltou ao original": remove o diff e o inline, com undo); em estados, remove o override do estado.
+     * Alvos sem sobrescrita ficam como estão (cada alvo tem o próprio original: sem valor único para todos).
+     */
+    resetEditToOriginal(ctx, prop) {
+      const stateTarget = this.resolveEditStateTarget(ctx);
+      for (const target of ctx.targets) {
+        if (!isEditableTarget(target)) continue;
+        if (stateTarget !== 'default') {
+          this.store.removeStateStyleOverride(target, prop, stateTarget);
+          continue;
+        }
+        const record = this.store.getRecordForElement(target);
+        const diff = record?.cascadeDiffs?.default?.[prop] || record?.styleDiff?.[prop];
+        if (!diff || diff.isPreloaded || typeof diff.before !== 'string') continue;
+        this.store.recordStyleChange(target, prop, diff.before, { stateTarget: 'default' });
+      }
+    }
+  
     refresh() {
       if (!this.activeElement) return;
       this.renderContent();
-    }
-  
-    /**
-     * Localiza o primeiro nó de texto editável direto dentro do elemento ou de seus filhos,
-     * ignorando elementos marcados como protegidos (ilhas void de ícones/badges).
-     */
-    findFirstEditableTextNode(node) {
-      if (node.nodeType === 3 /* Node.TEXT_NODE */) {
-        if ((node.textContent || '').trim().length > 0) {
-          return node;
-        }
-      }
-      for (let i = 0; i < node.childNodes.length; i++) {
-        const child = node.childNodes[i];
-        if (child.nodeType === 1 /* Node.ELEMENT_NODE */) {
-          const childEl = child;
-          if (
-            childEl.getAttribute('contenteditable') === 'false' ||
-            childEl.getAttribute('data-ajeito-preserved') === 'true'
-          ) {
-            continue; // Pula ícones e nós filhos protegidos
-          }
-        }
-        const found = this.findFirstEditableTextNode(child);
-        if (found) return found;
-      }
-      return null;
-    }
-  
-    toggleInlineCodeFormat(containerEl) {
-      if (typeof window === 'undefined') return;
-      const sel = window.getSelection();
-      if (!sel || sel.rangeCount === 0) return;
-      const range = sel.getRangeAt(0);
-  
-      let parent = sel.anchorNode?.parentElement;
-      let codeEl = null;
-      while (parent && containerEl.contains(parent)) {
-        if (parent.tagName === 'CODE') {
-          codeEl = parent;
-          break;
-        }
-        parent = parent.parentElement;
-      }
-  
-      if (codeEl) {
-        const parentNode = codeEl.parentNode;
-        if (parentNode) {
-          while (codeEl.firstChild) {
-            parentNode.insertBefore(codeEl.firstChild, codeEl);
-          }
-          parentNode.removeChild(codeEl);
-        }
-      } else if (!range.collapsed) {
-        const content = range.extractContents();
-        const codeNode = document.createElement('code');
-        codeNode.appendChild(content);
-        range.insertNode(codeNode);
-        range.selectNodeContents(codeNode);
-      }
-    }
-  
-    removeInlineToolbar() {
-      if (this.inlineToolbarEl) {
-        this.inlineToolbarEl.remove();
-        this.inlineToolbarEl = null;
-      }
-    }
-  
-    /**
-     * Ativa edição de texto inline (`contentEditable`) ao dar duplo clique em um elemento de texto/botão,
-     * garantindo a preservação cirúrgica de nós filhos JSX (ícones SVG, badges e slots), detecção
-     * de interpolações dinâmicas e suporte completo a atalhos e barra flutuante de rich-text.
-     */
-    enableInlineTextEdit(el) {
-      if (this.activeInlineEdit) {
-        this.finishCurrentInlineEdit();
-      }
-  
-      const originalHtml = el.innerHTML;
-      const originalText = el.textContent || '';
-  
-      this.removeInlineToolbar();
-  
-      // 1. ANÁLISE DE FILHOS ESTRUTURAIS E INTERPOLAÇÕES
-      const preservedChildren = detectPreservedChildren(el);
-      const interpInfo = detectInterpolations(el);
-      const hasPreserved = preservedChildren.length > 0;
-      const hasInterp = interpInfo.hasInterpolations;
-  
-      const protectedElements = [];
-  
-      // 2. ISOLAMENTO E PROTEÇÃO DE NÓS FILHOS (Ícones, Badges, Slots)
-      Array.from(el.childNodes).forEach((node) => {
-        if (node.nodeType === 1 /* Node.ELEMENT_NODE */) {
-          const childEl = node;
-          const tag = childEl.tagName.toLowerCase();
-          const isRichTextFormatTag = ['strong', 'b', 'em', 'i', 'u', 'code', 's', 'del', 'br'].includes(tag);
-          if (!isRichTextFormatTag) {
-            protectedElements.push({
-              el: childEl,
-              prevContentEditable: childEl.getAttribute('contenteditable'),
-              prevUserSelect: childEl.style.userSelect,
-              prevPointerEvents: childEl.style.pointerEvents,
-            });
-            childEl.setAttribute('contenteditable', 'false');
-            childEl.setAttribute('data-ajeito-preserved', 'true');
-            childEl.style.userSelect = 'none';
-            childEl.style.pointerEvents = 'none';
-          }
-        }
-      });
-  
-      this.shield.setInlineEditingText(true);
-      el.contentEditable = 'true';
-      if (typeof el.focus === 'function') el.focus();
-  
-      // 3. SELEÇÃO CIRÚRGICA: Seleciona apenas o nó de texto, NUNCA o elemento inteiro
-      if (typeof window !== 'undefined' && typeof window.getSelection === 'function' && typeof document.createRange === 'function') {
-        const selection = window.getSelection();
-        if (selection) {
-          const range = document.createRange();
-          const targetTextNode = this.findFirstEditableTextNode(el);
-          if (targetTextNode) {
-            range.selectNodeContents(targetTextNode);
-          } else {
-            range.selectNodeContents(el);
-          }
-          selection.removeAllRanges();
-          selection.addRange(range);
-        }
-      }
-  
-      // 4. BARRA DE FERRAMENTAS FLUTUANTE DE RICH-TEXT & PRESERVAÇÃO
-      let toolbar = null;
-      let positionToolbar = () => {};
-      let updateButtonStates = () => {};
-  
-      if (typeof document !== 'undefined' && typeof document.createElement === 'function' && this.uiLayer) {
-        toolbar = document.createElement('div');
-        toolbar.className = 'ajeito-inline-toolbar';
-  
-        let badgesHtml = '';
-        if (hasPreserved) {
-          const count = preservedChildren.length;
-          const label = count === 1 ? '1 ícone preservado' : `${count} ícones preservados`;
-          badgesHtml += `<span class="ajeito-inline-badge ajeito-inline-badge--preserved" title="Ícones e filhos JSX ficam protegidos durante a edição">${AjeitoIcons.lock(10)}${label}</span>`;
-        }
-        if (hasInterp) {
-          badgesHtml += `<span class="ajeito-inline-badge ajeito-inline-badge--interp" title="Expressão dinâmica detectada — será mantida no código">${AjeitoIcons.code(10)}Expressão JSX</span>`;
-        }
-  
-        toolbar.setAttribute('role', 'toolbar');
-        toolbar.setAttribute('aria-label', 'Formatação do texto');
-        toolbar.innerHTML = `
-          ${badgesHtml ? `${badgesHtml}<div class="ajeito-inline-divider" aria-hidden="true"></div>` : ''}
-          <div class="ajeito-inline-group">
-            <button type="button" class="ajeito-inline-btn" data-cmd="bold" aria-label="Negrito (Ctrl+B)" title="Negrito (Ctrl+B)">${AjeitoIcons.bold(14)}</button>
-            <button type="button" class="ajeito-inline-btn" data-cmd="italic" aria-label="Itálico (Ctrl+I)" title="Itálico (Ctrl+I)">${AjeitoIcons.italic(14)}</button>
-            <button type="button" class="ajeito-inline-btn" data-cmd="underline" aria-label="Sublinhado (Ctrl+U)" title="Sublinhado (Ctrl+U)">${AjeitoIcons.underline(14)}</button>
-            <button type="button" class="ajeito-inline-btn" data-cmd="code" aria-label="Código (Ctrl+E)" title="Código (Ctrl+E)">${AjeitoIcons.code(14)}</button>
-          </div>
-          <div class="ajeito-inline-divider" aria-hidden="true"></div>
-          <button type="button" class="ajeito-inline-action ajeito-inline-action--confirm" data-action="confirm" aria-label="Confirmar (Enter)" title="Confirmar (Enter)">${AjeitoIcons.check(14)}</button>
-          <button type="button" class="ajeito-inline-action ajeito-inline-action--cancel" data-action="cancel" aria-label="Cancelar (Esc)" title="Cancelar (Esc)">${AjeitoIcons.x(14)}</button>
-        `;
-  
-        this.uiLayer.appendChild(toolbar);
-        this.inlineToolbarEl = toolbar;
-  
-        positionToolbar = () => {
-          if (!toolbar || typeof el.getBoundingClientRect !== 'function') return;
-          const rect = el.getBoundingClientRect();
-          const tbWidth = toolbar.offsetWidth || 230;
-          const winWidth = typeof window !== 'undefined' ? window.innerWidth : 1024;
-          let left = rect.left + rect.width / 2 - tbWidth / 2;
-          left = Math.max(12, Math.min(winWidth - tbWidth - 12, left));
-          let top = rect.top - 42;
-          if (top < 10) {
-            top = rect.bottom + 8;
-          }
-          toolbar.style.left = `${Math.round(left)}px`;
-          toolbar.style.top = `${Math.round(top)}px`;
-        };
-        positionToolbar();
-  
-        updateButtonStates = () => {
-          if (!toolbar || typeof document.queryCommandState !== 'function') return;
-          const isBold = document.queryCommandState('bold');
-          const isItalic = document.queryCommandState('italic');
-          const isUnderline = document.queryCommandState('underline');
-          const setPressed = (cmd, on) => {
-            const btn = toolbar?.querySelector(`[data-cmd="${cmd}"]`);
-            btn?.classList.toggle('ajeito-inline-btn--active', on);
-            btn?.setAttribute('aria-pressed', on ? 'true' : 'false');
-          };
-          setPressed('bold', Boolean(isBold));
-          setPressed('italic', Boolean(isItalic));
-          setPressed('underline', Boolean(isUnderline));
-        };
-  
-        toolbar.addEventListener('mousedown', (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          const target = (e.target)?.closest('button');
-          if (!target) return;
-  
-          const cmd = target.dataset.cmd;
-          const action = target.dataset.action;
-  
-          if (cmd === 'bold' || cmd === 'italic' || cmd === 'underline') {
-            if (typeof document.execCommand === 'function') {
-              document.execCommand(cmd, false);
-              updateButtonStates();
-            }
-          } else if (cmd === 'code') {
-            this.toggleInlineCodeFormat(el);
-          } else if (action === 'confirm') {
-            finishEdit();
-          } else if (action === 'cancel') {
-            cancelEdit();
-          }
-        });
-      }
-  
-      const cleanupProtectedElements = () => {
-        protectedElements.forEach(({ el: child, prevContentEditable, prevUserSelect, prevPointerEvents }) => {
-          if (prevContentEditable !== null) {
-            child.setAttribute('contenteditable', prevContentEditable);
-          } else {
-            child.removeAttribute('contenteditable');
-          }
-          child.removeAttribute('data-ajeito-preserved');
-          child.style.userSelect = prevUserSelect;
-          child.style.pointerEvents = prevPointerEvents;
-        });
-      };
-  
-      let isDone = false;
-  
-      const onWindowPointerDown = (e) => {
-        const target = e.target;
-        if (!target) return;
-        if (el.contains(target) || (toolbar && toolbar.contains(target))) {
-          return;
-        }
-        finishEdit();
-      };
-  
-      if (typeof window !== 'undefined') {
-        window.addEventListener('pointerdown', onWindowPointerDown, true);
-      }
-  
-      const cancelEdit = () => {
-        if (isDone) return;
-        isDone = true;
-        if (typeof window !== 'undefined') {
-          window.removeEventListener('pointerdown', onWindowPointerDown, true);
-        }
-        this.activeInlineEdit = null;
-        el.removeEventListener('blur', onBlur);
-        el.removeEventListener('keydown', onKey);
-        if (typeof document !== 'undefined') {
-          document.removeEventListener('selectionchange', updateButtonStates);
-        }
-  
-        el.innerHTML = originalHtml;
-        cleanupProtectedElements();
-        el.contentEditable = 'false';
-        this.shield.setInlineEditingText(false);
-        this.removeInlineToolbar();
-        this.onUpdateOverlay();
-      };
-  
-      const finishEdit = () => {
-        if (isDone) return;
-        isDone = true;
-        if (typeof window !== 'undefined') {
-          window.removeEventListener('pointerdown', onWindowPointerDown, true);
-        }
-        this.activeInlineEdit = null;
-        el.removeEventListener('blur', onBlur);
-        el.removeEventListener('keydown', onKey);
-        if (typeof document !== 'undefined') {
-          document.removeEventListener('selectionchange', updateButtonStates);
-        }
-  
-        cleanupProtectedElements();
-        el.contentEditable = 'false';
-        this.shield.setInlineEditingText(false);
-        this.removeInlineToolbar();
-  
-        const updatedText = el.textContent || '';
-        const updatedHtml = el.innerHTML;
-        const richTextTags = extractRichTextTags(el);
-  
-        if (originalText !== updatedText || originalHtml !== updatedHtml) {
-          this.store.recordTextChange(el, originalText, updatedText, {
-            originalHtml,
-            currentHtml: updatedHtml,
-            preservedChildren,
-            hasInterpolations: hasInterp,
-            interpolationHints: interpInfo.interpolationHints,
-            richTextTags,
-          });
-        }
-  
-        this.onUpdateOverlay();
-      };
-  
-      const onBlur = (e) => {
-        if (toolbar && e.relatedTarget && toolbar.contains(e.relatedTarget)) {
-          return;
-        }
-        finishEdit();
-      };
-  
-      const onKey = (e) => {
-        const isMac = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform);
-        const mod = isMac ? e.metaKey : e.ctrlKey;
-  
-        if (mod && e.key.toLowerCase() === 'b') {
-          e.preventDefault();
-          if (typeof document.execCommand === 'function') {
-            document.execCommand('bold', false);
-            updateButtonStates();
-          }
-        } else if (mod && e.key.toLowerCase() === 'i') {
-          e.preventDefault();
-          if (typeof document.execCommand === 'function') {
-            document.execCommand('italic', false);
-            updateButtonStates();
-          }
-        } else if (mod && e.key.toLowerCase() === 'u') {
-          e.preventDefault();
-          if (typeof document.execCommand === 'function') {
-            document.execCommand('underline', false);
-            updateButtonStates();
-          }
-        } else if (mod && (e.key === '`' || e.key.toLowerCase() === 'e')) {
-          e.preventDefault();
-          this.toggleInlineCodeFormat(el);
-        } else if (e.key === 'Enter') {
-          if (!e.shiftKey) {
-            e.preventDefault();
-            finishEdit();
-          }
-        } else if (e.key === 'Escape') {
-          e.preventDefault();
-          cancelEdit();
-        }
-      };
-  
-      el.addEventListener('blur', onBlur);
-      el.addEventListener('keydown', onKey);
-      if (typeof document !== 'undefined') {
-        document.addEventListener('selectionchange', updateButtonStates);
-      }
-  
-      this.activeInlineEdit = {
-        element: el,
-        finish: finishEdit,
-        cancel: cancelEdit,
-      };
     }
   
     positionNearElement(el) {
@@ -8641,1605 +11794,6 @@
       this.hudEl.style.left = `${Math.round(left)}px`;
       this.hudEl.style.top = `${Math.round(top)}px`;
     }
-  
-    renderContent() {
-      const el = this.activeElement;
-      if (!el) return;
-  
-      const record = this.store.ensureRecord(el);
-      const primaryFrame = record.componentStack[0] || {
-        componentName: `<${record.tagName}>`,
-        atomicRole: 'atom',
-        fileName: null,
-      };
-      const activeTarget = record.behaviorContext.activeStateTarget || 'default';
-  
-      // Borda temática por escopo no HUD
-      this.hudEl.dataset.scope = record.targetScope;
-  
-      // Lê estilos efetivos com base na cascata CSS (Base -> Pseudo-classes/Estados)
-      const bgStyle = this.store.getEffectiveStyle(el, 'backgroundColor', activeTarget);
-      const fgStyle = this.store.getEffectiveStyle(el, 'color', activeTarget);
-      const weightStyle = this.store.getEffectiveStyle(el, 'fontWeight', activeTarget);
-      const sizeStyle = this.store.getEffectiveStyle(el, 'fontSize', activeTarget);
-      const borderWidthStyle = this.store.getEffectiveStyle(el, 'borderWidth', activeTarget);
-      const borderColorStyle = this.store.getEffectiveStyle(el, 'borderColor', activeTarget);
-      const radiusStyle = this.store.getEffectiveStyle(el, 'borderRadius', activeTarget);
-      const paddingStyle = this.store.getEffectiveStyle(el, 'paddingTop', activeTarget);
-      const gapStyle = this.store.getEffectiveStyle(el, 'gap', activeTarget);
-      const opacityStyle = this.store.getEffectiveStyle(el, 'opacity', activeTarget);
-      const cursorStyle = this.store.getEffectiveStyle(el, 'cursor', activeTarget);
-      const transPropStyle = this.store.getEffectiveStyle(el, 'transitionProperty', activeTarget);
-      const transDurStyle = this.store.getEffectiveStyle(el, 'transitionDuration', activeTarget);
-      const transEaseStyle = this.store.getEffectiveStyle(el, 'transitionTimingFunction', activeTarget);
-  
-      // Fundo próprio transparente (ex.: <h2> dentro de card escuro): o contraste e o swatch
-      // devem usar o fundo efetivo herdado dos ancestrais, nunca um #FFFFFF fictício.
-      const ownBgRgb = SessionStore.parseCssColorToRgb(bgStyle.value, true);
-      const bgIsInherited = !ownBgRgb;
-      // Fundo próprio translúcido (rgb(r g b / 50%), rgba(), hex8, oklch(... / .5); ex.: bg-slate-700/50).
-      const ownBgAlpha = SessionStore.parseCssColorToRgba(bgStyle.value)?.[3] ?? 1;
-      const ownBgIsTranslucent = Boolean(ownBgRgb) && ownBgAlpha < 1;
-      // O campo Fundo mostra o valor DA ABA (cor própria + alfa); a cor composta sobre os ancestrais
-      // (valor da aba sobre o fundo real) só alimenta o cálculo de contraste.
-      const compositedOwnBg = ownBgIsTranslucent ? SessionStore.compositeSolidBackground(el, bgStyle.value) : null;
-      const bgHex = compositedOwnBg
-        ? SessionStore.rgbToHex(...compositedOwnBg)
-        : ownBgRgb
-          ? SessionStore.rgbToHex(...ownBgRgb)
-          : SessionStore.resolveBackgroundSampling(el).primaryHex;
-      const bgOwnHex = ownBgRgb ? SessionStore.rgbToHex(...ownBgRgb) : bgHex;
-      const bgAlphaPct = ownBgIsTranslucent ? String(Math.round(ownBgAlpha * 1000) / 10) : '';
-      const bgSwatchCss =
-        ownBgRgb && ownBgIsTranslucent
-          ? `rgba(${ownBgRgb[0]}, ${ownBgRgb[1]}, ${ownBgRgb[2]}, ${Math.round(ownBgAlpha * 1000) / 1000})`
-          : bgOwnHex;
-      const fgHex = SessionStore.rgbToHex(
-        ...(SessionStore.parseCssColorToRgb(fgStyle.value) || [15, 23, 42])
-      );
-      const borderHex = SessionStore.rgbToHex(
-        ...(SessionStore.parseCssColorToRgb(borderColorStyle.value, true) || [203, 213, 225])
-      );
-  
-      // Menu de presets aberto antes do re-render: reabre no field equivalente (ou fecha se sumiu)
-      const reopenMenuKey = this.openMenu ? this.openMenu.key : null;
-      this.fieldMenus.clear();
-  
-      // Reconhecimento de Tokens Oficiais da Paleta Tailwind CSS (tailwind.config)
-      const bgToken = SessionStore.findTailwindToken(bgOwnHex);
-      const fgToken = SessionStore.findTailwindToken(fgHex);
-      const borderToken = SessionStore.findTailwindToken(borderHex);
-  
-      const palette = SessionStore.getTailwindPalette();
-      const currentFamily = this.selectedPaletteFamily || 'blue';
-      const shadesObj = palette[currentFamily] || palette['blue'] || {};
-      const activePaletteHex = (
-        this.activePaletteTarget === 'bg' ? bgOwnHex : this.activePaletteTarget === 'fg' ? fgHex : borderHex
-      ).toLowerCase();
-  
-      const paletteFamiliesHtml = Object.keys(palette)
-        .map((family) => {
-          const familyDotColor = palette[family]['500'] || '#3b82f6';
-          const isActive = family === currentFamily;
-          return `<button type="button" class="ajeito-palette-family-btn ${isActive ? 'ajeito-palette-family-btn--active' : ''}" data-palette-family="${family}" aria-pressed="${isActive ? 'true' : 'false'}" aria-label="${family}" title="${family}"><span class="ajeito-family-dot" style="--swatch:${familyDotColor};"></span></button>`;
-        })
-        .join('');
-  
-      const renderPaletteShade = (tokenName, hex) => {
-        const isCurrentVal = activePaletteHex === hex.toLowerCase();
-        const activeClass = isCurrentVal ? 'ajeito-palette-swatch-btn--active' : '';
-        return `<button type="button" class="ajeito-palette-swatch-btn ${activeClass}" data-palette-hex="${hex}" data-palette-token="${tokenName}" style="--swatch:${hex};" aria-label="${tokenName}" title="${tokenName} · ${hex.toUpperCase()}"></button>`;
-      };
-      const paletteShadesHtml =
-        Object.entries(shadesObj)
-          .map(([shade, hex]) => renderPaletteShade(`${currentFamily}-${shade}`, String(hex)))
-          .join('') +
-        renderPaletteShade('white', '#ffffff') +
-        renderPaletteShade('black', '#000000');
-  
-      const contrast = SessionStore.computeElementContrast(el, fgHex, bgIsInherited ? undefined : bgHex);
-      const wcagPass = contrast.wcagLevel !== 'FAIL';
-      const wcagClass = wcagPass ? 'ajeito-wcag-badge--pass' : 'ajeito-wcag-badge--fail';
-      const canAutoFix = Boolean(contrast.canAutoFix && contrast.autoFixHex);
-      const contrastTypeIcon =
-        contrast.backgroundType === 'gradient'
-          ? AjeitoIcons.palette(10)
-          : contrast.backgroundType === 'image'
-            ? AjeitoIcons.image(10)
-            : '';
-      const contrastTooltip =
-        contrast.backgroundType && contrast.backgroundType !== 'solid'
-          ? `Contraste WCAG 2.1 em ${contrast.backgroundType === 'gradient' ? 'gradiente' : 'imagem'}: mín. ${contrast.minContrastRatio}:1 (${contrast.worstBackgroundHex}), máx. ${contrast.maxContrastRatio}:1 em ${contrast.sampledBackgrounds?.length || 0} pontos`
-          : `Contraste WCAG 2.1: ${contrast.contrastRatio}:1 entre texto (${contrast.foregroundHex}) e fundo (${contrast.backgroundHex})${contrast.wcagLevel === 'AA-Large' ? ' · AA só para texto grande' : ''}`;
-  
-      const currentPadding = Math.round(parseFloat(paddingStyle.value || '0'));
-      const currentRadius = Math.round(parseFloat(radiusStyle.value || '0'));
-      const currentGap = Math.round(parseFloat(gapStyle.value || '0')) || 0;
-      const currentFontSize = Math.round(parseFloat(sizeStyle.value || '16'));
-      const rawFontWeight = weightStyle.value ? weightStyle.value.toString().toLowerCase() : '400';
-      const currentFontWeight = rawFontWeight === 'normal' ? '400' : rawFontWeight === 'bold' ? '700' : rawFontWeight;
-      const currentBorderWidth = Math.round(parseFloat(borderWidthStyle.value || '0'));
-      const currentOpacity = opacityStyle.value || '1';
-      const currentOpacityPct = Math.round((parseFloat(String(currentOpacity)) || 0) * 100);
-      const currentCursor = cursorStyle.value || 'default';
-      const currentTransProp = normalizeTransitionProp(transPropStyle.value || 'none');
-      const currentTransDurMs = durationToMs(transDurStyle.value || '200ms');
-      const currentTransEase = String(transEaseStyle.value || 'ease-in-out').split(',')[0].trim();
-  
-      // Layout: direção/centralização reais lidas do estilo computado
-      const computedLayout =
-        typeof window !== 'undefined' && typeof window.getComputedStyle === 'function' ? window.getComputedStyle(el) : null;
-      const isFlexLayout = Boolean(computedLayout && /flex/.test(computedLayout.display || ''));
-      const flexDir = isFlexLayout ? String(computedLayout?.flexDirection || 'row') : '';
-      const isRowDir = isFlexLayout && flexDir.startsWith('row');
-      const isColumnDir = isFlexLayout && flexDir.startsWith('column');
-      const isCentered =
-        isFlexLayout && computedLayout?.alignItems === 'center' && computedLayout?.justifyContent === 'center';
-  
-      // Breakpoint ativo (escala Tailwind) para a cascata responsiva
-      const winW = window.innerWidth;
-      const bpName =
-        winW >= 1536 ? '2xl' : winW >= 1280 ? 'xl' : winW >= 1024 ? 'lg' : winW >= 768 ? 'md' : winW >= 640 ? 'sm' : 'xs';
-  
-      // Status de herança vs sobrescrita no header das seções (só fora do estado Padrão)
-      const renderInheritanceBadge = (isOverridden, revertKey) => {
-        if (activeTarget === 'default') {
-          return '';
-        }
-        if (isOverridden) {
-          return `<span class="ajeito-badge ajeito-badge--accent" title="Alterado em :${activeTarget}">Alterado</span><button type="button" class="ajeito-icon-btn ajeito-revert-btn" data-revert="${revertKey}" aria-label="Voltar ao valor base" title="Voltar ao valor base">${AjeitoIcons.rotateCcw(12)}</button>`;
-        }
-        return '<span class="ajeito-section-inherited" title="Herdado do estado Padrão">Herdado</span>';
-      };
-  
-      const colorsStatusHtml =
-        renderInheritanceBadge(!bgStyle.isInherited || !fgStyle.isInherited, 'colors') +
-        // Seção recolhida: o problema de contraste continua visível no header (some quando aberta)
-        `<button type="button" class="ajeito-icon-btn ajeito-autofix-hint" id="ajeito-action-autofix-contrast" aria-label="Corrigir contraste" title="Corrigir contraste para 4.5:1 (${contrast.autoFixHex || ''})"${canAutoFix ? '' : ' hidden'}>${AjeitoIcons.alertTriangle(12)}</button>`;
-      const typoStatusHtml = renderInheritanceBadge(!weightStyle.isInherited || !sizeStyle.isInherited, 'typography');
-      const borderStatusHtml = renderInheritanceBadge(!borderWidthStyle.isInherited || !borderColorStyle.isInherited || !radiusStyle.isInherited, 'borders');
-      const spacingStatusHtml = renderInheritanceBadge(!paddingStyle.isInherited || !gapStyle.isInherited, 'spacing');
-      const opacityStatusHtml = renderInheritanceBadge(!opacityStyle.isInherited || !cursorStyle.isInherited, 'opacity');
-      const transitionStatusHtml = renderInheritanceBadge(!transPropStyle.isInherited || !transDurStyle.isInherited || !transEaseStyle.isInherited, 'transitions');
-  
-      // Trilha hierárquica (Breadcrumbs DOM)
-      const crumbSeparator = `<span class="ajeito-crumb-sep" aria-hidden="true">${AjeitoIcons.chevronRight(10)}</span>`;
-      const hierarchy = SelectionEngine.getElementHierarchy(el, 5);
-      const breadcrumbsHtml = hierarchy
-        .slice()
-        .reverse()
-        .map((ancestor) => {
-          const isCurrent = ancestor === el;
-          const tag = ancestor.tagName.toLowerCase();
-          const firstCls = ancestor.classList[0] ? `.${ancestor.classList[0]}` : '';
-          const name = `${tag}${firstCls}`;
-          const cls = isCurrent ? 'ajeito-crumb-pill ajeito-crumb-pill--current' : 'ajeito-crumb-pill';
-          return `<button type="button" class="${cls}" data-ancestor-idx="${hierarchy.indexOf(ancestor)}" title="Selecionar &lt;${tag}&gt;"${isCurrent ? ' aria-current="true"' : ''}>${escapeHtml(name)}</button>`;
-        })
-        .join(crumbSeparator);
-  
-      // Trilha de Componentes React (Salto entre componentes React)
-      const reactHierarchy = SelectionEngine.getReactComponentHierarchy(el, 5);
-      const hasReactHierarchy = reactHierarchy.length > 0;
-      const reactBreadcrumbsHtml = hasReactHierarchy
-        ? reactHierarchy
-            .slice()
-            .reverse()
-            .map((item) => {
-              const isCurrent = item.domElement === el;
-              const cls = isCurrent
-                ? 'ajeito-crumb-pill ajeito-crumb-pill--react ajeito-crumb-pill--current'
-                : 'ajeito-crumb-pill ajeito-crumb-pill--react';
-              const roleDot = `<span class="ajeito-role-dot ajeito-role-dot--${item.atomicRole}" aria-hidden="true"></span>`;
-              const fileInfo = item.fileName
-                ? ` · ${item.fileName.split('/').pop()}${item.lineNumber ? `:${item.lineNumber}` : ''}`
-                : '';
-              return `<button type="button" class="${cls}" data-react-comp-idx="${reactHierarchy.indexOf(item)}" title="Selecionar &lt;${escapeHtml(item.componentName)}&gt;${escapeHtml(fileInfo)}"${isCurrent ? ' aria-current="true"' : ''}>${roleDot}&lt;${escapeHtml(item.componentName)}&gt;</button>`;
-            })
-            .join(crumbSeparator)
-        : '';
-  
-      // Verifica se elemento possui estado de foco
-      const hasFocusState =
-        record.behaviorContext.detectedStates.includes('focus') ||
-        record.behaviorContext.detectedStates.includes('focus-visible') ||
-        (record.cascadeDiffs && record.cascadeDiffs.focus && Object.keys(record.cascadeDiffs.focus).length > 0);
-  
-      // Estados que o elemento já possui (ponto no segmento correspondente)
-      const detectedStates = record.behaviorContext.detectedStates || [];
-      const behavioralClasses = record.behaviorContext.behavioralClasses || [];
-      const hasStateDiffs = (st) => {
-        const branch = record.cascadeDiffs ? (record.cascadeDiffs)[st] : null;
-        return Boolean(branch && Object.keys(branch).length > 0);
-      };
-      const stateExists = {
-        hover:
-          detectedStates.includes('hover') ||
-          behavioralClasses.some((c) => c.startsWith('hover:') || c.startsWith('group-hover:')) ||
-          hasStateDiffs('hover'),
-        focus: Boolean(hasFocusState),
-        disabled:
-          detectedStates.includes('disabled') ||
-          behavioralClasses.some((c) => c.startsWith('disabled:')) ||
-          hasStateDiffs('disabled'),
-        open:
-          detectedStates.some((s) => s === 'data-state=open' || s === 'data-open' || s === 'aria-expanded=true' || s === 'active') ||
-          behavioralClasses.some((c) => c.startsWith('active:') || c.startsWith('open:') || c.startsWith('data-[state=open]:')) ||
-          hasStateDiffs('open'),
-      };
-      const stateDot = (st) => (stateExists[st] ? '<span class="ajeito-state-dot" aria-hidden="true"></span>' : '');
-      const stateTitle = (base, st) => (stateExists[st] ? `${base} · já definido` : base);
-      const statePressed = (st) => (activeTarget === st ? 'true' : 'false');
-  
-      const impactNotes = record.behaviorContext.cssImpactNotes || [];
-  
-      // Lista de classes do Tailwind compiladas para o Dev Mode
-      const compiledTailwindClasses = [];
-      if (record.cascadeDiffs) {
-        for (const [st, branch] of Object.entries(record.cascadeDiffs)) {
-          if (!branch) continue;
-          for (const diff of Object.values(branch)) {
-            if (diff?.tailwindIntent && !diff.isPreloaded) {
-              compiledTailwindClasses.push(diff.tailwindIntent);
-            }
-          }
-        }
-      }
-      if (record.geometryDiff?.nudgeOffset?.suggestedCss) {
-        const nudgeCls = record.geometryDiff.nudgeOffset.suggestedCss;
-        if (!compiledTailwindClasses.includes(nudgeCls)) {
-          compiledTailwindClasses.push(nudgeCls);
-        }
-      }
-  
-      // Preparação dos dados para o Dev Mode (JSX Diff & CSS Modules)
-      const cssModInfo = detectCssModuleClass(record.originalClasses, primaryFrame.componentName, record.tagName);
-      const cssModFileName = resolveCssModuleFileName(record.originalClasses, primaryFrame.fileName, primaryFrame.componentName);
-      const cssRuleResult = generateCssModuleRule(record, cssModInfo.className);
-      const jsxDiffResult = generateJsxDiffSnippet(record, primaryFrame, this.devModeFormat, el);
-  
-      const cssModHtml = cssRuleResult.diffLines
-        .map((line) => {
-          if (line.startsWith('- ')) {
-            return `<div class="ajeito-diff-line ajeito-diff-line--del">${escapeHtml(line)}</div>`;
-          }
-          if (line.startsWith('+ ')) {
-            return `<div class="ajeito-diff-line ajeito-diff-line--add">${escapeHtml(line)}</div>`;
-          }
-          if (line.trimStart().startsWith('/*')) {
-            return `<div class="ajeito-diff-line ajeito-diff-line--hint">${escapeHtml(line)}</div>`;
-          }
-          return `<div class="ajeito-diff-line ajeito-diff-line--ctx">${escapeHtml(line)}</div>`;
-        })
-        .join('');
-  
-      const propsCount = primaryFrame.props ? Object.keys(primaryFrame.props).length : 0;
-      const frameLine = 'lineNumber' in primaryFrame && primaryFrame.lineNumber ? `:${primaryFrame.lineNumber}` : '';
-      const fileTooltip = primaryFrame.fileName ? `${primaryFrame.fileName}${frameLine}` : `<${record.tagName}>`;
-      const roleKey = String(primaryFrame.atomicRole || 'atom');
-      const roleLabel = ROLE_LABELS[roleKey] || roleKey;
-  
-      // ---------------------------------------------------------------------
-      // Menus de presets dos fields (mesmos data-attrs dos antigos chips)
-      // ---------------------------------------------------------------------
-      this.fieldMenus.set(
-        'gap',
-        [0, 4, 8, 12, 16, 24, 32]
-          .map((v) => renderMenuItem(`data-prop="gap" data-val="${v}px"`, `${v}`, currentGap === v, 'px'))
-          .join('')
-      );
-      this.fieldMenus.set(
-        'padding',
-        [0, 4, 8, 12, 16, 24, 32]
-          .map((v) => renderMenuItem(`data-prop="padding" data-val="${v}px"`, `${v}`, currentPadding === v, 'px'))
-          .join('')
-      );
-      this.fieldMenus.set(
-        'fontWeight',
-        [
-          { val: '400', label: 'Regular' },
-          { val: '500', label: 'Médio' },
-          { val: '600', label: 'Semibold' },
-          { val: '700', label: 'Negrito' },
-        ]
-          .map((w) => renderMenuItem(`data-prop="fontWeight" data-val="${w.val}"`, w.label, currentFontWeight === w.val, w.val))
-          .join('')
-      );
-      this.fieldMenus.set(
-        'fontSize',
-        [12, 14, 16, 18, 20, 24]
-          .map((s) => renderMenuItem(`data-prop="fontSize" data-val="${s}px"`, `${s}`, currentFontSize === s, 'px'))
-          .join('')
-      );
-      this.fieldMenus.set(
-        'borderWidth',
-        [0, 1, 2, 4]
-          .map((bw) => renderMenuItem(`data-prop="borderWidth" data-val="${bw}px"`, `${bw}`, currentBorderWidth === bw, 'px'))
-          .join('')
-      );
-      this.fieldMenus.set(
-        'borderRadius',
-        [0, 4, 8, 12, 16, 9999]
-          .map((v) =>
-            renderMenuItem(
-              `data-prop="borderRadius" data-val="${v}px"`,
-              v === 9999 ? 'Total' : `${v}`,
-              v === 9999 ? currentRadius >= 9999 : currentRadius === v,
-              v === 9999 ? '9999' : 'px'
-            )
-          )
-          .join('')
-      );
-      this.fieldMenus.set(
-        'opacity',
-        [
-          { val: '1', label: '100' },
-          { val: '0.75', label: '75' },
-          { val: '0.6', label: '60' },
-          { val: '0.5', label: '50' },
-          { val: '0.25', label: '25' },
-        ]
-          .map((op) => renderMenuItem(`data-prop="opacity" data-val="${op.val}"`, op.label, String(currentOpacity) === op.val, '%'))
-          .join('')
-      );
-      this.fieldMenus.set(
-        'cursor',
-        [
-          { val: 'default', label: 'Padrão' },
-          { val: 'pointer', label: 'Mão' },
-          { val: 'not-allowed', label: 'Bloqueado' },
-        ]
-          .map((c) => renderMenuItem(`data-prop="cursor" data-val="${c.val}"`, c.label, currentCursor === c.val, c.val))
-          .join('')
-      );
-      this.fieldMenus.set(
-        'transitionProperty',
-        [
-          { val: 'none', label: 'Nenhuma' },
-          { val: 'colors', label: 'Cores' },
-          { val: 'all', label: 'Tudo' },
-          { val: 'opacity', label: 'Opacidade' },
-          { val: 'transform', label: 'Transformação' },
-        ]
-          .map((p) => renderMenuItem(`data-transition-prop="${p.val}"`, p.label, currentTransProp === p.val))
-          .join('')
-      );
-      this.fieldMenus.set(
-        'transitionDuration',
-        [
-          { val: '150ms', ms: 150 },
-          { val: '200ms', ms: 200 },
-          { val: '300ms', ms: 300 },
-          { val: '500ms', ms: 500 },
-        ]
-          .map((d) => renderMenuItem(`data-transition-duration="${d.val}"`, `${d.ms}`, currentTransDurMs === d.ms, 'ms'))
-          .join('')
-      );
-      this.fieldMenus.set(
-        'transitionEase',
-        [
-          { val: 'linear', label: 'Linear' },
-          { val: 'ease-in', label: 'Entrada' },
-          { val: 'ease-out', label: 'Saída' },
-          { val: 'ease-in-out', label: 'Entrada e saída' },
-        ]
-          .map((e) => renderMenuItem(`data-transition-ease="${e.val}"`, e.label, currentTransEase === e.val))
-          .join('')
-      );
-  
-      const fontWeightLabel = FONT_WEIGHT_LABELS[currentFontWeight] || currentFontWeight;
-      const cursorLabel = CURSOR_LABELS[currentCursor] || currentCursor;
-      const transPropLabel = TRANSITION_PROP_LABELS[currentTransProp] || currentTransProp;
-      const transDurLabel = currentTransDurMs === null ? '—' : `${currentTransDurMs} ms`;
-      const transEaseLabel = TRANSITION_EASE_LABELS[currentTransEase] || currentTransEase;
-  
-      const scopeIcon =
-        record.targetScope === 'design-system-and-docs'
-          ? AjeitoIcons.bookOpen(10)
-          : record.targetScope === 'component-definition'
-            ? AjeitoIcons.component(10)
-            : AjeitoIcons.mapPin(10);
-  
-      this.hudEl.innerHTML = `
-        <div class="ajeito-hud-sticky-header">
-          <!-- Linha de título (arrastável) -->
-          <div class="ajeito-hud-header" id="ajeito-hud-drag">
-            <div class="ajeito-hud-title">
-              <span class="ajeito-badge ajeito-hud-role ajeito-hud-role--${roleKey}" title="Papel no Design Atômico">${escapeHtml(roleLabel)}</span>
-              ${primaryFrame.isServerComponent ? `<span class="ajeito-badge ajeito-badge--accent ajeito-rsc-pill--server" title="${escapeHtml(primaryFrame.rscReason || 'React Server Component')}">RSC</span>` : ''}
-              <span class="ajeito-hud-name" title="${escapeHtml(primaryFrame.componentName)}">${escapeHtml(primaryFrame.componentName)}</span>
-              <span class="ajeito-hud-file" title="${escapeHtml(fileTooltip)}">${escapeHtml(primaryFrame.fileName ? primaryFrame.fileName.split('/').pop() || '' : `<${record.tagName}>`)}</span>
-            </div>
-            <button type="button" class="ajeito-icon-btn" id="ajeito-hud-close" aria-label="Fechar (Esc)" title="Fechar (Esc)">${AjeitoIcons.x(14)}</button>
-          </div>
-  
-          ${
-            this.allSelectedElements.length > 1
-              ? `<div class="ajeito-hud-multi-banner">${AjeitoIcons.layers(12)}<span>${this.allSelectedElements.length} itens selecionados</span></div>`
-              : ''
-          }
-  
-          <!-- Abas: Design | Código -->
-          <div class="ajeito-hud-tabs" role="tablist" aria-label="Painel">
-            <button type="button" role="tab" class="ajeito-hud-tab ${this.currentTab === 'design' ? 'ajeito-hud-tab--active' : ''}" aria-selected="${this.currentTab === 'design' ? 'true' : 'false'}" data-hud-tab="design">Design</button>
-            <button type="button" role="tab" class="ajeito-hud-tab ${this.currentTab === 'dev' ? 'ajeito-hud-tab--active' : ''}" aria-selected="${this.currentTab === 'dev' ? 'true' : 'false'}" data-hud-tab="dev">Código</button>
-          </div>
-  
-          <!-- Trilha única (React quando existir; senão DOM) + saltos pai/filho -->
-          <div class="ajeito-breadcrumbs-section">
-            ${
-              hasReactHierarchy
-                ? `<nav class="ajeito-breadcrumbs-trail ajeito-breadcrumbs-trail--react" aria-label="Componentes React" title="Componentes React">${reactBreadcrumbsHtml}</nav>`
-                : `<nav class="ajeito-breadcrumbs-trail" aria-label="Hierarquia DOM" title="Hierarquia DOM">${breadcrumbsHtml}</nav>`
-            }
-            <div class="ajeito-breadcrumbs-actions">
-              <button type="button" class="ajeito-icon-btn" id="ajeito-jump-parent" aria-label="Selecionar pai (Shift+Enter)" title="Selecionar pai (Shift+Enter)">${AjeitoIcons.arrowUp(14)}</button>
-              <button type="button" class="ajeito-icon-btn" id="ajeito-jump-child" aria-label="Selecionar filho (Enter)" title="Selecionar filho (Enter)">${AjeitoIcons.arrowDown(14)}</button>
-            </div>
-          </div>
-        </div>
-  
-        <div class="ajeito-hud-body">
-        ${
-          this.currentTab === 'dev'
-            ? `
-        <!-- ================= ABA CÓDIGO ================= -->
-        <div class="ajeito-devmode-container">
-          <div class="ajeito-devmode-tabs" role="group" aria-label="Formato">
-            <button type="button" class="ajeito-devmode-tab-btn ${this.devModeFormat === 'tailwind' ? 'ajeito-devmode-tab-btn--active' : ''}" aria-pressed="${this.devModeFormat === 'tailwind' ? 'true' : 'false'}" data-dev-format="tailwind">Tailwind</button>
-            <button type="button" class="ajeito-devmode-tab-btn ${this.devModeFormat === 'css-modules' ? 'ajeito-devmode-tab-btn--active' : ''}" aria-pressed="${this.devModeFormat === 'css-modules' ? 'true' : 'false'}" data-dev-format="css-modules">CSS Modules</button>
-          </div>
-  
-          <!-- Diff do JSX ao vivo -->
-          <div class="ajeito-code-block">
-            <div class="ajeito-code-block-header">
-              <span class="ajeito-code-block-title">Diff do JSX <span class="ajeito-live-badge" title="Atualiza a cada alteração"><span class="ajeito-live-dot" aria-hidden="true"></span>ao vivo</span></span>
-              <button type="button" class="ajeito-icon-btn ajeito-copy-btn" id="ajeito-copy-jsx" aria-label="Copiar JSX" title="Copiar JSX">${AjeitoIcons.copy(12)}</button>
-            </div>
-            <div class="ajeito-code-snippet ajeito-diff-container" id="ajeito-jsx-diff-preview">
-              ${jsxDiffResult.formattedHtml}
-            </div>
-          </div>
-  
-          ${
-            this.devModeFormat === 'tailwind'
-              ? `
-          <div class="ajeito-code-block">
-            <div class="ajeito-code-block-header">
-              <span class="ajeito-code-block-title">Classes Tailwind</span>
-              <button type="button" class="ajeito-icon-btn ajeito-copy-btn" id="ajeito-copy-tw" aria-label="Copiar classes" title="Copiar classes">${AjeitoIcons.copy(12)}</button>
-            </div>
-            <div class="ajeito-code-snippet${compiledTailwindClasses.length > 0 ? '' : ' ajeito-code-snippet--empty'}" id="ajeito-tw-classes-preview">${compiledTailwindClasses.length > 0 ? escapeHtml(compiledTailwindClasses.join(' ')) : '/* Nenhuma classe alterada */'}</div>
-          </div>
-          `
-              : `
-          <div class="ajeito-code-block">
-            <div class="ajeito-code-block-header">
-              <span class="ajeito-code-block-title">Regra CSS Module <code class="ajeito-code-block-sub" title="${escapeHtml(cssModFileName)}">${escapeHtml(cssModFileName)}</code></span>
-              <button type="button" class="ajeito-icon-btn ajeito-copy-btn" id="ajeito-copy-cssmodule" aria-label="Copiar CSS" title="Copiar CSS">${AjeitoIcons.copy(12)}</button>
-            </div>
-            <div class="ajeito-code-snippet ajeito-diff-container" id="ajeito-cssmodule-preview">
-              ${cssModHtml}
-            </div>
-          </div>
-          <!-- Compatibilidade com seletores Tailwind existentes -->
-          <div id="ajeito-tw-classes-preview" hidden>${escapeHtml(compiledTailwindClasses.join(' '))}</div>
-          <button type="button" id="ajeito-copy-tw" hidden tabindex="-1" aria-hidden="true"></button>
-          `
-          }
-  
-          <div class="ajeito-code-block">
-            <div class="ajeito-code-block-header">
-              <span class="ajeito-code-block-title">Arquivo</span>
-            </div>
-            <div class="ajeito-code-snippet">
-              ${
-                this.devModeFormat === 'css-modules'
-                  ? `${escapeHtml(primaryFrame.fileName || 'Component.tsx')} <span class="ajeito-code-arrow" aria-hidden="true">${AjeitoIcons.arrowRight(10)}</span> ${escapeHtml(cssModFileName)}`
-                  : escapeHtml(primaryFrame.fileName ? `${primaryFrame.fileName}${frameLine}` : 'Layout / HTML estático')
-              }
-            </div>
-          </div>
-  
-          <div class="ajeito-code-block">
-            <div class="ajeito-code-block-header">
-              <span class="ajeito-code-block-title">Seletor</span>
-            </div>
-            <div class="ajeito-code-snippet ajeito-code-snippet--muted">${escapeHtml(record.selectorPath || '')}</div>
-          </div>
-  
-          <div class="ajeito-code-block">
-            <div class="ajeito-code-block-header">
-              <span class="ajeito-code-block-title">Ambiente & Renderização</span>
-            </div>
-            <div class="ajeito-code-snippet ajeito-code-env">
-              <span class="ajeito-code-env-kind">${primaryFrame.isServerComponent ? `${AjeitoIcons.zap(12)} Server Component (RSC)` : `${AjeitoIcons.mousePointer(12)} Client Component`}</span>
-              ${primaryFrame.rscReason ? `<span class="ajeito-code-env-reason">Origem: ${escapeHtml(primaryFrame.rscReason)}</span>` : ''}
-            </div>
-          </div>
-  
-          <div class="ajeito-code-block">
-            <div class="ajeito-code-block-header">
-              <span class="ajeito-code-block-title">Props do Componente <span class="ajeito-code-block-count">${propsCount}</span></span>
-              ${propsCount > 0 ? `<button type="button" class="ajeito-icon-btn ajeito-copy-btn" id="ajeito-copy-props" aria-label="Copiar props" title="Copiar props (JSON)">${AjeitoIcons.copy(12)}</button>` : ''}
-            </div>
-            <div class="ajeito-code-snippet ajeito-code-snippet--scroll${propsCount > 0 ? '' : ' ajeito-code-snippet--empty'}" id="ajeito-props-snippet">${propsCount > 0 ? escapeHtml(JSON.stringify(primaryFrame.props, null, 2)) : '/* Nenhuma prop capturada */'}</div>
-          </div>
-  
-          ${
-            record.layoutAction
-              ? `
-          <div class="ajeito-code-block">
-            <div class="ajeito-code-block-header">
-              <span class="ajeito-code-block-title">Reordenação <span class="ajeito-code-block-count">${record.layoutAction.isMapList ? '.map()' : 'posição no pai'}</span></span>
-            </div>
-            <div class="ajeito-code-snippet">${
-              record.layoutAction.isMapList
-                ? escapeHtml(`// Item #${record.layoutAction.previousIndex + 1} → #${record.layoutAction.newIndex + 1} no array do .map()${record.layoutAction.itemKey ? ` (key: "${record.layoutAction.itemKey}")` : ''}`)
-                : escapeHtml(`// Nó JSX: posição #${record.layoutAction.previousIndex + 1} → #${record.layoutAction.newIndex + 1}`)
-            }</div>
-          </div>
-          `
-              : ''
-          }
-        </div>
-        `
-            : `
-        <!-- ================= ABA DESIGN ================= -->
-  
-        <!-- A. Contexto: onde aplicar, lista e estado da cascata -->
-        <div class="ajeito-section ajeito-section--behaviors ajeito-hud-context">
-          <div class="ajeito-context-group">
-            <span class="ajeito-context-label">Aplicar em</span>
-            <div class="ajeito-segmented ajeito-hud-scope" role="group" aria-label="Aplicar em">
-              <button type="button" class="ajeito-seg-btn ${record.targetScope === 'instance-only' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${record.targetScope === 'instance-only' ? 'true' : 'false'}" data-scope="instance-only" title="Só nesta página">Esta tela</button>
-              <button type="button" class="ajeito-seg-btn ${record.targetScope === 'component-definition' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${record.targetScope === 'component-definition' ? 'true' : 'false'}" data-scope="component-definition" title="Altera o componente em todo o app">Componente</button>
-              <button type="button" class="ajeito-seg-btn ${record.targetScope === 'design-system-and-docs' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${record.targetScope === 'design-system-and-docs' ? 'true' : 'false'}" data-scope="design-system-and-docs" title="Atualiza componente, tokens e DESIGN.md">Design system</button>
-            </div>
-          </div>
-  
-          ${
-            record.listContext.isLikelyListItem
-              ? `
-          <div class="ajeito-context-group">
-            <span class="ajeito-context-label">Lista</span>
-            <div class="ajeito-segmented ajeito-segmented--2" role="group" aria-label="Lista">
-              <button type="button" class="ajeito-seg-btn ${record.listContext.listScope === 'all-items' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${record.listContext.listScope === 'all-items' ? 'true' : 'false'}" data-list-scope="all-items" title="Aplica nos ${record.listContext.siblingCount} itens da lista">Todos (${record.listContext.siblingCount})</button>
-              <button type="button" class="ajeito-seg-btn ${record.listContext.listScope === 'single-item' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${record.listContext.listScope === 'single-item' ? 'true' : 'false'}" data-list-scope="single-item" title="Só o item #${record.listContext.itemIndex + 1}">Só este</button>
-            </div>
-          </div>
-          `
-              : ''
-          }
-  
-          <div class="ajeito-context-group" title="Cascata: ${activeTarget === 'default' ? 'Padrão' : `Padrão → :${activeTarget}`}">
-            <div class="ajeito-context-label-row">
-              <span class="ajeito-context-label">Estado</span>
-              <span class="ajeito-badge ajeito-badge--mono ajeito-bp-chip" title="Breakpoint ativo">${bpName} · ${winW}</span>
-            </div>
-            <div class="ajeito-segmented ajeito-segmented--states ajeito-behavior-chips" role="group" aria-label="Estado">
-              <button type="button" class="ajeito-seg-btn ${activeTarget === 'default' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${statePressed('default')}" data-state-target="default" title="Estilo base">Padrão</button>
-              <button type="button" class="ajeito-seg-btn ${activeTarget === 'hover' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${statePressed('hover')}" data-state-target="hover" title="${stateTitle('Variante hover:', 'hover')}">Hover${stateDot('hover')}</button>
-              <button type="button" class="ajeito-seg-btn ${activeTarget === 'focus' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${statePressed('focus')}" data-state-target="focus" title="${stateTitle('Variante focus: / focus-visible:', 'focus')}">Foco${stateDot('focus')}</button>
-              <button type="button" class="ajeito-seg-btn ${activeTarget === 'disabled' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${statePressed('disabled')}" data-state-target="disabled" title="${stateTitle('Variante disabled:', 'disabled')}">Desativado${stateDot('disabled')}</button>
-              <button type="button" class="ajeito-seg-btn ${activeTarget === 'open' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${statePressed('open')}" data-state-target="open" title="${stateTitle('Aberto / ativo (data-[state=open], active:)', 'open')}">Aberto${stateDot('open')}</button>
-            </div>
-          </div>
-  
-          ${
-            activeTarget === 'focus' && !hasFocusState
-              ? `
-          <div class="ajeito-empty-row">
-            <span>Sem estilo de foco.</span>
-            <button type="button" class="ajeito-btn ajeito-btn--ghost" id="ajeito-action-add-focus" title="Adicionar Estado de Foco (anel acessível)">${AjeitoIcons.plus(12)}Adicionar anel</button>
-          </div>
-          `
-              : ''
-          }
-  
-          ${
-            impactNotes.length > 0
-              ? `
-          <div class="ajeito-behavior-warning" title="${escapeHtml(impactNotes.join('\n'))}">
-            <span class="ajeito-behavior-warning-icon" aria-hidden="true">${AjeitoIcons.alertTriangle(12)}</span>
-            <span class="ajeito-behavior-warning-text">${escapeHtml(summarizeImpactNote(impactNotes[0]))}</span>
-            ${impactNotes.length > 1 ? `<span class="ajeito-behavior-warning-more">+${impactNotes.length - 1}</span>` : ''}
-          </div>
-          `
-              : ''
-          }
-        </div>
-  
-        <!-- B. Propriedades subordinadas à cascata (accordions) -->
-        <div class="ajeito-accordion-group">
-          <!-- 1. Layout -->
-          ${this.renderAccordionSection(
-            'spacing',
-            'Layout',
-            spacingStatusHtml,
-            `
-            <div class="ajeito-prop">
-              <span class="ajeito-prop-caption">Direção</span>
-              <div class="ajeito-prop-row">
-                <div class="ajeito-segmented ajeito-segmented--icons" role="group" aria-label="Direção">
-                  <button type="button" class="ajeito-seg-btn ${isRowDir ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${isRowDir ? 'true' : 'false'}" data-flex-dir="row" aria-label="Horizontal" title="Horizontal">${AjeitoIcons.arrowRight(14)}</button>
-                  <button type="button" class="ajeito-seg-btn ${isColumnDir ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${isColumnDir ? 'true' : 'false'}" data-flex-dir="column" aria-label="Vertical" title="Vertical">${AjeitoIcons.arrowDown(14)}</button>
-                </div>
-                <button type="button" class="ajeito-icon-btn" data-flex-center="true" aria-pressed="${isCentered ? 'true' : 'false'}" aria-label="Centralizar" title="Centralizar">${AjeitoIcons.alignCenter(14)}</button>
-              </div>
-            </div>
-            <div class="ajeito-prop-grid">
-              ${this.renderNumberField({ fieldId: 'ajeito-scrubber-gap', inputId: 'ajeito-input-gap', label: 'Gap', icon: AjeitoIcons.gap(12), value: currentGap, unit: 'px', menuKey: 'gap' })}
-              ${this.renderNumberField({ fieldId: 'ajeito-scrubber-padding', inputId: 'ajeito-input-padding', label: 'Padding', icon: AjeitoIcons.padding(12), value: currentPadding, unit: 'px', menuKey: 'padding' })}
-            </div>
-            `
-          )}
-  
-          <!-- 2. Cor -->
-          ${this.renderAccordionSection(
-            'colors',
-            'Cor',
-            colorsStatusHtml,
-            `
-            <div class="ajeito-color-row">
-              <span class="ajeito-prop-label">Fundo</span>
-              <div class="ajeito-color-chip${bgIsInherited ? ' ajeito-color-chip--inherited' : ''}${bgToken ? ' ajeito-color-chip--token' : ''}" id="ajeito-chip-bg" data-bg-inherited="${bgIsInherited ? 'true' : 'false'}" role="button" tabindex="0" aria-label="Cor de fundo ${bgOwnHex.toUpperCase()}${bgAlphaPct ? ` com ${bgAlphaPct}% de opacidade` : ''}${bgIsInherited ? ' (herdada)' : ''}" title="${bgIsInherited ? `Herdado do container · ${bgToken ? `${bgToken.token} ` : ''}${bgOwnHex.toUpperCase()}` : `Fundo · ${bgToken ? `${bgToken.token}${bgAlphaPct ? `/${bgAlphaPct}` : ''} ` : ''}${bgOwnHex.toUpperCase()}${bgAlphaPct ? ` · ${bgAlphaPct}%` : ''}`}">
-                <span class="ajeito-swatch-preview" style="--swatch:${bgSwatchCss};"></span>
-                <span class="ajeito-swatch-hex">${bgOwnHex.toUpperCase()}</span>
-                ${bgToken ? `<span class="ajeito-token-pill">${bgToken.token}${bgAlphaPct ? `/${bgAlphaPct}` : ''}</span>` : bgAlphaPct ? `<span class="ajeito-token-pill">${bgAlphaPct}%</span>` : ''}
-                <input type="color" class="ajeito-color-input" id="ajeito-color-bg" value="${bgOwnHex}" list="ajeito-tailwind-palette" tabindex="-1" aria-hidden="true" />
-              </div>
-              ${
-                'EyeDropper' in window
-                  ? `<button type="button" class="ajeito-icon-btn" id="ajeito-eyedropper" aria-label="Conta-gotas" title="Capturar cor da tela">${AjeitoIcons.pipette(14)}</button>`
-                  : ''
-              }
-              <button type="button" class="ajeito-icon-btn" id="ajeito-btn-toggle-palette" aria-pressed="${this.isPaletteOpen ? 'true' : 'false'}" aria-controls="ajeito-palette-panel" aria-label="Paleta Tailwind" title="Paleta Tailwind">${AjeitoIcons.palette(14)}</button>
-            </div>
-            <div class="ajeito-color-row">
-              <span class="ajeito-prop-label">Texto</span>
-              <div class="ajeito-color-chip${fgToken ? ' ajeito-color-chip--token' : ''}" id="ajeito-chip-fg" role="button" tabindex="0" aria-label="Cor do texto ${fgHex.toUpperCase()}" title="Texto · ${fgToken ? `${fgToken.token} ` : ''}${fgHex.toUpperCase()}">
-                <span class="ajeito-swatch-preview" style="--swatch:${fgHex};"></span>
-                <span class="ajeito-swatch-hex">${fgHex.toUpperCase()}</span>
-                ${fgToken ? `<span class="ajeito-token-pill">${fgToken.token}</span>` : ''}
-                <input type="color" class="ajeito-color-input" id="ajeito-color-fg" value="${fgHex}" list="ajeito-tailwind-palette" tabindex="-1" aria-hidden="true" />
-              </div>
-              <span class="ajeito-wcag-badge ${wcagClass}" title="${escapeHtml(contrastTooltip)}">${contrastTypeIcon}${formatContrastBadgeText(contrast)}</span>
-              <button type="button" class="ajeito-btn ajeito-btn--ghost ajeito-autofix-btn" id="ajeito-btn-autofix-color" title="Corrigir contraste para 4.5:1 (${contrast.autoFixHex || ''})"${canAutoFix ? '' : ' hidden'}>${AjeitoIcons.wand2(12)}Corrigir</button>
-            </div>
-  
-            <!-- Painel da paleta oficial Tailwind -->
-            <div class="ajeito-tailwind-palette-panel" id="ajeito-palette-panel"${this.isPaletteOpen ? '' : ' hidden'}>
-              <div class="ajeito-palette-header">
-                <div class="ajeito-palette-targets" role="group" aria-label="Aplicar cor em">
-                  <button type="button" class="ajeito-palette-target-btn ${this.activePaletteTarget === 'bg' ? 'ajeito-palette-target-btn--active' : ''}" aria-pressed="${this.activePaletteTarget === 'bg' ? 'true' : 'false'}" data-palette-target="bg">Fundo</button>
-                  <button type="button" class="ajeito-palette-target-btn ${this.activePaletteTarget === 'fg' ? 'ajeito-palette-target-btn--active' : ''}" aria-pressed="${this.activePaletteTarget === 'fg' ? 'true' : 'false'}" data-palette-target="fg">Texto</button>
-                  <button type="button" class="ajeito-palette-target-btn ${this.activePaletteTarget === 'border' ? 'ajeito-palette-target-btn--active' : ''}" aria-pressed="${this.activePaletteTarget === 'border' ? 'true' : 'false'}" data-palette-target="border">Borda</button>
-                </div>
-                <span class="ajeito-palette-scope-badge ${record.targetScope === 'design-system-and-docs' ? 'ajeito-palette-scope-badge--ds' : record.targetScope === 'instance-only' ? 'ajeito-palette-scope-badge--inst' : ''}" title="Escopo da cor: ${SCOPE_LABELS[record.targetScope] || record.targetScope}">${scopeIcon}${SCOPE_LABELS[record.targetScope] || record.targetScope}</span>
-              </div>
-              <div class="ajeito-palette-families-bar" role="group" aria-label="Família de cor">
-                ${paletteFamiliesHtml}
-              </div>
-              <div class="ajeito-palette-shades-grid" role="group" aria-label="Tons de ${currentFamily}">
-                ${paletteShadesHtml}
-              </div>
-            </div>
-            `
-          )}
-  
-          <!-- 3. Texto -->
-          ${this.renderAccordionSection(
-            'typography',
-            'Texto',
-            typoStatusHtml,
-            `
-            <div class="ajeito-prop-grid">
-              ${this.renderSelectField('Peso', fontWeightLabel, 'fontWeight')}
-              ${this.renderNumberField({ fieldId: 'ajeito-scrubber-font-size', inputId: 'ajeito-input-font-size', label: 'Tamanho', icon: AjeitoIcons.aLargeSmall(12), value: currentFontSize, unit: 'px', menuKey: 'fontSize' })}
-            </div>
-            `
-          )}
-  
-          <!-- 4. Borda -->
-          ${this.renderAccordionSection(
-            'borders',
-            'Borda',
-            borderStatusHtml,
-            `
-            <div class="ajeito-prop-grid">
-              ${this.renderNumberField({ fieldId: 'ajeito-scrubber-border-width', inputId: 'ajeito-input-border-width', label: 'Espessura', icon: AjeitoIcons.square(12), value: currentBorderWidth, unit: 'px', menuKey: 'borderWidth' })}
-              <div class="ajeito-prop">
-                <span class="ajeito-prop-caption">Cor</span>
-                <div class="ajeito-color-chip" id="ajeito-chip-border" role="button" tabindex="0" aria-label="Cor da borda ${borderHex.toUpperCase()}" title="Borda ${borderToken ? `· ${borderToken.token}` : borderHex.toUpperCase()}">
-                  <span class="ajeito-swatch-preview" style="--swatch:${borderHex};"></span>
-                  <span class="ajeito-swatch-hex">${borderHex.toUpperCase()}</span>
-                  <input type="color" class="ajeito-color-input" id="ajeito-color-border" value="${borderHex}" list="ajeito-tailwind-palette" tabindex="-1" aria-hidden="true" />
-                </div>
-              </div>
-              ${this.renderNumberField({ fieldId: 'ajeito-scrubber-radius', inputId: 'ajeito-input-radius', label: 'Raio', icon: AjeitoIcons.radius(12), value: currentRadius, unit: 'px', menuKey: 'borderRadius' })}
-            </div>
-            `
-          )}
-  
-          <!-- 5. Aparência -->
-          ${this.renderAccordionSection(
-            'disabled',
-            'Aparência',
-            opacityStatusHtml,
-            `
-            <div class="ajeito-prop-grid">
-              ${this.renderNumberField({ fieldId: 'ajeito-field-opacity', inputId: 'ajeito-input-opacity', label: 'Opacidade', icon: AjeitoIcons.droplet(12), value: currentOpacityPct, unit: '%', menuKey: 'opacity', scrubbable: false })}
-              ${this.renderSelectField('Cursor', cursorLabel, 'cursor')}
-            </div>
-            `
-          )}
-  
-          <!-- 6. Transição -->
-          ${this.renderAccordionSection(
-            'motion',
-            'Transição',
-            transitionStatusHtml,
-            `
-            <div class="ajeito-prop-grid">
-              ${this.renderSelectField('Propriedade', transPropLabel, 'transitionProperty')}
-              ${this.renderSelectField('Duração', transDurLabel, 'transitionDuration')}
-              ${this.renderSelectField('Curva', transEaseLabel, 'transitionEase')}
-            </div>
-            `
-          )}
-        </div>
-        `
-        }
-        </div>
-        ${SessionStore.generateTailwindColorDatalistHtml('ajeito-tailwind-palette')}
-      `;
-  
-      this.bindHUDListeners(el);
-  
-      // Mantém o menu de presets aberto sobre o field equivalente; fecha se o field sumiu
-      if (reopenMenuKey) {
-        const nextTrigger = this.hudEl.querySelector(`[data-field-menu="${reopenMenuKey}"]`);
-        if (nextTrigger && this.fieldMenus.has(reopenMenuKey)) {
-          this.openFieldMenu(reopenMenuKey, nextTrigger, false);
-        } else {
-          this.closeFieldMenu();
-        }
-      }
-    }
-  
-    bindHUDListeners(el) {
-      const record = this.store.ensureRecord(el);
-  
-      // ALVO DAS EDIÇÕES: capturado AQUI, no render. Cada handler abaixo grava em `ctx` (snapshot), nunca
-      // na seleção do momento do evento: `input`/`change` tardios do seletor de cor, scrub arrastado,
-      // promessa do EyeDropper etc. continuam pertencendo ao elemento cujo painel os criou.
-      const ctx = this.captureEditContext(el, record);
-      this.renderEditCtx = ctx;
-      // Painel ainda vigente? Falso = controle órfão: grava no alvo capturado, mas não toca no painel atual.
-      const isLive = () => ctx.epoch === this.renderEpoch;
-      const edit = (prop, val, options) =>
-        this.applyEdit(ctx, prop, val, options);
-      const stateTargetNow = () => this.resolveEditStateTarget(ctx);
-  
-      // Fechar HUD
-      this.hudEl.querySelector('#ajeito-hud-close')?.addEventListener('click', () => {
-        this.showForElement(null);
-      });
-  
-      // Alternar Accordions (Clique e Acessibilidade por Teclado: Enter / Espaço)
-      this.hudEl.querySelectorAll('.ajeito-accordion-header').forEach((header) => {
-        const sectionId = header.dataset.accordionHeader;
-        if (!sectionId) return;
-  
-        const toggle = () => {
-          const item = this.hudEl.querySelector(`.ajeito-accordion-item[data-accordion-id="${sectionId}"]`);
-          const body = item?.querySelector('.ajeito-accordion-body');
-          const willBeOpen = !this.openSections.has(sectionId);
-  
-          if (willBeOpen) {
-            this.openSections.add(sectionId);
-            item?.classList.add('ajeito-accordion-item--open');
-            header.setAttribute('aria-expanded', 'true');
-            if (body) body.hidden = false;
-          } else {
-            this.openSections.delete(sectionId);
-            item?.classList.remove('ajeito-accordion-item--open');
-            header.setAttribute('aria-expanded', 'false');
-            if (body) body.hidden = true;
-            if (this.openMenu && body && body.contains(this.openMenu.trigger)) {
-              this.closeFieldMenu();
-            }
-          }
-  
-          this.recordUserSectionOverride(el, sectionId, willBeOpen);
-        };
-  
-        // Ações no header (reverter, corrigir contraste) não alternam a seção
-        const isHeaderAction = (target) =>
-          Boolean((target)?.closest?.('.ajeito-revert-btn, button'));
-  
-        header.addEventListener('click', (e) => {
-          if (isHeaderAction(e.target)) {
-            return;
-          }
-          toggle();
-        });
-  
-        header.addEventListener('keydown', (e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            if (isHeaderAction(e.target)) {
-              return;
-            }
-            e.preventDefault();
-            toggle();
-          }
-        });
-      });
-  
-      // Alternar Abas (Design vs Dev Mode)
-      this.hudEl.querySelectorAll('[data-hud-tab]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          this.currentTab = (btn.dataset.hudTab) || 'design';
-          this.renderContent();
-        });
-      });
-  
-      // Alternar Formato no Dev Mode (Tailwind vs CSS Modules)
-      this.hudEl.querySelectorAll('[data-dev-format]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          this.devModeFormat = (btn.dataset.devFormat) || 'tailwind';
-          this.renderContent();
-        });
-      });
-  
-      const primaryFrame = record.componentStack[0] || {
-        componentName: 'Unknown',
-        atomicRole: 'atom',
-        fileName: null,
-      };
-  
-      // Copiar (aba Código): ícone vira "Copiado" por 1,5 s e volta ao estado original
-      const flashCopied = (btn) => {
-        if (!btn) return;
-        const idleHtml = btn.innerHTML;
-        const idleLabel = btn.getAttribute('aria-label') || '';
-        btn.classList.add('ajeito-copy-btn--done');
-        btn.innerHTML = `${AjeitoIcons.check(12)}<span>Copiado</span>`;
-        btn.setAttribute('aria-label', 'Copiado');
-        setTimeout(() => {
-          btn.classList.remove('ajeito-copy-btn--done');
-          btn.innerHTML = idleHtml;
-          btn.setAttribute('aria-label', idleLabel);
-        }, 1500);
-      };
-      const copyToClipboard = async (text, btnSelector) => {
-        const btn = this.hudEl.querySelector(btnSelector);
-        try {
-          if (!navigator.clipboard) throw new Error('clipboard indisponível');
-          await navigator.clipboard.writeText(text);
-          flashCopied(btn);
-        } catch {
-          this.onToast?.('Não foi possível copiar. Selecione o texto e copie manualmente.', 'error');
-        }
-      };
-  
-      // Copiar Diff JSX ao Vivo no Dev Mode
-      this.hudEl.querySelector('#ajeito-copy-jsx')?.addEventListener('click', () => {
-        const jsxDiff = generateJsxDiffSnippet(record, primaryFrame, this.devModeFormat, el);
-        void copyToClipboard(jsxDiff.rawDiff, '#ajeito-copy-jsx');
-      });
-  
-      // Copiar Regra CSS Module no Dev Mode
-      this.hudEl.querySelector('#ajeito-copy-cssmodule')?.addEventListener('click', () => {
-        const cssMod = detectCssModuleClass(record.originalClasses, primaryFrame.componentName, record.tagName);
-        const rule = generateCssModuleRule(record, cssMod.className);
-        void copyToClipboard(rule.cleanCss, '#ajeito-copy-cssmodule');
-      });
-  
-      // Copiar classes Tailwind no Dev Mode
-      this.hudEl.querySelector('#ajeito-copy-tw')?.addEventListener('click', () => {
-        const snippet = this.hudEl.querySelector('#ajeito-tw-classes-preview')?.textContent?.trim() || '';
-        void copyToClipboard(snippet, '#ajeito-copy-tw');
-      });
-  
-      // Copiar Props do Componente no Dev Mode
-      this.hudEl.querySelector('#ajeito-copy-props')?.addEventListener('click', () => {
-        const snippet = this.hudEl.querySelector('#ajeito-props-snippet')?.textContent?.trim() || '';
-        void copyToClipboard(snippet, '#ajeito-copy-props');
-      });
-  
-      // Menus de presets: gatilhos (botão de chevron do field ou field-dropdown inteiro)
-      this.hudEl.querySelectorAll('[data-field-menu]').forEach((trigger) => {
-        const key = trigger.dataset.fieldMenu || '';
-        trigger.addEventListener('click', (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          this.toggleFieldMenu(key, trigger, ctx);
-        });
-        trigger.addEventListener('keydown', (e) => {
-          if (e.key === 'ArrowDown' && !(this.openMenu && this.openMenu.key === key)) {
-            e.preventDefault();
-            this.openFieldMenu(key, trigger, true, ctx);
-          }
-        });
-      });
-  
-      // Trilha de uma linha: mantém o item atual visível (rolagem horizontal escondida)
-      const trail = this.hudEl.querySelector('.ajeito-breadcrumbs-trail');
-      if (trail) {
-        trail.scrollLeft = trail.scrollWidth;
-      }
-  
-      // Cliques nos Breadcrumbs DOM
-      const hierarchy = SelectionEngine.getElementHierarchy(el, 5);
-      this.hudEl.querySelectorAll('[data-ancestor-idx]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const idx = parseInt(btn.dataset.ancestorIdx || '0', 10);
-          const targetAncestor = hierarchy[idx];
-          if (targetAncestor && this.onSelectElement) {
-            this.onSelectElement(targetAncestor);
-          }
-        });
-      });
-  
-      // Cliques nos Breadcrumbs de Componentes React (Salto entre componentes React)
-      const reactHierarchy = SelectionEngine.getReactComponentHierarchy(el, 5);
-      this.hudEl.querySelectorAll('[data-react-comp-idx]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const idx = parseInt(btn.dataset.reactCompIdx || '0', 10);
-          const targetComp = reactHierarchy[idx];
-          if (targetComp && targetComp.domElement && this.onSelectElement) {
-            this.onSelectElement(targetComp.domElement);
-          }
-        });
-      });
-  
-      // Botões de Ação Rápida de Salto na Barra de Breadcrumbs (Shift+Enter / Enter)
-      this.hudEl.querySelector('#ajeito-jump-parent')?.addEventListener('click', () => {
-        this.onJumpParent?.();
-      });
-  
-      this.hudEl.querySelector('#ajeito-jump-child')?.addEventListener('click', () => {
-        this.onJumpChild?.();
-      });
-  
-      // Ação: Adicionar Estado de Foco (Borda / Ring)
-      this.hudEl.querySelector('#ajeito-action-add-focus')?.addEventListener('click', () => {
-        this.store.setElementStateTarget(el, 'focus');
-        edit('borderWidth', '2px', { stateTarget: 'focus' });
-        edit('borderColor', '#38bdf8', { stateTarget: 'focus' });
-        edit('borderStyle', 'solid', { stateTarget: 'focus' });
-        this.renderContent();
-        this.onUpdateOverlay();
-      });
-  
-      // Arrastar HUD pela barra de título
-      const dragHeader = this.hudEl.querySelector('#ajeito-hud-drag');
-      dragHeader?.addEventListener('mousedown', (e) => {
-        if ((e.target).closest('#ajeito-hud-close')) return;
-        e.preventDefault();
-        const rect = this.hudEl.getBoundingClientRect();
-        const offsetX = e.clientX - rect.left;
-        const offsetY = e.clientY - rect.top;
-  
-        const onMove = (moveEvt) => {
-          const x = Math.max(8, Math.min(window.innerWidth - rect.width - 8, moveEvt.clientX - offsetX));
-          const y = Math.max(8, Math.min(window.innerHeight - rect.height - 8, moveEvt.clientY - offsetY));
-          this.userDraggedPosition = { x, y };
-          this.hudEl.style.left = `${x}px`;
-          this.hudEl.style.top = `${y}px`;
-        };
-        const onUp = () => {
-          window.removeEventListener('mousemove', onMove, true);
-          window.removeEventListener('mouseup', onUp, true);
-        };
-        window.addEventListener('mousemove', onMove, true);
-        window.addEventListener('mouseup', onUp, true);
-      });
-  
-      // Botões de Escopo (TargetScopeMode)
-      this.hudEl.querySelectorAll('[data-scope]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const scope = btn.dataset.scope;
-          this.store.setElementTargetScope(el, scope);
-          this.renderContent();
-          this.onUpdateOverlay();
-        });
-      });
-  
-      // Botões de Escopo de Lista (ListScopeMode)
-      this.hudEl.querySelectorAll('[data-list-scope]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const listScope = btn.dataset.listScope;
-          this.store.setElementListScope(el, listScope);
-          this.renderContent();
-        });
-      });
-  
-      // Botões de Estado Alvo (InteractiveStateTarget: default, hover, focus, active, open)
-      this.hudEl.querySelectorAll('[data-state-target]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const target = btn.dataset.stateTarget;
-          this.store.setElementStateTarget(el, target);
-          if (target === 'disabled') {
-            this.openSections.add('disabled');
-          }
-          this.renderContent();
-          this.onUpdateOverlay();
-        });
-      });
-  
-      // Função de atualização em tempo real do badge de acessibilidade WCAG
-      // Enquanto o fundo for herdado (transparente) e o usuário não escolher um novo,
-      // o contraste é resolvido pelos ancestrais (inclui gradientes/imagens).
-      let bgPicked = false;
-      const getContrastBg = () =>
-        bgPicked || bgInput?.closest('[data-bg-inherited="false"]') ? bgInput?.value : undefined;
-      const updateWCAGBadge = () => {
-        const bgVal = getContrastBg();
-        const fgVal = fgInput?.value;
-        const contrast = SessionStore.computeElementContrast(el, fgVal, bgVal);
-        const badge = this.hudEl.querySelector('.ajeito-wcag-badge');
-        if (badge) {
-          const wcagPass = contrast.wcagLevel !== 'FAIL';
-          const wcagClass = wcagPass ? 'ajeito-wcag-badge--pass' : 'ajeito-wcag-badge--fail';
-          const typeIcon =
-            contrast.backgroundType === 'gradient'
-              ? AjeitoIcons.palette(10)
-              : contrast.backgroundType === 'image'
-                ? AjeitoIcons.image(10)
-                : '';
-          badge.className = `ajeito-wcag-badge ${wcagClass}`;
-          let tooltip = `Contraste WCAG 2.1: ${contrast.contrastRatio}:1 entre texto (${contrast.foregroundHex}) e fundo (${contrast.backgroundHex})`;
-          if (contrast.backgroundType && contrast.backgroundType !== 'solid') {
-            tooltip += ` · fundo ${contrast.backgroundType === 'gradient' ? 'gradiente' : 'imagem'}: mín. ${contrast.minContrastRatio}:1 (${contrast.worstBackgroundHex}), máx. ${contrast.maxContrastRatio}:1 em ${contrast.sampledBackgrounds?.length || 0} pontos`;
-          }
-          badge.title = tooltip;
-          badge.innerHTML = `${typeIcon}${formatContrastBadgeText(contrast)}`;
-        }
-  
-        // Atualiza botões de auto-correção (o do header só aparece com a seção recolhida, via CSS)
-        const autofixBtn1 = this.hudEl.querySelector('#ajeito-action-autofix-contrast');
-        const autofixBtn2 = this.hudEl.querySelector('#ajeito-btn-autofix-color');
-        const shouldShow = Boolean(contrast.canAutoFix && contrast.autoFixHex);
-  
-        for (const btn of [autofixBtn1, autofixBtn2]) {
-          if (!btn) continue;
-          btn.hidden = !shouldShow;
-          if (contrast.autoFixHex) {
-            btn.title = `Corrigir contraste para 4.5:1 (${contrast.autoFixHex})`;
-          }
-        }
-      };
-  
-      // Atualiza swatch/hex de um chip de cor no lugar (sem re-render: o input nativo continua aberto)
-      const updateColorChip = (chip, hex) => {
-        if (!chip) return;
-        const preview = chip.querySelector('.ajeito-swatch-preview');
-        const hexSpan = chip.querySelector('.ajeito-swatch-hex');
-        if (preview) preview.style.setProperty('--swatch', hex);
-        if (hexSpan) hexSpan.textContent = hex.toUpperCase();
-        // Valor escolhido manualmente: deixa de ser token/herdado
-        chip.querySelector('.ajeito-token-pill')?.remove();
-        chip.querySelector('.ajeito-swatch-label')?.remove();
-        chip.classList.remove('ajeito-color-chip--inherited', 'ajeito-color-chip--token');
-      };
-  
-      // Handler do Botão de Auto-correção para 4.5:1 (WCAG AA)
-      const handleAutoFix = () => {
-        const currentContrast = SessionStore.computeElementContrast(el, fgInput?.value, getContrastBg());
-        if (!currentContrast.autoFixHex) return;
-        const targetHex = currentContrast.autoFixHex;
-  
-        this.store.recordStyleChange(el, 'color', targetHex, {
-          actionType: 'wcag-autofix',
-          exactValueRequested: true,
-        });
-  
-        if (fgInput) fgInput.value = targetHex;
-        updateColorChip(this.hudEl.querySelector('#ajeito-chip-fg'), targetHex);
-  
-        updateWCAGBadge();
-        this.onUpdateOverlay();
-        this.onToast?.(`Contraste corrigido · texto ${targetHex.toUpperCase()}`, 'success');
-      };
-  
-      this.hudEl.querySelector('#ajeito-action-autofix-contrast')?.addEventListener('click', handleAutoFix);
-      this.hudEl.querySelector('#ajeito-btn-autofix-color')?.addEventListener('click', handleAutoFix);
-  
-      // Pickers de Cor com Swatches
-      const bgInput = this.hudEl.querySelector('#ajeito-color-bg');
-      const bgChip = this.hudEl.querySelector('#ajeito-chip-bg');
-      bgChip?.addEventListener('click', (e) => {
-        this.activePaletteTarget = 'bg';
-        if (e.target !== bgInput) bgInput?.click();
-      });
-  
-      // Chips de cor são role="button": Enter/Espaço abrem o seletor nativo
-      this.hudEl.querySelectorAll('.ajeito-color-chip[role="button"]').forEach((chip) => {
-        chip.addEventListener('keydown', (e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            (chip.querySelector('.ajeito-color-input'))?.click();
-          }
-        });
-      });
-  
-      const handleBgColorChange = () => {
-        if (!bgInput) return;
-        // O seletor nativo entrega sempre #rrggbb; qualquer outra coisa (vazio, "transparent", "#GGG") é ruído.
-        if (!isValidHexColor(bgInput.value)) return;
-        bgPicked = true;
-        const activeTarget = stateTargetNow();
-        edit('backgroundColor', bgInput.value, { stateTarget: activeTarget });
-        edit('backgroundImage', 'none', { stateTarget: activeTarget });
-        updateColorChip(bgChip, bgInput.value);
-        bgChip?.setAttribute('data-bg-inherited', 'false');
-        // Órfão: o badge/botões de contraste que existem agora pertencem a OUTRO elemento
-        if (isLive()) updateWCAGBadge();
-        this.onUpdateOverlay();
-      };
-      bgInput?.addEventListener('input', handleBgColorChange);
-      bgInput?.addEventListener('change', handleBgColorChange);
-  
-      const fgInput = this.hudEl.querySelector('#ajeito-color-fg');
-      const fgChip = this.hudEl.querySelector('#ajeito-chip-fg');
-      fgChip?.addEventListener('click', (e) => {
-        this.activePaletteTarget = 'fg';
-        if (e.target !== fgInput) fgInput?.click();
-      });
-  
-      const handleFgColorChange = () => {
-        if (!fgInput) return;
-        if (!isValidHexColor(fgInput.value)) return;
-        edit('color', fgInput.value, { stateTarget: stateTargetNow() });
-        updateColorChip(fgChip, fgInput.value);
-        if (isLive()) updateWCAGBadge();
-        this.onUpdateOverlay();
-      };
-      fgInput?.addEventListener('input', handleFgColorChange);
-      fgInput?.addEventListener('change', handleFgColorChange);
-  
-      // Cor da Borda (borderColor)
-      const borderInput = this.hudEl.querySelector('#ajeito-color-border');
-      const borderChip = this.hudEl.querySelector('#ajeito-chip-border');
-      borderChip?.addEventListener('click', (e) => {
-        this.activePaletteTarget = 'border';
-        if (e.target !== borderInput) borderInput?.click();
-      });
-  
-      const handleBorderColorChange = () => {
-        if (!borderInput) return;
-        if (!isValidHexColor(borderInput.value)) return;
-        const activeTarget = stateTargetNow();
-        edit('borderColor', borderInput.value, { stateTarget: activeTarget });
-        edit('borderStyle', 'solid', { stateTarget: activeTarget });
-        updateColorChip(borderChip, borderInput.value);
-        this.onUpdateOverlay();
-      };
-      borderInput?.addEventListener('input', handleBorderColorChange);
-      borderInput?.addEventListener('change', handleBorderColorChange);
-  
-      // Toggle e Seleção da Paleta Oficial Tailwind CSS (tailwind.config)
-      this.hudEl.querySelector('#ajeito-btn-toggle-palette')?.addEventListener('click', () => {
-        this.isPaletteOpen = !this.isPaletteOpen;
-        this.renderContent();
-      });
-  
-      this.hudEl.querySelectorAll('[data-palette-target]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          this.activePaletteTarget = (btn.dataset.paletteTarget) || 'bg';
-          this.renderContent();
-        });
-      });
-  
-      this.hudEl.querySelectorAll('[data-palette-family]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          this.selectedPaletteFamily = btn.dataset.paletteFamily || 'blue';
-          this.renderContent();
-        });
-      });
-  
-      this.hudEl.querySelectorAll('[data-palette-hex]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const hex = btn.dataset.paletteHex;
-          const token = btn.dataset.paletteToken;
-          const target = this.activePaletteTarget;
-          const prop = target === 'bg' ? 'backgroundColor' : target === 'fg' ? 'color' : 'borderColor';
-          const twPrefix = target === 'bg' ? 'bg' : target === 'fg' ? 'text' : 'border';
-  
-          const activeTarget = stateTargetNow();
-          const statePrefix = activeTarget !== 'default' ? `${activeTarget}:` : '';
-          const fullTwClass = `${statePrefix}${twPrefix}-${token}`;
-  
-          edit(prop, hex, {
-            tailwindIntent: fullTwClass,
-            tokenName: token,
-            exactValueRequested: false,
-            stateTarget: activeTarget,
-          });
-  
-          if (target === 'bg') {
-            // Garante que gradiente/background-image não cubra a cor sólida selecionada
-            edit('backgroundImage', 'none', {
-              stateTarget: activeTarget,
-            });
-          }
-  
-          if (target === 'border') {
-            edit('borderStyle', 'solid', { stateTarget: activeTarget });
-          }
-  
-          if (target === 'bg' && bgInput) bgInput.value = hex;
-          if (target === 'fg' && fgInput) fgInput.value = hex;
-          if (target === 'border' && borderInput) borderInput.value = hex;
-  
-          // Sem toast: o swatch e o token atualizados no HUD já mostram o resultado
-          if (isLive()) this.renderContent();
-          this.onUpdateOverlay();
-        });
-      });
-  
-      // EyeDropper nativo do navegador
-      this.hudEl.querySelector('#ajeito-eyedropper')?.addEventListener('click', async () => {
-        try {
-          const dropper = new (window).EyeDropper();
-          const result = await dropper.open();
-          // A promessa resolve DEPOIS de o usuário clicar na tela (e a seleção pode ter mudado): o alvo é o
-          // capturado ao renderizar o botão (`ctx`), nunca a seleção lida agora.
-          if (result?.sRGBHex && isValidHexColor(result.sRGBHex)) {
-            edit('backgroundColor', result.sRGBHex, {
-              exactValueRequested: true,
-              stateTarget: stateTargetNow(),
-            });
-            bgPicked = true;
-            if (bgInput) bgInput.value = result.sRGBHex;
-            updateColorChip(bgChip, result.sRGBHex);
-            bgChip?.setAttribute('data-bg-inherited', 'false');
-            if (isLive()) updateWCAGBadge();
-            this.onUpdateOverlay();
-          }
-        } catch {
-          // Cancelado pelo usuário
-        }
-      });
-  
-      // Botões de Reversão de Cascata (Voltar a herdar da base)
-      this.hudEl.querySelectorAll('[data-revert]').forEach((btn) => {
-        btn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          const section = btn.dataset.revert;
-          const target = record.behaviorContext.activeStateTarget;
-          if (target === 'default') return;
-  
-          if (section === 'colors') {
-            this.store.removeStateStyleOverride(el, 'backgroundColor', target);
-            this.store.removeStateStyleOverride(el, 'color', target);
-          } else if (section === 'typography') {
-            this.store.removeStateStyleOverride(el, 'fontWeight', target);
-            this.store.removeStateStyleOverride(el, 'fontSize', target);
-          } else if (section === 'borders') {
-            this.store.removeStateStyleOverride(el, 'borderWidth', target);
-            this.store.removeStateStyleOverride(el, 'borderColor', target);
-            this.store.removeStateStyleOverride(el, 'borderRadius', target);
-          } else if (section === 'spacing') {
-            this.store.removeStateStyleOverride(el, 'padding', target);
-            this.store.removeStateStyleOverride(el, 'paddingTop', target);
-            this.store.removeStateStyleOverride(el, 'gap', target);
-          } else if (section === 'opacity') {
-            this.store.removeStateStyleOverride(el, 'opacity', target);
-            this.store.removeStateStyleOverride(el, 'cursor', target);
-          } else if (section === 'transitions') {
-            this.store.removeStateStyleOverride(el, 'transitionProperty', target);
-            this.store.removeStateStyleOverride(el, 'transitionDuration', target);
-            this.store.removeStateStyleOverride(el, 'transitionTimingFunction', target);
-          }
-  
-          this.renderContent();
-          this.onUpdateOverlay();
-        });
-      });
-  
-      // Transições e presets (Grid 4pt/8pt -> exactValueRequested: false) vêm dos menus dos fields:
-      // ver applyPresetFromItem(), que grava no alvo capturado ao abrir o menu (multi-seleção).
-  
-      // Opacidade digitada em % (0–100) -> opacity 0–1
-      const opacityInput = this.hudEl.querySelector('#ajeito-input-opacity');
-      if (opacityInput) {
-        opacityInput.min = '0';
-        opacityInput.max = '100';
-        const handleOpacityInput = (evt) => {
-          const pct = parseFloat(opacityInput.value);
-          if (!Number.isFinite(pct) || pct < 0 || pct > 100) {
-            if (evt.type === 'change' && isEditableTarget(ctx.primary)) {
-              const current = parseFloat(window.getComputedStyle(ctx.primary).opacity);
-              opacityInput.value = String(Math.round((Number.isNaN(current) ? 1 : current) * 100));
-            }
-            return;
-          }
-          edit('opacity', String(Math.round(pct) / 100), {
-            exactValueRequested: true,
-          });
-          this.onUpdateOverlay();
-        };
-        opacityInput.addEventListener('input', handleOpacityInput);
-        opacityInput.addEventListener('change', handleOpacityInput);
-      }
-  
-      // Helper: Scrubber Inputs Estilo Figma com Pointer Lock API (arraste infinito) e Aceleração por Teclas Modificadoras
-      const bindScrubberField = (
-        containerSelector,
-        inputSelector,
-        cssProp,
-        gridStep
-      ) => {
-        const container = this.hudEl.querySelector(containerSelector);
-        const input = this.hudEl.querySelector(inputSelector);
-        const label = container?.querySelector('.ajeito-scrubber-label');
-        if (!input || !label) return;
-  
-        // Piso por propriedade: CSS rejeita padding/radius/gap negativos e fontSize <= 0 esconde o texto.
-        // Sem essa guarda, "-5" era descartado pelo navegador mas gravado como "-5px" no payload.
-        const minValue = getScrubberMinValue(cssProp);
-        input.min = String(minValue);
-  
-        // Espessura de borda sem border-style não aparece: garante 'solid' uma vez por field
-        let borderStyleEnsured = false;
-        const ensureBorderStyle = (num) => {
-          if (cssProp !== 'borderWidth' || num <= 0 || borderStyleEnsured) return;
-          borderStyleEnsured = true;
-          const currentStyle = isEditableTarget(ctx.primary) ? window.getComputedStyle(ctx.primary).borderTopStyle : 'solid';
-          if (!currentStyle || currentStyle === 'none' || currentStyle === 'hidden') {
-            edit('borderStyle', 'solid');
-          }
-        };
-  
-        // Evento de digitação direta (atualiza instantaneamente em 'input' e em 'change')
-        const handleInputOrChange = (evt) => {
-          const num = parseFloat(input.value);
-          if (!Number.isFinite(num) || num < minValue) {
-            // Valor intermediário/inválido: não grava. No blur/Enter ('change'), restaura o valor real
-            // do elemento DONO deste campo (capturado), não do que estiver selecionado agora.
-            if (evt.type === 'change' && isEditableTarget(ctx.primary)) {
-              const current = parseFloat(window.getComputedStyle(ctx.primary)[cssProp]);
-              input.value = String(Number.isNaN(current) ? minValue : Math.max(minValue, current));
-            }
-            return;
-          }
-          edit(cssProp, `${num}px`, {
-            exactValueRequested: true,
-          });
-          ensureBorderStyle(num);
-          this.onUpdateOverlay();
-        };
-        input.addEventListener('input', handleInputOrChange);
-        input.addEventListener('change', handleInputOrChange);
-  
-        // Micro-interação de Arraste Infinito com Pointer Lock API e Teclas Modificadoras
-        label.addEventListener('mousedown', (e) => {
-          // Apenas botão principal (esquerdo)
-          if (e.button !== 0) return;
-          e.preventDefault();
-          e.stopPropagation();
-  
-          const initialVal = parseFloat(input.value) || 0;
-          let virtualVal = initialVal;
-          let lastApplied = initialVal;
-          let lastClientX = e.clientX;
-          let isDragging = true;
-  
-          // Solicita Pointer Lock API para arraste infinito além dos limites da tela
-          try {
-            const lockPromise = label.requestPointerLock?.();
-            if (lockPromise && typeof lockPromise.catch === 'function') {
-              lockPromise.catch(() => {
-                // Silencioso se negado pelo navegador (ex: permissões de iframe ou restrição de foco)
-              });
-            }
-          } catch {
-            // Fallback gracioso caso Pointer Lock não seja suportado no ambiente
-          }
-  
-          // Estilos visuais e cursor de arraste ativo
-          label.classList.add('is-dragging', 'ajeito-scrubber-label--dragging');
-          container?.classList.add('is-dragging', 'ajeito-scrubber-field--dragging');
-          const prevBodyCursor = document.body.style.cursor;
-          document.body.style.cursor = 'ew-resize';
-  
-          const updateModifierVisuals = (evt) => {
-            if (evt.shiftKey) {
-              label.classList.add('ajeito-scrubber-label--accelerated');
-              label.classList.remove('ajeito-scrubber-label--precision');
-            } else if (evt.altKey) {
-              label.classList.add('ajeito-scrubber-label--precision');
-              label.classList.remove('ajeito-scrubber-label--accelerated');
-            } else {
-              label.classList.remove('ajeito-scrubber-label--accelerated', 'ajeito-scrubber-label--precision');
-            }
-          };
-  
-          const onMove = (moveEvt) => {
-            if (!isDragging) return;
-            // Rede de segurança: se a seleção mudou sem passar pelo cancelamento, encerra sem aplicar nada
-            if (!isLive()) {
-              cleanupDrag(false);
-              return;
-            }
-  
-            // Arraste Infinito: prioriza movementX nativo do Pointer Lock API; fallback para clientX delta
-            let dx = 0;
-            if (typeof moveEvt.movementX === 'number' && !Number.isNaN(moveEvt.movementX) && moveEvt.movementX !== 0) {
-              dx = moveEvt.movementX;
-            } else {
-              dx = moveEvt.clientX - lastClientX;
-            }
-            lastClientX = moveEvt.clientX;
-  
-            if (dx === 0) return;
-  
-            updateModifierVisuals(moveEvt);
-  
-            // Cálculo de Aceleração com Teclas Modificadoras:
-            // - Shift + (Ctrl|Meta): Super Turbo 100x
-            // - Shift: Turbo 10x (Aceleração Rápida padrão Figma)
-            // - Ctrl | Meta: Aceleração Secundária 5x
-            // - Alt: Modo Precisão Fina 0.25x (ajuste pixel-a-pixel exato sem snap)
-            // - Normal: 1x (respeita gridStep se snap-to-system ou 1px se exact-pixel)
-            const isShift = moveEvt.shiftKey;
-            const isCtrlMeta = moveEvt.ctrlKey || moveEvt.metaKey;
-            const isAlt = moveEvt.altKey;
-            const isFidelityExact = this.store.getDesignFidelity() === 'exact-pixel';
-  
-            let speedMultiplier = 1;
-            let isExact = isFidelityExact;
-  
-            if (isShift && isCtrlMeta) {
-              speedMultiplier = 100;
-              isExact = true;
-            } else if (isShift) {
-              speedMultiplier = 10;
-            } else if (isCtrlMeta) {
-              speedMultiplier = 5;
-            } else if (isAlt) {
-              speedMultiplier = 0.25;
-              isExact = true;
-            }
-  
-            const baseStep = isExact ? 1 : gridStep;
-            const deltaValue = (dx / 3) * speedMultiplier * baseStep;
-            virtualVal += deltaValue;
-  
-            // Clampa no piso zero (padding, radius, gap e fontSize não admitem valores negativos em CSS)
-            if (virtualVal < minValue) {
-              virtualVal = minValue;
-            }
-  
-            let nextVal = 0;
-            if (isExact) {
-              nextVal = Math.max(minValue, Math.round(virtualVal));
-            } else {
-              nextVal = Math.max(minValue, Math.round(virtualVal / gridStep) * gridStep);
-            }
-  
-            if (nextVal !== lastApplied) {
-              lastApplied = nextVal;
-              input.value = String(nextVal);
-              edit(cssProp, `${nextVal}px`, {
-                exactValueRequested: isExact,
-              });
-              ensureBorderStyle(nextVal);
-              this.onUpdateOverlay();
-            }
-          };
-  
-          const cleanupDrag = (rerender = true) => {
-            if (!isDragging) return;
-            isDragging = false;
-            if (this.activeScrub === scrubHandle) this.activeScrub = null;
-  
-            window.removeEventListener('mousemove', onMove, true);
-            window.removeEventListener('mouseup', onUp, true);
-            document.removeEventListener('pointerlockchange', onLockChange);
-            document.removeEventListener('pointerlockerror', onLockChange);
-            window.removeEventListener('keydown', onKeyDown, true);
-  
-            const rootNode = label.getRootNode();
-            const isLocked = document.pointerLockElement === label ||
-              (rootNode && rootNode.pointerLockElement === label) ||
-              Boolean(document.pointerLockElement);
-  
-            if (isLocked) {
-              try {
-                document.exitPointerLock?.();
-              } catch {
-                // Silencioso se já liberado
-              }
-            }
-  
-            label.classList.remove(
-              'is-dragging',
-              'ajeito-scrubber-label--dragging',
-              'ajeito-scrubber-label--accelerated',
-              'ajeito-scrubber-label--precision'
-            );
-            container?.classList.remove('is-dragging', 'ajeito-scrubber-field--dragging');
-            document.body.style.cursor = prevBodyCursor;
-  
-            // Seleção trocada durante o arraste: quem chamou (showForElement) já redesenha o painel novo
-            if (rerender && isLive()) this.renderContent();
-          };
-  
-          // Handle do scrub em andamento: showForElement o cancela se a seleção mudar no meio do arraste
-          const scrubHandle = { cancel: () => cleanupDrag(false) };
-          this.activeScrub?.cancel();
-          this.activeScrub = scrubHandle;
-  
-          const onUp = () => {
-            cleanupDrag();
-          };
-  
-          const onLockChange = () => {
-            const rootNode = label.getRootNode();
-            const currentLock = (rootNode && rootNode.pointerLockElement) || document.pointerLockElement;
-            if (!currentLock && isDragging) {
-              cleanupDrag();
-            }
-          };
-  
-          const onKeyDown = (keyEvt) => {
-            if (keyEvt.key === 'Escape') {
-              cleanupDrag();
-            }
-          };
-  
-          window.addEventListener('mousemove', onMove, true);
-          window.addEventListener('mouseup', onUp, true);
-          document.addEventListener('pointerlockchange', onLockChange);
-          document.addEventListener('pointerlockerror', onLockChange);
-          window.addEventListener('keydown', onKeyDown, true);
-        });
-      };
-  
-      bindScrubberField('#ajeito-scrubber-padding', '#ajeito-input-padding', 'padding', 4);
-      bindScrubberField('#ajeito-scrubber-radius', '#ajeito-input-radius', 'borderRadius', 2);
-      bindScrubberField('#ajeito-scrubber-gap', '#ajeito-input-gap', 'gap', 4);
-      bindScrubberField('#ajeito-scrubber-font-size', '#ajeito-input-font-size', 'fontSize', 2);
-      bindScrubberField('#ajeito-scrubber-border-width', '#ajeito-input-border-width', 'borderWidth', 1);
-  
-      // Direção do flex (segmented com estado ativo real, lido do estilo computado no render)
-      this.hudEl.querySelectorAll('[data-flex-dir]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          if (btn.getAttribute('aria-pressed') === 'true') return;
-          const dir = btn.dataset.flexDir;
-          edit('display', 'flex');
-          edit('flexDirection', dir);
-          if (isLive()) this.renderContent();
-          this.onUpdateOverlay();
-        });
-      });
-  
-      // Centralizar (toggle): liga centraliza nos dois eixos; desliga volta ao alinhamento padrão
-      const centerBtn = this.hudEl.querySelector('[data-flex-center]');
-      centerBtn?.addEventListener('click', () => {
-        const isOn = centerBtn.getAttribute('aria-pressed') === 'true';
-        if (isOn) {
-          edit('alignItems', 'normal');
-          edit('justifyContent', 'normal');
-        } else {
-          edit('display', 'flex');
-          edit('alignItems', 'center');
-          edit('justifyContent', 'center');
-        }
-        if (isLive()) this.renderContent();
-        this.onUpdateOverlay();
-      });
-    }
-  }
-  
-  /** Valor mínimo aceito pelos campos numéricos/scrubbers do HUD (fontSize >= 1px; demais >= 0px). */
-  function getScrubberMinValue(cssProp) {
-    return cssProp === 'fontSize' ? 1 : 0;
   }
 
   // ============================================================================
@@ -11002,145 +12556,16 @@
   }
 
   // ============================================================================
-  // MÓDULO: src-canvas/ui/shadow-host.ts
+  // MÓDULO: src-canvas/ui/shadow-host/styles-base.ts
   // ============================================================================
 
   /**
-   * Ajeito — Shadow DOM Host (`#ajeito-root`)
-   * Isola 100% dos estilos da interface visual do Ajeito (Caixa de Seleção, Alças, HUD e TopBar)
-   * para nunca sofrer interferência do CSS da aplicação do usuário e nunca vazar estilos.
-   * Implementa os tokens do design system "Inspector UI3" (neutros opacos, um acento azul).
+   * Ajeito — Shadow DOM Host: CSS (TOKENS, BASE e PRIMITIVOS)
+   * Tokens do design system "Inspector UI3", base/superfícies do navegador e primitivos reutilizados (botões, inputs, etc.).
+   * Fragmento verbatim da folha de estilos isolada; a ordem de composição está em ./styles.ts.
    */
 
-
-
-
-  class ShadowHost {
-    hostElement;
-    shadowRoot;
-    overlayLayer;
-    uiLayer;
-    toastContainer;
-
-    constructor() {
-      const existing = document.getElementById('ajeito-root');
-      if (existing) {
-        existing.remove();
-      }
-
-      this.hostElement = document.createElement('div');
-      this.hostElement.id = 'ajeito-root';
-      this.hostElement.setAttribute('data-ajeito-ignore', 'true');
-
-      // Garante que o host ocupe a viewport sem bloquear cliques nas áreas vazias
-      Object.assign(this.hostElement.style, {
-        position: 'fixed',
-        inset: '0',
-        width: '100vw',
-        height: '100vh',
-        pointerEvents: 'none',
-        zIndex: '2147483647',
-        margin: '0',
-        padding: '0',
-        border: 'none',
-        background: 'transparent',
-      });
-
-      this.shadowRoot = this.hostElement.attachShadow({ mode: 'open' });
-
-      const styleEl = document.createElement('style');
-      styleEl.textContent = ShadowHost.getIsolatedStylesheet();
-      this.shadowRoot.appendChild(styleEl);
-
-      // Injeta o datalist com a paleta oficial do Tailwind CSS para os color pickers
-      const datalistContainer = document.createElement('div');
-      datalistContainer.innerHTML = SessionStore.generateTailwindColorDatalistHtml('ajeito-tailwind-palette');
-      if (datalistContainer.firstElementChild) {
-        this.shadowRoot.appendChild(datalistContainer.firstElementChild);
-      }
-
-      this.overlayLayer = document.createElement('div');
-      this.overlayLayer.className = 'ajeito-overlay-layer';
-
-      this.uiLayer = document.createElement('div');
-      this.uiLayer.className = 'ajeito-ui-layer';
-
-      this.toastContainer = document.createElement('div');
-      this.toastContainer.className = 'ajeito-toast-container';
-      this.toastContainer.setAttribute('aria-live', 'polite');
-
-      this.shadowRoot.appendChild(this.overlayLayer);
-      this.shadowRoot.appendChild(this.uiLayer);
-      this.shadowRoot.appendChild(this.toastContainer);
-
-      document.documentElement.appendChild(this.hostElement);
-    }
-
-    getShadowRoot() {
-      return this.shadowRoot;
-    }
-
-    getOverlayLayer() {
-      return this.overlayLayer;
-    }
-
-    getUILayer() {
-      return this.uiLayer;
-    }
-
-    /**
-     * Exibe uma notificação Toast flutuante não-bloqueante dentro do Shadow DOM.
-     * Variantes: info | success | warning (alias legado: warn) | error.
-     */
-    showToast(message, variant = 'info', durationMs = 3200) {
-      const kind = variant === 'warn' ? 'warning' : variant;
-
-      const toast = document.createElement('div');
-      toast.className = `ajeito-toast ajeito-toast--${kind}`;
-      toast.setAttribute('role', kind === 'error' || kind === 'warning' ? 'alert' : 'status');
-
-      const icon = document.createElement('span');
-      icon.className = 'ajeito-toast-icon';
-      icon.setAttribute('aria-hidden', 'true');
-      icon.innerHTML = ShadowHost.getToastIcon(kind);
-
-      const text = document.createElement('span');
-      text.className = 'ajeito-toast-message';
-      text.textContent = message;
-
-      toast.appendChild(icon);
-      toast.appendChild(text);
-      this.toastContainer.appendChild(toast);
-
-      requestAnimationFrame(() => {
-        toast.classList.add('ajeito-toast--visible');
-      });
-
-      setTimeout(() => {
-        toast.classList.remove('ajeito-toast--visible');
-        setTimeout(() => toast.remove(), 220);
-      }, durationMs);
-    }
-
-    static getToastIcon(kind) {
-      switch (kind) {
-        case 'success':
-          return AjeitoIcons.checkCircle2(14);
-        case 'warning':
-          return AjeitoIcons.alertTriangle(14);
-        case 'error':
-          return AjeitoIcons.alertCircle(14);
-        default:
-          return AjeitoIcons.info(14);
-      }
-    }
-
-    destroy() {
-      this.hostElement.remove();
-    }
-
-    static getIsolatedStylesheet() {
-      return `
+  const BASE_STYLES = `
         /* =========================================================================
            TOKENS — Inspector UI3 (neutros opacos, um acento azul)
            ========================================================================= */
@@ -11715,6 +13140,19 @@
           line-height: 1;
         }
 
+  `;
+
+  // ============================================================================
+  // MÓDULO: src-canvas/ui/shadow-host/styles-overlays-hud.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Shadow DOM Host: CSS (OVERLAYS DO CANVAS, HUD FLUTUANTE e SEÇÕES DO PAINEL)
+   * Overlays do canvas (hover, seleção, alças), HUD flutuante (Inspector) e seções do painel.
+   * Fragmento verbatim da folha de estilos isolada; a ordem de composição está em ./styles.ts.
+   */
+
+  const OVERLAYS_HUD_STYLES = `
         /* =========================================================================
            OVERLAYS DO CANVAS (hover, seleção, alças)
            ========================================================================= */
@@ -12487,6 +13925,19 @@
         .ajeito-behavior-chip--rsc { background: var(--ajeito-accent-soft); color: var(--ajeito-accent-glow); }
         .ajeito-behavior-chip--handler { font-family: var(--ajeito-font-mono); }
 
+  `;
+
+  // ============================================================================
+  // MÓDULO: src-canvas/ui/shadow-host/styles-accordions-palette.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Shadow DOM Host: CSS (ACCORDIONS e PALETA DE CORES)
+   * Accordions das seções (Layout, Cor, Texto, Borda, Aparência, Transição) e paleta oficial do Tailwind.
+   * Fragmento verbatim da folha de estilos isolada; a ordem de composição está em ./styles.ts.
+   */
+
+  const ACCORDIONS_PALETTE_STYLES = `
         /* =========================================================================
            ACCORDIONS (seções Layout · Cor · Texto · Borda · Aparência · Transição)
            ========================================================================= */
@@ -12610,6 +14061,27 @@
           flex-direction: column;
           gap: var(--ajeito-space-1);
           min-width: 0;
+        }
+        /* Field de largura total na grade de 2 colunas (Família) */
+        .ajeito-prop--wide {
+          grid-column: 1 / -1;
+        }
+        .ajeito-field--text {
+          padding: 0 4px 0 6px;
+        }
+        .ajeito-field-input--text {
+          text-overflow: ellipsis;
+        }
+        .ajeito-field-input--text::placeholder {
+          color: var(--ajeito-text-tertiary);
+        }
+        .ajeito-field:has(.ajeito-field-input[aria-invalid="true"]) {
+          border-color: var(--ajeito-danger);
+        }
+        .ajeito-field-hint {
+          color: var(--ajeito-danger-text);
+          font-size: var(--ajeito-text-sm);
+          line-height: 14px;
         }
         .ajeito-prop-caption {
           color: var(--ajeito-text-tertiary);
@@ -13043,6 +14515,19 @@
           outline: none;
         }
 
+  `;
+
+  // ============================================================================
+  // MÓDULO: src-canvas/ui/shadow-host/styles-devmode-toolbar-toasts.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Shadow DOM Host: CSS (ABA CÓDIGO (Dev Mode), TOOLBAR e TOASTS)
+   * Aba Código (Dev Mode), toolbar principal (cápsula no rodapé) e toasts.
+   * Fragmento verbatim da folha de estilos isolada; a ordem de composição está em ./styles.ts.
+   */
+
+  const DEVMODE_TOOLBAR_TOASTS_STYLES = `
         /* =========================================================================
            ABA CÓDIGO (Dev Mode)
            ========================================================================= */
@@ -13479,6 +14964,19 @@
         .ajeito-toast--warning .ajeito-toast-icon { color: var(--ajeito-warning); }
         .ajeito-toast--error .ajeito-toast-icon { color: var(--ajeito-danger-text); }
 
+  `;
+
+  // ============================================================================
+  // MÓDULO: src-canvas/ui/shadow-host/styles-canvas-tools.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Shadow DOM Host: CSS (GIZMOS, DRAG & DROP, MULTI-SELEÇÃO, CAMADAS e EDIÇÃO INLINE)
+   * Gizmos, smart drag & drop, multi-seleção, gaveta de camadas e barra flutuante de edição inline de texto.
+   * Fragmento verbatim da folha de estilos isolada; a ordem de composição está em ./styles.ts.
+   */
+
+  const CANVAS_TOOLS_STYLES = `
         /* =========================================================================
            GIZMOS (Border Radius & Padding)
            ========================================================================= */
@@ -14077,7 +15575,172 @@
           background: var(--ajeito-danger-soft);
           color: var(--ajeito-danger-text);
         }
-      `;
+  `;
+
+  // ============================================================================
+  // MÓDULO: src-canvas/ui/shadow-host/styles.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Shadow DOM Host: composição da folha de estilos isolada.
+   * A ORDEM dos fragmentos importa (cascata CSS): tokens/base -> overlays/HUD -> accordions/paleta
+   * -> Dev Mode/toolbar/toasts -> ferramentas do canvas.
+   */
+
+
+  function composeIsolatedStylesheet() {
+    // Cada fragmento começa com uma quebra de linha (legibilidade do fonte) que é descartada aqui.
+    const parts = [
+      BASE_STYLES,
+      OVERLAYS_HUD_STYLES,
+      ACCORDIONS_PALETTE_STYLES,
+      DEVMODE_TOOLBAR_TOASTS_STYLES,
+      CANVAS_TOOLS_STYLES,
+    ];
+    return '\n' + parts.map((part) => part.slice(1)).join('') + '    ';
+  }
+
+  // ============================================================================
+  // MÓDULO: src-canvas/ui/shadow-host.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Shadow DOM Host (`#ajeito-root`)
+   * Isola 100% dos estilos da interface visual do Ajeito (Caixa de Seleção, Alças, HUD e TopBar)
+   * para nunca sofrer interferência do CSS da aplicação do usuário e nunca vazar estilos.
+   * Implementa os tokens do design system "Inspector UI3" (neutros opacos, um acento azul).
+   * Entrada fina: o CSS vive em ./shadow-host/ (fragmentos compostos por ./shadow-host/styles.ts).
+   */
+
+
+
+
+  class ShadowHost {
+    hostElement;
+    shadowRoot;
+    overlayLayer;
+    uiLayer;
+    toastContainer;
+
+    constructor() {
+      const existing = document.getElementById('ajeito-root');
+      if (existing) {
+        existing.remove();
+      }
+
+      this.hostElement = document.createElement('div');
+      this.hostElement.id = 'ajeito-root';
+      this.hostElement.setAttribute('data-ajeito-ignore', 'true');
+
+      // Garante que o host ocupe a viewport sem bloquear cliques nas áreas vazias
+      Object.assign(this.hostElement.style, {
+        position: 'fixed',
+        inset: '0',
+        width: '100vw',
+        height: '100vh',
+        pointerEvents: 'none',
+        zIndex: '2147483647',
+        margin: '0',
+        padding: '0',
+        border: 'none',
+        background: 'transparent',
+      });
+
+      this.shadowRoot = this.hostElement.attachShadow({ mode: 'open' });
+
+      const styleEl = document.createElement('style');
+      styleEl.textContent = ShadowHost.getIsolatedStylesheet();
+      this.shadowRoot.appendChild(styleEl);
+
+      // Injeta o datalist com a paleta oficial do Tailwind CSS para os color pickers
+      const datalistContainer = document.createElement('div');
+      datalistContainer.innerHTML = SessionStore.generateTailwindColorDatalistHtml('ajeito-tailwind-palette');
+      if (datalistContainer.firstElementChild) {
+        this.shadowRoot.appendChild(datalistContainer.firstElementChild);
+      }
+
+      this.overlayLayer = document.createElement('div');
+      this.overlayLayer.className = 'ajeito-overlay-layer';
+
+      this.uiLayer = document.createElement('div');
+      this.uiLayer.className = 'ajeito-ui-layer';
+
+      this.toastContainer = document.createElement('div');
+      this.toastContainer.className = 'ajeito-toast-container';
+      this.toastContainer.setAttribute('aria-live', 'polite');
+
+      this.shadowRoot.appendChild(this.overlayLayer);
+      this.shadowRoot.appendChild(this.uiLayer);
+      this.shadowRoot.appendChild(this.toastContainer);
+
+      document.documentElement.appendChild(this.hostElement);
+    }
+
+    getShadowRoot() {
+      return this.shadowRoot;
+    }
+
+    getOverlayLayer() {
+      return this.overlayLayer;
+    }
+
+    getUILayer() {
+      return this.uiLayer;
+    }
+
+    /**
+     * Exibe uma notificação Toast flutuante não-bloqueante dentro do Shadow DOM.
+     * Variantes: info | success | warning (alias legado: warn) | error.
+     */
+    showToast(message, variant = 'info', durationMs = 3200) {
+      const kind = variant === 'warn' ? 'warning' : variant;
+
+      const toast = document.createElement('div');
+      toast.className = `ajeito-toast ajeito-toast--${kind}`;
+      toast.setAttribute('role', kind === 'error' || kind === 'warning' ? 'alert' : 'status');
+
+      const icon = document.createElement('span');
+      icon.className = 'ajeito-toast-icon';
+      icon.setAttribute('aria-hidden', 'true');
+      icon.innerHTML = ShadowHost.getToastIcon(kind);
+
+      const text = document.createElement('span');
+      text.className = 'ajeito-toast-message';
+      text.textContent = message;
+
+      toast.appendChild(icon);
+      toast.appendChild(text);
+      this.toastContainer.appendChild(toast);
+
+      requestAnimationFrame(() => {
+        toast.classList.add('ajeito-toast--visible');
+      });
+
+      setTimeout(() => {
+        toast.classList.remove('ajeito-toast--visible');
+        setTimeout(() => toast.remove(), 220);
+      }, durationMs);
+    }
+
+    static getToastIcon(kind) {
+      switch (kind) {
+        case 'success':
+          return AjeitoIcons.checkCircle2(14);
+        case 'warning':
+          return AjeitoIcons.alertTriangle(14);
+        case 'error':
+          return AjeitoIcons.alertCircle(14);
+        default:
+          return AjeitoIcons.info(14);
+      }
+    }
+
+    destroy() {
+      this.hostElement.remove();
+    }
+
+    static getIsolatedStylesheet() {
+      return composeIsolatedStylesheet();
     }
   }
 
@@ -14531,6 +16194,7 @@
    * 2. 4 Barras Internas Violetas de Padding (top, right, bottom, left) com overlay sombreado
    *    mostrando a área real de respiro interno durante o arraste.
    */
+
 
 
 
@@ -15168,18 +16832,19 @@
    *    réguas vermelhas estilo Figma com a distância em pixels para os 4 lados do container e irmãos.
    * 3. Tradução semântica de Nudge para auto-margin (ml-auto, mt-auto) e gap (gap-*, gap-x-*, gap-y-*).
    */
-
-
-
-
+  
+  
+  
+  
+  
   class DragEngine {
     static animateFlip = SessionStore.animateFlip;
-
+  
     overlayLayer;
     store;
     onUpdateUI;
     onToast;
-
+  
     dropIndicatorEl;
     dropBadgeEl;
     distanceGuideTop;
@@ -15191,13 +16856,13 @@
     distanceLabelLeft;
     distanceLabelRight;
     siblingHighlightEl;
-
+  
     // Aliases para compatibilidade regressiva de testes
     distanceGuideH;
     distanceGuideV;
     distanceLabelH;
     distanceLabelV;
-
+  
     selectedElement = null;
     enabled = false;
     isDragging = false;
@@ -15209,17 +16874,22 @@
     opacityBackup = null;
     /** Consulta externa: o HUD está em edição inline de texto? */
     isInlineEditingProbe = null;
-
+    /**
+     * Sessão de nudge (Alt+arraste / ajuste de margem) do gesto em andamento: ponto de partida do store
+     * (profundidade da pilha undo) e dos estilos inline tocados. Permite REVERTER o gesto inteiro ao cancelar.
+     */
+    nudgeSession = null;
+  
     boundMouseDown;
     boundKeyDown;
     boundKeyUp;
-
+  
     constructor(overlayLayer, store, onUpdateUI, onToast) {
       this.overlayLayer = overlayLayer;
       this.store = store;
       this.onUpdateUI = onUpdateUI;
       this.onToast = onToast;
-
+  
       // 1. Indicador Azul de Drop para Reordenação Flex/Grid
       this.dropIndicatorEl = document.createElement('div');
       this.dropIndicatorEl.className = 'ajeito-drop-line';
@@ -15227,12 +16897,12 @@
       this.dropBadgeEl.className = 'ajeito-drop-badge';
       this.dropIndicatorEl.appendChild(this.dropBadgeEl);
       this.overlayLayer.appendChild(this.dropIndicatorEl);
-
+  
       // 2. Caixinha de destaque do irmão medido
       this.siblingHighlightEl = document.createElement('div');
       this.siblingHighlightEl.className = 'ajeito-distance-sibling-box';
       this.overlayLayer.appendChild(this.siblingHighlightEl);
-
+  
       // 3. Réguas Vermelhas de Distância Estilo Figma para os 4 lados (Top, Bottom, Left, Right)
       this.distanceGuideTop = document.createElement('div');
       this.distanceGuideTop.className = 'ajeito-distance-guide ajeito-distance-guide--v ajeito-distance-guide--top';
@@ -15240,39 +16910,39 @@
       this.distanceLabelTop.className = 'ajeito-distance-label';
       this.distanceGuideTop.appendChild(this.distanceLabelTop);
       this.overlayLayer.appendChild(this.distanceGuideTop);
-
+  
       this.distanceGuideBottom = document.createElement('div');
       this.distanceGuideBottom.className = 'ajeito-distance-guide ajeito-distance-guide--v ajeito-distance-guide--bottom';
       this.distanceLabelBottom = document.createElement('span');
       this.distanceLabelBottom.className = 'ajeito-distance-label';
       this.distanceGuideBottom.appendChild(this.distanceLabelBottom);
       this.overlayLayer.appendChild(this.distanceGuideBottom);
-
+  
       this.distanceGuideLeft = document.createElement('div');
       this.distanceGuideLeft.className = 'ajeito-distance-guide ajeito-distance-guide--h ajeito-distance-guide--left';
       this.distanceLabelLeft = document.createElement('span');
       this.distanceLabelLeft.className = 'ajeito-distance-label';
       this.distanceGuideLeft.appendChild(this.distanceLabelLeft);
       this.overlayLayer.appendChild(this.distanceGuideLeft);
-
+  
       this.distanceGuideRight = document.createElement('div');
       this.distanceGuideRight.className = 'ajeito-distance-guide ajeito-distance-guide--h ajeito-distance-guide--right';
       this.distanceLabelRight = document.createElement('span');
       this.distanceLabelRight.className = 'ajeito-distance-label';
       this.distanceGuideRight.appendChild(this.distanceLabelRight);
       this.overlayLayer.appendChild(this.distanceGuideRight);
-
+  
       // Aliases
       this.distanceGuideH = this.distanceGuideLeft;
       this.distanceGuideV = this.distanceGuideTop;
       this.distanceLabelH = this.distanceLabelLeft;
       this.distanceLabelV = this.distanceLabelTop;
-
+  
       this.boundMouseDown = this.handleMouseDown.bind(this);
       this.boundKeyDown = this.handleKeyDown.bind(this);
       this.boundKeyUp = this.handleKeyUp.bind(this);
     }
-
+  
     enable() {
       if (this.enabled) return;
       this.enabled = true;
@@ -15285,7 +16955,7 @@
       window.addEventListener('keydown', this.boundKeyDown, true);
       window.addEventListener('keyup', this.boundKeyUp, true);
     }
-
+  
     disable() {
       if (!this.enabled) return;
       this.enabled = false;
@@ -15295,25 +16965,25 @@
       window.removeEventListener('keyup', this.boundKeyUp, true);
       this.hideGuides();
     }
-
+  
     setInlineEditingProbe(probe) {
       this.isInlineEditingProbe = probe;
     }
-
+  
     setSelectedElement(el) {
       // Trocar a seleção no meio do arraste invalida o gesto (o alvo deixou de ser o selecionado).
       if (this.draggedEl && el !== this.draggedEl) this.cancelDrag();
       this.selectedElement = el;
       if (!el) this.hideGuides();
     }
-
+  
     showDistanceGuidesForElement(el) {
       const parent = el.parentElement;
       if (parent && parent !== document.body) {
         this.renderFigmaDistanceGuides(el, parent);
       }
     }
-
+  
     hideGuides() {
       this.dropIndicatorEl.style.display = 'none';
       this.distanceGuideTop.style.display = 'none';
@@ -15322,7 +16992,7 @@
       this.distanceGuideRight.style.display = 'none';
       if (this.siblingHighlightEl) this.siblingHighlightEl.style.display = 'none';
     }
-
+  
     handleKeyDown(e) {
       if (e.key === 'Escape' && this.dragCleanup) {
         this.cancelDrag();
@@ -15336,24 +17006,24 @@
         }
       }
     }
-
+  
     handleKeyUp(e) {
       if (!this.enabled) return;
       if (e.key === 'Alt' && !this.isDragging) {
         this.hideGuides();
       }
     }
-
+  
     /** Caminho legado (navegador sem PointerEvent): o mousedown chega normalmente. */
     handleMouseDown(e) {
       if (!this.enabled || e.button !== 0) return;
       if (EventShield.isEventInsideAjeitoUI(e)) return;
-
+  
       this.startDrag(e.clientX, e.clientY, { shiftKey: e.shiftKey, altKey: e.altKey });
       // Evita seleção nativa de texto / drag nativo enquanto o arraste do Ajeito está ativo.
       if (this.dragCleanup) e.preventDefault();
     }
-
+  
     /**
      * Inicia o gesto de arraste do elemento selecionado a partir de um press em (startX, startY).
      * Não faz hit-test (`elementFromPoint`): quem chama já resolveu a seleção, e algo da página
@@ -15363,7 +17033,7 @@
       const el = this.selectedElement;
       if (!this.enabled || !el) return;
       if (el === document.body || el === document.documentElement) return;
-
+  
       const parent = el.parentElement;
       const editable = Boolean(
         el.isContentEditable ||
@@ -15384,35 +17054,35 @@
       ) {
         return;
       }
-
+  
       // Um press novo sem soltar o anterior (pointerup perdido) nunca empilha listeners.
       this.cancelDrag();
-
+  
       const computed = window.getComputedStyle(el);
       const startMarginTop = parseFloat(computed.marginTop || '0') || 0;
       const startMarginLeft = parseFloat(computed.marginLeft || '0') || 0;
-
+  
       const siblings = Array.from(parent.children).filter(
         (c) => c instanceof HTMLElement && c.id !== 'ajeito-root'
       );
       const initialIndex = siblings.indexOf(el);
       let candidateTargetIndex = initialIndex;
       let hasMovedThreshold = false;
-
+  
       const listCtx = SelectionEngine.detectListContext(el);
       const fiber = findReactFiberOnElement(el);
       const isMapList = listCtx.isLikelyListItem || (fiber && fiber.key != null);
-
+  
       const onMove = (moveEvt) => {
         const dx = moveEvt.clientX - startX;
         const dy = moveEvt.clientY - startY;
-
+  
         if (!hasMovedThreshold && Math.hypot(dx, dy) < 6) {
           return;
         }
         hasMovedThreshold = true;
         this.isDragging = true;
-
+  
         // Modo A: Se o usuário segurar Alt (ou não tiver irmãos para reordenar), faz Nudge de espaçamento com réguas vermelhas estilo Figma
         if (moveEvt.altKey || siblings.length < 2) {
           this.dropIndicatorEl.style.display = 'none';
@@ -15421,10 +17091,13 @@
           this.restoreDragOpacity();
           const isExact = moveEvt.shiftKey || this.store.getDesignFidelity() === 'exact-pixel';
           const snap = (v) => (isExact ? Math.round(v) : Math.round(v / 4) * 4);
-
+  
           const nextMt = snap(startMarginTop + dy);
           const nextMl = snap(startMarginLeft + dx);
-
+  
+          // Ponto de partida do gesto: capturado ANTES da primeira escrita (store + estilos inline).
+          this.beginNudgeSession(el, parent);
+  
           this.store.recordStyleChange(el, 'marginTop', `${nextMt}px`, {
             actionType: 'drag-nudged',
             exactValueRequested: isExact,
@@ -15433,14 +17106,14 @@
             actionType: 'drag-nudged',
             exactValueRequested: isExact,
           });
-
+  
           const nudgeResult = this.store.recordNudgeOffset(
             el,
             nextMl - startMarginLeft,
             nextMt - startMarginTop,
             isExact
           );
-
+  
           if (nudgeResult.layoutTranslation === 'auto-margin') {
             if (nudgeResult.autoMarginDirection === 'left') {
               el.style.marginLeft = 'auto';
@@ -15478,30 +17151,30 @@
               exactValueRequested: isExact,
             });
           }
-
+  
           this.renderFigmaDistanceGuides(el, parent);
           this.onUpdateUI();
           return;
         }
-
+  
         // Modo B: Smart Reorder entre irmãos em Flex/Grid/Stack
         this.hideGuides();
         this.applyDragOpacity(el);
-
+  
         const parentComputed = window.getComputedStyle(parent);
         const isColumn =
           parentComputed.display.includes('flex') && parentComputed.flexDirection.startsWith('column');
         const isRow =
           parentComputed.display.includes('grid') ||
           (parentComputed.display.includes('flex') && !parentComputed.flexDirection.startsWith('column'));
-
+  
         let indicatorRect = null;
         let placeAfter = false;
-
+  
         if (isColumn) {
           let closestIdx = initialIndex;
           let minDistance = Infinity;
-
+  
           siblings.forEach((sib, idx) => {
             const r = sib.getBoundingClientRect();
             const centerX = r.left + r.width / 2;
@@ -15514,14 +17187,14 @@
               placeAfter = moveEvt.clientY > centerY;
             }
           });
-
+  
           // column-reverse: "abaixo" na tela é ANTES no DOM.
           const reversedDom = parentComputed.flexDirection === 'column-reverse';
           const domAfter = reversedDom ? !placeAfter : placeAfter;
           const targetSlot = domAfter ? closestIdx + 1 : closestIdx;
           candidateTargetIndex = targetSlot > initialIndex ? targetSlot - 1 : targetSlot;
           candidateTargetIndex = Math.max(0, Math.min(siblings.length - 1, candidateTargetIndex));
-
+  
           if (indicatorRect) {
             const r = indicatorRect;
             this.dropIndicatorEl.style.display = 'block';
@@ -15549,12 +17222,12 @@
               });
             }
           });
-
+  
           rows.sort((a, b) => a.top - b.top);
           for (const row of rows) {
             row.items.sort((a, b) => a.rect.left - b.rect.left);
           }
-
+  
           let targetRow = rows[0] || { top: 0, bottom: 0, items: [] };
           if (rows.length > 1) {
             if (moveEvt.clientY <= rows[0].top) {
@@ -15577,14 +17250,14 @@
               }
             }
           }
-
+  
           const rowItems = targetRow.items;
           let targetSlot = initialIndex;
-
+  
           if (rowItems.length > 0) {
             let closestItem = rowItems[0];
             let minItemDist = Infinity;
-
+  
             for (const it of rowItems) {
               const centerX = it.rect.left + it.rect.width / 2;
               const centerY = it.rect.top + it.rect.height / 2;
@@ -15594,7 +17267,7 @@
                 closestItem = it;
               }
             }
-
+  
             const centerX = closestItem.rect.left + closestItem.rect.width / 2;
             placeAfter = moveEvt.clientX > centerX;
             // row-reverse e direction: rtl (um dos dois, não ambos) invertem a ordem visual em
@@ -15605,10 +17278,10 @@
             targetSlot = domAfter ? closestItem.index + 1 : closestItem.index;
             indicatorRect = closestItem.rect;
           }
-
+  
           candidateTargetIndex = targetSlot > initialIndex ? targetSlot - 1 : targetSlot;
           candidateTargetIndex = Math.max(0, Math.min(siblings.length - 1, candidateTargetIndex));
-
+  
           if (indicatorRect) {
             const r = indicatorRect;
             this.dropIndicatorEl.style.display = 'block';
@@ -15618,7 +17291,7 @@
             this.dropIndicatorEl.style.left = `${placeAfter ? r.right + 2 : r.left - 4}px`;
           }
         }
-
+  
         if (isMapList) {
           this.dropIndicatorEl.classList.add('ajeito-drop-line--map');
           this.dropBadgeEl.textContent = `.map() #${candidateTargetIndex + 1}`;
@@ -15631,12 +17304,13 @@
           this.dropBadgeEl.style.display = 'block';
         }
       };
-
+  
       const onUp = () => {
         const wasDragging = this.isDragging;
-        // Remove listeners, restaura opacity, esconde guias e zera isDragging antes de confirmar.
-        this.cancelDrag();
-
+        // Soltar CONFIRMA o gesto (inclusive o nudge já gravado): remove listeners, restaura opacity,
+        // esconde guias e zera isDragging sem reverter nada.
+        this.finishDrag();
+  
         if (wasDragging && candidateTargetIndex !== initialIndex && candidateTargetIndex >= 0) {
           this.store.recordReorderInParent(el, parent, initialIndex, candidateTargetIndex);
           if (this.onToast) {
@@ -15648,20 +17322,20 @@
           this.onUpdateUI();
         }
       };
-
+  
       const usePointerEvents = typeof PointerEvent !== 'undefined';
       const moveType = usePointerEvents ? 'pointermove' : 'mousemove';
       const upType = usePointerEvents ? 'pointerup' : 'mouseup';
       const onAbort = () => this.cancelDrag();
       const blockNativeSelection = (ev) => ev.preventDefault();
-
+  
       window.addEventListener(moveType, onMove, true);
       window.addEventListener(upType, onUp, true);
       if (usePointerEvents) window.addEventListener('pointercancel', onAbort, true);
       window.addEventListener('blur', onAbort, true);
       window.addEventListener('selectstart', blockNativeSelection, true);
       window.addEventListener('dragstart', blockNativeSelection, true);
-
+  
       this.draggedEl = el;
       this.dragCleanup = () => {
         window.removeEventListener(moveType, onMove, true);
@@ -15672,12 +17346,7 @@
         window.removeEventListener('dragstart', blockNativeSelection, true);
       };
     }
-
-    /**
-     * Encerra o arraste em andamento (Esc, pointercancel, blur, disable(), troca de seleção ou
-     * soltar): remove os listeners, restaura opacity e zera isDragging. Edições de nudge já
-     * gravadas no store durante o movimento não são revertidas; o reorder só é confirmado em onUp.
-     */
+  
     applyDragOpacity(el) {
       if (!this.opacityBackup) {
         const priority =
@@ -15686,7 +17355,7 @@
       }
       el.style.opacity = '0.55';
     }
-
+  
     /** Restaura o opacity inline original; sem reorder aplicado não toca no estilo. */
     restoreDragOpacity() {
       const b = this.opacityBackup;
@@ -15698,10 +17367,26 @@
         b.el.style.opacity = b.value;
       }
     }
-
+  
+    /**
+     * CANCELA o arraste em andamento (Esc, pointercancel, blur, disable(), troca de seleção ou um novo
+     * press sem pointerup): encerra o gesto e REVERTE o nudge gravado durante ele (margens, gap e
+     * registros do store voltam ao estado do início do gesto). O reorder só é confirmado em onUp.
+     */
     cancelDrag() {
+      this.rollbackNudgeSession();
+      this.teardownDrag();
+    }
+  
+    /** Soltar o ponteiro: encerra o gesto mantendo o que foi gravado (nada é revertido). */
+    finishDrag() {
+      this.nudgeSession = null;
+      this.teardownDrag();
+    }
+  
+    /** Remove listeners, restaura opacity, esconde guias e zera isDragging. */
+    teardownDrag() {
       const cleanup = this.dragCleanup;
-      const el = this.draggedEl;
       this.dragCleanup = null;
       this.draggedEl = null;
       if (cleanup) cleanup();
@@ -15709,7 +17394,61 @@
       if (cleanup || this.isDragging) this.hideGuides();
       this.isDragging = false;
     }
-
+  
+    /** Propriedades inline que o nudge pode tocar (a margem, o display automático e o gap do pai). */
+    static NUDGE_ELEMENT_PROPS = ['marginTop', 'marginLeft', 'marginRight', 'marginBottom', 'display'];
+    static NUDGE_PARENT_PROPS = ['gap', 'columnGap', 'rowGap'];
+  
+    static toKebab(prop) {
+      return prop.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+    }
+  
+    /** Marca o início do nudge do gesto (idempotente): profundidade do undo + estilos inline originais. */
+    beginNudgeSession(el, parent) {
+      if (this.nudgeSession) return;
+      const inline = [];
+      const snapshot = (target, props) => {
+        for (const prop of props) {
+          const style = target.style;
+          const priority =
+            typeof style.getPropertyPriority === 'function' ? style.getPropertyPriority(DragEngine.toKebab(prop)) : '';
+          inline.push({ target, prop, value: (style)[prop] || '', priority: priority || '' });
+        }
+      };
+      snapshot(el, DragEngine.NUDGE_ELEMENT_PROPS);
+      snapshot(parent, DragEngine.NUDGE_PARENT_PROPS);
+      this.nudgeSession = {
+        undoDepth: typeof this.store.getUndoCount === 'function' ? this.store.getUndoCount() : -1,
+        inline,
+      };
+    }
+  
+    /**
+     * Reverte o nudge do gesto: `store.rollbackToUndoDepth` desfaz e DESCARTA (sem poluir o redo) as
+     * entradas gravadas desde o início do gesto; depois restaura os estilos inline capturados (cobre
+     * escritas diretas no DOM feitas antes do store gravar).
+     */
+    rollbackNudgeSession() {
+      const session = this.nudgeSession;
+      this.nudgeSession = null;
+      if (!session) return;
+  
+      if (session.undoDepth >= 0 && typeof this.store.rollbackToUndoDepth === 'function') {
+        this.store.rollbackToUndoDepth(session.undoDepth);
+      }
+  
+      for (const { target, prop, value, priority } of session.inline) {
+        const style = target.style;
+        if (priority && typeof style.setProperty === 'function') {
+          style.setProperty(DragEngine.toKebab(prop), value, priority);
+        } else {
+          (style)[prop] = value;
+        }
+      }
+  
+      this.onUpdateUI();
+    }
+  
     /**
      * Calcula as distâncias em pixels para os 4 lados (Top, Bottom, Left, Right)
      * em relação aos irmãos mais próximos ou bordas do container pai.
@@ -15717,28 +17456,28 @@
     calculateDistanceGuides(el, parent) {
       const elRect = el.getBoundingClientRect();
       const parentRect = parent.getBoundingClientRect();
-
+  
       // Fórmulas exatas de fallback para o container pai
       let distTop = Math.max(0, Math.round(elRect.top - parentRect.top));
       let distLeft = Math.max(0, Math.round(elRect.left - parentRect.left));
       let distBottom = Math.max(0, Math.round(parentRect.bottom - elRect.bottom));
       let distRight = Math.max(0, Math.round(parentRect.right - elRect.right));
-
+  
       let topTarget = 'parent';
       let bottomTarget = 'parent';
       let leftTarget = 'parent';
       let rightTarget = 'parent';
-
+  
       let topSibling;
       let bottomSibling;
       let leftSibling;
       let rightSibling;
-
+  
       const siblings = Array.from(parent.children).filter(
         (c) =>
           c instanceof HTMLElement && c !== el && c.id !== 'ajeito-root' && c.offsetParent !== null
       );
-
+  
       // Só vale como "irmão" quem se sobrepõe na projeção do outro eixo; senão a medida é a do pai.
       // 1. Irmão superior mais próximo
       let minTopDist = Infinity;
@@ -15755,7 +17494,7 @@
           }
         }
       }
-
+  
       // 2. Irmão inferior mais próximo
       let minBottomDist = Infinity;
       for (const sib of siblings) {
@@ -15771,7 +17510,7 @@
           }
         }
       }
-
+  
       // 3. Irmão à esquerda mais próximo
       let minLeftDist = Infinity;
       for (const sib of siblings) {
@@ -15787,7 +17526,7 @@
           }
         }
       }
-
+  
       // 4. Irmão à direita mais próximo
       let minRightDist = Infinity;
       for (const sib of siblings) {
@@ -15803,7 +17542,7 @@
           }
         }
       }
-
+  
       return {
         distTop,
         distBottom,
@@ -15819,7 +17558,7 @@
         rightSibling,
       };
     }
-
+  
     /**
      * Desenha as linhas vermelhas tracejadas estilo Figma mostrando a distância em pixels
      * para os 4 lados (Top, Bottom, Left, Right) em relação ao container pai ou irmãos adjacentes.
@@ -15828,7 +17567,7 @@
       const elRect = el.getBoundingClientRect();
       const parentRect = parent.getBoundingClientRect();
       const meas = this.calculateDistanceGuides(el, parent);
-
+  
       // 1. Top Guide
       if (meas.distTop > 0) {
         this.distanceGuideTop.style.display = 'block';
@@ -15847,7 +17586,7 @@
       } else {
         this.distanceGuideTop.style.display = 'none';
       }
-
+  
       // 2. Bottom Guide
       if (meas.distBottom > 0) {
         this.distanceGuideBottom.style.display = 'block';
@@ -15862,7 +17601,7 @@
       } else {
         this.distanceGuideBottom.style.display = 'none';
       }
-
+  
       // 3. Left Guide
       if (meas.distLeft > 0) {
         this.distanceGuideLeft.style.display = 'block';
@@ -15881,7 +17620,7 @@
       } else {
         this.distanceGuideLeft.style.display = 'none';
       }
-
+  
       // 4. Right Guide
       if (meas.distRight > 0) {
         this.distanceGuideRight.style.display = 'block';
@@ -15896,7 +17635,7 @@
       } else {
         this.distanceGuideRight.style.display = 'none';
       }
-
+  
       // 5. Highlight no irmão medido
       const primarySibling =
         meas.leftSibling || meas.rightSibling || meas.topSibling || meas.bottomSibling;
@@ -16428,7 +18167,8 @@
         };
   
         // Handshake inicial enviado pelo servidor
-        this.registerNativeListener('handshake', (data) => {
+        this.registerNativeListener('handshake', (raw) => {
+          const data = raw;
           if (data && data.clientId) {
             this.clientId = data.clientId;
             if (this.onStatusChange) {
@@ -16547,6 +18287,11 @@
       }
     }
   
+    /** URL base do servidor local (ex.: http://localhost:4747), usada também para GET /tailwind-theme. */
+    getServerUrl() {
+      return this.serverUrl;
+    }
+  
     getConnected() {
       return this.isConnected;
     }
@@ -16585,6 +18330,134 @@
   }
 
   // ============================================================================
+  // MÓDULO: src-canvas/core/tailwind-theme.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Tema do Tailwind do projeto-alvo (`src-canvas/core/tailwind-theme.ts`)
+   * O canvas roda no navegador e não lê arquivos; as cores custom do projeto chegam por dois caminhos:
+   * - Tailwind v4: variáveis `--color-*` declaradas em `@theme`/`:root`, lidas do CSS da própria página
+   *   (`document.styleSheets` same-origin + `getComputedStyle(document.documentElement)`).
+   * - Tailwind v3: `tailwind.config.{js,cjs,mjs,ts}`, lido pelo servidor local (`GET /tailwind-theme`).
+   * Ambos alimentam o registro de `tailwind-colors.ts`; a falha de qualquer um é silenciosa e nunca
+   * bloqueia a UI.
+   */
+
+
+  const THEME_COLOR_PREFIX = '--color-';
+  const THEME_MAX_COLORS = 3000;
+  const THEME_MAX_RULE_DEPTH = 8;
+
+  /**
+   * Lê as variáveis `--color-*` do tema v4: os NOMES vêm das regras `:root`/`:host`/`html` das folhas
+   * same-origin (inclusive dentro de `@layer`/`@media`/`@supports`); os VALORES vêm do computed do
+   * `<html>`, que já resolve `var()`/`calc()` (com a declaração crua como reserva). Folhas cross-origin
+   * (CORS) são ignoradas. Devolve `{ 'brand-500': 'oklch(...)' }` (sem o prefixo `--color-`).
+   */
+  /** Regra CSS como o Ajeito a lê (estilo/seletor/aninhadas): `CSSRule` não tipa essas chaves por subtipo. */
+
+
+  function readTailwindV4ThemeColors(doc, win) {
+    const raw = {};
+    if (!doc || !doc.documentElement) return {};
+
+    const isRootSelector = (selectorText) =>
+      selectorText.split(',').some((part) => /^(?::root|:host|html)$/.test(part.trim()));
+
+    const visit = (rules, depth) => {
+      if (!rules || depth > THEME_MAX_RULE_DEPTH) return;
+      for (let i = 0; i < rules.length; i++) {
+        const rule = rules[i];
+        if (!rule) continue;
+        if (rule.style && typeof rule.selectorText === 'string') {
+          if (isRootSelector(rule.selectorText)) {
+            for (let k = 0; k < rule.style.length; k++) {
+              const prop = rule.style[k];
+              if (typeof prop === 'string' && prop.startsWith(THEME_COLOR_PREFIX)) {
+                raw[prop] = String(rule.style.getPropertyValue(prop) || '').trim();
+              }
+            }
+          }
+          if (rule.cssRules) visit(rule.cssRules, depth + 1); // CSS aninhado
+        } else if (rule.cssRules) {
+          visit(rule.cssRules, depth + 1); // @layer, @media, @supports
+        }
+      }
+    };
+
+    const sheets = doc.styleSheets;
+    for (let i = 0; sheets && i < sheets.length; i++) {
+      let rules = null;
+      try {
+        rules = sheets[i].cssRules; // lança SecurityError em folha cross-origin
+      } catch {
+        continue;
+      }
+      visit(rules, 0);
+    }
+
+    let computed = null;
+    try {
+      computed = win && typeof win.getComputedStyle === 'function' ? win.getComputedStyle(doc.documentElement) : null;
+    } catch {}
+
+    // Navegadores que listam custom properties no computed (Firefox) revelam também as declaradas fora
+    // das folhas legíveis (folha cross-origin, style inline do <html>)
+    if (computed && typeof computed.length === 'number') {
+      for (let i = 0; i < computed.length; i++) {
+        const prop = computed[i];
+        if (typeof prop === 'string' && prop.startsWith(THEME_COLOR_PREFIX) && !(prop in raw)) raw[prop] = '';
+      }
+    }
+
+    const out = {};
+    let count = 0;
+    for (const prop of Object.keys(raw)) {
+      if (++count > THEME_MAX_COLORS) break;
+      let value = '';
+      try {
+        value = computed ? String(computed.getPropertyValue(prop) || '').trim() : '';
+      } catch {}
+      value = value || raw[prop];
+      const name = prop.slice(THEME_COLOR_PREFIX.length);
+      if (name && value) out[name] = value;
+    }
+    return out;
+  }
+
+  /** Lê o tema v4 da página e o registra como fonte `'css'`. True se o registro mudou. */
+  function loadTailwindV4ThemeColors(doc, win) {
+    try {
+      return setCustomTailwindColors('css', readTailwindV4ThemeColors(doc, win));
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Busca `GET <serverUrl>/tailwind-theme` (cores do tailwind.config v3) e registra a fonte `'config'`.
+   * Falha de rede, resposta inválida ou timeout: silêncio (devolve false). Não lança nunca.
+   */
+  async function loadServerTailwindTheme(serverUrl, fetchImpl, timeoutMs = 3000) {
+    const doFetch = fetchImpl || (typeof fetch === 'function' ? fetch : null);
+    if (!doFetch || !serverUrl) return false;
+    let timer = null;
+    try {
+      const controller = typeof AbortController === 'function' ? new AbortController() : null;
+      if (controller) timer = setTimeout(() => controller.abort(), timeoutMs);
+      const res = await doFetch(`${serverUrl}/tailwind-theme`, controller ? { signal: controller.signal } : undefined);
+      if (!res || !res.ok) return false;
+      const data = await res.json();
+      if (!data || typeof data.colors !== 'object' || data.colors === null) return false;
+      return setCustomTailwindColors('config', data.colors);
+    } catch {
+      return false;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  // ============================================================================
   // MÓDULO: src-canvas/index.ts
   // ============================================================================
 
@@ -16600,6 +18473,7 @@
    * - `TopBarBridge` (toolbar flutuante no rodapé e envio via `POST http://localhost:4747/apply`)
    * - Supressão do Astro Dev Toolbar (`<astro-dev-toolbar>`)
    */
+
 
 
 
@@ -16780,6 +18654,8 @@
       });
 
       this.sseClient.on('reload', () => {
+        // O CSS pode ter mudado (HMR do tema v4); o pré-carregamento das classes se refaz sozinho
+        loadTailwindV4ThemeColors(document, window);
         this.overlay.scheduleSync();
         this.gizmos.syncPositions();
         this.hud.refresh();
@@ -16804,6 +18680,12 @@
 
       this.sseClient.connect();
 
+      // Cores custom do projeto: Tailwind v4 (`--color-*` do CSS da página) e Tailwind v3 (tailwind.config
+      // lido pelo servidor). Falhas são silenciosas e nada aqui bloqueia a UI; ao chegar o tema, o HUD
+      // redesenha e o pré-carregamento das classes dos elementos já selecionados é recalculado.
+      this.loadProjectTheme();
+      window.addEventListener('load', () => this.loadProjectTheme(false), { once: true });
+
       const restored = this.store.restoreFromLocalStorage();
       this.setEditMode(this.store.isEditMode());
       if (restored) {
@@ -16816,6 +18698,19 @@
       } else {
         this.shadowHost.showToast('Clique num elemento para editar.', 'info');
       }
+    }
+
+    /** Carrega as cores do tema do projeto-alvo e atualiza o HUD se algo mudou. */
+    loadProjectTheme(fetchServerConfig = true) {
+      try {
+        if (loadTailwindV4ThemeColors(document, window)) this.hud.refresh();
+      } catch {}
+      if (!fetchServerConfig) return;
+      loadServerTailwindTheme(this.sseClient.getServerUrl())
+        .then((changed) => {
+          if (changed) this.hud.refresh();
+        })
+        .catch(() => {});
     }
 
     /**

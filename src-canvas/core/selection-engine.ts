@@ -390,7 +390,7 @@ export class SelectionEngine {
     // Verifica o próprio elemento ou o container imediato caso o usuário tenha clicado dentro de um card
     let candidate: HTMLElement | null = el;
     for (let depth = 0; depth < 3 && candidate && candidate !== document.body; depth++) {
-      const parent = candidate.parentElement;
+      const parent: HTMLElement | null = candidate.parentElement;
       if (!parent) break;
 
       const validChildren = Array.from(parent.children).filter(

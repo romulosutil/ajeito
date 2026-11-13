@@ -286,7 +286,7 @@ describe('QA Suite — Prototype (TaxShield) & Ajeito Skill Interoperability', (
       const hslToRgb = new Function(`${hslToRgbMatch[0].replace('static hslToRgb', 'function hslToRgb')}; return hslToRgb;`)();
 
       const calculateAutoFixColor = new Function(
-        'SessionStore',
+        'SessionStoreContrast',
         `${calcAutoFixMatch[0].replace(/static calculateAutoFixColor\([^)]*\)/, 'function calculateAutoFixColor(fgHex, backgroundHexes, targetRatio = 4.5, isLargeText = false)')}; return calculateAutoFixColor;`
       )({ parseCssColorToRgb, rgbToHex, relativeLuminance, rgbToHsl, hslToRgb });
 

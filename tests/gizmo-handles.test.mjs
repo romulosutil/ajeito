@@ -1,10 +1,11 @@
+import { readShadowHostSource } from './helpers/shadow-host-source.mjs';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
 const bundleContent = fs.readFileSync('scripts/ajeito-canvas.js', 'utf8');
 const gizmosTs = fs.readFileSync('src-canvas/ui/gizmo-handles.ts', 'utf8');
-const shadowHostTs = fs.readFileSync('src-canvas/ui/shadow-host.ts', 'utf8');
+const shadowHostTs = readShadowHostSource();
 
 describe('Gizmo Handles & Visual Geometry (Demanda 5 — Pós-MVP: Figma Canvas Pro)', () => {
   it('inicializa 4 alças circulares de Border Radius e 4 barras de Padding no TS e no Bundle', () => {

@@ -1,13 +1,17 @@
+import { readShadowHostSource } from './helpers/shadow-host-source.mjs';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { readSessionStoreSource } from './helpers/session-store-source.mjs';
+import { readFiberInspectorSource } from './helpers/fiber-inspector-source.mjs';
+import { readFloatingHudSource } from './helpers/floating-hud-source.mjs';
 
 const bundleContent = fs.readFileSync('scripts/ajeito-canvas.js', 'utf8');
 const schemaTs = fs.readFileSync('src-canvas/types/schema.ts', 'utf8');
-const fiberInspectorTs = fs.readFileSync('src-canvas/core/fiber-inspector.ts', 'utf8');
-const sessionStoreTs = fs.readFileSync('src-canvas/core/session-store.ts', 'utf8');
-const floatingHudTs = fs.readFileSync('src-canvas/ui/floating-hud.ts', 'utf8');
-const shadowHostTs = fs.readFileSync('src-canvas/ui/shadow-host.ts', 'utf8');
+const fiberInspectorTs = readFiberInspectorSource();
+const sessionStoreTs = readSessionStoreSource();
+const floatingHudTs = readFloatingHudSource();
+const shadowHostTs = readShadowHostSource();
 const selectionEngineTs = fs.readFileSync('src-canvas/core/selection-engine.ts', 'utf8');
 
 // Extrai detectPreservedChildren do bundle
@@ -259,8 +263,8 @@ describe('Edição Inline de Texto Pro — Preservação de Nós Filhos JSX e Ri
   describe('5. SessionStore — Registro e Histórico Não-Destrutivo (Undo/Redo)', () => {
     it('SessionStore.recordTextChange aceita metadados cirúrgicos e gera suggestedReplacement', () => {
       assert.match(sessionStoreTs, /public recordTextChange\(/);
-      assert.match(sessionStoreTs, /preservedChildren\?:/);
-      assert.match(sessionStoreTs, /richTextTags\?:/);
+      assert.match(sessionStoreTs, /details\?: TextEditDetails/);
+      assert.match(schemaTs, /export interface TextEditDetails[\s\S]*preservedChildren\?:[\s\S]*richTextTags\?:/);
       assert.match(sessionStoreTs, /suggestedReplacement/);
       assert.match(bundleContent, /recordTextChange\(el,\s*originalText,\s*newText/);
     });

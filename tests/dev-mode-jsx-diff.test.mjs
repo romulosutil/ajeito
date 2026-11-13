@@ -1,10 +1,12 @@
+import { readShadowHostSource } from './helpers/shadow-host-source.mjs';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { readFloatingHudSource } from './helpers/floating-hud-source.mjs';
 
 const bundle = fs.readFileSync('scripts/ajeito-canvas.js', 'utf8');
-const hudTs = fs.readFileSync('src-canvas/ui/floating-hud.ts', 'utf8');
-const hostTs = fs.readFileSync('src-canvas/ui/shadow-host.ts', 'utf8');
+const hudTs = readFloatingHudSource();
+const hostTs = readShadowHostSource();
 
 // Extrai do bundle o trecho puro (sem DOM) que vai de escapeHtml até antes de FloatingHUD
 const start = bundle.indexOf('function escapeHtml(');
@@ -84,7 +86,7 @@ describe('Dev Mode — regra CSS Module (generateCssModuleRule)', () => {
         },
         hover: { backgroundColor: { before: '', after: '#059669' } },
       },
-      geometryDiff: { nudgeOffset: { deltaX: 4, deltaY: -2 }, width: { value: 200 } },
+      geometryDiff: { nudgeOffset: { deltaX: 4, deltaY: -2 }, width: { before: '100px', after: '200px' } },
     });
     const r = api.generateCssModuleRule(rec, 'button');
     assert.equal(r.hasStyles, true);
@@ -169,6 +171,30 @@ describe('Dev Mode — Snippet com Diff JSX ao Vivo (generateJsxDiffSnippet)', (
     const r = api.generateCssModuleRule(rec, 'button');
     assert.ok(r.diffLines.includes('-  font-size: 13.33px;'));
     assert.ok(r.cleanCss.includes('  font-size: 18px;'));
+  });
+
+  it('fontFamily vira font-family (valor com aspas e vírgulas) no CSS Module e no diff JSX', () => {
+    const stack = `"Inter Var", 'Helvetica Neue', system-ui, sans-serif`;
+    const rec = baseRecord({
+      cascadeDiffs: {
+        default: { fontFamily: { before: 'Georgia, serif', after: stack, tailwindIntent: 'font-[Inter_Var,Helvetica_Neue,system-ui,sans-serif]' } },
+        hover: { fontFamily: { before: '', after: '"Fira Code", monospace' } },
+      },
+    });
+    const r = api.generateCssModuleRule(rec, 'button');
+    assert.equal(r.hasStyles, true);
+    assert.ok(r.diffLines.includes('-  font-family: Georgia, serif;'));
+    assert.ok(r.diffLines.includes(`+  font-family: ${stack};`));
+    assert.ok(r.cleanCss.includes(`  font-family: ${stack};`));
+    assert.ok(r.cleanCss.includes('.button:hover {\n  font-family: "Fira Code", monospace;\n}'));
+    assert.ok(!/fontFamily|font-Family/.test(r.cleanCss), 'sem camelCase vazando');
+
+    const jsx = api.generateJsxDiffSnippet(rec, frame('Button', 'src/Button.tsx'), 'css-modules', el());
+    assert.equal(jsx.hasChanges, true);
+    assert.match(jsx.rawDiff, /^\+ <Button className=\{styles\.button\}>/m);
+    // a intenção Tailwind (com vírgulas) chega ao diff do className
+    const hudHtml = api.generateJsxDiffSnippet(rec, frame(), 'tailwind', el()).formattedHtml;
+    assert.ok(hudHtml.includes('font-[Inter_Var,Helvetica_Neue,system-ui,sans-serif]'));
   });
 
   it('texto e reordenação de .map() entram no diff', () => {

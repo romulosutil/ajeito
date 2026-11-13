@@ -6,6 +6,7 @@
  *    mostrando a área real de respiro interno durante o arraste.
  */
 
+import type { CssPropertyBag } from '../types/schema';
 import { SessionStore } from '../core/session-store';
 
 export type CornerPos = 'nw' | 'ne' | 'se' | 'sw';
@@ -185,7 +186,7 @@ export class GizmoHandles {
     const maxRadius = Math.floor(Math.min(rect.width, rect.height) / 2);
     const getCornerRadius = (corner: CornerPos) => {
       const cfg = CORNER_CONFIGS[corner];
-      const val = parseRadiusPx((computed as any)[cfg.cssProp] || computed.borderRadius, rect);
+      const val = parseRadiusPx((computed as unknown as CssPropertyBag)[cfg.cssProp] || computed.borderRadius, rect);
       return Math.min(Math.round(val), maxRadius);
     };
 
@@ -331,7 +332,7 @@ export class GizmoHandles {
     let overflowGuarded = false;
 
     const startRect = el.getBoundingClientRect();
-    const startCornerRadius = parseRadiusPx((computed as any)[cornerCfg.cssProp], startRect);
+    const startCornerRadius = parseRadiusPx((computed as unknown as CssPropertyBag)[cornerCfg.cssProp], startRect);
     const startGlobalRadius = parseRadiusPx(computed.borderRadius, startRect);
 
     this.tooltipPill.style.display = 'block';
@@ -360,7 +361,7 @@ export class GizmoHandles {
 
       // Guarda de overflow-hidden: só ao haver mudança efetiva de raio
       if (needsOverflowGuard && !overflowGuarded && nextRadius !== Math.round(startRadius)) {
-        (el.style as any).overflow = 'hidden';
+        el.style.overflow = 'hidden';
         this.store.recordStyleChange(el, 'overflow', 'hidden', {
           actionType: 'style-changed',
           tailwindIntent: 'overflow-hidden',
@@ -430,12 +431,12 @@ export class GizmoHandles {
       bottom: 'paddingBottom',
       left: 'paddingLeft',
     };
-    const startVal = parseFloat((initialComputed as any)[propMap[side]] || '0') || 0;
+    const startVal = parseFloat((initialComputed as unknown as CssPropertyBag)[propMap[side]] || '0') || 0;
     // Valores iniciais de cada lado e lados já gravados no arraste: se o Alt/Shift mudar no meio do
     // gesto, os lados que saíram do escopo voltam ao valor inicial (intenção e CSS ficam coerentes).
     const startPads = {} as Record<PaddingSide, number>;
     for (const s of ['top', 'right', 'bottom', 'left'] as PaddingSide[]) {
-      startPads[s] = parseFloat((initialComputed as any)[propMap[s]] || '0') || 0;
+      startPads[s] = parseFloat((initialComputed as unknown as CssPropertyBag)[propMap[s]] || '0') || 0;
     }
     const touched = new Set<PaddingSide>();
     const SIDE_PREFIX: Record<PaddingSide, string> = { top: 'pt', right: 'pr', bottom: 'pb', left: 'pl' };

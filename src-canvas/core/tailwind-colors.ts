@@ -99,6 +99,136 @@ export const TAILWIND_PALETTE: Record<string, Record<string, string>> = {
   },
 };
 
+// ------------------------------------------------------------------------------------------
+// Cores do tema do projeto-alvo (tailwind.config v3 via GET /tailwind-theme; `--color-*` do
+// @theme/:root no Tailwind v4, lidas do CSS no navegador). Um registro por fonte ('config' e 'css');
+// 'css' vence em caso de nome repetido. O tema do projeto é autoritativo: sobrepõe a paleta oficial.
+// ------------------------------------------------------------------------------------------
+
+/** Cores válidas por fonte: nome ("brand-500", "primary") -> valor CSS original. */
+const TAILWIND_CUSTOM_SOURCES: Record<string, Record<string, string>> = {};
+/** Registro resolvido (mescla das fontes): `hex` só existe para cores opacas (#rrggbb minúsculo). */
+let TAILWIND_CUSTOM_COLORS: Record<string, { value: string; hex: string | null }> = {};
+/** Sobe a cada mudança do registro: invalida o snapshot de classes pré-carregadas dos elementos. */
+let TAILWIND_CUSTOM_VERSION = 0;
+
+/** Achata `{ brand: { 500: '#111', DEFAULT: '#222' } }` em `{ 'brand-500': '#111', brand: '#222' }`. */
+function tailwindFlattenColorTree(input: unknown, prefix: string, out: Record<string, string>, depth: number): void {
+  if (!input || typeof input !== 'object' || Array.isArray(input) || depth > 6) return;
+  const tree = input as Record<string, unknown>;
+  for (const key of Object.keys(tree)) {
+    if (key === '__proto__') continue;
+    const v = tree[key];
+    const name = key === 'DEFAULT' ? prefix : prefix ? `${prefix}-${key}` : key;
+    if (typeof v === 'string') {
+      if (name) out[name] = v;
+    } else if (v && typeof v === 'object') {
+      tailwindFlattenColorTree(v, name, out, depth + 1);
+    }
+  }
+}
+
+function tailwindRebuildCustomColors(): void {
+  const merged: Record<string, { value: string; hex: string | null }> = {};
+  for (const source of Object.keys(TAILWIND_CUSTOM_SOURCES).sort()) {
+    for (const [name, value] of Object.entries(TAILWIND_CUSTOM_SOURCES[source])) {
+      const rgba = parseCssColorToRgba(value);
+      const toHex = (n: number) => (n < 16 ? '0' : '') + n.toString(16);
+      const hex = rgba && rgba[3] >= 1 ? `#${toHex(rgba[0])}${toHex(rgba[1])}${toHex(rgba[2])}` : null;
+      merged[name] = { value, hex };
+    }
+  }
+  TAILWIND_CUSTOM_COLORS = merged;
+}
+
+/**
+ * Registra as cores custom de UMA fonte (`'config'` = tailwind.config via servidor; `'css'` =
+ * `--color-*` do navegador), substituindo as dela. Aceita mapa plano ou aninhado. Só entram nomes
+ * seguros e valores que o parser de cores entende (var(), `<alpha-value>` e lixo são descartados).
+ * Devolve true quando o registro mudou (e então a versão sobe).
+ */
+export function setCustomTailwindColors(source: string, colors: unknown): boolean {
+  const flat: Record<string, string> = {};
+  tailwindFlattenColorTree(colors, '', flat, 0);
+  const clean: Record<string, string> = {};
+  for (const [name, raw] of Object.entries(flat)) {
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(name)) continue;
+    if (/^(?:white|black|transparent|current|currentcolor|inherit)$/i.test(name)) continue;
+    const value = String(raw).trim();
+    if (!value || value.length > 200 || !parseCssColorToRgba(value)) continue;
+    clean[name] = value;
+  }
+  const previous = TAILWIND_CUSTOM_SOURCES[source] || {};
+  if (JSON.stringify(previous) === JSON.stringify(clean)) return false;
+  if (Object.keys(clean).length === 0) delete TAILWIND_CUSTOM_SOURCES[source];
+  else TAILWIND_CUSTOM_SOURCES[source] = clean;
+  tailwindRebuildCustomColors();
+  TAILWIND_CUSTOM_VERSION++;
+  return true;
+}
+
+/** Remove todas as cores custom (todas as fontes). */
+export function clearCustomTailwindColors(): void {
+  if (Object.keys(TAILWIND_CUSTOM_SOURCES).length === 0) return;
+  for (const source of Object.keys(TAILWIND_CUSTOM_SOURCES)) delete TAILWIND_CUSTOM_SOURCES[source];
+  tailwindRebuildCustomColors();
+  TAILWIND_CUSTOM_VERSION++;
+}
+
+export function getTailwindCustomVersion(): number {
+  return TAILWIND_CUSTOM_VERSION;
+}
+
+/** Cópia do registro: nome -> valor CSS (hex quando opaca). */
+export function getCustomTailwindColors(): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [name, entry] of Object.entries(TAILWIND_CUSTOM_COLORS)) out[name] = entry.hex || entry.value;
+  return out;
+}
+
+/** Token custom cuja cor opaca é exatamente `hex` (ex.: "brand-500"), ou null. */
+export function findCustomTailwindToken(hex: string): string | null {
+  const target = String(hex || '').trim().toLowerCase();
+  if (!target) return null;
+  for (const [name, entry] of Object.entries(TAILWIND_CUSTOM_COLORS)) {
+    if (entry.hex === target) return name;
+  }
+  return null;
+}
+
+/**
+ * Cores custom opacas agrupadas como a paleta oficial (família -> tom -> hex): `brand-500` vira
+ * `brand` / `500` e `brand-dark-500` vira `brand-dark` / `500`. Nomes sem hífen (`primary`) ficam
+ * de fora (o HUD monta o token como `família-tom`); eles seguem resolvendo e no datalist.
+ */
+export function getCustomTailwindPalette(): Record<string, Record<string, string>> {
+  const out: Record<string, Record<string, string>> = {};
+  for (const [name, entry] of Object.entries(TAILWIND_CUSTOM_COLORS)) {
+    const dash = name.lastIndexOf('-');
+    if (!entry.hex || dash <= 0 || dash === name.length - 1) continue;
+    const family = name.slice(0, dash);
+    if (family === '__proto__') continue;
+    (out[family] = out[family] || {})[name.slice(dash + 1)] = entry.hex;
+  }
+  return out;
+}
+
+/**
+ * Cores custom opacas que NÃO entram em `getCustomTailwindPalette` por não terem família/tom (`primary`,
+ * `brand` do `DEFAULT`): nome do token -> hex. O HUD as mostra no grupo "Projeto" (token = o próprio nome,
+ * ex.: `bg-primary`).
+ */
+export function getCustomTailwindFlatColors(): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [name, entry] of Object.entries(TAILWIND_CUSTOM_COLORS)) {
+    const dash = name.lastIndexOf('-');
+    const inPalette = dash > 0 && dash !== name.length - 1;
+    if (!entry.hex || inPalette || name === '__proto__') continue;
+    out[name] = entry.hex;
+  }
+  return out;
+}
+
 /**
  * Resolve um token de cor do Tailwind para um valor CSS:
  *   "slate-700"      -> "#334155"
@@ -163,10 +293,21 @@ export function resolveTailwindColor(name: string): string | null {
       return null;
     }
   } else {
-    const m = base.match(/^([a-z]+)-(\d{2,3})$/);
-    if (!m || !Object.prototype.hasOwnProperty.call(TAILWIND_PALETTE, m[1])) return null;
-    hex = TAILWIND_PALETTE[m[1]][m[2]] || null;
-    if (!hex) return null;
+    // Cor do tema do projeto (tailwind.config / @theme). `typeof`: os testes extraem esta função do
+    // bundle isoladamente, sem o registro; nesse caso só a paleta oficial vale.
+    const custom =
+      typeof TAILWIND_CUSTOM_COLORS !== 'undefined' && Object.prototype.hasOwnProperty.call(TAILWIND_CUSTOM_COLORS, base)
+        ? TAILWIND_CUSTOM_COLORS[base]
+        : null;
+    if (custom) {
+      if (custom.hex) hex = custom.hex;
+      else literal = custom.value;
+    } else {
+      const m = base.match(/^([a-z]+)-(\d{2,3})$/);
+      if (!m || !Object.prototype.hasOwnProperty.call(TAILWIND_PALETTE, m[1])) return null;
+      hex = TAILWIND_PALETTE[m[1]][m[2]] || null;
+      if (!hex) return null;
+    }
   }
 
   if (alpha === null || alpha >= 1) return hex || literal;

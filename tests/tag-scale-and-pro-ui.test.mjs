@@ -3,16 +3,19 @@
  * Supressão do Astro Dev Toolbar, Isolamento de Estados e Figma UI3 Design System
  */
 
+import { readShadowHostSource } from './helpers/shadow-host-source.mjs';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { readSessionStoreSource } from './helpers/session-store-source.mjs';
+import { readFloatingHudSource } from './helpers/floating-hud-source.mjs';
 
 const bundleContent = fs.readFileSync('scripts/ajeito-canvas.js', 'utf8');
-const shadowHostTs = fs.readFileSync('src-canvas/ui/shadow-host.ts', 'utf8');
-const floatingHudTs = fs.readFileSync('src-canvas/ui/floating-hud.ts', 'utf8');
+const shadowHostTs = readShadowHostSource();
+const floatingHudTs = readFloatingHudSource();
 const selectionOverlayTs = fs.readFileSync('src-canvas/ui/selection-overlay.ts', 'utf8');
 const selectionEngineTs = fs.readFileSync('src-canvas/core/selection-engine.ts', 'utf8');
-const sessionStoreTs = fs.readFileSync('src-canvas/core/session-store.ts', 'utf8');
+const sessionStoreTs = readSessionStoreSource();
 // As regras da folha de preview vivem no módulo puro tailwind-colors.ts (buildPreviewCss)
 const tailwindColorsTs = fs.readFileSync('src-canvas/core/tailwind-colors.ts', 'utf8');
 const iconsTs = fs.readFileSync('src-canvas/ui/icons.ts', 'utf8');

@@ -24,6 +24,40 @@ A cada novo lançamento, o assistente atualiza:
 
 ---
 
+## [1.18.0] - 2026-11-13
+
+### 🧪 Testes em navegador real (Playwright)
+- **Suíte E2E em Chrome real** (`e2e/`, `npm run test:e2e`, 34 specs): injeção do canvas, seleção e multi-seleção, drag and drop (incluindo a regressão da 1.17.1), edição de cor com Undo/Redo, edição inline, isolamento A→B, fluxo `/apply` → `/wait`, persistência após reload, família tipográfica e smoke contra o `demo.html` real. Usa o Chrome instalado (`channel: 'chrome'`, sem baixar navegador), portas próprias (4798/4799) e diretório temporário, sem tocar nos arquivos de estado do usuário.
+- **Fixture offline** (`e2e/fixtures/index.html`): os specs não dependem do CDN do Tailwind.
+
+### ✨ Novidades
+- **Família tipográfica no HUD** (seção Texto): Sans/Serif/Mono do Tailwind, "Padrão do elemento" e valor personalizado validado (rejeita `;`, `{}`, `url()`, `!important` etc.). Gera `font-sans|serif|mono` ou `font-[...]`, respeita estados, Undo/Redo, persistência e multi-seleção.
+- **Cores do projeto:** `tailwind.config` (v3) lido pelo servidor em `GET /tailwind-theme` (processo filho com timeout, sem caminhos absolutos na resposta, bloqueio de origem externa) e `--color-*` do `@theme` (v4) lidas no navegador. `bg-brand-500`/`text-primary` resolvem, entram na paleta e no `tailwindIntent`; cores sem tom aparecem no grupo "Projeto" da grade do HUD.
+- **HMR:** mudar `className` recalcula o pré-carregamento do elemento sem tocar nos overrides da sessão.
+- **Variantes:** `focus-within:` com precedência definida (`focus-within` < `focus` < `focus-visible`) e importância `!` (`!p-4`, `hover:!p-4`, `bg-red-500!`), propagada ao `tailwindIntent`.
+- **`SessionStore.rollbackToUndoDepth(depth)`:** API pública para desfazer um gesto inteiro sem poluir o redo e com um único `emitChange`.
+
+### 🐛 Correções
+- **`POST /apply` > 10 MB** agora responde 413 de fato: o servidor drena o corpo antes de responder (antes o Windows resetava a conexão, `ECONNRESET`).
+- **Esc durante Alt+drag (nudge)** reverte o gesto inteiro (margens, gap do pai, registros e undo), assim como `pointercancel`, blur, troca de seleção e `disable()`. Antes só parava o rastreio.
+- **Edição inline** restaura o atributo `contenteditable` original (ausente → removido) em todos os caminhos de saída, em vez de deixar `contenteditable="false"`.
+- **Ctrl+Z / Ctrl+Shift+Z** funcionam com o foco em controles não textuais do HUD (cor, botões); campos de texto/número mantêm o desfazer nativo.
+- **Intent do estado `open`** não sai mais duplicado (`open:data-[state=open]:...`).
+- **Dev Mode (CSS Module):** a regra gerada para `width`/`height` saía como `width: undefinedpx;` (lia `geometryDiff.width.value`, campo que não existe; o diff guarda `after`) e, como o mesmo resize também está em `cascadeDiffs.default`, a propriedade saía duplicada. Agora usa o valor real e não repete a propriedade (`tests/css-module-geometry.test.mjs`).
+- **Auto-correção de contraste WCAG:** `'wcag-autofix'` passou a fazer parte de `CanvasActionType` (o HUD já gravava esse `actionType`, mas o tipo não o declarava).
+- **Imports ausentes após a divisão dos módulos** (`SessionStoreRecords` em `style-records.ts` e `text-layout-records.ts`; `renderAccordionSection` em `floating-hud.ts`): o bundler concatena tudo num escopo só e escondia o problema, mas o `tsc` apontava. Os módulos agora são ES válidos isoladamente.
+
+### 🏗️ Manutenção
+- **Checagem de tipos:** `typescript` (~5.6, devDependency) e `npm run typecheck` (`tsc --noEmit`), cobertos por `tests/typecheck.test.mjs` no `npm test`. Os 11 erros que existiam foram resolvidos na causa (inferência circular em `parent`, tipo serializado de `textDiff`/`geometryDiff` estreito demais, `CanvasActionType` sem `wcag-autofix`), sem `@ts-ignore`.
+- **`any` reduzido de 125 para 2 ocorrências em `src-canvas/`** (o alias `FrameworkInternal` e seu comentário), sem mudança de comportamento: tipos reais para `StyleChangeOptions`, `TextEditDetails`, `GeometryDiffMap`, `CssPropertyBag`, SSE (`unknown` + genéricos), tema Tailwind e DOM; internals do React/Vue ficam no alias nomeado `FrameworkInternal`.
+- **Arquivos grandes divididos, sem mudança de comportamento:** `session-store.ts` (3297 linhas) virou barril + 10 módulos em `core/session-store/`; `floating-hud.ts` (3192) virou entrada de ~470 linhas + 17 módulos em `ui/floating-hud/` (render idêntico verificado byte a byte em 26 cenários); `shadow-host.ts` (3077, quase tudo CSS) virou entrada de ~140 linhas + 5 fragmentos em `ui/shadow-host/` (CSS idêntico, 94680 caracteres). Helpers `tests/helpers/*-source.mjs` leem os módulos na ordem do bundle.
+- **Scripts divididos, sem mudança de comportamento:** `ast-validator.mjs` (1662 linhas → 34, módulos em `scripts/ast-validator/`), `ajeito-cli.mjs` (963 → 77, `scripts/cli/`) e `ajeito-bundler.mjs` (938 → 66, `scripts/bundler/`). Equivalência verificada: 1040 casos do validador sem diferença, 32 cenários do CLI com saída idêntica e bundle com o mesmo md5. `build.mjs` passou a validar todos os módulos novos (e a checar a sintaxe de todos os `scripts/*`).
+- **`engines` (`node >=18`)** no `package.json`; `AGENTS.md` informa que desenvolver/rodar `npm test` pede Node ≥ 22 e que o `tailwind.config.ts` exige ≥ 22.6.
+- **Versões sincronizadas:** `scripts/sync-skill.mjs` (`npm run sync` / `sync:check`) grava a versão do `package.json` no `SKILL.md` e no badge do README e copia `SKILL.md` + `reference/` para `.claude/skills/ajeito/`; `tests/version-sync.test.mjs` impede nova divergência (estavam 1.17.1 / 1.14.0 / 1.13.0).
+- **Raiz limpa:** documentos de planejamento movidos para `docs/`; JSON de outro projeto removido do repositório (arquivo preservado fora dele); `*.pdf` e `Silmer*.json` no `.gitignore`.
+- **Conhecido/pendente da 1.17.1 resolvido** (HMR, `focus-within:`, `!`, cores do config, família tipográfica, Esc no nudge). Ainda aberto: a leitura de `tailwind.config.ts` pelo servidor exige Node ≥ 22.6 (em Node anterior o tema fica vazio, sem erro).
+- **`fiber-inspector.ts` (1886 linhas)** também dividido: entrada de 28 linhas + 10 módulos em `core/fiber-inspector/` (maior: 342 linhas). Saídas idênticas byte a byte num snapshot de 623 chaves antes/depois. Nenhum arquivo de `src-canvas/` passa de ~900 linhas.
+
 ## [1.17.1] - 2026-11-12
 
 ### 🐛 Correções: drag and drop e Fundo/Texto por estado

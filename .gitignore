@@ -6,3 +6,9 @@ dist/
 Thumbs.db
 prototype/
 
+*.pdf
+Silmer*.json
+.env*
+
+test-results/
+playwright-report/

@@ -7,6 +7,7 @@
  * 3. Tradução semântica de Nudge para auto-margin (ml-auto, mt-auto) e gap (gap-*, gap-x-*, gap-y-*).
  */
 
+import type { CssPropertyBag } from '../types/schema';
 import { SessionStore } from '../core/session-store';
 import { EventShield } from '../core/event-shield';
 import { SelectionEngine } from '../core/selection-engine';
@@ -70,6 +71,14 @@ export class DragEngine {
   private opacityBackup: { el: HTMLElement; value: string; priority: string } | null = null;
   /** Consulta externa: o HUD está em edição inline de texto? */
   private isInlineEditingProbe: (() => boolean) | null = null;
+  /**
+   * Sessão de nudge (Alt+arraste / ajuste de margem) do gesto em andamento: ponto de partida do store
+   * (profundidade da pilha undo) e dos estilos inline tocados. Permite REVERTER o gesto inteiro ao cancelar.
+   */
+  private nudgeSession: {
+    undoDepth: number;
+    inline: Array<{ target: HTMLElement; prop: string; value: string; priority: string }>;
+  } | null = null;
 
   private boundMouseDown: (e: MouseEvent) => void;
   private boundKeyDown: (e: KeyboardEvent) => void;
@@ -291,6 +300,9 @@ export class DragEngine {
         const nextMt = snap(startMarginTop + dy);
         const nextMl = snap(startMarginLeft + dx);
 
+        // Ponto de partida do gesto: capturado ANTES da primeira escrita (store + estilos inline).
+        this.beginNudgeSession(el, parent);
+
         this.store.recordStyleChange(el, 'marginTop', `${nextMt}px`, {
           actionType: 'drag-nudged',
           exactValueRequested: isExact,
@@ -338,7 +350,7 @@ export class DragEngine {
           const isGrid = parentComp.display.includes('grid');
           const isRow = isGrid || (parentComp.display.includes('flex') && !parentComp.flexDirection.startsWith('column'));
           const prop = isGrid ? 'gap' : (isRow ? 'columnGap' : 'rowGap');
-          parent.style[prop as any] = `${nudgeResult.gapValuePx}px`;
+          parent.style[prop] = `${nudgeResult.gapValuePx}px`;
           this.store.recordStyleChange(parent, prop, `${nudgeResult.gapValuePx}px`, {
             actionType: 'drag-nudged',
             exactValueRequested: isExact,
@@ -500,8 +512,9 @@ export class DragEngine {
 
     const onUp = () => {
       const wasDragging = this.isDragging;
-      // Remove listeners, restaura opacity, esconde guias e zera isDragging antes de confirmar.
-      this.cancelDrag();
+      // Soltar CONFIRMA o gesto (inclusive o nudge já gravado): remove listeners, restaura opacity,
+      // esconde guias e zera isDragging sem reverter nada.
+      this.finishDrag();
 
       if (wasDragging && candidateTargetIndex !== initialIndex && candidateTargetIndex >= 0) {
         this.store.recordReorderInParent(el, parent, initialIndex, candidateTargetIndex);
@@ -539,11 +552,6 @@ export class DragEngine {
     };
   }
 
-  /**
-   * Encerra o arraste em andamento (Esc, pointercancel, blur, disable(), troca de seleção ou
-   * soltar): remove os listeners, restaura opacity e zera isDragging. Edições de nudge já
-   * gravadas no store durante o movimento não são revertidas; o reorder só é confirmado em onUp.
-   */
   private applyDragOpacity(el: HTMLElement): void {
     if (!this.opacityBackup) {
       const priority =
@@ -565,15 +573,85 @@ export class DragEngine {
     }
   }
 
+  /**
+   * CANCELA o arraste em andamento (Esc, pointercancel, blur, disable(), troca de seleção ou um novo
+   * press sem pointerup): encerra o gesto e REVERTE o nudge gravado durante ele (margens, gap e
+   * registros do store voltam ao estado do início do gesto). O reorder só é confirmado em onUp.
+   */
   private cancelDrag(): void {
+    this.rollbackNudgeSession();
+    this.teardownDrag();
+  }
+
+  /** Soltar o ponteiro: encerra o gesto mantendo o que foi gravado (nada é revertido). */
+  private finishDrag(): void {
+    this.nudgeSession = null;
+    this.teardownDrag();
+  }
+
+  /** Remove listeners, restaura opacity, esconde guias e zera isDragging. */
+  private teardownDrag(): void {
     const cleanup = this.dragCleanup;
-    const el = this.draggedEl;
     this.dragCleanup = null;
     this.draggedEl = null;
     if (cleanup) cleanup();
     this.restoreDragOpacity();
     if (cleanup || this.isDragging) this.hideGuides();
     this.isDragging = false;
+  }
+
+  /** Propriedades inline que o nudge pode tocar (a margem, o display automático e o gap do pai). */
+  private static readonly NUDGE_ELEMENT_PROPS = ['marginTop', 'marginLeft', 'marginRight', 'marginBottom', 'display'];
+  private static readonly NUDGE_PARENT_PROPS = ['gap', 'columnGap', 'rowGap'];
+
+  private static toKebab(prop: string): string {
+    return prop.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+  }
+
+  /** Marca o início do nudge do gesto (idempotente): profundidade do undo + estilos inline originais. */
+  private beginNudgeSession(el: HTMLElement, parent: HTMLElement): void {
+    if (this.nudgeSession) return;
+    const inline: Array<{ target: HTMLElement; prop: string; value: string; priority: string }> = [];
+    const snapshot = (target: HTMLElement, props: string[]) => {
+      for (const prop of props) {
+        const style = target.style;
+        const priority =
+          typeof style.getPropertyPriority === 'function' ? style.getPropertyPriority(DragEngine.toKebab(prop)) : '';
+        inline.push({ target, prop, value: (style as unknown as CssPropertyBag)[prop] || '', priority: priority || '' });
+      }
+    };
+    snapshot(el, DragEngine.NUDGE_ELEMENT_PROPS);
+    snapshot(parent, DragEngine.NUDGE_PARENT_PROPS);
+    this.nudgeSession = {
+      undoDepth: typeof this.store.getUndoCount === 'function' ? this.store.getUndoCount() : -1,
+      inline,
+    };
+  }
+
+  /**
+   * Reverte o nudge do gesto: `store.rollbackToUndoDepth` desfaz e DESCARTA (sem poluir o redo) as
+   * entradas gravadas desde o início do gesto; depois restaura os estilos inline capturados (cobre
+   * escritas diretas no DOM feitas antes do store gravar).
+   */
+  private rollbackNudgeSession(): void {
+    const session = this.nudgeSession;
+    this.nudgeSession = null;
+    if (!session) return;
+
+    if (session.undoDepth >= 0 && typeof this.store.rollbackToUndoDepth === 'function') {
+      this.store.rollbackToUndoDepth(session.undoDepth);
+    }
+
+    for (const { target, prop, value, priority } of session.inline) {
+      const style = target.style;
+      if (priority && typeof style.setProperty === 'function') {
+        style.setProperty(DragEngine.toKebab(prop), value, priority);
+      } else {
+        (style as unknown as CssPropertyBag)[prop] = value;
+      }
+    }
+
+    this.onUpdateUI();
   }
 
   /**

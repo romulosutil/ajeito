@@ -1,0 +1,141 @@
+/**
+ * Ajeito — Floating HUD: helpers puros
+ * Escape de HTML, rótulos pt-BR, normalizadores de CSS e item de menu de presets (sem estado).
+ */
+
+import { AjeitoIcons } from '../icons';
+import type { ElementModificationRecord, InteractiveStateTarget, StyleChangeOptions } from '../../types/schema';
+import type { EditTargetSnapshot } from '../../core/edit-target';
+
+export function escapeHtml(str: string): string {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+/** Variantes de toast aceitas pelo HUD (espelha `AjeitoToastVariant` do shadow host). */
+export type HudToastVariant = 'info' | 'success' | 'warning' | 'error';
+
+/** Rótulos curtos (sentence case) dos papéis do Design Atômico. */
+export const ROLE_LABELS: Record<string, string> = {
+  atom: 'Átomo',
+  molecule: 'Molécula',
+  organism: 'Organismo',
+  page: 'Página',
+};
+
+/** Rótulos de escopo (glossário da UI). */
+export const SCOPE_LABELS: Record<string, string> = {
+  'instance-only': 'Esta tela',
+  'component-definition': 'Componente',
+  'design-system-and-docs': 'Design system',
+};
+
+export const FONT_WEIGHT_LABELS: Record<string, string> = {
+  '100': 'Fino',
+  '200': 'Extraleve',
+  '300': 'Leve',
+  '400': 'Regular',
+  '500': 'Médio',
+  '600': 'Semibold',
+  '700': 'Negrito',
+  '800': 'Extranegrito',
+  '900': 'Black',
+};
+
+export const CURSOR_LABELS: Record<string, string> = {
+  default: 'Padrão',
+  auto: 'Automático',
+  pointer: 'Mão',
+  'not-allowed': 'Bloqueado',
+  text: 'Texto',
+};
+
+export const TRANSITION_PROP_LABELS: Record<string, string> = {
+  none: 'Nenhuma',
+  colors: 'Cores',
+  all: 'Tudo',
+  opacity: 'Opacidade',
+  transform: 'Transformação',
+};
+
+export const TRANSITION_EASE_LABELS: Record<string, string> = {
+  linear: 'Linear',
+  'ease-in': 'Entrada',
+  'ease-out': 'Saída',
+  'ease-in-out': 'Entrada e saída',
+  ease: 'Suave',
+};
+
+/** Tooltip único do prefixo arrastável (scrubber) dos fields numéricos. */
+export const SCRUBBER_HINT = 'Arraste para ajustar · Shift ×10 · Alt precisão';
+
+/** Normaliza `transition-property` computado para uma das chaves de preset. */
+export function normalizeTransitionProp(value: string): string {
+  const v = String(value || '').trim().toLowerCase();
+  if (!v || v === 'none') return 'none';
+  if (v === 'all') return 'all';
+  if (v === 'opacity') return 'opacity';
+  if (v === 'transform') return 'transform';
+  if (v.includes('background-color') && v.includes('color')) return 'colors';
+  if (v === 'colors') return 'colors';
+  return v;
+}
+
+/** Converte uma duração CSS (`0.2s`, `200ms`) em milissegundos inteiros. */
+export function durationToMs(value: string): number | null {
+  const v = String(value || '').split(',')[0].trim().toLowerCase();
+  const num = parseFloat(v);
+  if (Number.isNaN(num)) return null;
+  return Math.round(v.endsWith('ms') ? num : num * 1000);
+}
+
+/** Texto curto do badge de contraste: "AA 4.8" / "Falha 3.1". */
+export function formatContrastBadgeText(contrast: { wcagLevel: string; contrastRatio: number }): string {
+  const level =
+    contrast.wcagLevel === 'FAIL' ? 'Falha' : contrast.wcagLevel === 'AA-Large' ? 'AA' : contrast.wcagLevel;
+  const ratio = Number(contrast.contrastRatio);
+  // Trunca (não arredonda): 4.47 reprovado não pode aparecer como "Falha 4.5"
+  return `${level} ${Number.isFinite(ratio) ? (Math.floor(ratio * 10) / 10).toFixed(1) : '—'}`;
+}
+
+/** Resume uma nota de impacto (fiber-inspector) numa linha curta; a nota completa vai para o tooltip. */
+export function summarizeImpactNote(note: string): string {
+  const text = String(note || '');
+  if (/:hover/.test(text)) return 'Tem estilo :hover — revise o contraste.';
+  if (/foco|focus/i.test(text)) return 'Tem anel de foco — mantenha-o visível.';
+  if (/disabled|desabilitad/i.test(text)) return 'Tem estado desativado — mantenha a opacidade.';
+  if (/transi/i.test(text)) return 'Tem transição — a mudança será animada.';
+  if (/aberto|expandido/i.test(text)) return 'Tem estado aberto — revise as duas variantes.';
+  const first = text.split(/[.(]/)[0].trim();
+  if (!first) return 'Revise o impacto nos estados.';
+  return first.length > 60 ? `${first.slice(0, 57)}…` : `${first}.`;
+}
+
+/**
+ * Item do menu de presets. `attrs` carrega os mesmos `data-prop`/`data-transition-*`
+ * que os antigos chips usavam, para reaproveitar a mesma lógica de aplicação.
+ */
+export function renderMenuItem(attrs: string, label: string, isCurrent: boolean, hint = ''): string {
+  return `<button type="button" class="ajeito-menu-item${isCurrent ? ' ajeito-menu-item--current' : ''}" role="menuitemradio" aria-checked="${isCurrent ? 'true' : 'false'}" tabindex="-1" ${attrs}><span class="ajeito-menu-item-check" aria-hidden="true">${AjeitoIcons.check(12)}</span><span class="ajeito-menu-item-label">${label}</span>${hint ? `<span class="ajeito-menu-item-hint">${hint}</span>` : ''}</button>`;
+}
+
+/** Valor mínimo aceito pelos campos numéricos/scrubbers do HUD (fontSize >= 1px; demais >= 0px). */
+export function getScrubberMinValue(cssProp: string): number {
+  return cssProp === 'fontSize' ? 1 : 0;
+}
+
+/** Contexto compartilhado pelos módulos `bind-*`: o alvo capturado no render e os helpers de gravação. */
+export interface HudBindContext {
+  el: HTMLElement;
+  record: ElementModificationRecord;
+  ctx: EditTargetSnapshot;
+  /** Painel ainda vigente? Falso = controle órfão (grava no alvo capturado, mas não toca no painel atual). */
+  isLive: () => boolean;
+  /** Grava `prop` APENAS no snapshot `ctx`. */
+  edit: (prop: string, val: string, options?: StyleChangeOptions) => void;
+  stateTargetNow: () => InteractiveStateTarget;
+}

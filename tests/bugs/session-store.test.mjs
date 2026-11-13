@@ -680,3 +680,99 @@ describe('Entradas inválidas', () => {
     assert.equal(a.style.opacity, '');
   });
 });
+
+// ------------------------------------------------------------------------------------------
+describe('rollbackToUndoDepth: reverte e descarta (sem redo)', () => {
+  beforeEach(() => setup({ base: { color: 'rgb(0, 0, 0)', backgroundColor: 'rgb(255, 255, 255)' }, persist: true }));
+
+  it('desfaz as entradas acima da profundidade, restaura o DOM e NÃO as empilha no redo', () => {
+    const a = mk('a');
+    store.recordStyleChange(a, 'color', '#ff0000');
+    const depth = store.getUndoCount();
+    store.recordStyleChange(a, 'color', '#00ff00');
+    store.recordStyleChange(a, 'backgroundColor', '#0000ff');
+    assert.equal(store.getUndoCount(), 3);
+
+    store.rollbackToUndoDepth(depth);
+
+    assert.equal(store.getUndoCount(), depth);
+    assert.equal(store.getRedoCount(), 0, 'o redo não recebe as entradas descartadas');
+    assert.equal(store.canRedo(), false);
+    assert.equal(a.style.color, '#ff0000');
+    assert.equal(a.style.backgroundColor, '');
+    assert.equal(store.redoLastAction(), null, 'nada para refazer');
+  });
+
+  it('depois de undo + nova gravação, o rollback mantém o redo vazio e o estado coerente', () => {
+    const a = mk('a');
+    store.recordStyleChange(a, 'color', '#ff0000');
+    store.recordStyleChange(a, 'color', '#00ff00');
+    store.undoLastAction(); // redo = 1
+    const depth = store.getUndoCount();
+    store.recordStyleChange(a, 'backgroundColor', '#0000ff'); // limpa o redo (comportamento do store)
+    store.rollbackToUndoDepth(depth);
+    assert.equal(store.getUndoCount(), depth);
+    assert.equal(store.getRedoCount(), 0);
+    assert.equal(a.style.color, '#ff0000');
+  });
+
+  it('profundidade >= atual (ou inválida) é no-op: sem emitChange, sem persistir, sem tocar nas pilhas', () => {
+    const a = mk('a');
+    store.recordStyleChange(a, 'color', '#ff0000');
+    store.undoLastAction();
+    store.redoLastAction();
+    const emits = [];
+    store.onChange(() => emits.push(1));
+    const before = storage.getItem(store.getStorageKey());
+
+    for (const d of [1, 2, 99, NaN, Infinity]) store.rollbackToUndoDepth(d);
+
+    assert.equal(emits.length, 0);
+    assert.equal(store.getUndoCount(), 1);
+    assert.equal(store.getRedoCount(), 0);
+    assert.equal(a.style.color, '#ff0000');
+    assert.equal(storage.getItem(store.getStorageKey()), before);
+  });
+
+  it('emite UM único emitChange mesmo desfazendo várias entradas (inclusive nudge)', () => {
+    const a = mk('a');
+    store.recordStyleChange(a, 'marginTop', '4px', { actionType: 'drag-nudged' });
+    store.recordStyleChange(a, 'marginLeft', '8px', { actionType: 'drag-nudged' });
+    store.recordStyleChange(a, 'color', '#ff0000');
+    const emits = [];
+    store.onChange(() => emits.push(1));
+
+    store.rollbackToUndoDepth(0);
+
+    assert.equal(emits.length, 1, 'uma única notificação no fim');
+    assert.equal(store.getUndoCount(), 0);
+    assert.equal(a.style.marginTop, '');
+    assert.equal(a.style.marginLeft, '');
+    assert.equal(a.style.color, '');
+    // O supressor é liberado: emissões posteriores voltam ao normal.
+    store.recordStyleChange(a, 'color', '#00ff00');
+    assert.ok(emits.length >= 2);
+  });
+
+  it('persiste o estado final (undo reduzido e redo vazio)', () => {
+    const a = mk('a');
+    store.recordStyleChange(a, 'color', '#ff0000');
+    store.recordStyleChange(a, 'color', '#00ff00');
+    store.rollbackToUndoDepth(1);
+    const saved = JSON.parse(storage.getItem(store.getStorageKey()));
+    assert.equal(saved.undoStack.length, 1);
+    assert.equal(saved.redoStack.length, 0);
+
+    store.rollbackToUndoDepth(0);
+    // Sem registros nem pilhas: a chave some do storage (nada a restaurar).
+    assert.equal(storage.getItem(store.getStorageKey()), null);
+  });
+
+  it('depth negativo desfaz tudo', () => {
+    const a = mk('a');
+    store.recordStyleChange(a, 'color', '#ff0000');
+    store.rollbackToUndoDepth(-5);
+    assert.equal(store.getUndoCount(), 0);
+    assert.equal(a.style.color, '');
+  });
+});

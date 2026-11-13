@@ -49,9 +49,9 @@ Pipeline: `src-canvas/*.ts` → bundle `scripts/ajeito-canvas.js` → injetado n
 ### 2.5 Documentos de planejamento/histórico (grandes, baixo valor para tarefas de código)
 | Caminho | Quando ler |
 |---|---|
-| `especifica_o_sdd_e_demandas_ajeito_100_agent_skill.md` (~23 KB) | Só para consultar requisito/demanda específica de produto (SDD). Use `Grep` pelo ID/termo. |
-| `master_prompt_para_gerar_documenta_o_t_cnica_e_guardrails.md` (~9 KB) | Prompt de geração de docs; leia só se for regenerar `reference/`. |
-| `prompt_detalhado_design_system_ajeito_ui_pro_figma_ui3_linear_dark.md` (~10 KB) | Só para decisões de design system/visual do HUD (tokens, tema dark). |
+| `docs/especifica_o_sdd_e_demandas_ajeito_100_agent_skill.md` (~23 KB) | Só para consultar requisito/demanda específica de produto (SDD). Use `Grep` pelo ID/termo. |
+| `docs/master_prompt_para_gerar_documenta_o_t_cnica_e_guardrails.md` (~9 KB) | Prompt de geração de docs; leia só se for regenerar `reference/`. |
+| `docs/prompt_detalhado_design_system_ajeito_ui_pro_figma_ui3_linear_dark.md` (~10 KB) | Só para decisões de design system/visual do HUD (tokens, tema dark). |
 | `CHANGELOG.md` (~30 KB) | Leia **apenas o topo** (última versão) com `Read limit=60`. Nunca o arquivo inteiro. |
 | `README.md` (~25 KB) | Documentação para humanos (instalação, FAQ). Para comportamento, `SKILL.md` é mais fiel. |
 

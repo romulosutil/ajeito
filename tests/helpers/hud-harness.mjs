@@ -13,6 +13,7 @@ export const BASE_STYLE = {
   borderColor: 'rgb(203, 213, 225)',
   fontSize: '16px',
   fontWeight: '400',
+  fontFamily: 'Arial, sans-serif',
   opacity: '1',
   padding: '0px',
   paddingTop: '0px',
@@ -91,7 +92,8 @@ export function createHudHarness() {
       }
     );
 
-  const { SessionStore, FloatingHUD } = loadShared();
+  const { SessionStore, FloatingHUD, setCustomTailwindColors, clearCustomTailwindColors } = loadShared();
+  clearCustomTailwindColors(); // o registro de cores do tema é global do módulo: cada harness começa limpo
 
   const store = new SessionStore();
   store.enableAutoPersistence(false);
@@ -134,6 +136,10 @@ export function createHudHarness() {
     hud,
     toasts,
     makeEl,
+    /** Registra cores do tema do projeto (tailwind.config / @theme) como o servidor/CSS fariam. */
+    setThemeColors(colors, source = 'config') {
+      return setCustomTailwindColors(source, colors);
+    },
     get overlayUpdates() {
       return overlayUpdates;
     },

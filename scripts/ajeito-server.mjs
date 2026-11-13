@@ -15,6 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
+import { execFile } from 'node:child_process';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -34,6 +35,13 @@ const SSE_HEARTBEAT_MS = Number(process.env.AJEITO_SSE_HEARTBEAT_MS || 15_000);
 const EVENTS_BODY_LIMIT = 1024 * 1024; // 1MB
 const SSE_ROLES = new Set(['browser', 'cli', 'agent']);
 const SSE_TARGETS = new Set(['all', 'browser', 'cli', 'agent']);
+
+// GET /tailwind-theme: o config do projeto-alvo é código de usuário, lido num processo filho isolado.
+const THEME_READER_PATH = path.join(__dirname, 'tailwind-theme-reader.mjs');
+const THEME_READER_MARKER = '@@AJEITO_THEME@@';
+const THEME_CONFIG_CANDIDATES = ['tailwind.config.js', 'tailwind.config.cjs', 'tailwind.config.mjs', 'tailwind.config.ts'];
+const THEME_READ_TIMEOUT_MS = Number(process.env.AJEITO_THEME_TIMEOUT_MS || 5000);
+const THEME_MAX_COLORS = 3000;
 
 const TAILWIND_PALETTE = {
   slate: { '50': '#f8fafc', '100': '#f1f5f9', '200': '#e2e8f0', '300': '#cbd5e1', '400': '#94a3b8', '500': '#64748b', '600': '#475569', '700': '#334155', '800': '#1e293b', '900': '#0f172a', '950': '#020617' },
@@ -147,29 +155,34 @@ function readRequestBody(req, limitBytes) {
     let raw = '';
     let size = 0;
     let settled = false;
+    let overflow = false;
+    let drainTimer = null;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      if (drainTimer) clearTimeout(drainTimer);
+      resolve(value);
+    };
     req.setEncoding('utf8');
     req.on('data', (chunk) => {
       if (settled) return;
       size += Buffer.byteLength(chunk, 'utf8');
-      if (size > limitBytes) {
-        settled = true;
-        resolve({ tooLarge: true });
+      if (overflow || size > limitBytes) {
+        // Excedeu o limite: descarta o resto do corpo SEM acumular e só responde 413 depois de
+        // drenar a requisição. Responder (e fechar) com bytes ainda em trânsito faz o TCP do
+        // Windows resetar a conexão (ECONNRESET) e o cliente nunca vê o 413.
+        if (!overflow) {
+          overflow = true;
+          raw = '';
+          drainTimer = setTimeout(() => finish({ tooLarge: true }), 10_000);
+          drainTimer.unref?.();
+        }
         return;
       }
       raw += chunk;
     });
-    req.on('end', () => {
-      if (!settled) {
-        settled = true;
-        resolve({ body: raw });
-      }
-    });
-    req.on('error', () => {
-      if (!settled) {
-        settled = true;
-        resolve({ body: null });
-      }
-    });
+    req.on('end', () => finish(overflow ? { tooLarge: true } : { body: raw }));
+    req.on('error', () => finish(overflow ? { tooLarge: true } : { body: null }));
   });
 }
 
@@ -417,6 +430,110 @@ function extractTailwindColors(content) {
 }
 
 /**
+ * Roda o leitor de tema num processo filho (timeout, saída limitada) e devolve as cores achatadas.
+ * Nunca rejeita: qualquer falha (erro no config, TS não importável, timeout, saída inválida) vira
+ * `{ status, colors: {} }`. Os `status` são rótulos fixos: nunca carregam caminhos nem mensagens.
+ * Para .ts tenta o Node sem flag (>= 23.6) e depois com `--experimental-strip-types` (22.6 a 23.5).
+ */
+function runThemeReader(configFile, cwd) {
+  const isTs = configFile.endsWith('.ts');
+  const flagSets = isTs ? [[], ['--experimental-strip-types']] : [[]];
+  const attempt = (flags) =>
+    new Promise((resolve) => {
+      let child;
+      try {
+        child = execFile(
+          process.execPath,
+          ['--no-warnings', ...flags, THEME_READER_PATH, configFile],
+          { cwd, timeout: THEME_READ_TIMEOUT_MS, killSignal: 'SIGKILL', maxBuffer: 2 * 1024 * 1024, windowsHide: true },
+          (err, stdout) => {
+            if (err) {
+              resolve({ status: err.killed || err.signal ? 'timeout' : 'error', colors: {} });
+              return;
+            }
+            const idx = String(stdout).lastIndexOf(THEME_READER_MARKER);
+            if (idx === -1) {
+              resolve({ status: 'error', colors: {} });
+              return;
+            }
+            try {
+              const parsed = JSON.parse(String(stdout).slice(idx + THEME_READER_MARKER.length).split(String.fromCharCode(10))[0]);
+              const colors = {};
+              let count = 0;
+              for (const [name, value] of Object.entries((parsed && parsed.colors) || {})) {
+                if (typeof value !== 'string' || name === '__proto__' || ++count > THEME_MAX_COLORS) continue;
+                colors[name] = value;
+              }
+              resolve({ status: 'ok', colors });
+            } catch {
+              resolve({ status: 'error', colors: {} });
+            }
+          }
+        );
+        child.stdin && child.stdin.end();
+      } catch {
+        resolve({ status: 'error', colors: {} });
+      }
+    });
+  return (async () => {
+    let last = { status: 'error', colors: {} };
+    for (const flags of flagSets) {
+      last = await attempt(flags);
+      if (last.status === 'ok' || last.status === 'timeout') break;
+    }
+    if (isTs && last.status !== 'ok' && last.status !== 'timeout') last = { status: 'unsupported', colors: {} };
+    return last;
+  })();
+}
+
+const themeCache = new Map(); // arquivo -> { sig, result }
+const themeInflight = new Map(); // arquivo -> Promise
+
+/**
+ * Cores do tailwind.config do projeto-alvo (diretório de trabalho do servidor, o mesmo de
+ * `/tailwind-config`). Resposta sem caminhos absolutos: só o nome base do arquivo. Cacheia por
+ * mtime/tamanho e junta chamadas simultâneas.
+ */
+async function readTailwindTheme() {
+  const cwd = process.cwd();
+  let configName = null;
+  for (const candidate of THEME_CONFIG_CANDIDATES) {
+    try {
+      if (fs.statSync(path.join(cwd, candidate)).isFile()) {
+        configName = candidate;
+        break;
+      }
+    } catch {}
+  }
+  if (!configName) return { ok: true, source: null, status: 'no-config', colors: {} };
+
+  const full = path.join(cwd, configName);
+  let sig = '';
+  try {
+    const st = fs.statSync(full);
+    sig = `${st.mtimeMs}:${st.size}`;
+  } catch {
+    return { ok: true, source: configName, status: 'error', colors: {} };
+  }
+  const cached = themeCache.get(full);
+  if (cached && cached.sig === sig) return cached.result;
+  let pending = themeInflight.get(full);
+  if (!pending) {
+    pending = runThemeReader(full, cwd)
+      .then((read) => {
+        const result = { ok: true, source: configName, status: read.status, colors: read.colors };
+        // Falhas transitórias (timeout) não ficam em cache
+        if (read.status !== 'timeout') themeCache.set(full, { sig, result });
+        return result;
+      })
+      .catch(() => ({ ok: true, source: configName, status: 'error', colors: {} }))
+      .finally(() => themeInflight.delete(full));
+    themeInflight.set(full, pending);
+  }
+  return pending;
+}
+
+/**
  * Fallback visual caso `ajeito-canvas.js` ainda não tenha sido compilado (Demandas 2-4),
  * garantindo que o servidor nunca retorne erro 500 durante os testes da Demanda 1.
  */
@@ -524,6 +641,16 @@ function handleRequest(req, res) {
         },
       })
     );
+    return;
+  }
+
+  // 1.2 Cores do tailwind.config (Tailwind v3) para o canvas resolver tokens como `bg-brand-500`.
+  // Mesma proteção das demais rotas (só origem loopback). Sem config / TS não importável / erro / timeout:
+  // `{ colors: {} }`; nunca derruba o servidor e nunca devolve caminhos absolutos.
+  if (req.method === 'GET' && pathname === '/tailwind-theme') {
+    readTailwindTheme()
+      .catch(() => ({ ok: true, source: null, status: 'error', colors: {} }))
+      .then((result) => sendJsonSafe(res, 200, result));
     return;
   }
 

@@ -7,14 +7,14 @@
  * 4. Manter reconexão resiliente e atualizar status visual na TopBar
  */
 
-export interface SSEMessageEvent<T = any> {
+export interface SSEMessageEvent<T = unknown> {
   event: string;
   data: T;
   timestamp?: number;
   clientId?: string;
 }
 
-export type SSEEventListener<T = any> = (data: T, event: MessageEvent) => void;
+export type SSEEventListener<T = unknown> = (data: T, event: MessageEvent) => void;
 
 export interface AjeitoSSEClientOptions {
   serverPort?: number;
@@ -29,7 +29,7 @@ export class AjeitoSSEClient {
   private role: string;
   private listeners: Map<string, Set<SSEEventListener>> = new Map();
   private isConnected: boolean = false;
-  private reconnectTimer: any = null;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private reconnectAttempts: number = 0;
   private clientId: string | null = null;
   private onStatusChange?: (connected: boolean, clientId: string | null) => void;
@@ -80,7 +80,8 @@ export class AjeitoSSEClient {
       };
 
       // Handshake inicial enviado pelo servidor
-      this.registerNativeListener('handshake', (data) => {
+      this.registerNativeListener('handshake', (raw) => {
+        const data = raw as { clientId?: string } | null;
         if (data && data.clientId) {
           this.clientId = data.clientId;
           if (this.onStatusChange) {
@@ -127,10 +128,10 @@ export class AjeitoSSEClient {
     });
   }
 
-  private registerNativeListener(eventName: string, handler: (data: any) => void): void {
+  private registerNativeListener(eventName: string, handler: (data: unknown) => void): void {
     if (!this.eventSource) return;
     this.eventSource.addEventListener(eventName, (e: MessageEvent) => {
-      let data: any = e.data;
+      let data: unknown = e.data;
       try {
         data = JSON.parse(e.data);
       } catch {}
@@ -141,7 +142,7 @@ export class AjeitoSSEClient {
   private attachNativeListener(eventName: string): void {
     if (!this.eventSource) return;
     this.eventSource.addEventListener(eventName, (e: MessageEvent) => {
-      let data: any = e.data;
+      let data: unknown = e.data;
       try {
         data = JSON.parse(e.data);
       } catch {}
@@ -158,28 +159,28 @@ export class AjeitoSSEClient {
     });
   }
 
-  public on<T = any>(eventName: string, listener: SSEEventListener<T>): () => void {
+  public on<T = unknown>(eventName: string, listener: SSEEventListener<T>): () => void {
     if (!this.listeners.has(eventName)) {
       this.listeners.set(eventName, new Set());
       if (this.eventSource) {
         this.attachNativeListener(eventName);
       }
     }
-    this.listeners.get(eventName)!.add(listener);
+    this.listeners.get(eventName)!.add(listener as SSEEventListener);
     return () => this.off(eventName, listener);
   }
 
-  public off<T = any>(eventName: string, listener: SSEEventListener<T>): void {
+  public off<T = unknown>(eventName: string, listener: SSEEventListener<T>): void {
     const set = this.listeners.get(eventName);
     if (set) {
-      set.delete(listener);
+      set.delete(listener as SSEEventListener);
     }
   }
 
   /**
    * Envia evento upstream para o servidor via POST /events
    */
-  public async emit(eventName: string, data: any = {}): Promise<boolean> {
+  public async emit(eventName: string, data: unknown = {}): Promise<boolean> {
     try {
       const res = await fetch(`${this.serverUrl}/events`, {
         method: 'POST',
@@ -197,6 +198,11 @@ export class AjeitoSSEClient {
       console.warn('[Ajeito SSE Upstream Error]:', err);
       return false;
     }
+  }
+
+  /** URL base do servidor local (ex.: http://localhost:4747), usada também para GET /tailwind-theme. */
+  public getServerUrl(): string {
+    return this.serverUrl;
   }
 
   public getConnected(): boolean {

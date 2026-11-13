@@ -23,6 +23,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import module from 'node:module';
 import { transformModuleCode } from '../scripts/ajeito-bundler.mjs';
+import { fiberInspectorFiles } from './helpers/fiber-inspector-source.mjs';
 
 const read = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const exists = (p) => fs.existsSync(new URL(`../${p}`, import.meta.url));
@@ -226,8 +227,15 @@ describe('Contratos de fonte — drag-engine / selection-engine', () => {
     const disable = methodBody(dragTs, /public\s+disable\s*\(\s*\)[^{]*\{/);
     assert.match(disable, /this\.cancelDrag\(\)/);
     const cancel = methodBody(dragTs, /(?:public|private)\s+cancelDrag\s*\(\s*\)[^{]*\{/);
-    assert.match(cancel, /restoreDragOpacity\(\)/); // restaura o opacity inline original (não força '')
-    assert.match(cancel, /isDragging\s*=\s*false/);
+    assert.match(cancel, /rollbackNudgeSession\(\)/); // cancelar REVERTE o nudge do gesto
+    assert.match(cancel, /teardownDrag\(\)/);
+    const teardown = methodBody(dragTs, /(?:public|private)\s+teardownDrag\s*\(\s*\)[^{]*\{/);
+    assert.match(teardown, /restoreDragOpacity\(\)/); // restaura o opacity inline original (não força '')
+    assert.match(teardown, /isDragging\s*=\s*false/);
+    // Soltar o ponteiro CONFIRMA: encerra sem reverter.
+    const finish = methodBody(dragTs, /(?:public|private)\s+finishDrag\s*\(\s*\)[^{]*\{/);
+    assert.doesNotMatch(finish, /rollbackNudgeSession\(\)/);
+    assert.match(finish, /teardownDrag\(\)/);
     assert.match(dragTs, /removeEventListener\(\s*moveType,\s*onMove,\s*true\)/);
     assert.match(dragTs, /removeEventListener\(\s*upType,\s*onUp,\s*true\)/);
     assert.match(dragTs, /removeEventListener\(\s*'pointercancel',\s*onAbort,\s*true\)/);
@@ -389,7 +397,7 @@ function buildHarness({ legacy = false } = {}) {
   const files = [
     'src-canvas/core/pointer-gesture.ts',
     'src-canvas/core/event-shield.ts',
-    'src-canvas/core/fiber-inspector.ts',
+    ...fiberInspectorFiles(),
     'src-canvas/core/selection-engine.ts',
     'src-canvas/ui/drag-engine.ts',
   ].filter(exists);
@@ -426,10 +434,47 @@ function buildHarness({ legacy = false } = {}) {
 
   // ---- Fiação idêntica ao index.ts ---------------------------------------
   const recorded = { reorder: [], style: [] };
+  // Store falso com diário de undo/redo: cada recordStyleChange guarda o valor inline anterior (como o
+  // SessionStore real) e empilha uma entrada; rollbackToUndoDepth restaura e descarta (sem redo).
+  const undoStack = [];
+  const redoStack = [];
+  const storeCalls = { persist: 0 };
   const store = {
     getDesignFidelity: () => 'flexible',
-    recordStyleChange: (...a) => recorded.style.push(a),
-    recordNudgeOffset: () => ({ layoutTranslation: 'none' }),
+    setDesignFidelity() {
+      storeCalls.persist += 1;
+    },
+    persistToLocalStorage() {
+      storeCalls.persist += 1;
+    },
+    recordStyleChange(el, prop, value, opts) {
+      recorded.style.push([el, prop, value, opts]);
+      undoStack.push({ el, prop, previous: el.style[prop] || '' });
+      redoStack.length = 0;
+      el.style[prop] = value;
+    },
+    getUndoCount: () => undoStack.length,
+    getRedoCount: () => redoStack.length,
+    undoLastAction() {
+      const e = undoStack.pop();
+      if (!e) return null;
+      e.el.style[e.prop] = e.previous;
+      redoStack.push(e);
+      return e.el;
+    },
+    // Espelha SessionStore.rollbackToUndoDepth: desfaz acima de `depth`, descarta (sem redo), 1 notificação.
+    rollbackToUndoDepth(depth) {
+      if (undoStack.length <= depth) return;
+      while (undoStack.length > depth) {
+        const e = undoStack.pop();
+        e.el.style[e.prop] = e.previous;
+      }
+      storeCalls.persist += 1;
+    },
+    nudgeResult: { layoutTranslation: 'none' },
+    recordNudgeOffset() {
+      return store.nudgeResult;
+    },
     recordReorderInParent: (...a) => recorded.reorder.push(a),
   };
   const overlayLayer = new StubEl('div');
@@ -481,7 +526,7 @@ function buildHarness({ legacy = false } = {}) {
     };
   }
 
-  return { pressLegacy, win, doc, dispatch, clock, container, c1, c2, c3, inner, sel, drag, store, recorded, toasts, press, selectionChanges, StubEl };
+  return { undoStack, redoStack, storeCalls, pressLegacy, win, doc, dispatch, clock, container, c1, c2, c3, inner, sel, drag, store, recorded, toasts, press, selectionChanges, StubEl };
 }
 
 describe('Integração — pointerdown cancelado (spec) ainda inicia o drag', () => {
@@ -685,5 +730,139 @@ describe('Integração — fallback sem PointerEvent', () => {
     assert.equal(h.recorded.reorder.length, 1);
     assert.equal(h.recorded.reorder[0][0], h.c1);
     assert.equal(h.c1.style.opacity, '');
+  });
+});
+
+// ===========================================================================
+// (iv) Cancelar o gesto em modo nudge REVERTE margens/estilos e os registros do store
+// ===========================================================================
+describe('Nudge (Alt+arraste): cancelar reverte o gesto inteiro', () => {
+  const ALT = { altKey: true };
+
+  /** Press no c1 selecionado e dois movimentos com Alt (nudge): grava margens no store. */
+  function startNudge(h, { moves = [[60, 40], [70, 52]] } = {}) {
+    h.sel.selectElementProgrammatically(h.c1);
+    const g = h.press(50, 20, h.c1);
+    for (const [x, y] of moves) g.move(x, y, ALT);
+    return g;
+  }
+
+  it('durante o nudge o store é gravado (margens do elemento mudam)', () => {
+    const h = buildHarness();
+    startNudge(h);
+    assert.ok(h.recorded.style.length > 0, 'houve gravações de margem');
+    assert.ok(h.c1.style.marginTop, 'a margem inline foi aplicada');
+    assert.ok(h.undoStack.length > 0);
+  });
+
+  const CANCELLERS = {
+    Esc: (h) => h.dispatch('keydown', { key: 'Escape' }),
+    pointercancel: (h, g) => g.cancel(),
+    'blur da janela': (h) => h.dispatch('blur'),
+    'troca de seleção': (h) => h.drag.setSelectedElement(h.c2),
+    'disable()': (h) => h.drag.disable(),
+  };
+
+  for (const [name, cancel] of Object.entries(CANCELLERS)) {
+    it(`${name} durante o nudge restaura margens e remove do store os registros do gesto`, () => {
+      const h = buildHarness();
+      h.c1.style.marginTop = '8px'; // estilo inline pré-existente do elemento
+      const g = startNudge(h);
+      assert.ok(h.undoStack.length > 0);
+      assert.notEqual(h.c1.style.marginTop, '8px', 'o nudge mexeu na margem');
+
+      cancel(h, g);
+
+      assert.equal(h.c1.style.marginTop, '8px', 'margem pré-existente restaurada');
+      assert.ok(!h.c1.style.marginLeft, 'marginLeft volta a vazio');
+      assert.equal(h.undoStack.length, 0, 'nenhum registro do nudge fica na pilha undo');
+      assert.equal(h.redoStack.length, 0, 'o rollback não polui a pilha redo');
+      assert.ok(h.storeCalls.persist > 0, 'estado persistido/notificado após descartar o redo');
+      // Soltar depois não reaplica nada
+      g.release(70, 52);
+      assert.equal(h.undoStack.length, 0);
+    });
+  }
+
+  it('Esc reverte SÓ o gesto cancelado: entradas anteriores do undo permanecem', () => {
+    const h = buildHarness();
+    h.store.recordStyleChange(h.c2, 'color', 'red', {}); // outra ação da sessão, anterior ao gesto
+    assert.equal(h.undoStack.length, 1);
+    startNudge(h);
+    assert.ok(h.undoStack.length > 1);
+    h.dispatch('keydown', { key: 'Escape' });
+    assert.equal(h.undoStack.length, 1, 'só a entrada anterior ao gesto sobrou');
+    assert.equal(h.c2.style.color, 'red');
+  });
+
+  it('soltar o ponteiro CONFIRMA o nudge (nada é revertido), nem com Esc depois', () => {
+    const h = buildHarness();
+    const g = startNudge(h);
+    const count = h.undoStack.length;
+    const mt = h.c1.style.marginTop;
+    g.release(70, 52);
+    assert.equal(h.undoStack.length, count);
+    assert.equal(h.c1.style.marginTop, mt);
+    h.dispatch('keydown', { key: 'Escape' });
+    assert.equal(h.undoStack.length, count);
+    assert.equal(h.c1.style.marginTop, mt);
+  });
+
+  it('nudge traduzido para gap/auto-margin: estilos escritos direto no DOM também voltam', () => {
+    const h = buildHarness();
+    h.container.style.columnGap = '4px';
+    h.container.style.rowGap = '2px';
+    h.store.nudgeResult = { layoutTranslation: 'gap', gapValuePx: 24 };
+    h.container.computed = { ...h.container.computed, display: 'flex', flexDirection: 'row' };
+    startNudge(h);
+    assert.equal(h.container.style.columnGap, '24px', 'gap aplicado durante o nudge');
+    h.dispatch('keydown', { key: 'Escape' });
+    assert.equal(h.container.style.columnGap, '4px');
+    assert.equal(h.container.style.rowGap, '2px');
+    assert.equal(h.undoStack.length, 0);
+
+    // auto-margin: `el.style.marginLeft = 'auto'` é escrito direto ANTES do store gravar
+    h.store.nudgeResult = { layoutTranslation: 'auto-margin', autoMarginDirection: 'left' };
+    h.c3.style.marginLeft = '5px';
+    h.sel.selectElementProgrammatically(h.c3);
+    h.clock.t += 1000;
+    const g = h.press(50, 100, h.c3);
+    g.move(60, 110, ALT);
+    g.move(70, 120, ALT);
+    assert.equal(h.c3.style.marginLeft, 'auto');
+    h.dispatch('keydown', { key: 'Escape' });
+    assert.equal(h.c3.style.marginLeft, '5px');
+    assert.equal(h.undoStack.length, 0);
+  });
+
+  it('prioridade (!important) do inline original é preservada no rollback', () => {
+    const h = buildHarness();
+    const calls = [];
+    h.c1.style = {
+      marginTop: '3px',
+      getPropertyPriority: (n) => (n === 'margin-top' ? 'important' : ''),
+      setProperty: (n, v, pr) => calls.push([n, v, pr]),
+    };
+    startNudge(h);
+    h.dispatch('keydown', { key: 'Escape' });
+    assert.deepEqual(calls.find((c) => c[0] === 'margin-top'), ['margin-top', '3px', 'important']);
+  });
+
+  it('cancelar só um reorder não toca no store; a sessão de nudge não vaza para o próximo gesto', () => {
+    const h = buildHarness();
+    h.sel.selectElementProgrammatically(h.c1);
+    h.store.recordStyleChange(h.c2, 'color', 'red', {});
+    const g = h.press(50, 20, h.c1);
+    g.move(50, 60); // reorder (sem Alt)
+    g.move(50, 110);
+    h.dispatch('keydown', { key: 'Escape' });
+    assert.equal(h.undoStack.length, 1, 'cancelar um reorder não desfaz nada do store');
+    h.clock.t += 1000;
+    const g2 = h.press(50, 20, h.c1);
+    g2.move(60, 40, ALT);
+    g2.move(70, 52, ALT);
+    assert.ok(h.undoStack.length > 1);
+    h.dispatch('keydown', { key: 'Escape' });
+    assert.equal(h.undoStack.length, 1);
   });
 });

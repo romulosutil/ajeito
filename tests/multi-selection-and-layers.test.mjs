@@ -3,9 +3,11 @@
  * e Gaveta de Árvore de Camadas (Layers Drawer) na feature Seleção Direta & EventShield
  */
 
+import { readShadowHostSource } from './helpers/shadow-host-source.mjs';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { readFloatingHudSource } from './helpers/floating-hud-source.mjs';
 
 const bundleContent = fs.readFileSync('scripts/ajeito-canvas.js', 'utf8');
 const selectionEngineTs = fs.readFileSync('src-canvas/core/selection-engine.ts', 'utf8');
@@ -13,8 +15,8 @@ const eventShieldTs = fs.readFileSync('src-canvas/core/event-shield.ts', 'utf8')
 const layersDrawerTs = fs.readFileSync('src-canvas/ui/layers-drawer.ts', 'utf8');
 const selectionOverlayTs = fs.readFileSync('src-canvas/ui/selection-overlay.ts', 'utf8');
 const topbarBridgeTs = fs.readFileSync('src-canvas/ui/topbar-bridge.ts', 'utf8');
-const floatingHudTs = fs.readFileSync('src-canvas/ui/floating-hud.ts', 'utf8');
-const shadowHostTs = fs.readFileSync('src-canvas/ui/shadow-host.ts', 'utf8');
+const floatingHudTs = readFloatingHudSource();
+const shadowHostTs = readShadowHostSource();
 const indexTs = fs.readFileSync('src-canvas/index.ts', 'utf8');
 
 describe('Multi-seleção (Shift+Click) — Contratos e Presença no Bundle & TypeScript', () => {

@@ -1,7 +1,7 @@
 # 🎨 Ajeito — Canvas Visual Interativo no Localhost ("Figma no Localhost")
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.17.1-blue.svg?style=flat-square" alt="Version 1.17.1" />
+  <img src="https://img.shields.io/badge/version-1.18.0-blue.svg?style=flat-square" alt="Version 1.18.0" />
   <img src="https://img.shields.io/badge/license-MIT-green.svg?style=flat-square" alt="License MIT" />
   <img src="https://img.shields.io/badge/node-%3E%3D18-brightgreen.svg?style=flat-square" alt="Node >= 18" />
   <img src="https://img.shields.io/badge/dependencies-0-success.svg?style=flat-square" alt="Zero Dependencies" />
@@ -263,7 +263,9 @@ Para encerrar e deixar o repositório 100% limpo:
 | **Padding** | Puxe as barras internas violetas | Ajusta o respiro interno do elemento visualmente. Segure `Alt` para ajuste simétrico em 2 lados opostos (`py-*`/`px-*`) ou `Alt + Shift` para **ajuste uniforme nos 4 lados simultâneos** (`p-*`). Conta com **guarda contra colapso de conteúdo** inteligente que impede o esmagamento de filhos ou texto além do limiar seguro. |
 | **Nudge com Teclado & Arraste Alt** | Setas `↑` `↓` `←` `→` ou `Alt + Arraste` | Desloca o elemento em `1px` (ou `8px` com `Shift`), exibindo **réguas de distância Figma nos 4 lados e irmãos adjacentes**. Traduz automaticamente para **auto-margin** (`ml-auto`/`mt-auto` em empurrão de ponta) ou **`gap-*`** no container pai quando há múltiplos irmãos. |
 | **Medição de Distância Figma** | Segure `Alt` com elemento selecionado | Exibe réguas vermelhas tracejadas nos 4 lados (`top`, `bottom`, `left`, `right`) com a distância exata em pixels para as bordas do pai ou irmãos mais próximos, destacando o irmão medido. |
-| **Desfazer (Undo)** | `Ctrl + Z` ou `Cmd + Z` | Reverte a última modificação visual realizada no canvas. |
+| **Desfazer (Undo)** | `Ctrl + Z` ou `Cmd + Z` (refazer: `Ctrl + Shift + Z`) | Reverte a última modificação visual realizada no canvas. Funciona também com o foco em controles do HUD que não digitam texto (seletor de cor, botões); em campos de texto/número o desfazer nativo é preservado. `Esc` durante um **Alt + Arraste (nudge)** cancela e reverte o gesto inteiro. |
+| **Família Tipográfica** | Seção `Texto` do HUD | Seletor **Sans / Serif / Mono** (pilhas oficiais do Tailwind → `font-sans`, `font-serif`, `font-mono`), "Padrão do elemento" para voltar ao original e campo de valor personalizado validado (→ `font-[...]`). Respeita estados (`hover:font-mono`), Undo/Redo e multi-seleção. |
+| **Cores do Projeto** | Automático | Reconhece tokens próprios do `tailwind.config` (v3, lido pelo servidor em `GET /tailwind-theme`, sem executar nada de origens externas) e variáveis `--color-*` do `@theme` (v4, lidas no navegador). `bg-brand-500` e `text-primary` resolvem, aparecem na paleta e geram `tailwindIntent` com o token. |
 | **Alternar Interação** | Botão `Modo: Editar / Interagir` | Permite interagir normalmente com formulários, dropdowns e menus da sua página sem desativar a skill. |
 | **Seletor de Escopo & Fidelidade** | Botões no HUD Flutuante | **📍 Só na Tela** (`instance-only`), **🧩 Comp. Base** (`component-definition`) ou **🎨 DS + Docs** (`design-system-and-docs`) integrados a **Grid 8pt** vs. **Pixel Exato**. |
 | **Paleta Tailwind Oficial** | Ícone de paleta no Color Picker & HUD | Painel expansível com **22 famílias oficiais** completas (tons `50-950` + `white` e `black`, 244 cores), `<datalist>` nativo acoplado ao color picker do navegador, seletor de alvo (`Fundo`, `Texto`, `Borda`), badges de fidelidade (`exactValueRequested: false`) e tokens semânticos (`bg-blue-500`, etc.) integrados ao Seletor de Escopo. |
@@ -339,7 +341,10 @@ Você também pode utilizar o Ajeito manualmente pelo terminal, sem agente de IA
 O Ajeito possui uma suíte rigorosa de testes de regressão automatizados utilizando o test runner nativo do Node.js (`node:test`), executados sem ferramentas pesadas externas:
 
 ```bash
-node --test tests/**/*.test.mjs
+npm run typecheck      # tsc --noEmit: checagem de tipos de src-canvas/
+npm test               # suíte node:test (DOM falso, ~30 s; inclui o typecheck)
+npm run test:e2e       # Playwright num Chrome real (ver seção "Testes E2E")
+npm run sync:check     # versões e cópia .claude/skills/ajeito/ consistentes
 ```
 
 ### Módulos cobertos pela suíte:
@@ -365,20 +370,24 @@ ajeito/
 ├── tsconfig.json            # Configurações TypeScript estritas (DOM + ES2022)
 ├── scripts/
 │   ├── ajeito-server.mjs    # Micro-servidor HTTP nativo (porta 4747)
-│   ├── ajeito-cli.mjs       # CLI orquestradora (start, inject, wait, clean)
+│   ├── ajeito-cli.mjs       # CLI orquestradora (entrada fina; comandos em scripts/cli/)
+│   ├── cli/                 # Um módulo por comando (install, inject, emit, clean...)
+│   ├── ajeito-bundler.mjs   # Bundler embutido (entrada fina; módulos em scripts/bundler/)
+│   ├── bundler/             # Grafo de imports, strip de tipos, transformação e montagem do IIFE
+│   ├── ast-validator.mjs    # Validador de sintaxe (entrada fina; módulos em scripts/ast-validator/)
+│   ├── ast-validator/       # Validadores por linguagem (jsx, css, html, vue, js, json)
 │   ├── ajeito-canvas.js     # Bundle IIFE compilado servido ao navegador
-│   └── build.mjs            # Verificação de integridade e empacotamento
+│   ├── build.mjs            # Verificação de integridade
+│   ├── sync-skill.mjs       # Sincroniza versão (SKILL.md/README) e a cópia em .claude/skills/ajeito/
+│   └── tailwind-theme-reader.mjs  # Lê cores do tailwind.config em processo isolado
 ├── src-canvas/              # Código-fonte modular em TypeScript
 │   ├── index.ts             # Inicializador principal e montagem do Shadow DOM
 │   ├── types/schema.ts      # Contratos de dados (AjeitoPayload, TargetScope, etc.)
-│   ├── core/                # Motores (Fiber, EventShield, Selection, SessionStore)
-│   └── ui/                  # Componentes visuais (HUD, TopBar, Alças, Overlay)
-└── tests/                   # Suíte de testes de regressão automatizados
-    ├── cli-server.test.mjs
-    ├── event-shield.test.mjs
-    ├── fiber-inspector.test.mjs
-    ├── selection-engine.test.mjs
-    └── session-store.test.mjs
+│   ├── core/                # Motores (Fiber, EventShield, Selection, Tailwind) e core/session-store/ (store em camadas)
+│   └── ui/                  # Componentes visuais; ui/floating-hud/ (HUD) e ui/shadow-host/ (estilos)
+├── tests/                   # Suíte node:test em DOM falso (helpers em tests/helpers/)
+├── e2e/                     # Specs Playwright em Chrome real
+└── docs/                    # Especificação e prompts de planejamento
 ```
 
 ---
@@ -445,3 +454,20 @@ Distribuído sob a licença **MIT**. Consulte o arquivo de licença para mais de
 <p align="center">
   Feito para transformar o fluxo de desenvolvimento frontend com Agentes de IA. 🚀
 </p>
+
+---
+
+## 🧪 Testes E2E (Playwright)
+
+Além dos testes unitários (`npm test`, DOM falso), há uma suíte E2E que exercita o canvas **real** num Chrome real (seleção, HUD, drag and drop, Undo/Redo, edição inline, `/apply` + `/wait`, persistência).
+
+```bash
+npm install            # instala @playwright/test (não baixa navegadores)
+npm run test:e2e       # = playwright test
+```
+
+- **Pré-requisito:** Google Chrome instalado (usado via `channel: 'chrome'`). Sem Chrome, aponte para outro Chrome/Chromium com `PLAYWRIGHT_CHROMIUM_EXECUTABLE=/caminho/do/chrome`, ou instale o Chromium do Playwright (`npx playwright install chromium`) e use `PLAYWRIGHT_CHANNEL=chromium`.
+- **Portas (não colidem com 4747/3000):** servidor Ajeito de teste em `4799` e página de teste em `4798`. O canvas tem a porta `4747` fixa; os specs redirecionam esse tráfego para `4799` via `page.route`.
+- **Isolamento:** o servidor roda com `cwd` num diretório temporário (`%TEMP%/ajeito-e2e-server`), então `.ajeito-last-payload.json` do seu projeto não é tocado.
+- **Páginas:** os specs usam a fixture offline `e2e/fixtures/index.html` (sem CDN). `e2e/09-demo.spec.mjs` roda um smoke contra o `demo.html` real e é pulado se o Tailwind CDN estiver inacessível.
+- Os specs ficam em `e2e/*.spec.mjs`, fora de `tests/`, portanto `npm test` não os executa. Relatórios/traces vão para `test-results/` (ignorado pelo git).

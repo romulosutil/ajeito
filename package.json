@@ -1,6 +1,6 @@
 {
   "name": "ajeito",
-  "version": "1.17.1",
+  "version": "1.18.0",
   "description": "Canvas visual interativo estilo Figma direto no localhost para Agent Skills (Claude Code, Antigravity, Cursor)",
   "type": "module",
   "main": "scripts/ajeito-cli.mjs",
@@ -15,7 +15,11 @@
     "wait": "node scripts/ajeito-cli.mjs wait",
     "clean": "node scripts/ajeito-cli.mjs clean",
     "install-skill": "node scripts/ajeito-cli.mjs install",
-    "update-skill": "node scripts/ajeito-cli.mjs update"
+    "update-skill": "node scripts/ajeito-cli.mjs update",
+    "sync": "node scripts/sync-skill.mjs",
+    "sync:check": "node scripts/sync-skill.mjs --check",
+    "test:e2e": "playwright test",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "keywords": [
     "agent-skill",
@@ -29,6 +33,9 @@
   ],
   "author": "Rômulo Sutil",
   "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/romulosutil/ajeito.git"
@@ -36,5 +43,9 @@
   "bugs": {
     "url": "https://github.com/romulosutil/ajeito/issues"
   },
-  "homepage": "https://github.com/romulosutil/ajeito#readme"
+  "homepage": "https://github.com/romulosutil/ajeito#readme",
+  "devDependencies": {
+    "@playwright/test": "^1.65.0",
+    "typescript": "~5.6.3"
+  }
 }

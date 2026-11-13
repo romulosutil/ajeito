@@ -11,6 +11,7 @@
  * - Supressão do Astro Dev Toolbar (`<astro-dev-toolbar>`)
  */
 
+import type { AgentStatusEvent, ToastNotificationEvent } from './types/schema';
 import { EventShield } from './core/event-shield';
 import { SelectionEngine } from './core/selection-engine';
 import { SessionStore } from './core/session-store';
@@ -22,6 +23,7 @@ import { GizmoHandles } from './ui/gizmo-handles';
 import { DragEngine } from './ui/drag-engine';
 import { LayersDrawer } from './ui/layers-drawer';
 import { AjeitoSSEClient } from './core/sse-client';
+import { loadServerTailwindTheme, loadTailwindV4ThemeColors } from './core/tailwind-theme';
 
 declare global {
   interface Window {
@@ -192,25 +194,27 @@ export class AjeitoCanvasApp {
       },
     });
 
-    this.sseClient.on('agent-status', (data: any) => {
+    this.sseClient.on('agent-status', (data: Partial<AgentStatusEvent>) => {
       if (data && data.message) {
         this.topbar.setAgentStatus(data.message);
       }
     });
 
-    this.sseClient.on('toast', (data: any) => {
+    this.sseClient.on('toast', (data: Partial<ToastNotificationEvent>) => {
       if (data && data.message) {
         this.shadowHost.showToast(data.message, data.type || 'info', data.durationMs || 2500);
       }
     });
 
     this.sseClient.on('reload', () => {
+      // O CSS pode ter mudado (HMR do tema v4); o pré-carregamento das classes se refaz sozinho
+      loadTailwindV4ThemeColors(document, window);
       this.overlay.scheduleSync();
       this.gizmos.syncPositions();
       this.hud.refresh();
     });
 
-    this.sseClient.on('highlight', (data: any) => {
+    this.sseClient.on('highlight', (data: { selector?: unknown }) => {
       if (data && typeof data.selector === 'string' && data.selector) {
         let target: Element | null = null;
         try {
@@ -229,6 +233,12 @@ export class AjeitoCanvasApp {
 
     this.sseClient.connect();
 
+    // Cores custom do projeto: Tailwind v4 (`--color-*` do CSS da página) e Tailwind v3 (tailwind.config
+    // lido pelo servidor). Falhas são silenciosas e nada aqui bloqueia a UI; ao chegar o tema, o HUD
+    // redesenha e o pré-carregamento das classes dos elementos já selecionados é recalculado.
+    this.loadProjectTheme();
+    window.addEventListener('load', () => this.loadProjectTheme(false), { once: true });
+
     const restored = this.store.restoreFromLocalStorage();
     this.setEditMode(this.store.isEditMode());
     if (restored) {
@@ -241,6 +251,19 @@ export class AjeitoCanvasApp {
     } else {
       this.shadowHost.showToast('Clique num elemento para editar.', 'info');
     }
+  }
+
+  /** Carrega as cores do tema do projeto-alvo e atualiza o HUD se algo mudou. */
+  private loadProjectTheme(fetchServerConfig = true): void {
+    try {
+      if (loadTailwindV4ThemeColors(document, window)) this.hud.refresh();
+    } catch {}
+    if (!fetchServerConfig) return;
+    loadServerTailwindTheme(this.sseClient.getServerUrl())
+      .then((changed) => {
+        if (changed) this.hud.refresh();
+      })
+      .catch(() => {});
   }
 
   /**
@@ -388,7 +411,7 @@ export class AjeitoCanvasApp {
           const isGrid = parentComp.display.includes('grid');
           const isRow = isGrid || (parentComp.display.includes('flex') && !parentComp.flexDirection.startsWith('column'));
           const prop = isGrid ? 'gap' : (isRow ? 'columnGap' : 'rowGap');
-          parent.style[prop as any] = `${nudgeResult.gapValuePx}px`;
+          parent.style[prop] = `${nudgeResult.gapValuePx}px`;
           this.store.recordStyleChange(parent, prop, `${nudgeResult.gapValuePx}px`, {
             actionType: 'drag-nudged',
             exactValueRequested: isShiftHeld,

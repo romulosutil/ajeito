@@ -1,13 +1,17 @@
+import { readShadowHostSource } from './helpers/shadow-host-source.mjs';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { readSessionStoreSource } from './helpers/session-store-source.mjs';
 import { fiberBundleDeps } from './helpers/fiber-bundle-deps.mjs';
+import { readFiberInspectorSource } from './helpers/fiber-inspector-source.mjs';
+import { readFloatingHudSource } from './helpers/floating-hud-source.mjs';
 
 const bundleContent = fs.readFileSync('scripts/ajeito-canvas.js', 'utf8');
-const shadowHostTs = fs.readFileSync('src-canvas/ui/shadow-host.ts', 'utf8');
-const floatingHudTs = fs.readFileSync('src-canvas/ui/floating-hud.ts', 'utf8');
-const fiberInspectorTs = fs.readFileSync('src-canvas/core/fiber-inspector.ts', 'utf8');
-const sessionStoreTs = fs.readFileSync('src-canvas/core/session-store.ts', 'utf8');
+const shadowHostTs = readShadowHostSource();
+const floatingHudTs = readFloatingHudSource();
+const fiberInspectorTs = readFiberInspectorSource();
+const sessionStoreTs = readSessionStoreSource();
 
 // Extrai detectComponentBehaviors do bundle
 const detectBehaviorsMatch = bundleContent.match(/function detectComponentBehaviors\(el, startFiber\) \{[\s\S]*?\n  \}/);

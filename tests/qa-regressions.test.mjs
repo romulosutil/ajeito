@@ -5,16 +5,19 @@
  * e os executa via `new Function(...)` contra `window`/`document`/elementos falsos. Quando a
  * execução isolada não é viável, faz asserts estruturais no fonte (`src-canvas/**`) E no bundle.
  */
+import { readShadowHostSource } from './helpers/shadow-host-source.mjs';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { readSessionStoreSource } from './helpers/session-store-source.mjs';
 import path from 'node:path';
 import { loadPureModule } from './helpers/ts-modules.mjs';
+import { readFloatingHudSource } from './helpers/floating-hud-source.mjs';
 
 const bundle = fs.readFileSync('scripts/ajeito-canvas.js', 'utf8');
 const src = (p) => fs.readFileSync(p, 'utf8');
-const sessionStoreTs = src('src-canvas/core/session-store.ts');
-const floatingHudTs = src('src-canvas/ui/floating-hud.ts');
+const sessionStoreTs = readSessionStoreSource();
+const floatingHudTs = readFloatingHudSource();
 const eventShieldTs = src('src-canvas/core/event-shield.ts');
 const selectionOverlayTs = src('src-canvas/ui/selection-overlay.ts');
 const layersDrawerTs = src('src-canvas/ui/layers-drawer.ts');
@@ -148,7 +151,7 @@ describe('QA 1 — Contraste WCAG usa o fundo herdado quando o próprio é trans
     for (let i = 0; i < els.length - 1; i++) els[i].parentElement = els[i + 1];
     const fakeWindow = { getComputedStyle: (el) => ({ backgroundColor: el.bg }) };
     const composite = methodFromBundle('compositeSolidBackground', {
-      SessionStore: SessionStoreStub,
+      SessionStoreContrast: SessionStoreStub,
       window: fakeWindow,
       parseCssColorToRgba,
       compositeLayers,
@@ -197,8 +200,8 @@ describe('QA 1 — Contraste WCAG usa o fundo herdado quando o próprio é trans
   });
 
   it('resolveBackgroundSampling usa compositeSolidBackground no fallback sólido', () => {
-    match(sessionStoreTs, /const composited = SessionStore\.compositeSolidBackground\(el\)/);
-    match(bundle, /const composited = SessionStore\.compositeSolidBackground\(el\)/);
+    match(sessionStoreTs, /const composited = SessionStoreContrast\.compositeSolidBackground\(el\)/);
+    match(bundle, /const composited = SessionStoreContrast\.compositeSolidBackground\(el\)/);
   });
 });
 
@@ -287,7 +290,7 @@ describe('QA 3 — recordStyleChange não empilha entrada duplicada (input + cha
 describe('QA 4 — Undo restaura o ramo correto da cascata e sobrevive ao reload', () => {
   const computeElementContrast = () => ({ contrastRatio: 21, wcagLevel: 'AAA' });
   const undoLastAction = methodFromBundle('undoLastAction', {
-    SessionStore: { computeElementContrast, animateFlip: (_p, fn) => fn() },
+    SessionStoreTextLayoutRecords: { animateFlip: (_p, fn) => fn() },
   });
 
   function makeCtx(entry, el, rec) {
@@ -298,6 +301,7 @@ describe('QA 4 — Undo restaura o ramo correto da cascata e sobrevive ao reload
       applyStatePreview: spy(),
       cleanupEmptyRecord: spy(),
       persistToLocalStorage: spy(),
+      computeContrast: computeElementContrast,
       emitChange: () => {},
     };
   }
@@ -410,7 +414,6 @@ describe('QA 4 — Undo restaura o ramo correto da cascata e sobrevive ao reload
     }
 
     const restore = methodFromBundle('restoreFromLocalStorage', {
-      SessionStore: { computeElementContrast: () => null },
       document: { querySelector: (sel) => (sel === '#btn' ? el : null) },
     });
     const recs = new Map();
@@ -419,6 +422,7 @@ describe('QA 4 — Undo restaura o ramo correto da cascata e sobrevive ao reload
       getStorageKey: () => 'ajeito:k',
       ensureRecord: (e) => recs.get(e) || (recs.set(e, { styleDiff: {} }), recs.get(e)),
       applyStatePreview: spy(),
+      computeContrast: () => null,
       emitChange: () => {},
       undoStack: [],
       redoStack: [],
@@ -512,7 +516,7 @@ describe('QA 5 — Undo total e Limpar devolvem o style inline ORIGINAL', () => 
   });
 
   it('ensureRecord captura o style original antes de qualquer preview (fonte e bundle)', () => {
-    match(sessionStoreTs, /private originalStyleAttrs = new WeakMap<HTMLElement, string>\(\)/);
+    match(sessionStoreTs, /protected originalStyleAttrs = new WeakMap<HTMLElement, string>\(\)/);
     match(bundle, /originalStyleAttrs = new WeakMap\(\)/);
     for (const text of [sessionStoreTs, bundle]) {
       const body = extractBlock(text, /^ {2,4}(?:public )?ensureRecord\(/, text === bundle ? '    ' : '  ');
@@ -546,7 +550,6 @@ describe('QA 6 — Restore do localStorage reaplica a cascata uma única vez no 
       ],
     };
     const restore = methodFromBundle('restoreFromLocalStorage', {
-      SessionStore: { computeElementContrast: () => null },
       document: { querySelector: (sel) => (sel === '#cta' ? el : null) },
     });
     const ctx = {
@@ -554,6 +557,7 @@ describe('QA 6 — Restore do localStorage reaplica a cascata uma única vez no 
       getStorageKey: () => 'k',
       ensureRecord: () => ({ styleDiff: {}, behaviorContext }),
       applyStatePreview: spy(),
+      computeContrast: () => null,
       emitChange: () => {},
       undoStack: [],
       redoStack: [],
@@ -660,8 +664,8 @@ describe('QA 8 — Testes nunca falam com o Ajeito Server da porta padrão', () 
     /const execSync = \([^)]*\) => rawExecSync\([^;]*CLI_ENV/.test(text);
 
   it('o CLI lê a porta de AJEITO_PORT (pré-condição do isolamento)', () => {
-    match(src('scripts/ajeito-cli.mjs'), /const PORT = Number\(process\.env\.AJEITO_PORT \|\| 4747\)/);
-    match(src('scripts/ajeito-cli.mjs'), /http:\/\/127\.0\.0\.1:\$\{PORT\}\/shutdown/);
+    match(src('scripts/cli/config.mjs'), /const PORT = Number\(process\.env\.AJEITO_PORT \|\| 4747\)/);
+    match(src('scripts/cli/clean.mjs'), /http:\/\/127\.0\.0\.1:\$\{PORT\}\/shutdown/);
   });
 
   it('toda chamada do CLI a subcomando de servidor passa AJEITO_PORT (ou usa o wrapper isolado)', () => {
@@ -924,7 +928,7 @@ describe('QA 13 — Nudge pelo teclado só grava o eixo que mudou', () => {
 // ===========================================================================
 describe('QA 14 — Undo de nudge recalcula ou remove geometryDiff.nudgeOffset', () => {
   const undoLastAction = methodFromBundle('undoLastAction', {
-    SessionStore: { computeElementContrast: () => null, animateFlip: (_p, fn) => fn() },
+    SessionStoreTextLayoutRecords: { animateFlip: (_p, fn) => fn() },
   });
   const makeCtx = (entry, el, rec) => ({
     undoStack: [entry],
@@ -934,6 +938,7 @@ describe('QA 14 — Undo de nudge recalcula ou remove geometryDiff.nudgeOffset',
     cleanupEmptyRecord: spy(),
     persistToLocalStorage: spy(),
     recordNudgeOffset: spy(),
+    computeContrast: () => null,
     emitChange: () => {},
   });
 
@@ -1095,7 +1100,7 @@ describe('QA 16 — recordNudgeOffset persiste no localStorage antes de emitir m
 // 17. Topbar transbordava em telas estreitas
 // ===========================================================================
 describe('QA 17 — TopBar cabe na viewport em telas estreitas', () => {
-  const shadowHostTs = src('src-canvas/ui/shadow-host.ts');
+  const shadowHostTs = readShadowHostSource();
 
   it('.ajeito-topbar limita largura e rola horizontalmente (fonte e bundle)', () => {
     for (const text of [shadowHostTs, bundle]) {
@@ -1124,7 +1129,7 @@ describe('QA 17 — TopBar cabe na viewport em telas estreitas', () => {
 // ===========================================================================
 describe('QA 18 — Paradas translúcidas do gradiente são compostas sobre o fundo real', () => {
   const extractColorsFromCssString = methodFromBundle('extractColorsFromCssString', {
-    SessionStore: { parseCssColorToRgb },
+    SessionStoreContrast: { parseCssColorToRgb },
   });
   const GRAD = 'linear-gradient(to right, rgba(30, 41, 59, 0.8), rgba(30, 41, 59, 0.4))';
   const SLATE_900 = [15, 23, 42];
@@ -1168,15 +1173,15 @@ describe('QA 18 — Paradas translúcidas do gradiente são compostas sobre o fu
   it('resolveBackgroundSampling passa o fundo composto do elemento do gradiente (fonte e bundle)', () => {
     for (const text of [sessionStoreTs, bundle]) {
       match(text, /foundGradientEl = curr;/);
-      match(text, /SessionStore\.compositeSolidBackground\(foundGradientEl\) \|\| \[255, 255, 255\]/);
-      match(text, /SessionStore\.extractColorsFromCssString\(foundGradientStr, backdrop(?: as [^)]*)?\)/);
+      match(text, /SessionStoreContrast\.compositeSolidBackground\(foundGradientEl\) \|\| \[255, 255, 255\]/);
+      match(text, /SessionStoreContrast\.extractColorsFromCssString\(foundGradientStr, backdrop(?: as [^)]*)?\)/);
     }
     match(sessionStoreTs, /backdrop\?: \[number, number, number\] \| null/);
   });
 });
 
 describe('19. HUD: fundo próprio translúcido usa a cor composta (contraste e swatch)', () => {
-  const hudSrc = fs.readFileSync('src-canvas/ui/floating-hud.ts', 'utf8');
+  const hudSrc = readFloatingHudSource();
   const bundleSrc = fs.readFileSync('scripts/ajeito-canvas.js', 'utf8');
   for (const [label, src] of [['fonte', hudSrc], ['bundle', bundleSrc]]) {
     it(`${label}: detecta rgba com alfa < 1 e compõe com compositeSolidBackground`, () => {
@@ -1205,7 +1210,7 @@ describe('19. HUD: fundo próprio translúcido usa a cor composta (contraste e s
 // Bugs relatados pelo usuário: "Ajeitar Código" com card do grid recolorido e redimensionado
 // ---------------------------------------------------------------------------------------------
 describe('20. Contraste do payload não lê cor no meio de uma transição CSS', () => {
-  const ssTs = fs.readFileSync('src-canvas/core/session-store.ts', 'utf8');
+  const ssTs = readSessionStoreSource();
   const bundleSrc = fs.readFileSync('scripts/ajeito-canvas.js', 'utf8');
   for (const [label, text] of [['fonte', ssTs], ['bundle', bundleSrc]]) {
     it(`${label}: computeElementContrast desliga a transição e restaura o cssText`, () => {
@@ -1222,8 +1227,8 @@ describe('20. Contraste do payload não lê cor no meio de uma transição CSS',
     const end = bundleSrc.indexOf('static computeElementContrastNow(');
     const method = bundleSrc.slice(start, end).replace(/^static computeElementContrast\([^)]*\)/, 'function computeElementContrast(el, customFgHex, customBgHex)');
     let seenTransition = null;
-    const SessionStore = { computeElementContrastNow: (el) => { seenTransition = el.style._props.transition; return { ok: true }; } };
-    const fn = new Function('SessionStore', `${method}; return computeElementContrast;`)(SessionStore);
+    const SessionStoreContrast = { computeElementContrastNow: (el) => { seenTransition = el.style._props.transition; return { ok: true }; } };
+    const fn = new Function('SessionStoreContrast', `${method}; return computeElementContrast;`)(SessionStoreContrast);
     const style = {
       _props: {}, cssText: 'background-color: rgb(46, 16, 101); transition-property: all;',
       setProperty(k, v) { this._props[k] = v; },
@@ -1235,7 +1240,7 @@ describe('20. Contraste do payload não lê cor no meio de uma transição CSS',
 });
 
 describe('21. Mudanças sem efeito não entram no payload', () => {
-  const ssTs = fs.readFileSync('src-canvas/core/session-store.ts', 'utf8');
+  const ssTs = readSessionStoreSource();
   const bundleSrc = fs.readFileSync('scripts/ajeito-canvas.js', 'utf8');
   const rule = (existingDiff, stateTarget, newValue, computedBefore, isPerformingRedo = false) =>
     !isPerformingRedo && !existingDiff && stateTarget === 'default' && typeof newValue === 'string' &&
@@ -1257,14 +1262,14 @@ describe('21. Mudanças sem efeito não entram no payload', () => {
 });
 
 describe('22. Cor de token oficial vira classe do token (bg-violet-950), não bg-[#hex]', () => {
-  const ssTs = fs.readFileSync('src-canvas/core/session-store.ts', 'utf8');
+  const ssTs = readSessionStoreSource();
   const bundleSrc = fs.readFileSync('scripts/ajeito-canvas.js', 'utf8');
   for (const [label, text] of [['fonte', ssTs], ['bundle', bundleSrc]]) {
     it(`${label}: tokenIntent usa prefixo bg/text/border e vem antes da inferência arbitrária`, () => {
       assert.ok(text.includes("backgroundColor: 'bg', color: 'text', borderColor: 'border'"));
       const i = text.indexOf('options.tailwindIntent ||\n');
       const slice = text.slice(text.indexOf('let twIntent ='), text.indexOf('let twIntent =') + 250);
-      assert.ok(/options\.tailwindIntent \|\|\s*tokenIntent \|\|\s*SessionStore\.inferTailwindIntent/.test(slice), slice);
+      assert.ok(/options\.tailwindIntent \|\|\s*tokenIntent \|\|\s*SessionStoreTailwind\.inferTailwindIntent/.test(slice), slice);
       assert.ok(i >= -1);
     });
   }

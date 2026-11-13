@@ -1,10 +1,12 @@
+import { readShadowHostSource } from './helpers/shadow-host-source.mjs';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { readFloatingHudSource } from './helpers/floating-hud-source.mjs';
 
 const bundleContent = fs.readFileSync('scripts/ajeito-canvas.js', 'utf8');
-const floatingHudTs = fs.readFileSync('src-canvas/ui/floating-hud.ts', 'utf8');
-const shadowHostTs = fs.readFileSync('src-canvas/ui/shadow-host.ts', 'utf8');
+const floatingHudTs = readFloatingHudSource();
+const shadowHostTs = readShadowHostSource();
 
 describe('Scrubber Inputs nos Labels — Pointer Lock API & Aceleração por Teclas Modificadoras', () => {
   describe('1. Contratos estáticos do Pointer Lock API (Arraste Infinito)', () => {

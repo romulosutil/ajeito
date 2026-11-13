@@ -8,16 +8,19 @@
  * 5. Consistência entre TypeScript (src-canvas) e Bundle compilado (scripts/ajeito-canvas.js)
  */
 
+import { readShadowHostSource } from './helpers/shadow-host-source.mjs';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { readFiberInspectorSource } from './helpers/fiber-inspector-source.mjs';
+import { readFloatingHudSource } from './helpers/floating-hud-source.mjs';
 
 const bundleContent = fs.readFileSync('scripts/ajeito-canvas.js', 'utf8');
-const fiberInspectorTs = fs.readFileSync('src-canvas/core/fiber-inspector.ts', 'utf8');
+const fiberInspectorTs = readFiberInspectorSource();
 const selectionEngineTs = fs.readFileSync('src-canvas/core/selection-engine.ts', 'utf8');
 const eventShieldTs = fs.readFileSync('src-canvas/core/event-shield.ts', 'utf8');
-const floatingHudTs = fs.readFileSync('src-canvas/ui/floating-hud.ts', 'utf8');
-const shadowHostTs = fs.readFileSync('src-canvas/ui/shadow-host.ts', 'utf8');
+const floatingHudTs = readFloatingHudSource();
+const shadowHostTs = readShadowHostSource();
 const indexTs = fs.readFileSync('src-canvas/index.ts', 'utf8');
 
 // Mock simples de elemento DOM compatível com os testes em Node.js

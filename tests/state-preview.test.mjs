@@ -11,6 +11,7 @@ import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { loadSessionStoreClass } from './helpers/ts-modules.mjs';
+import { readFloatingHudSource } from './helpers/floating-hud-source.mjs';
 
 // --------------------------------------------------------------------------------------------
 // Ambiente falso
@@ -439,10 +440,11 @@ describe('releaseStatePreview (B8)', () => {
   });
 
   it('HUD chama releaseStatePreview para o elemento anterior em showForElement e na desseleção (fonte e bundle)', () => {
-    const hudTs = fs.readFileSync('src-canvas/ui/floating-hud.ts', 'utf8');
+    const hudTs = readFloatingHudSource();
     const bundle = fs.readFileSync('scripts/ajeito-canvas.js', 'utf8');
     for (const text of [hudTs, bundle]) {
-      const start = text.indexOf('showForElement(');
+      // Definição do método (a fonte do HUD agora concatena módulos que também CHAMAM showForElement).
+      const start = text.search(/showForElement\(\s*el(?::[^,]+)?,\s*listContext/);
       assert.ok(start >= 0);
       const body = text.slice(start, start + 2600);
       assert.match(body, /this\.store\.releaseStatePreview\(/);
@@ -498,5 +500,55 @@ describe('recordStyleChange usa o base sem estado e o diff default pré-carregad
     store.ensureRecord(el);
     store.recordStyleChange(el, 'backgroundColor', HOVER_LEAK.backgroundColor, { stateTarget: 'default' });
     assert.equal(store.getUndoCount(), 1);
+  });
+});
+
+// --------------------------------------------------------------------------------------------
+describe('tailwindIntent por estado não duplica a variante (open:data-[state=open]:...)', () => {
+  beforeEach(() => setup({ backgroundColor: 'rgb(2, 6, 23)', color: 'rgb(0, 0, 0)' }));
+
+  const intentFor = (stateTarget, prop, value, extra = {}) => {
+    const el = new FakeEl({ className: '' });
+    store.ensureRecord(el);
+    store.recordStyleChange(el, prop, value, { stateTarget, ...extra });
+    return store.getRecord(el).cascadeDiffs[stateTarget][prop].tailwindIntent;
+  };
+
+  it('open: sai data-[state=open]:..., sem o prefixo open: duplicado', () => {
+    const intent = intentFor('open', 'backgroundColor', '#123457');
+    assert.equal(intent, 'data-[state=open]:bg-[#123457]');
+    assert.ok(!intent.startsWith('open:'), intent);
+    assert.equal(intent.split('data-[state=open]').length - 1, 1, 'a variante aparece uma única vez');
+  });
+
+  it('o intent do payload e do styleDiff de open também ficam sem duplicação', () => {
+    const el = new FakeEl({ className: '' });
+    store.ensureRecord(el);
+    store.recordStyleChange(el, 'color', '#ff0000', { stateTarget: 'open' });
+    assert.equal(store.getRecord(el).styleDiff['open:color'].tailwindIntent, 'data-[state=open]:text-[#ff0000]');
+  });
+
+  it('intenção explícita do chamador em open com variante já presente não é re-prefixada', () => {
+    assert.equal(
+      intentFor('open', 'backgroundColor', '#123457', { tailwindIntent: 'data-[state=open]:bg-slate-100' }),
+      'data-[state=open]:bg-slate-100'
+    );
+    assert.equal(
+      intentFor('open', 'color', '#ff0000', { tailwindIntent: 'open:text-red-500' }),
+      'open:text-red-500'
+    );
+  });
+
+  it('intenção explícita sem variante continua recebendo o prefixo do estado', () => {
+    assert.equal(intentFor('open', 'color', '#ff0000', { tailwindIntent: 'text-red-500' }), 'open:text-red-500');
+  });
+
+  it('demais estados seguem inalterados (um único prefixo)', () => {
+    for (const st of ['hover', 'focus', 'active', 'disabled']) {
+      const intent = intentFor(st, 'backgroundColor', '#123457');
+      assert.equal(intent, `${st}:bg-[#123457]`, `estado ${st}`);
+    }
+    assert.equal(intentFor('hover', 'color', '#ff0000', { tailwindIntent: 'text-red-500' }), 'hover:text-red-500');
+    assert.equal(intentFor('hover', 'color', '#00ff00', { tailwindIntent: 'hover:text-green-500' }), 'hover:text-green-500');
   });
 });

@@ -1,11 +1,13 @@
+import { readShadowHostSource } from './helpers/shadow-host-source.mjs';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { readSessionStoreSource } from './helpers/session-store-source.mjs';
 
 const bundleContent = fs.readFileSync('scripts/ajeito-canvas.js', 'utf8');
 const dragEngineTs = fs.readFileSync('src-canvas/ui/drag-engine.ts', 'utf8');
-const sessionStoreTs = fs.readFileSync('src-canvas/core/session-store.ts', 'utf8');
-const shadowHostTs = fs.readFileSync('src-canvas/ui/shadow-host.ts', 'utf8');
+const sessionStoreTs = readSessionStoreSource();
+const shadowHostTs = readShadowHostSource();
 const selectionOverlayTs = fs.readFileSync('src-canvas/ui/selection-overlay.ts', 'utf8');
 const schemaTs = fs.readFileSync('src-canvas/types/schema.ts', 'utf8');
 
@@ -124,9 +126,9 @@ describe('Drag Engine & Smart Layout (Demanda 6 — Pós-MVP: Figma Canvas Pro)'
     });
 
     it('envolve recordReorderInParent e undoLastAction com animateFlip', () => {
-      assert.match(sessionStoreTs, /SessionStore\.animateFlip\(parent,\s*\(\)\s*=>\s*\{[^}]*insertBefore/s);
-      assert.match(sessionStoreTs, /SessionStore\.animateFlip\(parent,\s*\(\)\s*=>\s*\{[^}]*insertBefore\(element/s);
-      assert.match(bundleContent, /SessionStore\.animateFlip\(parent,\s*\(\)\s*=>\s*\{[^}]*insertBefore/s);
+      assert.match(sessionStoreTs, /SessionStoreTextLayoutRecords\.animateFlip\(parent,\s*\(\)\s*=>\s*\{[^}]*insertBefore/s);
+      assert.match(sessionStoreTs, /SessionStoreTextLayoutRecords\.animateFlip\(parent,\s*\(\)\s*=>\s*\{[^}]*insertBefore\(element/s);
+      assert.match(bundleContent, /SessionStoreTextLayoutRecords\.animateFlip\(parent,\s*\(\)\s*=>\s*\{[^}]*insertBefore/s);
     });
 
     it('executa a matemática de inversão FLIP sem distorção em teste simulado', () => {
@@ -367,7 +369,7 @@ describe('Drag Engine & Smart Layout (Demanda 6 — Pós-MVP: Figma Canvas Pro)'
 
       // DragEngine atualiza gap/columnGap/rowGap no container pai
       assert.match(dragEngineTs, /nudgeResult\.layoutTranslation === 'gap'/);
-      assert.match(dragEngineTs, /parent\.style\[prop as any\] = `\$\{nudgeResult\.gapValuePx\}px`/);
+      assert.match(dragEngineTs, /parent\.style\[prop\] = `\$\{nudgeResult\.gapValuePx\}px`/);
       assert.match(dragEngineTs, /this\.store\.recordStyleChange\(parent, prop/);
 
       assert.match(bundleContent, /nudgeResult\.layoutTranslation === 'gap'/);

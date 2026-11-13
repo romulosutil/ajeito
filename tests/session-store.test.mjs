@@ -1,7 +1,9 @@
+import { readShadowHostSource } from './helpers/shadow-host-source.mjs';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { loadPureModule } from './helpers/ts-modules.mjs';
+import { readFloatingHudSource } from './helpers/floating-hud-source.mjs';
 
 const bundleContent = fs.readFileSync('scripts/ajeito-canvas.js', 'utf8');
 
@@ -41,13 +43,13 @@ const hslToRgb = new Function(
 
 const extractColorsMatch = bundleContent.match(/static extractColorsFromCssString\([^)]*\)\s*\{[\s\S]*?\n    \}/);
 const extractColorsFromCssString = new Function(
-  'SessionStore',
+  'SessionStoreContrast',
   `${extractColorsMatch[0].replace(/static extractColorsFromCssString\([^)]*\)/, 'function extractColorsFromCssString(cssStr, backdrop)')}; return extractColorsFromCssString;`
 )({ parseCssColorToRgb });
 
 const calcAutoFixMatch = bundleContent.match(/static calculateAutoFixColor\([^)]*\) \{[\s\S]*?\n    \}/);
 const calculateAutoFixColor = new Function(
-  'SessionStore',
+  'SessionStoreContrast',
   `${calcAutoFixMatch[0].replace(/static calculateAutoFixColor\([^)]*\)/, 'function calculateAutoFixColor(fgHex, backgroundHexes, targetRatio = 4.5, isLargeText = false)')}; return calculateAutoFixColor;`
 )({ parseCssColorToRgb, rgbToHex, relativeLuminance, rgbToHsl, hslToRgb });
 
@@ -259,8 +261,8 @@ describe('Session Store & WCAG Calculation Engine', () => {
   });
 
   describe('Integração UI Shadow DOM e Floating HUD (Auto-Fix & Amostragem)', () => {
-    const shadowHostTs = fs.readFileSync('src-canvas/ui/shadow-host.ts', 'utf8');
-    const floatingHudTs = fs.readFileSync('src-canvas/ui/floating-hud.ts', 'utf8');
+    const shadowHostTs = readShadowHostSource();
+    const floatingHudTs = readFloatingHudSource();
 
     it('Shadow DOM possui estilos para botão de auto-correção e badge de tipo de fundo', () => {
       assert.match(shadowHostTs, /\.ajeito-btn-autofix\s*\{/);

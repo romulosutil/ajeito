@@ -1,11 +1,14 @@
+import { readShadowHostSource } from './helpers/shadow-host-source.mjs';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { readSessionStoreSource } from './helpers/session-store-source.mjs';
+import { readFloatingHudSource } from './helpers/floating-hud-source.mjs';
 
 const bundleContent = fs.readFileSync('scripts/ajeito-canvas.js', 'utf8');
-const floatingHudTs = fs.readFileSync('src-canvas/ui/floating-hud.ts', 'utf8');
-const shadowHostTs = fs.readFileSync('src-canvas/ui/shadow-host.ts', 'utf8');
-const sessionStoreTs = fs.readFileSync('src-canvas/core/session-store.ts', 'utf8');
+const floatingHudTs = readFloatingHudSource();
+const shadowHostTs = readShadowHostSource();
+const sessionStoreTs = readSessionStoreSource();
 // As regras da folha de preview vivem no módulo puro tailwind-colors.ts (buildPreviewCss)
 const tailwindColorsTs = fs.readFileSync('src-canvas/core/tailwind-colors.ts', 'utf8');
 
@@ -19,6 +22,7 @@ const inferTailwindIntent = new Function(
 const tailwindPaletteMatch = bundleContent.match(/const TAILWIND_PALETTE\s*=\s*\{[\s\S]*?\n  \};/);
 const resolveTailwindColorMatch = bundleContent.match(/function resolveTailwindColor\(name\)\s*\{[\s\S]*?\n  \}/);
 const parseTailwindMatch = bundleContent.match(/static parseTailwindUtility\(utility[^\)]*\)\s*\{[\s\S]*?\n    \}/);
+const splitTokenMatch = bundleContent.match(/static splitTailwindToken\(token[^\)]*\)[^{]*\{[\s\S]*?\n    \}/);
 const preloadClassesMatch = bundleContent.match(/static preloadExistingClasses\(el[^\)]*\)\s*\{[\s\S]*?\n    \}/);
 
 const parseTailwindUtility = new Function(
@@ -32,7 +36,8 @@ const preloadExistingClasses = new Function(
   `${tailwindPaletteMatch ? tailwindPaletteMatch[0] : ''}
    ${resolveTailwindColorMatch ? resolveTailwindColorMatch[0] : ''}
    ${parseTailwindMatch ? parseTailwindMatch[0].replace(/static parseTailwindUtility\([^\)]*\)/, 'function parseTailwindUtility(utility)') : ''}
-   const SessionStore = { parseTailwindUtility };
+   ${splitTokenMatch ? splitTokenMatch[0].replace(/static splitTailwindToken\([^\)]*\)/, 'function splitTailwindToken(token)') : ''}
+   const SessionStoreTailwind = { parseTailwindUtility, splitTailwindToken };
    ${preloadClassesMatch ? preloadClassesMatch[0].replace(/static preloadExistingClasses\([^\)]*\)/, 'function preloadExistingClasses(el, record)') : ''}
    return preloadExistingClasses;`
 )();

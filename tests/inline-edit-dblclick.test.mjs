@@ -13,6 +13,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { readFloatingHudSource } from './helpers/floating-hud-source.mjs';
 
 const indexTs = fs.readFileSync('src-canvas/index.ts', 'utf8');
 const selectionEngineTs = fs.readFileSync('src-canvas/core/selection-engine.ts', 'utf8');
@@ -108,7 +109,7 @@ describe('Regressão: duplo clique → edição inline', () => {
     });
 
     it('FloatingHUD possui activeInlineEdit, finishCurrentInlineEdit e fecha ao trocar de elemento', () => {
-      const hudTs = fs.readFileSync('src-canvas/ui/floating-hud.ts', 'utf8');
+      const hudTs = readFloatingHudSource();
       assert.match(hudTs, /activeInlineEdit/);
       assert.match(hudTs, /finishCurrentInlineEdit/);
       assert.match(hudTs, /this\.activeInlineEdit\.element !== el/);

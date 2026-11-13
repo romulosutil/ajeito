@@ -3,7 +3,7 @@
 > **Protocolo de Validação Rápida da Skill Ajeito**  
 > **Nível de Aplicação:** Obrigatório antes de cada finalização de resposta e commit.  
 > **Tempo de Execução Mental Esperado:** Menos de 5 segundos.  
-> **Objetivo:** Blindar o código contra regressões responsivas, classes conflitantes, quebra de acessibilidade e corrupção de nós JSX ou sintaxe AST.
+> **Objetivo:** Blindar o código contra regressões responsivas, classes conflitantes, quebra de acessibilidade e corrupção de nós JSX.
 
 ---
 

@@ -25,12 +25,12 @@ export interface EditTargetSnapshot {
   stateTarget: string;
 }
 
-export type StyleRecorder = (el: HTMLElement, prop: string, value: string, options?: any) => void;
+export type StyleRecorder<O = unknown> = (el: HTMLElement, prop: string, value: string, options?: O) => void;
 
 /** Elemento utilizável como alvo: existe e não foi removido do DOM (`isConnected === false`). */
 export function isEditableTarget(el: HTMLElement | null | undefined): el is HTMLElement {
   if (!el || typeof el !== 'object') return false;
-  return (el as any).isConnected !== false;
+  return el.isConnected !== false;
 }
 
 /** Captura o alvo de edição: cópia defensiva da seleção, sem null/duplicados; o primário sempre entra. */
@@ -72,12 +72,12 @@ export function selectionChanged(
  * Grava `prop: value` APENAS nos elementos do snapshot (nunca na seleção atual do HUD). Ignora
  * null/removidos do DOM sem lançar. Devolve quantos elementos receberam a escrita.
  */
-export function applyStyleToTargets(
+export function applyStyleToTargets<O>(
   targets: HTMLElement[],
   prop: string,
   value: string,
-  options: any,
-  record: StyleRecorder
+  options: O,
+  record: StyleRecorder<O>
 ): number {
   let written = 0;
   for (const el of targets || []) {
