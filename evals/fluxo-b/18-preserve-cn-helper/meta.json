@@ -1,0 +1,42 @@
+{
+  "id": "18-preserve-cn-helper",
+  "title": "component-definition em componente com cn(): troca p-4 -> p-6 mantendo cn(..., className)",
+  "skillRule": "Passo 3.3: \"Se o componente utiliza className={cn(\\\"...\\\", className)}, mantenha intacta a estrutura da função utilitária.\"",
+  "rules": [
+    "preserve-merge-helper",
+    "scope-component-definition",
+    "dedupe-shorthand",
+    "snap-to-system"
+  ],
+  "files": [
+    {
+      "workPath": "src/components/ui/card.tsx",
+      "before": "before.tsx",
+      "expected": "expected.tsx"
+    }
+  ],
+  "mustContain": [
+    {
+      "regex": "className=\\{cn\\(\\s*\"[^\"]*\\bp-6\\b[^\"]*\",\\s*className\\s*\\)\\}"
+    },
+    {
+      "text": "{...props}"
+    }
+  ],
+  "mustNotContain": [
+    {
+      "token": "p-4"
+    },
+    {
+      "token": "p-[25px]",
+      "why": "snap-to-system sem exactValueRequested"
+    },
+    {
+      "regex": "className=\"",
+      "why": "cn() trocado por string fixa"
+    },
+    {
+      "regex": "className=\\{`"
+    }
+  ]
+}

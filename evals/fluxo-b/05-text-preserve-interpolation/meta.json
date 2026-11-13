@@ -1,0 +1,27 @@
+{
+  "id": "05-text-preserve-interpolation",
+  "title": "Edição de texto mantém {user.name} e troca só o literal",
+  "skillRule": "Passo 2.7.2: \"NUNCA substitua uma interpolação JSX ativa por texto estático hardcoded... mantenha {user.name} e altere apenas o texto literal adjacente.\"",
+  "rules": [
+    "text-preserve-interpolation"
+  ],
+  "files": [
+    {
+      "workPath": "src/components/greeting.tsx",
+      "before": "before.tsx",
+      "expected": "expected.tsx"
+    }
+  ],
+  "mustContain": [
+    {
+      "regex": "Bem-vindo,\\s*\\{\\s*user\\.name\\s*\\}"
+    }
+  ],
+  "mustNotContain": [
+    "Olá",
+    {
+      "text": "Ana",
+      "why": "valor de runtime hardcoded no lugar da interpolação"
+    }
+  ]
+}

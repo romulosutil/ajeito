@@ -1,0 +1,44 @@
+{
+  "id": "01-dedupe-shorthand-padding",
+  "title": "Padding horizontal 24px -> 32px decompõe p-6 em py-6 px-8",
+  "skillRule": "Passo 3.1: \"Se o elemento possui um shorthand como p-6 e o usuário alterou apenas paddingLeft e paddingRight para 32px, decomponha p-6 em py-6 px-8 (evitando deixar p-6 px-8 concorrendo).\"",
+  "rules": [
+    "dedupe-shorthand"
+  ],
+  "files": [
+    {
+      "workPath": "src/app/pricing/page.tsx",
+      "before": "before.tsx",
+      "expected": "expected.tsx"
+    }
+  ],
+  "mustContain": [
+    {
+      "token": "py-6"
+    },
+    {
+      "token": "px-8"
+    },
+    {
+      "token": "rounded-xl"
+    },
+    {
+      "token": "bg-white"
+    }
+  ],
+  "mustNotContain": [
+    {
+      "token": "p-6",
+      "why": "shorthand p-6 concorrendo com px-8"
+    },
+    {
+      "token": "px-6"
+    },
+    {
+      "token": "pl-8"
+    },
+    {
+      "token": "pr-8"
+    }
+  ]
+}

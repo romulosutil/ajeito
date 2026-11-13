@@ -24,27 +24,49 @@ import { DragEngine } from './ui/drag-engine';
 import { LayersDrawer } from './ui/layers-drawer';
 import { AjeitoSSEClient } from './core/sse-client';
 import { loadServerTailwindTheme, loadTailwindV4ThemeColors } from './core/tailwind-theme';
+import { buildRuntimeGuardWarning, checkRuntimeEnvironment, findAjeitoScriptTag } from './core/runtime-guard';
+import { describeSelectionBoundary } from './core/dom-boundaries';
+import { buildDeterministicSelector } from './core/fiber-inspector';
 
 declare global {
   interface Window {
     __AJEITO_INSTANCE__?: AjeitoCanvasApp;
+    __AJEITO_GUARD_WARNED__?: boolean;
   }
 }
 
+// Tag `<script data-ajeito>` capturada na avaliação do script (depois, `document.currentScript` é null).
+const AJEITO_BOOT_SCRIPT: Element | null =
+  typeof document !== 'undefined' ? findAjeitoScriptTag(document, document.currentScript) : null;
+
 export class AjeitoCanvasApp {
-  private shadowHost: ShadowHost;
-  private store: SessionStore;
-  private shield: EventShield;
-  private selectionEngine: SelectionEngine;
-  private overlay: SelectionOverlay;
-  private gizmos: GizmoHandles;
-  private dragEngine: DragEngine;
-  private hud: FloatingHUD;
-  private topbar: TopBarBridge;
-  private layersDrawer: LayersDrawer;
-  private sseClient: AjeitoSSEClient;
+  private shadowHost!: ShadowHost;
+  private store!: SessionStore;
+  private shield!: EventShield;
+  private selectionEngine!: SelectionEngine;
+  private overlay!: SelectionOverlay;
+  private gizmos!: GizmoHandles;
+  private dragEngine!: DragEngine;
+  private hud!: FloatingHUD;
+  private topbar!: TopBarBridge;
+  private layersDrawer!: LayersDrawer;
+  private sseClient!: AjeitoSSEClient;
+  /** true quando o guard de produção bloqueou a montagem (instância inerte: sem UI, SSE ou fetch). */
+  public readonly blockedByRuntimeGuard: boolean = false;
 
   constructor() {
+    // Guard de produção: fora de host de desenvolvimento (e sem `data-ajeito-allow-host` na tag) o
+    // canvas não monta nada, não abre SSE nem faz fetch ao servidor local; avisa UMA vez no console.
+    const guard = checkRuntimeEnvironment(typeof window !== 'undefined' ? window : undefined, AJEITO_BOOT_SCRIPT);
+    if (!guard.allowed) {
+      this.blockedByRuntimeGuard = true;
+      if (typeof window !== 'undefined' && !window.__AJEITO_GUARD_WARNED__) {
+        window.__AJEITO_GUARD_WARNED__ = true;
+        console.warn(buildRuntimeGuardWarning(guard.hostname));
+      }
+      return;
+    }
+
     // 0. Supressão transparente do Astro Dev Toolbar para não interferir na interface do Ajeito
     AjeitoCanvasApp.suppressAstroDevToolbar();
 
@@ -139,6 +161,7 @@ export class AjeitoCanvasApp {
       },
       onSelectChange: (el, listCtx, allSelected) => {
         const selectionList = allSelected && allSelected.length > 0 ? allSelected : (el ? [el] : []);
+        this.notifySelectionBoundary(el);
         this.overlay.setSelectedElement(el, selectionList);
         this.gizmos.setSelectedElement(el);
         this.dragEngine.setSelectedElement(el);
@@ -251,6 +274,32 @@ export class AjeitoCanvasApp {
     } else {
       this.shadowHost.showToast('Clique num elemento para editar.', 'info');
     }
+  }
+
+  /**
+   * Elemento selecionado num `<iframe>` (caixa opaca) ou dentro de Shadow DOM aberto: anota a fronteira
+   * no registro (vai no payload como `boundaryContext`) e avisa no HUD (toast) e no console, uma vez
+   * por elemento, o que NÃO é editável com segurança.
+   */
+  private lastBoundaryNotified: HTMLElement | null = null;
+
+  private notifySelectionBoundary(el: HTMLElement | null): void {
+    if (!el) {
+      this.lastBoundaryNotified = null;
+      return;
+    }
+    let boundary = null;
+    try {
+      boundary = describeSelectionBoundary(el, (host) => buildDeterministicSelector(host));
+    } catch {
+      return;
+    }
+    if (!boundary) return;
+    this.store.setBoundaryContext(el, boundary);
+    if (this.lastBoundaryNotified === el) return;
+    this.lastBoundaryNotified = el;
+    this.shadowHost.showToast(boundary.warning, boundary.kind === 'iframe' ? 'warning' : 'info', 4500);
+    console.info(`[Ajeito] ${boundary.warning}`);
   }
 
   /** Carrega as cores do tema do projeto-alvo e atualiza o HUD se algo mudou. */
@@ -444,6 +493,7 @@ export class AjeitoCanvasApp {
 }
 
 // Inicialização automática caso carregado diretamente como módulo no navegador
+// (no bundle, este bloco é trocado pelo mount() do IIFE; o guard de produção fica no construtor).
 if (typeof window !== 'undefined' && !window.__AJEITO_INSTANCE__) {
   const initApp = () => {
     if (!window.__AJEITO_INSTANCE__) {

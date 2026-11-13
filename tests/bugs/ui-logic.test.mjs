@@ -610,6 +610,7 @@ function loadSelection() {
     [
       'src-canvas/core/event-shield.ts',
       'src-canvas/core/pointer-gesture.ts',
+      'src-canvas/core/dom-boundaries.ts',
       'src-canvas/core/selection-engine.ts',
     ],
     { ...baseGlobals(win, doc), ...fiberStubs },
@@ -783,6 +784,7 @@ function loadDrag() {
     [
       'src-canvas/core/event-shield.ts',
       'src-canvas/core/pointer-gesture.ts',
+      'src-canvas/core/dom-boundaries.ts',
       'src-canvas/core/selection-engine.ts',
       'src-canvas/ui/drag-engine.ts',
     ],

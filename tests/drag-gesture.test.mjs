@@ -398,6 +398,7 @@ function buildHarness({ legacy = false } = {}) {
     'src-canvas/core/pointer-gesture.ts',
     'src-canvas/core/event-shield.ts',
     ...fiberInspectorFiles(),
+    'src-canvas/core/dom-boundaries.ts',
     'src-canvas/core/selection-engine.ts',
     'src-canvas/ui/drag-engine.ts',
   ].filter(exists);

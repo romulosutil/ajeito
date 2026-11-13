@@ -1,0 +1,71 @@
+{
+  "sessionId": "eval-fluxo-b-05",
+  "timestamp": "2026-11-13T12:05:00.000Z",
+  "url": "http://localhost:3000/",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "designFidelity": "snap-to-system",
+  "modifications": [
+    {
+      "id": "ajeito-1",
+      "tagName": "h1",
+      "selectorPath": "header > h1",
+      "componentStack": [
+        {
+          "componentName": "Greeting",
+          "fileName": "src/components/greeting.tsx",
+          "lineNumber": 4,
+          "columnNumber": 7,
+          "isDesignSystemPrimitive": false,
+          "atomicRole": "molecule",
+          "props": {
+            "user": {
+              "name": "Ana"
+            }
+          }
+        }
+      ],
+      "targetScope": "instance-only",
+      "listContext": {
+        "isLikelyListItem": false,
+        "siblingCount": 0,
+        "itemIndex": 0,
+        "listScope": "all-items"
+      },
+      "behaviorContext": {
+        "hasBehaviors": false,
+        "isInteractive": false,
+        "types": [],
+        "eventHandlers": [],
+        "detectedStates": [],
+        "stateAttributes": {},
+        "behavioralClasses": [],
+        "hasStateHooks": false,
+        "activeStateTarget": "default",
+        "cssImpactNotes": []
+      },
+      "originalClasses": "text-2xl font-semibold",
+      "computedContext": {
+        "parentDisplay": "block",
+        "activeBreakpointWidth": 1440
+      },
+      "canvasActions": [
+        "text-edited"
+      ],
+      "styleDiff": {},
+      "textDiff": {
+        "changed": true,
+        "original": "Olá, Ana",
+        "current": "Bem-vindo, Ana",
+        "hasPreservedChildren": false,
+        "hasInterpolations": true,
+        "interpolationHints": [
+          "{user.name}"
+        ],
+        "suggestedReplacement": "Bem-vindo, {user.name}"
+      }
+    }
+  ]
+}

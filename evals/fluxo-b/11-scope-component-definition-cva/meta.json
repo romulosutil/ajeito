@@ -1,0 +1,44 @@
+{
+  "id": "11-scope-component-definition-cva",
+  "title": "component-definition: rounded-full vai para a base do cva, página intocada",
+  "skillRule": "Passo 1.2: \"Abra o arquivo de definição (componentStack[0].fileName)... Se o componente usar cva, atualize as classes na variante base/default.\"",
+  "rules": [
+    "scope-component-definition",
+    "dedupe-shorthand",
+    "preserve-merge-helper"
+  ],
+  "files": [
+    {
+      "workPath": "src/components/ui/button.tsx",
+      "before": "before.button.tsx",
+      "expected": "expected.button.tsx"
+    },
+    {
+      "workPath": "src/app/checkout/page.tsx",
+      "before": "before.page.tsx",
+      "unchanged": true
+    }
+  ],
+  "mustContain": [
+    {
+      "regex": "cva\\(\\s*\"[^\"]*\\brounded-full\\b",
+      "why": "classe na string base do cva"
+    },
+    {
+      "regex": "cn\\(buttonVariants\\(\\{ variant, size \\}\\), className\\)"
+    },
+    {
+      "token": "focus-visible:ring-2"
+    }
+  ],
+  "mustNotContain": [
+    {
+      "token": "rounded-md"
+    },
+    {
+      "token": "rounded-full",
+      "file": "src/app/checkout/page.tsx",
+      "why": "override indevido no call-site"
+    }
+  ]
+}

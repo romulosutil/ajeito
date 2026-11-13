@@ -1,0 +1,94 @@
+{
+  "sessionId": "eval-fluxo-b-09",
+  "timestamp": "2026-11-13T12:09:00.000Z",
+  "url": "http://localhost:3000/",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "designFidelity": "snap-to-system",
+  "modifications": [
+    {
+      "id": "ajeito-1",
+      "tagName": "p",
+      "selectorPath": "div.rounded-lg > p",
+      "componentStack": [
+        {
+          "componentName": "EmptyState",
+          "fileName": "src/components/empty-state.tsx",
+          "lineNumber": 4,
+          "columnNumber": 7,
+          "isDesignSystemPrimitive": false,
+          "atomicRole": "molecule"
+        }
+      ],
+      "targetScope": "instance-only",
+      "listContext": {
+        "isLikelyListItem": false,
+        "siblingCount": 0,
+        "itemIndex": 0,
+        "listScope": "all-items"
+      },
+      "behaviorContext": {
+        "hasBehaviors": false,
+        "isInteractive": false,
+        "types": [],
+        "eventHandlers": [],
+        "detectedStates": [],
+        "stateAttributes": {},
+        "behavioralClasses": [],
+        "hasStateHooks": false,
+        "activeStateTarget": "default",
+        "cssImpactNotes": []
+      },
+      "originalClasses": "text-sm text-gray-900",
+      "computedContext": {
+        "parentDisplay": "block",
+        "activeBreakpointWidth": 1440
+      },
+      "canvasActions": [
+        "style-changed"
+      ],
+      "styleDiff": {
+        "color": {
+          "before": "#111827",
+          "after": "#9ca3af",
+          "inheritedFromBase": false,
+          "isPreloaded": false,
+          "tailwindIntent": "text-gray-400",
+          "tokenName": "gray-400",
+          "exactValueRequested": false
+        }
+      },
+      "cascadeDiffs": {
+        "default": {
+          "color": {
+            "before": "#111827",
+            "after": "#9ca3af",
+            "inheritedFromBase": false,
+            "isPreloaded": false,
+            "tailwindIntent": "text-gray-400",
+            "tokenName": "gray-400",
+            "exactValueRequested": false
+          }
+        }
+      },
+      "accessibilityCheck": {
+        "foregroundHex": "#9ca3af",
+        "backgroundHex": "#ffffff",
+        "contrastRatio": 2.54,
+        "wcagLevel": "FAIL",
+        "isLargeText": false,
+        "backgroundType": "solid",
+        "sampledBackgrounds": [
+          "#ffffff"
+        ],
+        "minContrastRatio": 2.54,
+        "maxContrastRatio": 2.54,
+        "worstBackgroundHex": "#ffffff",
+        "autoFixHex": "#6b7280",
+        "canAutoFix": true
+      }
+    }
+  ]
+}

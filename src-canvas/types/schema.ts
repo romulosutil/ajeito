@@ -155,6 +155,25 @@ export interface StyleValueDiff {
   stateTarget?: InteractiveStateTarget; // ex: 'default', 'hover', 'focus', 'active', 'open', 'disabled'
   inheritedFromBase?: boolean;      // true se o valor é herdado da base na cascata CSS
   isPreloaded?: boolean;            // true se o valor foi pré-carregado a partir das classes existentes no HTML/JSX
+  // Opcional (1.19+): presente só quando a edição foi feita com a página em tema escuro. Com a variante
+  // `dark:` do Tailwind em uso no projeto, a `tailwindIntent` de cor já vem prefixada com `dark:`.
+  colorScheme?: ColorSchemeName;
+}
+
+/** Tema de cor ativo da página no momento da edição. */
+export type ColorSchemeName = 'light' | 'dark';
+
+/**
+ * Fronteira do elemento selecionado (opcional, 1.19+): `<iframe>` (caixa opaca, conteúdo não editável)
+ * ou elemento dentro de Shadow DOM aberto (selectorPath relativo à shadow root).
+ */
+export interface SelectionBoundaryContext {
+  kind: 'iframe' | 'shadow-dom';
+  contentEditable: boolean;          // false para iframe: só a caixa do <iframe> é editável
+  sameOrigin?: boolean;              // iframe: documento interno acessível (mesmo assim não é editado)
+  iframeSrc?: string;
+  shadowHostSelectors?: string[];    // seletores dos hosts, do mais externo ao mais interno
+  warning: string;                   // aviso em pt-BR exibido no HUD e repassado ao agente
 }
 
 export interface AccessibilityContrastCheck {
@@ -294,6 +313,7 @@ export interface ElementModificationRecord {
   cascadeDiffs?: Partial<Record<InteractiveStateTarget, Record<string, StyleValueDiff>>>;
   accessibilityCheck?: AccessibilityContrastCheck;
   textDiff?: TextContentDiff;
+  boundaryContext?: SelectionBoundaryContext; // Opcional: iframe / Shadow DOM (ver SelectionBoundaryContext)
 }
 
 export interface AjeitoPayload {
@@ -306,6 +326,7 @@ export interface AjeitoPayload {
   };
   designFidelity: DesignFidelityMode; // Escolhido na TopBar ('snap-to-system' por padrão, ou 'exact-pixel')
   userNotes?: string;                 // Observação opcional digitada pelo usuário na barra do Ajeito
+  colorScheme?: ColorSchemeName;      // Opcional (1.19+): tema ativo da página ao montar o payload
   modifications: ElementModificationRecord[];
 }
 

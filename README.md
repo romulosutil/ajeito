@@ -1,7 +1,7 @@
 # 🎨 Ajeito — Canvas Visual Interativo no Localhost ("Figma no Localhost")
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.18.0-blue.svg?style=flat-square" alt="Version 1.18.0" />
+  <img src="https://img.shields.io/badge/version-1.19.0-blue.svg?style=flat-square" alt="Version 1.19.0" />
   <img src="https://img.shields.io/badge/license-MIT-green.svg?style=flat-square" alt="License MIT" />
   <img src="https://img.shields.io/badge/node-%3E%3D18-brightgreen.svg?style=flat-square" alt="Node >= 18" />
   <img src="https://img.shields.io/badge/dependencies-0-success.svg?style=flat-square" alt="Zero Dependencies" />
@@ -89,7 +89,7 @@ Sempre que sair uma versão nova ou você quiser sincronizar melhorias:
 npx ajeito update
 ```
 
-O comando busca automaticamente todas as instalações locais e globais do Ajeito no seu computador, executa `git pull origin main` em cada uma e exibe um relatório visual do que foi atualizado!
+O comando busca automaticamente todas as instalações locais e globais do Ajeito no seu computador, atualiza cada uma por fast-forward a partir de `origin main` (exige a branch `main` e árvore limpa) e exibe um relatório visual do que foi atualizado! Use `npx ajeito update --check` para apenas comparar versões.
 
 * Se quiser atualizar apenas a instalação global:
   ```bash
@@ -291,6 +291,20 @@ Você também pode utilizar o Ajeito manualmente pelo terminal, sem agente de IA
 
 > [!TIP]
 > A porta do servidor pode ser customizada definindo a variável de ambiente `AJEITO_PORT` (ex: `AJEITO_PORT=4848 node scripts/ajeito-cli.mjs start`).
+
+### Comandos novos (loop de verificação e segurança)
+
+| Comando | Para que serve |
+| :--- | :--- |
+| `wait --timeout <s>` | Limite de espera (padrão `540`s, env `AJEITO_WAIT_TIMEOUT`, `0` = sem limite). stdout = uma linha JSON; **exit 3** = timeout, reexecute o `wait` |
+| `inject --json` | Saída estruturada; **exit 2** = sem entrada reconhecida, com a tag e dicas por framework para colar manualmente |
+| `verify --files a b` | Confere servidor/tag, avisa o navegador (toast) e valida o AST dos arquivos editados (exit 1 se falhar) |
+| `checkpoint` / `review [--diff]` | Registra o HEAD antes de editar e mostra só o que mudou depois (leitura apenas, nunca faz stash/reset) |
+| `update --check` | Só compara versões. O `update` exige a branch `main` e recusa árvore suja; `--force` não faz `reset --hard` |
+| `npm run evals` | Avalia offline os 19 casos do Fluxo B (`evals/`; veja `evals/README.md` para rodar com um agente real) |
+
+> [!NOTE]
+> **Guard de produção:** o canvas só monta em hosts de desenvolvimento (`localhost`, `127.0.0.0/8`, `::1`, `*.localhost`, `*.local`, IPs privados, `file:`) ou quando a tag tem `data-ajeito-allow-host`. Nunca commite a tag: rode `clean` antes do commit e ponha `.ajeito-*` no `.gitignore`.
 
 ---
 

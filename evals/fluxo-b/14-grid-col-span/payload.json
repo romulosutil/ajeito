@@ -1,0 +1,89 @@
+{
+  "sessionId": "eval-fluxo-b-14",
+  "timestamp": "2026-11-13T12:14:00.000Z",
+  "url": "http://localhost:3000/",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "designFidelity": "snap-to-system",
+  "modifications": [
+    {
+      "id": "ajeito-1",
+      "tagName": "section",
+      "selectorPath": "div.grid > section:nth-child(1)",
+      "componentStack": [
+        {
+          "componentName": "Dashboard",
+          "fileName": "src/app/dashboard/dashboard.tsx",
+          "lineNumber": 4,
+          "columnNumber": 7,
+          "isDesignSystemPrimitive": false,
+          "atomicRole": "organism"
+        }
+      ],
+      "targetScope": "instance-only",
+      "listContext": {
+        "isLikelyListItem": true,
+        "siblingCount": 3,
+        "itemIndex": 0,
+        "listScope": "single-item",
+        "isMapIteration": false,
+        "itemKey": null
+      },
+      "behaviorContext": {
+        "hasBehaviors": false,
+        "isInteractive": false,
+        "types": [],
+        "eventHandlers": [],
+        "detectedStates": [],
+        "stateAttributes": {},
+        "behavioralClasses": [],
+        "hasStateHooks": false,
+        "activeStateTarget": "default",
+        "cssImpactNotes": []
+      },
+      "originalClasses": "rounded-xl border p-6",
+      "computedContext": {
+        "parentDisplay": "grid",
+        "activeBreakpointWidth": 1440,
+        "parentGap": "24px"
+      },
+      "canvasActions": [
+        "resized"
+      ],
+      "geometryDiff": {
+        "width": {
+          "before": "384px",
+          "after": "792px",
+          "matchesParentWidth": false,
+          "exactValueRequested": false,
+          "tailwindIntent": "w-full max-w-198",
+          "responsiveGuard": {
+            "applied": true,
+            "guardType": "max-width",
+            "breakpointSafe": true,
+            "warningNote": "Largura > 340px em não-átomo: w-full max-w-*."
+          }
+        },
+        "gridSpan": {
+          "type": "column",
+          "span": 2,
+          "totalTracks": 3,
+          "tailwindIntent": "col-span-2"
+        },
+        "aspectRatioLocked": false
+      },
+      "styleDiff": {
+        "width": {
+          "before": "384px",
+          "after": "792px",
+          "inheritedFromBase": false,
+          "isPreloaded": false,
+          "tailwindIntent": "w-full max-w-198",
+          "exactValueRequested": false
+        }
+      }
+    }
+  ]
+}

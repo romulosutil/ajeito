@@ -1,0 +1,92 @@
+{
+  "sessionId": "eval-fluxo-b-01",
+  "timestamp": "2026-11-13T12:01:00.000Z",
+  "url": "http://localhost:3000/",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "designFidelity": "snap-to-system",
+  "modifications": [
+    {
+      "id": "ajeito-1",
+      "tagName": "section",
+      "selectorPath": "main > section.rounded-xl",
+      "componentStack": [
+        {
+          "componentName": "PricingPage",
+          "fileName": "src/app/pricing/page.tsx",
+          "lineNumber": 4,
+          "columnNumber": 7,
+          "isDesignSystemPrimitive": false,
+          "atomicRole": "page"
+        }
+      ],
+      "targetScope": "instance-only",
+      "listContext": {
+        "isLikelyListItem": false,
+        "siblingCount": 0,
+        "itemIndex": 0,
+        "listScope": "all-items"
+      },
+      "behaviorContext": {
+        "hasBehaviors": false,
+        "isInteractive": false,
+        "types": [],
+        "eventHandlers": [],
+        "detectedStates": [],
+        "stateAttributes": {},
+        "behavioralClasses": [],
+        "hasStateHooks": false,
+        "activeStateTarget": "default",
+        "cssImpactNotes": []
+      },
+      "originalClasses": "rounded-xl p-6 bg-white shadow-sm",
+      "computedContext": {
+        "parentDisplay": "block",
+        "activeBreakpointWidth": 1440
+      },
+      "canvasActions": [
+        "padding-dragged"
+      ],
+      "styleDiff": {
+        "paddingLeft": {
+          "before": "24px",
+          "after": "32px",
+          "inheritedFromBase": false,
+          "isPreloaded": false,
+          "tailwindIntent": "pl-8",
+          "exactValueRequested": false
+        },
+        "paddingRight": {
+          "before": "24px",
+          "after": "32px",
+          "inheritedFromBase": false,
+          "isPreloaded": false,
+          "tailwindIntent": "pr-8",
+          "exactValueRequested": false
+        }
+      },
+      "cascadeDiffs": {
+        "default": {
+          "paddingLeft": {
+            "before": "24px",
+            "after": "32px",
+            "inheritedFromBase": false,
+            "isPreloaded": false,
+            "tailwindIntent": "pl-8",
+            "exactValueRequested": false
+          },
+          "paddingRight": {
+            "before": "24px",
+            "after": "32px",
+            "inheritedFromBase": false,
+            "isPreloaded": false,
+            "tailwindIntent": "pr-8",
+            "exactValueRequested": false
+          }
+        }
+      }
+    }
+  ]
+}

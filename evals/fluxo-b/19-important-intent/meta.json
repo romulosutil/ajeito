@@ -1,0 +1,39 @@
+{
+  "id": "19-important-intent",
+  "title": "Intent !bg-emerald-600 mantém o ! da classe original",
+  "skillRule": "Passo 4: \"Intent com ! (!bg-emerald-500, hover:!bg-blue-500) significa que a classe original já era importante: mantenha o !.\"",
+  "rules": [
+    "important-intent",
+    "official-token",
+    "dedupe-shorthand"
+  ],
+  "files": [
+    {
+      "workPath": "src/components/save-bar.tsx",
+      "before": "before.tsx",
+      "expected": "expected.tsx"
+    }
+  ],
+  "mustContain": [
+    {
+      "anyOf": [
+        {
+          "token": "!bg-emerald-600"
+        },
+        {
+          "regex": "(?<![\\w:!-])bg-emerald-600!"
+        }
+      ]
+    }
+  ],
+  "mustNotContain": [
+    {
+      "regex": "!?bg-emerald-500!?(?![\\w-])",
+      "why": "classe antiga não removida"
+    },
+    {
+      "regex": "(?<![\\w:!-])bg-emerald-600(?![!\\w-])",
+      "why": "perdeu o ! (a classe não venceria a cascata)"
+    }
+  ]
+}

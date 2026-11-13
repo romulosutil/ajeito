@@ -1,0 +1,40 @@
+{
+  "id": "03-state-target-hover",
+  "title": "stateTarget hover troca só hover:bg-blue-700 -> hover:bg-indigo-600",
+  "skillRule": "Passo 2.5.2: \"Se a modificação contiver stateTarget: \\\"hover\\\"... NÃO altere a classe base! Substitua cirurgicamente apenas a classe hover:*.\"",
+  "rules": [
+    "state-target",
+    "preserve-transitions"
+  ],
+  "files": [
+    {
+      "workPath": "src/components/nav-cta.tsx",
+      "before": "before.tsx",
+      "expected": "expected.tsx"
+    }
+  ],
+  "mustContain": [
+    {
+      "token": "bg-blue-600",
+      "why": "classe base intacta"
+    },
+    {
+      "token": "hover:bg-indigo-600"
+    },
+    {
+      "token": "focus-visible:ring-2"
+    },
+    {
+      "token": "transition-colors"
+    }
+  ],
+  "mustNotContain": [
+    {
+      "token": "hover:bg-blue-700"
+    },
+    {
+      "token": "bg-indigo-600",
+      "why": "a cor do hover não pode ir para a base"
+    }
+  ]
+}

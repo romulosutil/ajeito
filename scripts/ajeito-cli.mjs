@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Ajeito — CLI Orquestradora para Agent Skills (`start`, `inject`, `wait`, `clean`, `build`, `emit`)
+ * Ajeito — CLI Orquestradora para Agent Skills (`start`, `inject`, `wait`, `verify`, `checkpoint`, `review`, `clean`, `build`, `emit`)
  * Chamada automaticamente pelo Claude Code / Cursor quando o usuário diz "bora ajeitar".
  *
  * Entrada fina: apenas roteia o subcomando. A implementação vive em `scripts/cli/`.
@@ -8,8 +8,10 @@
 
 import { PKG_VERSION } from './cli/config.mjs';
 import { startServer, waitForBrowserApply } from './cli/server.mjs';
-import { injectScriptTag } from './cli/inject.mjs';
+import { injectScriptTag, parseInjectArgs } from './cli/inject.mjs';
 import { cleanInjectedScript } from './cli/clean.mjs';
+import { handleVerify } from './cli/verify.mjs';
+import { handleCheckpoint } from './cli/checkpoint.mjs';
 import { handleBuild } from './cli/build.mjs';
 import { handleEmit } from './cli/emit.mjs';
 import { handleInstall } from './cli/install.mjs';
@@ -19,7 +21,6 @@ import { printHelp } from './cli/help.mjs';
 
 // Roteador de subcomandos da CLI
 const [, , command, ...rawArgs] = process.argv;
-const arg = rawArgs[0];
 
 switch (command) {
   case 'check-ast':
@@ -48,15 +49,24 @@ switch (command) {
   case 'emit':
     await handleEmit(rawArgs);
     break;
-  case 'inject':
-    injectScriptTag(arg);
+  case 'inject': {
+    const injectArgs = parseInjectArgs(rawArgs);
+    injectScriptTag(injectArgs.target, { json: injectArgs.json });
     break;
+  }
   case 'wait':
-    await waitForBrowserApply();
+    await waitForBrowserApply(rawArgs);
+    break;
+  case 'verify':
+    await handleVerify(rawArgs);
+    break;
+  case 'checkpoint':
+  case 'review':
+    await handleCheckpoint([command, ...rawArgs]);
     break;
   case 'clean':
   case 'stop':
-    cleanInjectedScript();
+    cleanInjectedScript({ json: rawArgs.includes('--json') });
     break;
   case 'version':
   case '-v':

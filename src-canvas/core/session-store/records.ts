@@ -3,7 +3,7 @@
  * modificações reais, flags de ação, escopo (instance/component/list) e limpeza de registros vazios.
  */
 
-import type { CanvasActionType, CssPropertyBag, ElementModificationRecord, ListContextInfo, ListScopeMode, TargetScopeMode } from '../../types/schema';
+import type { CanvasActionType, CssPropertyBag, ElementModificationRecord, ListContextInfo, ListScopeMode, SelectionBoundaryContext, TargetScopeMode } from '../../types/schema';
 import {
   buildDeterministicSelector,
   detectComponentBehaviors,
@@ -103,6 +103,18 @@ export class SessionStoreRecords extends SessionStoreBase {
 
     this.records.set(el, record);
     return record;
+  }
+
+  /**
+   * Anota a fronteira do elemento (iframe opaco / Shadow DOM aberto) no registro. `null` remove.
+   * Não conta como modificação: só acompanha o registro no payload quando houver edição real.
+   */
+  public setBoundaryContext(el: HTMLElement, ctx: SelectionBoundaryContext | null): void {
+    if (!el) return;
+    if (!ctx && !this.records.has(el)) return;
+    const record = this.ensureRecord(el);
+    if (ctx) record.boundaryContext = ctx;
+    else delete record.boundaryContext;
   }
 
   /** Snapshot das classes do pré-carregamento: `className` atual + versão das cores do tema do projeto. */

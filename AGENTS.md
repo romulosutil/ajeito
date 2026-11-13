@@ -18,10 +18,13 @@ npm run build                       # valida integridade dos arquivos/bundle
 npm run typecheck                   # tsc --noEmit em src-canvas/ (tipos)
 npm test                            # roda a suíte (DOM falso; inclui tests/typecheck.test.mjs)
 npm run test:e2e                    # Playwright em Chrome real (portas 4798/4799)
+npm run evals                       # evals offline do Fluxo B (evals/fluxo-b/, 19 casos)
 npm run sync                        # propaga versão + copia SKILL.md/reference/ para .claude/skills/ajeito/
 npm run sync:check                  # só verifica
 ```
 Após mudar `src-canvas/`, rode `build`, `typecheck`, `npm test` e, se tocou em interação (drag, seleção, HUD, edição), `npm run test:e2e`.
+
+Ao mudar regras do Fluxo B em `SKILL.md`/`reference/`, rode `npm run evals` (com agente real: `node evals/run-evals.mjs --agent-cmd "<cmd>"`, veja `evals/README.md`). Os evals têm uma cópia das chaves do schema em `evals/run-evals.mjs` (`KNOWN_KEYS`): atualize-a junto com `src-canvas/types/schema.ts`.
 
 ## Convenções
 - Sem novas dependências de runtime.

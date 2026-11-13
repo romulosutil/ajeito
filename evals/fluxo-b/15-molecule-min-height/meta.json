@@ -1,0 +1,42 @@
+{
+  "id": "15-molecule-min-height",
+  "title": "Altura de molécula 120 -> 176px vira min-h-44, nunca h- fixo",
+  "skillRule": "Passo 1.4 / 2.6.3: \"molecule / organism: para mudanças de altura prefira min-h-[...]... em vez de h-[...] fixo para não truncar textos.\"",
+  "rules": [
+    "molecule-min-height",
+    "scope-component-definition"
+  ],
+  "files": [
+    {
+      "workPath": "src/components/molecules/stat-card.tsx",
+      "before": "before.tsx",
+      "expected": "expected.tsx"
+    }
+  ],
+  "mustContain": [
+    {
+      "anyOf": [
+        {
+          "token": "min-h-44"
+        },
+        {
+          "token": "min-h-[176px]"
+        }
+      ]
+    },
+    "{label}",
+    "{value}"
+  ],
+  "mustNotContain": [
+    {
+      "token": "h-44",
+      "why": "altura rígida corta conteúdo"
+    },
+    {
+      "token": "h-[176px]"
+    },
+    {
+      "regex": "height:"
+    }
+  ]
+}

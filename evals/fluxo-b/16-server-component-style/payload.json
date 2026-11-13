@@ -1,0 +1,98 @@
+{
+  "sessionId": "eval-fluxo-b-16",
+  "timestamp": "2026-11-13T12:16:00.000Z",
+  "url": "http://localhost:3000/",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "designFidelity": "snap-to-system",
+  "modifications": [
+    {
+      "id": "ajeito-1",
+      "tagName": "div",
+      "selectorPath": "main > div.rounded-lg:nth-child(1)",
+      "componentStack": [
+        {
+          "componentName": "ServerCard",
+          "fileName": null,
+          "lineNumber": null,
+          "columnNumber": null,
+          "isDesignSystemPrimitive": false,
+          "atomicRole": "molecule",
+          "props": {
+            "id": "42"
+          },
+          "isServerComponent": true,
+          "renderEnv": "server",
+          "rscReason": "Sem Fiber de cliente para o nó; componente assíncrono listado em _debugInfo (RSC)."
+        },
+        {
+          "componentName": "Page",
+          "fileName": null,
+          "lineNumber": null,
+          "columnNumber": null,
+          "isDesignSystemPrimitive": false,
+          "atomicRole": "page",
+          "isServerComponent": true,
+          "renderEnv": "server",
+          "rscReason": "Rota em /app/ sem \"use client\"."
+        }
+      ],
+      "targetScope": "component-definition",
+      "listContext": {
+        "isLikelyListItem": false,
+        "siblingCount": 0,
+        "itemIndex": 0,
+        "listScope": "all-items"
+      },
+      "behaviorContext": {
+        "hasBehaviors": false,
+        "isInteractive": false,
+        "types": [],
+        "eventHandlers": [],
+        "detectedStates": [],
+        "stateAttributes": {},
+        "behavioralClasses": [],
+        "hasStateHooks": false,
+        "activeStateTarget": "default",
+        "cssImpactNotes": [],
+        "isRSC": true,
+        "renderEnv": "server",
+        "rscReason": "Árvore servida por React Server Components."
+      },
+      "originalClasses": "rounded-lg border bg-white p-4",
+      "computedContext": {
+        "parentDisplay": "block",
+        "activeBreakpointWidth": 1440
+      },
+      "canvasActions": [
+        "style-changed"
+      ],
+      "styleDiff": {
+        "backgroundColor": {
+          "before": "#ffffff",
+          "after": "#f8fafc",
+          "inheritedFromBase": false,
+          "isPreloaded": false,
+          "tailwindIntent": "bg-slate-50",
+          "tokenName": "slate-50",
+          "exactValueRequested": false
+        }
+      },
+      "cascadeDiffs": {
+        "default": {
+          "backgroundColor": {
+            "before": "#ffffff",
+            "after": "#f8fafc",
+            "inheritedFromBase": false,
+            "isPreloaded": false,
+            "tailwindIntent": "bg-slate-50",
+            "tokenName": "slate-50",
+            "exactValueRequested": false
+          }
+        }
+      }
+    }
+  ]
+}

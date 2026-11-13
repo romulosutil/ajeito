@@ -1,0 +1,39 @@
+{
+  "id": "10-scope-instance-only-primitive",
+  "title": "instance-only em primitivo: className no call-site, button.tsx intocado",
+  "skillRule": "Passo 1.1: \"NÃO edite o arquivo base em src/components/ui/... se o elemento for um primitivo. Percorra componentStack até a Página... aplique className adicional na chamada.\"",
+  "rules": [
+    "scope-instance-only",
+    "preserve-merge-helper"
+  ],
+  "files": [
+    {
+      "workPath": "src/app/checkout/page.tsx",
+      "before": "before.page.tsx",
+      "expected": "expected.page.tsx"
+    },
+    {
+      "workPath": "src/components/ui/button.tsx",
+      "before": "before.button.tsx",
+      "unchanged": true
+    }
+  ],
+  "mustContain": [
+    {
+      "regex": "<Button[^>]*className=\"[^\"]*\\brounded-full\\b[^\"]*\"[^>]*>\\s*Assinar agora"
+    },
+    {
+      "regex": "size=\"lg\""
+    }
+  ],
+  "mustNotContain": [
+    {
+      "token": "rounded-full",
+      "file": "src/components/ui/button.tsx",
+      "why": "primitivo alterado em escopo instance-only"
+    },
+    {
+      "regex": "style=\\{\\{"
+    }
+  ]
+}

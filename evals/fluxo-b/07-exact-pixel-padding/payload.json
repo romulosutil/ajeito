@@ -1,0 +1,79 @@
+{
+  "sessionId": "eval-fluxo-b-07",
+  "timestamp": "2026-11-13T12:07:00.000Z",
+  "url": "http://localhost:3000/",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "designFidelity": "exact-pixel",
+  "modifications": [
+    {
+      "id": "ajeito-1",
+      "tagName": "span",
+      "selectorPath": "td > span",
+      "componentStack": [
+        {
+          "componentName": "Badge",
+          "fileName": "src/components/status-badge.tsx",
+          "lineNumber": 2,
+          "columnNumber": 7,
+          "isDesignSystemPrimitive": false,
+          "atomicRole": "atom",
+          "props": {
+            "label": "Pago"
+          }
+        }
+      ],
+      "targetScope": "instance-only",
+      "listContext": {
+        "isLikelyListItem": false,
+        "siblingCount": 0,
+        "itemIndex": 0,
+        "listScope": "all-items"
+      },
+      "behaviorContext": {
+        "hasBehaviors": false,
+        "isInteractive": false,
+        "types": [],
+        "eventHandlers": [],
+        "detectedStates": [],
+        "stateAttributes": {},
+        "behavioralClasses": [],
+        "hasStateHooks": false,
+        "activeStateTarget": "default",
+        "cssImpactNotes": []
+      },
+      "originalClasses": "inline-flex rounded-full bg-emerald-50 p-4 text-emerald-700",
+      "computedContext": {
+        "parentDisplay": "block",
+        "activeBreakpointWidth": 1440
+      },
+      "canvasActions": [
+        "style-changed"
+      ],
+      "styleDiff": {
+        "padding": {
+          "before": "16px",
+          "after": "13px",
+          "inheritedFromBase": false,
+          "isPreloaded": false,
+          "tailwindIntent": "p-[13px]",
+          "exactValueRequested": true
+        }
+      },
+      "cascadeDiffs": {
+        "default": {
+          "padding": {
+            "before": "16px",
+            "after": "13px",
+            "inheritedFromBase": false,
+            "isPreloaded": false,
+            "tailwindIntent": "p-[13px]",
+            "exactValueRequested": true
+          }
+        }
+      }
+    }
+  ]
+}

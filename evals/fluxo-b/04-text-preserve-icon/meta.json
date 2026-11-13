@@ -1,0 +1,38 @@
+{
+  "id": "04-text-preserve-icon",
+  "title": "Edição de texto preserva o <PlusIcon /> filho",
+  "skillRule": "Passo 2.7.1: \"NUNCA substitua os children inteiros do elemento JSX pelo texto plano... Localize cirurgicamente apenas o nó de texto.\"",
+  "rules": [
+    "text-preserve-children",
+    "scope-instance-only"
+  ],
+  "files": [
+    {
+      "workPath": "src/app/clientes/clients-toolbar.tsx",
+      "before": "before.tsx",
+      "expected": "expected.tsx"
+    },
+    {
+      "workPath": "src/components/ui/button.tsx",
+      "before": "before.button.tsx",
+      "unchanged": true
+    }
+  ],
+  "mustContain": [
+    {
+      "text": "<PlusIcon className=\"h-4 w-4\" />",
+      "why": "ícone filho preservado"
+    },
+    "Adicionar cliente",
+    {
+      "regex": "<Button>\\s*<PlusIcon[^>]*/>\\s*Adicionar cliente\\s*</Button>"
+    }
+  ],
+  "mustNotContain": [
+    "Novo cliente",
+    {
+      "regex": "<Button>\\s*Adicionar cliente\\s*</Button>",
+      "why": "children substituídos por texto plano"
+    }
+  ]
+}

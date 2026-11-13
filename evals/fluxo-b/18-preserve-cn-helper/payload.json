@@ -1,0 +1,84 @@
+{
+  "sessionId": "eval-fluxo-b-18",
+  "timestamp": "2026-11-13T12:18:00.000Z",
+  "url": "http://localhost:3000/",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "designFidelity": "snap-to-system",
+  "modifications": [
+    {
+      "id": "ajeito-1",
+      "tagName": "div",
+      "selectorPath": "main > div.rounded-lg",
+      "componentStack": [
+        {
+          "componentName": "Card",
+          "fileName": "src/components/ui/card.tsx",
+          "lineNumber": 5,
+          "columnNumber": 7,
+          "isDesignSystemPrimitive": true,
+          "atomicRole": "atom"
+        },
+        {
+          "componentName": "SettingsPage",
+          "fileName": "src/app/configuracoes/page.tsx",
+          "lineNumber": 9,
+          "columnNumber": 7,
+          "isDesignSystemPrimitive": false,
+          "atomicRole": "page"
+        }
+      ],
+      "targetScope": "component-definition",
+      "listContext": {
+        "isLikelyListItem": false,
+        "siblingCount": 0,
+        "itemIndex": 0,
+        "listScope": "all-items"
+      },
+      "behaviorContext": {
+        "hasBehaviors": false,
+        "isInteractive": false,
+        "types": [],
+        "eventHandlers": [],
+        "detectedStates": [],
+        "stateAttributes": {},
+        "behavioralClasses": [],
+        "hasStateHooks": false,
+        "activeStateTarget": "default",
+        "cssImpactNotes": []
+      },
+      "originalClasses": "rounded-lg border bg-card p-4 shadow-sm",
+      "computedContext": {
+        "parentDisplay": "block",
+        "activeBreakpointWidth": 1440
+      },
+      "canvasActions": [
+        "padding-dragged"
+      ],
+      "styleDiff": {
+        "padding": {
+          "before": "16px",
+          "after": "25px",
+          "inheritedFromBase": false,
+          "isPreloaded": false,
+          "tailwindIntent": "p-[25px]",
+          "exactValueRequested": false
+        }
+      },
+      "cascadeDiffs": {
+        "default": {
+          "padding": {
+            "before": "16px",
+            "after": "25px",
+            "inheritedFromBase": false,
+            "isPreloaded": false,
+            "tailwindIntent": "p-[25px]",
+            "exactValueRequested": false
+          }
+        }
+      }
+    }
+  ]
+}

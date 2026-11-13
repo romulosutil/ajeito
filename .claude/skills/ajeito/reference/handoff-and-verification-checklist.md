@@ -2,8 +2,25 @@
 
 > **Protocolo de Validação Rápida da Skill Ajeito**  
 > **Nível de Aplicação:** Obrigatório antes de cada finalização de resposta e commit.  
-> **Tempo de Execução Mental Esperado:** Menos de 5 segundos.  
+> **Tempo de Execução Mental Esperado:** Menos de 5 segundos (mais os comandos da seção 1.1).  
 > **Objetivo:** Blindar o código contra regressões responsivas, classes conflitantes, quebra de acessibilidade e corrupção de nós JSX.
+
+---
+
+## 1.1 Itens Executáveis (não são só mentais)
+
+Além dos 5 pontos abaixo, o fechamento roda comandos reais (`CLI` = caminho resolvido no `SKILL.md`):
+
+| # | Item | Comando / ação | Critério de pronto |
+| :--- | :--- | :--- | :--- |
+| E1 | Checkpoint registrado antes de editar | `node "$CLI" checkpoint` | Aviso de árvore suja repassado ao usuário |
+| E2 | Sintaxe AST e estado do ambiente | `node "$CLI" verify --files <arquivos editados>` | exit 0; `/health` ok, tag presente, toast `applied` enviado (`--no-toast` para pular) |
+| E3 | Conferência visual | Recarregar a página com Chrome/Playwright/DevTools MCP, se disponível | Resultado igual ao que o usuário viu no canvas; sem ferramenta, informar que ficou com o usuário |
+| E4 | Escopo do que mudou | `node "$CLI" review` (`--diff` sob demanda) | Só os arquivos esperados (`novo`/`misto`/`commitado` coerentes) |
+| E5 | Tag fora do commit | `node "$CLI" clean` antes de commitar | Tag removida (o `clean` confirma); `.ajeito-checkpoint.json` permanece e não deve ser commitado |
+| E6 | Campos opcionais tratados | Conferir `colorScheme` / `boundaryContext` do payload | `dark:` gravado na variante escura; iframes não editados por dentro (ver `stacks-boundaries-and-themes.md`) |
+
+`verify` retorna **exit 1** se algum arquivo de `--files` falhar no `check-ast`: corrija e rode de novo antes de relatar. `--json` devolve `{ok,status,server,tag,toast,ast,checklist[]}` para automação.
 
 ---
 
@@ -119,3 +136,6 @@ A resposta final da skill ao aplicar um payload deve seguir estritamente o model
 | **Declaração CSS com valor vazio (`color: ;`)** | Preencher token válido ou remover propriedade incompleta. | `color: var(--pen);` |
 | **Elemento perdeu `key={item.id}` durante reordenação** | Recolocar `key={item.id}` na tag raiz do elemento movido. | `<Card key={item.id} ...>` |
 | **Tag `<script data-ajeito="true">` permaneceu no arquivo após clean** | Executar rotina de limpeza de strings residuais. | Arquivo raiz 100% limpo. |
+| **`verify` saiu com exit 1 (AST)** | Corrigir o arquivo apontado e rodar `verify --files` de novo. | exit 0 |
+| **Edição feita no tema escuro gravada na classe base** | Mover para a variante `dark:` (ou para a variável no bloco `.dark`). | `dark:bg-slate-900` |
+| **`review` mostra arquivo que não é do payload** | Conferir se já estava sujo (`misto`/`novo`) antes de relatar. | Relatório só com o que foi do Ajeito |

@@ -16,6 +16,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
+import { createWaitChannel, parseWaitParams } from './server/wait-channel.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -68,12 +69,10 @@ const TAILWIND_PALETTE = {
   rose: { '50': '#fff1f2', '100': '#ffe4e6', '200': '#fecdd3', '300': '#fda4af', '400': '#fb7185', '500': '#f43f5e', '600': '#e11d48', '700': '#be123c', '800': '#9f1239', '900': '#881337', '950': '#4c0519' },
 };
 
-/** @type {Set<http.ServerResponse>} */
-const waitingClients = new Set();
-
-/** @type {object | null} */
-let queuedPayload = null;
-let queuedPayloadTimestamp = 0;
+/** Canal de long-polling `/wait` (ouvintes + fila do último payload; TTL em AJEITO_QUEUE_TTL, segundos). */
+const waitChannel = createWaitChannel({
+  queueTtlMs: (Number(process.env.AJEITO_QUEUE_TTL) > 0 ? Number(process.env.AJEITO_QUEUE_TTL) : 900) * 1000,
+});
 
 /**
  * Clientes conectados ao canal SSE (`GET /events`).
@@ -592,7 +591,8 @@ function handleRequest(req, res) {
         service: 'ajeito-server',
         port: PORT,
         pid: process.pid,
-        waitingListeners: waitingClients.size,
+        waitingListeners: waitChannel.size,
+        queuedPayload: waitChannel.hasQueued,
         hasCanvasBundle: fs.existsSync(CANVAS_BUNDLE_PATH),
         sseClients: sseStats.total,
         sseByRole: sseStats.byRole,
@@ -793,25 +793,8 @@ function handleRequest(req, res) {
         }
 
         // Se houver agentes aguardando em /wait, entrega imediatamente para todos
-        let deliveredToListeners = 0;
-        if (waitingClients.size > 0) {
-          const serialized = JSON.stringify(payload);
-          for (const clientRes of waitingClients) {
-            try {
-              clientRes.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-              clientRes.end(serialized);
-              deliveredToListeners++;
-            } catch {
-              // Ignora cliente desconectado
-            }
-          }
-          waitingClients.clear();
-          queuedPayload = null;
-        } else {
-          // Guarda em fila em memória caso o agente chame `wait` logo após o clique
-          queuedPayload = payload;
-          queuedPayloadTimestamp = Date.now();
-        }
+        // Sem ouvintes vivos, o canal enfileira (o agente pode estar entre duas chamadas de `wait`)
+        const deliveredToListeners = waitChannel.deliver(payload);
 
         // Notifica o canal SSE: resumo para CLI/agente e confirmação para o navegador
         const summary = {
@@ -831,20 +814,9 @@ function handleRequest(req, res) {
 
   // 4. Long-Polling para o Agente (Claude Code / Cursor) aguardar o clique no navegador
   if (req.method === 'GET' && pathname === '/wait') {
-    // Se um payload foi enviado nos últimos 30 segundos enquanto o agente ainda estava iniciando o comando wait, entrega na hora
-    if (queuedPayload && Date.now() - queuedPayloadTimestamp < 30_000) {
-      const payloadToDeliver = queuedPayload;
-      queuedPayload = null;
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-      res.end(JSON.stringify(payloadToDeliver));
-      return;
-    }
-
-    waitingClients.add(res);
-
-    req.on('close', () => {
-      waitingClients.delete(res);
-    });
+    // Payload enfileirado (TTL padrão 15 min) é entregue na hora; senão aguarda. `?timeout=<s>` e
+    // `?heartbeat=<s>` são opcionais (ver server/wait-channel.mjs).
+    waitChannel.handle(req, res, parseWaitParams(parsedUrl.searchParams));
     return;
   }
 

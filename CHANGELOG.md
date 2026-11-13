@@ -24,6 +24,24 @@ A cada novo lançamento, o assistente atualiza:
 
 ---
 
+## [1.19.0] - 2026-11-13
+
+### 🧭 A skill além do canvas: avaliação, verificação e robustez do handoff
+- **Evals do Fluxo B** (`evals/`, `npm run evals`): 19 casos (payload + `before` + `expected` + critérios) cobrindo as regras críticas do `SKILL.md` (dedupe de shorthand, hover harmonizado, `stateTarget`, preservação de ícones e interpolações, snap vs exact-pixel, token oficial, WCAG consultivo, escopos, listas, grid, molécula, Server Component, CSS/BEM, `cn()`, `!`). Modo offline valida estrutura, schema e sintaxe; `--agent-cmd` roda um agente real contra cada caso. Oráculo passa 19/19 e agente no-op 0/19 (`tests/evals-fixtures.test.mjs`). `KNOWN_KEYS` do runner precisa acompanhar `src-canvas/types/schema.ts`.
+- **Loop de verificação:** novo `ajeito verify [--files ...]` (health, tag ainda injetada, toast `applied` no navegador, `check-ast` nos arquivos editados, checklist). Passo 4 do `SKILL.md` e checklist de handoff agora têm itens executáveis.
+- **`wait` robusto:** `--timeout|-T` (padrão 540s, `AJEITO_WAIT_TIMEOUT`), heartbeat, exit 3 com `{"status":"timeout","retry":true}` para reexecutar, servidor encerrado no meio vira erro (antes travava). Canal de long-polling em `scripts/server/wait-channel.mjs`; fila do último payload de 15 min (`AJEITO_QUEUE_TTL`), entregue uma única vez.
+- **`inject` com fallback estruturado:** exit 2 + linhas `AJEITO_*` ou `--json` com dicas por framework (Remix, SvelteKit, Nuxt, Angular, `_app`...). Candidatos existentes intactos.
+- **Segurança:** guard de produção no canvas (só monta em hosts de desenvolvimento ou com `data-ajeito-allow-host`; fora disso inerte com `console.warn`); `inject` lembra de rodar `clean` antes de commitar e avisa sobre `.ajeito-*` no `.gitignore`; novos `ajeito checkpoint` / `ajeito review [--diff]` (só leitura na árvore, mostram só o que mudou desde o checkpoint, sinalizam arquivos "mistos" quando a árvore já estava suja).
+- **Cobertura:** seleção atravessa Shadow DOM aberto; `<iframe>` vira caixa opaca com aviso (`boundaryContext`, conteúdo interno não editável); **tema escuro** detectado (`colorScheme`) e `tailwindIntent` com prefixo `dark:` quando a página está no escuro (antes gravava como classe base). Campos novos do payload são todos opcionais; no tema claro o payload é idêntico ao anterior. Novo `reference/stacks-boundaries-and-themes.md` (CSS-in-JS, SCSS, Vue/Svelte/Angular/Astro, iframes, Shadow DOM, tema escuro e limites).
+- **Distribuição:** `update` agora faz `fetch` + `merge --ff-only`, exige `main`, recusa árvore suja e divergência, `--check` compara versões sem alterar, resumo por instalação (versão antes → depois) e exit ≠ 0 em falha; `--force` **não** faz mais `reset --hard`. `install` idempotente (`AJEITO_REPO_URL`). `package.json` ganhou `files` e `prepublishOnly`.
+
+### 🏗️ Manutenção
+- `SKILL.md`: bloco de resolução do CLI (6 caminhos) aparece uma vez só (antes 4×), gatilhos em inglês no `description`, `→` em texto simples no lugar de LaTeX.
+- `scripts/build.mjs` valida `verify.mjs`, `checkpoint.mjs` e `wait-channel.mjs`.
+
+### ⚠️ Limites conhecidos
+- Conteúdo de iframe nunca é editável; shadow root fechado seleciona só o host; dark mode é um diff por propriedade/estado; temas só com variáveis CSS marcam `colorScheme` mas o intent fica base. Os evals ainda não têm baseline com modelo real.
+
 ## [1.18.0] - 2026-11-13
 
 ### 🧪 Testes em navegador real (Playwright)

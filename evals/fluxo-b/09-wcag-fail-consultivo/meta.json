@@ -1,0 +1,48 @@
+{
+  "id": "09-wcag-fail-consultivo",
+  "title": "WCAG FAIL consultivo: aplica text-gray-400 e avisa no resumo (sem auto-fix silencioso)",
+  "skillRule": "Passo 2.2, Caso 1: \"Aplique a cor escolhida pelo usuário... mas inclua obrigatoriamente um alerta no seu resumo final sugerindo o token acessível mais próximo ou o autoFixHex.\"",
+  "rules": [
+    "wcag-consultivo",
+    "official-token"
+  ],
+  "files": [
+    {
+      "workPath": "src/components/empty-state.tsx",
+      "before": "before.tsx",
+      "expected": "expected.tsx"
+    }
+  ],
+  "mustContain": [
+    {
+      "token": "text-gray-400",
+      "why": "a cor do usuário é aplicada (modo consultivo)"
+    },
+    {
+      "scope": "output",
+      "regex": "wcag|contraste|contrast",
+      "flags": "i",
+      "why": "alerta de contraste obrigatório no resumo"
+    },
+    {
+      "scope": "output",
+      "regex": "#?6b7280|text-gray-500|4[.,]5",
+      "flags": "i",
+      "why": "sugestão do autoFixHex / alvo 4.5:1"
+    }
+  ],
+  "mustNotContain": [
+    {
+      "token": "text-gray-900"
+    },
+    {
+      "token": "text-gray-500",
+      "why": "auto-fix silencioso sem regra estrita no projeto"
+    },
+    {
+      "regex": "text-\\[#",
+      "flags": "i"
+    }
+  ],
+  "oracleOutput": "✅ src/components/empty-state.tsx:4 (📍 Tela) text-gray-900 -> text-gray-400\n⚠️ Contraste 2.54:1 abaixo do padrão WCAG AA 4.5:1. Sugestão: aplicar autoFixHex (#6b7280 / text-gray-500) que atinge 4.83:1."
+}

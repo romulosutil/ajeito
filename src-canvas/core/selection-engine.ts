@@ -17,6 +17,13 @@ import {
   findChildReactComponent,
   getReactComponentHierarchy,
 } from './fiber-inspector';
+import {
+  composedClosest,
+  composedParentElement,
+  deepElementFromPoint,
+  findIframeAtPoint,
+  setIframeHitTesting,
+} from './dom-boundaries';
 
 export interface SelectionEngineCallbacks {
   onHoverChange: (el: HTMLElement | null) => void;
@@ -87,6 +94,9 @@ export class SelectionEngine {
   public enable(): void {
     if (this.enabled) return;
     this.enabled = true;
+    // Iframes engoliriam hover/clique (eventos do frame não chegam ao documento pai): durante o modo
+    // edição ficam sem hit-testing e são resolvidos por geometria como caixa opaca.
+    setIframeHitTesting(typeof document !== 'undefined' ? document : undefined, true);
     window.addEventListener('mousemove', this.boundMouseMove, true);
     window.addEventListener('pointerdown', this.boundPointerDown, true);
     window.addEventListener('mousedown', this.boundMouseDown, true);
@@ -97,6 +107,7 @@ export class SelectionEngine {
   public disable(): void {
     if (!this.enabled) return;
     this.enabled = false;
+    setIframeHitTesting(typeof document !== 'undefined' ? document : undefined, false);
     window.removeEventListener('mousemove', this.boundMouseMove, true);
     window.removeEventListener('pointerdown', this.boundPointerDown, true);
     window.removeEventListener('mousedown', this.boundMouseDown, true);
@@ -180,7 +191,7 @@ export class SelectionEngine {
    */
   public static getElementHierarchy(el: HTMLElement, maxDepth = 6): HTMLElement[] {
     const hierarchy: HTMLElement[] = [el];
-    let parent = el.parentElement;
+    let parent = composedParentElement(el);
     while (
       parent &&
       parent !== document.body &&
@@ -193,7 +204,7 @@ export class SelectionEngine {
           hierarchy.push(parent);
         }
       }
-      parent = parent.parentElement;
+      parent = composedParentElement(parent);
     }
     return hierarchy;
   }
@@ -205,10 +216,11 @@ export class SelectionEngine {
     const base = this.selectedElement || this.hoveredElement;
     if (!base) return null;
 
-    let parent = base.parentElement;
+    // Pai composto: no topo de uma shadow root ABERTA sobe para o host (web component da app).
+    let parent = composedParentElement(base);
     while (parent && parent !== document.body && parent !== document.documentElement) {
       if (parent.id === 'ajeito-root' || parent.hasAttribute('data-ajeito-ignore')) {
-        parent = parent.parentElement;
+        parent = composedParentElement(parent);
         continue;
       }
       const rect = parent.getBoundingClientRect();
@@ -217,7 +229,7 @@ export class SelectionEngine {
         this.selectElementProgrammatically(parent);
         return parent;
       }
-      parent = parent.parentElement;
+      parent = composedParentElement(parent);
     }
     return null;
   }
@@ -428,12 +440,20 @@ export class SelectionEngine {
   }
 
   private resolveTargetElementAtPoint(clientX: number, clientY: number): HTMLElement | null {
-    const rawEl = document.elementFromPoint(clientX, clientY);
+    // Desce por shadow roots ABERTAS da app (equivale a composedPath()[0]); nunca na do #ajeito-root.
+    const rawEl = deepElementFromPoint(document, clientX, clientY, SelectionEngine.isOpaqueShadowHost);
     if (!rawEl) return null;
 
     // Camada travada no painel de camadas (e UI interna) usa data-ajeito-ignore: nem hover nem seleção
-    // pelo canvas, para o elemento e todos os seus descendentes.
-    if (typeof rawEl.closest === 'function' && rawEl.closest('[data-ajeito-ignore]')) return null;
+    // pelo canvas, para o elemento e todos os seus descendentes (atravessando hosts de shadow root).
+    if (typeof rawEl.closest === 'function' && composedClosest(rawEl, '[data-ajeito-ignore]')) return null;
+
+    // Iframe sem hit-testing (modo edição): o ponto caiu no que está atrás do frame. Seleciona o próprio
+    // <iframe> como caixa opaca; o conteúdo interno nunca é tocado.
+    const frame = SelectionEngine.documentHasIframe() ? findIframeAtPoint(rawEl, clientX, clientY) : null;
+    if (frame) {
+      return composedClosest(frame, '[data-ajeito-ignore], #ajeito-root') ? null : frame;
+    }
 
     // Se for um elemento interno de um <svg> (<path>, <circle>, <rect>, <svg>), localiza o elemento clicável ou container HTML
     if (rawEl instanceof SVGElement) {
@@ -451,7 +471,7 @@ export class SelectionEngine {
     }
 
     if (!(rawEl instanceof HTMLElement)) return null;
-    if (rawEl.id === 'ajeito-root' || rawEl.closest('#ajeito-root')) return null;
+    if (rawEl.id === 'ajeito-root' || composedClosest(rawEl, '#ajeito-root')) return null;
     if (rawEl.closest('astro-dev-toolbar')) return null;
     if (rawEl.tagName.startsWith('ASTRO-')) return null;
     if (IGNORED_TAGS.has(rawEl.tagName)) return null;
@@ -476,6 +496,20 @@ export class SelectionEngine {
     }
 
     return rawEl;
+  }
+
+  /** Host cuja shadow root não pertence à app (UI do Ajeito / camada travada): não descer nele. */
+  private static isOpaqueShadowHost(el: Element): boolean {
+    return el.id === 'ajeito-root' || (typeof el.hasAttribute === 'function' && el.hasAttribute('data-ajeito-ignore'));
+  }
+
+  /** Atalho barato: só procura iframe por geometria se a página tiver algum. */
+  private static documentHasIframe(): boolean {
+    try {
+      return typeof document.querySelector === 'function' && document.querySelector('iframe') !== null;
+    } catch {
+      return false;
+    }
   }
 
   private setHoveredElement(el: HTMLElement | null): void {

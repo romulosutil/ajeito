@@ -1,0 +1,17 @@
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  border-radius: var(--r-2);
+  font-weight: 600;
+}
+
+.btn--primary {
+  background: var(--pen);
+  color: #fff;
+  padding: var(--s-3) var(--s-4);
+}
+
+.btn--primary:hover {
+  filter: brightness(1.1);
+}

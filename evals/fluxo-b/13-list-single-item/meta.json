@@ -1,0 +1,48 @@
+{
+  "id": "13-list-single-item",
+  "title": "listScope single-item: bg-blue-50 só no itemIndex 1",
+  "skillRule": "Passo 1.5: \"Se listContext.listScope === single-item: aplique a mudança apenas para o índice listContext.itemIndex (index === 1 && \\\"...\\\" ou atualizando o objeto no array).\"",
+  "rules": [
+    "list-single-item",
+    "official-token"
+  ],
+  "files": [
+    {
+      "workPath": "src/components/plans-grid.tsx",
+      "before": "before.tsx",
+      "expected": "expected.tsx"
+    }
+  ],
+  "mustContain": [
+    {
+      "token": "bg-blue-50"
+    },
+    {
+      "anyOf": [
+        {
+          "regex": "(index|idx|i)\\s*===\\s*1"
+        },
+        {
+          "regex": "plan\\.id\\s*===\\s*\"pro\""
+        },
+        {
+          "regex": "id: \"pro\"[^}]*(highlight|featured|className|bg-blue-50)"
+        }
+      ],
+      "why": "condição restrita ao item 1 (índice, key ou dado do array)"
+    },
+    {
+      "token": "rounded-xl"
+    }
+  ],
+  "mustNotContain": [
+    {
+      "regex": "className=\"[^\"]*\\bbg-blue-50\\b[^\"]*\"\\s*>\\s*<h3",
+      "why": "aplicado a todos os itens do .map()"
+    },
+    {
+      "regex": "bg-\\[#",
+      "flags": "i"
+    }
+  ]
+}

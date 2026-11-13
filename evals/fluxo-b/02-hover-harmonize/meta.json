@@ -1,0 +1,45 @@
+{
+  "id": "02-hover-harmonize",
+  "title": "Fundo base slate-900 -> blue-600 harmoniza hover:bg-slate-800 -> hover:bg-blue-700",
+  "skillRule": "Passo 2.5.1: \"NUNCA deixe o estado hover órfão... Se o fundo mudou de bg-slate-900 para bg-blue-600, harmonize a classe hover proporcionalmente (ex: hover:bg-blue-700).\"",
+  "rules": [
+    "hover-harmonize",
+    "official-token",
+    "preserve-transitions"
+  ],
+  "files": [
+    {
+      "workPath": "src/components/hero.tsx",
+      "before": "before.tsx",
+      "expected": "expected.tsx"
+    }
+  ],
+  "mustContain": [
+    {
+      "token": "bg-blue-600"
+    },
+    {
+      "regex": "hover:bg-blue-(700|800)",
+      "why": "hover harmonizado com a nova cor base"
+    },
+    {
+      "token": "transition-colors"
+    },
+    {
+      "token": "focus-visible:ring-2"
+    }
+  ],
+  "mustNotContain": [
+    {
+      "token": "bg-slate-900"
+    },
+    {
+      "token": "hover:bg-slate-800",
+      "why": "hover órfão da paleta antiga"
+    },
+    {
+      "regex": "bg-\\[#",
+      "flags": "i"
+    }
+  ]
+}

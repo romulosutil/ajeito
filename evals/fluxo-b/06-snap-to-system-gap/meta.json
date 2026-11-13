@@ -1,0 +1,33 @@
+{
+  "id": "06-snap-to-system-gap",
+  "title": "snap-to-system: gap arrastado para 23px vira gap-6 (24px)",
+  "skillRule": "Passo 2.1: \"Quando designFidelity === snap-to-system E exactValueRequested !== true: arredonde... 23px ou 25px -> 24px (p-6, gap-6).\"",
+  "rules": [
+    "snap-to-system",
+    "dedupe-shorthand"
+  ],
+  "files": [
+    {
+      "workPath": "src/components/feature-list.tsx",
+      "before": "before.tsx",
+      "expected": "expected.tsx"
+    }
+  ],
+  "mustContain": [
+    {
+      "token": "gap-6"
+    }
+  ],
+  "mustNotContain": [
+    {
+      "token": "gap-[23px]",
+      "why": "valor de arraste não arredondado"
+    },
+    {
+      "token": "gap-4"
+    },
+    {
+      "regex": "gap-\\["
+    }
+  ]
+}

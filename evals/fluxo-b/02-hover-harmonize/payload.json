@@ -1,0 +1,98 @@
+{
+  "sessionId": "eval-fluxo-b-02",
+  "timestamp": "2026-11-13T12:02:00.000Z",
+  "url": "http://localhost:3000/",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "designFidelity": "snap-to-system",
+  "modifications": [
+    {
+      "id": "ajeito-1",
+      "tagName": "a",
+      "selectorPath": "section > a",
+      "componentStack": [
+        {
+          "componentName": "Hero",
+          "fileName": "src/components/hero.tsx",
+          "lineNumber": 5,
+          "columnNumber": 7,
+          "isDesignSystemPrimitive": false,
+          "atomicRole": "organism"
+        }
+      ],
+      "targetScope": "instance-only",
+      "listContext": {
+        "isLikelyListItem": false,
+        "siblingCount": 0,
+        "itemIndex": 0,
+        "listScope": "all-items"
+      },
+      "behaviorContext": {
+        "hasBehaviors": true,
+        "isInteractive": true,
+        "types": [
+          "clickable",
+          "hoverable",
+          "focusable",
+          "animated"
+        ],
+        "eventHandlers": [],
+        "detectedStates": [
+          "hover",
+          "focus"
+        ],
+        "stateAttributes": {},
+        "behavioralClasses": [
+          "hover:bg-slate-800",
+          "transition-colors",
+          "focus-visible:ring-2"
+        ],
+        "hasStateHooks": false,
+        "activeStateTarget": "default",
+        "cssImpactNotes": [
+          "Fundo base alterado com hover:bg-slate-800 presente: harmonize o hover."
+        ],
+        "componentProps": {
+          "href": "/cadastro"
+        }
+      },
+      "originalClasses": "rounded-lg bg-slate-900 px-5 py-3 text-white hover:bg-slate-800 transition-colors focus-visible:ring-2",
+      "computedContext": {
+        "parentDisplay": "flex",
+        "activeBreakpointWidth": 1440,
+        "parentFlexDirection": "column",
+        "parentAlignItems": "flex-start",
+        "parentGap": "24px"
+      },
+      "canvasActions": [
+        "style-changed"
+      ],
+      "styleDiff": {
+        "backgroundColor": {
+          "before": "#0f172a",
+          "after": "#2563eb",
+          "inheritedFromBase": false,
+          "isPreloaded": false,
+          "tailwindIntent": "bg-blue-600",
+          "tokenName": "blue-600",
+          "exactValueRequested": false
+        }
+      },
+      "cascadeDiffs": {
+        "default": {
+          "backgroundColor": {
+            "before": "#0f172a",
+            "after": "#2563eb",
+            "inheritedFromBase": false,
+            "isPreloaded": false,
+            "tailwindIntent": "bg-blue-600",
+            "tokenName": "blue-600",
+            "exactValueRequested": false
+          }
+        }
+      }
+    }
+  ]
+}

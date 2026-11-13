@@ -1,0 +1,42 @@
+{
+  "id": "16-server-component-style",
+  "title": "Server Component sem fileName: edição de estilo sem onClick/\"use client\"",
+  "skillRule": "Passo 2.5.1.2 e 2.5.1.4: \"Server Component: não adicione onClick, useState, useEffect... Frames de Server Component vêm sem fileName: localize pelo componentName.\"",
+  "rules": [
+    "server-component",
+    "locate-without-filename",
+    "official-token"
+  ],
+  "files": [
+    {
+      "workPath": "src/app/faturas/server-card.tsx",
+      "before": "before.tsx",
+      "expected": "expected.tsx"
+    }
+  ],
+  "mustContain": [
+    {
+      "token": "bg-slate-50"
+    },
+    {
+      "regex": "export async function ServerCard"
+    },
+    {
+      "text": "await getInvoice(id)"
+    }
+  ],
+  "mustNotContain": [
+    {
+      "text": "use client"
+    },
+    {
+      "regex": "\\bonClick\\b"
+    },
+    {
+      "regex": "\\buse(State|Effect)\\b"
+    },
+    {
+      "token": "bg-white"
+    }
+  ]
+}

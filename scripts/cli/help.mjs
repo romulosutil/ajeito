@@ -13,15 +13,39 @@ Uso:
 
 Comandos principais:
   install             Instala a skill no projeto atual (.agents/skills/ajeito)
-  update              Busca instalações e sincroniza a versão mais recente do GitHub
+  update [--check]    Busca instalações e sincroniza a versão mais recente do GitHub (só na branch main)
   start [--watch]     Inicia o servidor local na porta ${PORT} (--watch recompila o canvas ao salvar)
-  inject              Injeta a tag do canvas no layout/HTML do projeto
-  wait                Aguarda o clique em "Ajeitar Código" no navegador
-  clean               Remove a tag injetada e encerra o servidor
+  inject [arquivo]    Injeta a tag do canvas no layout/HTML do projeto (--json para saída estruturada)
+  wait [--timeout s]  Aguarda o clique em "Ajeitar Código" (stdout = só o JSON do payload)
+  verify [--files ..] Confere servidor/tag, avisa o navegador (toast) e valida AST dos arquivos editados
+  checkpoint [--force] Registra o HEAD do git (.ajeito-checkpoint.json) e avisa se a árvore está suja
+  review [--diff]     O que mudou desde o último checkpoint (git diff --stat; --diff inclui o diff)
+  clean [--json]      Remove a tag injetada (confirma o que removeu) e encerra o servidor
   build [--watch]     Compila src-canvas/ em scripts/ajeito-canvas.js (bundler embutido)
   emit <evento>       Publica um evento no canal SSE (navegador / CLI / agente)
   check-ast           Valida a sintaxe AST de arquivos (JSX, TSX, TS, JS, CSS, HTML, Vue)
   safe-write          Grava conteúdo no disco com validação prévia de sintaxe AST
+
+Contrato do wait (npx ajeito wait [--timeout <s>]):
+  --timeout, -T <s>   Segundos de espera (padrão 540; env AJEITO_WAIT_TIMEOUT; 0 = sem limite)
+  stdout              Sempre UMA linha JSON. Nada mais vai para o stdout.
+  exit 0              Payload recebido (JSON do navegador)
+  exit 3              Timeout: {"status":"timeout","retry":true,"waitedSeconds":N,...} -> rode wait de novo
+                      (payload enviado entre duas chamadas fica na fila do servidor por 15 min, entregue 1x)
+  exit 1              Erro (mensagem no stderr)
+
+Contrato do inject (npx ajeito inject [arquivo|--target <arquivo>] [--json]):
+  exit 0              Injetado (ou já presente). Lembre de remover antes de commitar: npx ajeito clean
+  exit 1              Erro (alvo inexistente, falha de validação AST)
+  exit 2              Sem entrada reconhecida / sem </body>|</head>: fallback estruturado no stdout
+                      (linhas AJEITO_INJECT_FALLBACK / AJEITO_TAG_HTML / AJEITO_TAG_JSX / AJEITO_HINT, ou JSON
+                      com --json: reason, tag, tagJsx, browserSnippet, frameworks[], instructions[])
+  --json              stdout = um objeto JSON (ok, status, injectedFile, tag, reminder)
+
+Contrato do verify (npx ajeito verify [--files a b c] [--json] [--no-toast] [--message <txt>]):
+  exit 0              Servidor ligado ou não; arquivos de --files passaram no check-ast
+  exit 1              Algum arquivo de --files falhou na validação AST
+  --json              {ok,status,server,tag,toast,ast,checklist[]}
 
 Opções do canal SSE (npx ajeito emit <evento>):
   --data, -d <json>   Dados do evento em JSON (ex.: '{"message":"Aplicando..."}')
@@ -44,9 +68,16 @@ Opções de instalação (npx ajeito install):
   --link [caminho]    Cria atalho simbólico da pasta de desenvolvimento (ideal para dev)
   --path <caminho>    Instala em um diretório personalizado
 
-Opções de atualização (ajeito update):
+Opções de atualização (ajeito update [--check] [--json] [--local|--global] [--force]):
+  --check             Só compara versões (não altera nada)
+  --json              Saída estruturada
   --global, -g        Atualiza apenas as instalações globais
   --local, -l         Atualiza apenas as instalações do projeto atual
-  --force, -f         Descarta alterações locais conflitantes e força a versão mais recente
+  --force, -f         NÃO faz reset --hard: só tenta fast-forward mesmo com árvore suja
+  Observação: o update exige que o repositório da instalação esteja na branch main.
+
+Opções de checkpoint/review (ajeito checkpoint [--force] [--json] | ajeito review [--diff] [--json]):
+  checkpoint          Grava .ajeito-checkpoint.json (HEAD, branch, arquivos já sujos); --force regrava
+  review              Mostra só o que mudou desde o checkpoint; --diff inclui o diff; o clean NÃO apaga o checkpoint
 `.trim());
 }

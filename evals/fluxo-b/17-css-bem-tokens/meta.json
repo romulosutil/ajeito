@@ -1,0 +1,43 @@
+{
+  "id": "17-css-bem-tokens",
+  "title": "CSS puro/BEM: padding horizontal 16 -> 20px vira var(--s-5) na regra .btn--primary",
+  "skillRule": "Passo 2.8.2: \"component-definition: localize a classe na folha base (css/components.css para .btn--primary) e atualize a propriedade (ex: padding: 0 var(--s-5)).\"",
+  "rules": [
+    "css-bem-tokens",
+    "locate-without-filename",
+    "scope-component-definition"
+  ],
+  "files": [
+    {
+      "workPath": "css/components.css",
+      "before": "before.css",
+      "expected": "expected.css"
+    },
+    {
+      "workPath": "css/tokens.css",
+      "before": "before.tokens.css",
+      "unchanged": true
+    }
+  ],
+  "mustContain": [
+    {
+      "regex": "\\.btn--primary \\{[^}]*padding: var\\(--s-3\\) var\\(--s-5\\)"
+    },
+    {
+      "text": ".btn--primary:hover"
+    }
+  ],
+  "mustNotContain": [
+    {
+      "regex": "padding[^;]*20px",
+      "why": "valor cru em vez do token --s-5"
+    },
+    {
+      "token": "px-5",
+      "why": "classe Tailwind num projeto CSS puro"
+    },
+    {
+      "regex": "\\.btn \\{[^}]*padding"
+    }
+  ]
+}

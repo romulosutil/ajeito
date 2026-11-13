@@ -31,6 +31,8 @@ export class SessionStore extends SessionStorePersistence {
       },
       designFidelity: this.designFidelity,
       userNotes: this.userNotes.trim() || undefined,
+      // Opcional: só aparece quando a página está em tema escuro (payload do tema claro inalterado).
+      ...(SessionStore.detectPageColorScheme().scheme === 'dark' ? { colorScheme: 'dark' as const } : {}),
       modifications: activeModifications.map((rec) => SessionStore.slimRecordForPayload(rec)),
     };
   }

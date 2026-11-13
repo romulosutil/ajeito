@@ -1,0 +1,81 @@
+{
+  "sessionId": "eval-fluxo-b-13",
+  "timestamp": "2026-11-13T12:13:00.000Z",
+  "url": "http://localhost:3000/",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "designFidelity": "snap-to-system",
+  "modifications": [
+    {
+      "id": "ajeito-1",
+      "tagName": "article",
+      "selectorPath": "div.grid > article:nth-child(2)",
+      "componentStack": [
+        {
+          "componentName": "PlansGrid",
+          "fileName": "src/components/plans-grid.tsx",
+          "lineNumber": 11,
+          "columnNumber": 7,
+          "isDesignSystemPrimitive": false,
+          "atomicRole": "organism"
+        }
+      ],
+      "targetScope": "instance-only",
+      "listContext": {
+        "isLikelyListItem": true,
+        "siblingCount": 3,
+        "itemIndex": 1,
+        "listScope": "single-item",
+        "isMapIteration": true,
+        "itemKey": "pro"
+      },
+      "behaviorContext": {
+        "hasBehaviors": false,
+        "isInteractive": false,
+        "types": [],
+        "eventHandlers": [],
+        "detectedStates": [],
+        "stateAttributes": {},
+        "behavioralClasses": [],
+        "hasStateHooks": false,
+        "activeStateTarget": "default",
+        "cssImpactNotes": []
+      },
+      "originalClasses": "rounded-xl border p-6",
+      "computedContext": {
+        "parentDisplay": "grid",
+        "activeBreakpointWidth": 1440,
+        "parentGap": "24px"
+      },
+      "canvasActions": [
+        "style-changed"
+      ],
+      "styleDiff": {
+        "backgroundColor": {
+          "before": "rgba(0, 0, 0, 0)",
+          "after": "#eff6ff",
+          "inheritedFromBase": false,
+          "isPreloaded": false,
+          "tailwindIntent": "bg-blue-50",
+          "tokenName": "blue-50",
+          "exactValueRequested": false
+        }
+      },
+      "cascadeDiffs": {
+        "default": {
+          "backgroundColor": {
+            "before": "rgba(0, 0, 0, 0)",
+            "after": "#eff6ff",
+            "inheritedFromBase": false,
+            "isPreloaded": false,
+            "tailwindIntent": "bg-blue-50",
+            "tokenName": "blue-50",
+            "exactValueRequested": false
+          }
+        }
+      }
+    }
+  ]
+}

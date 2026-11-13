@@ -1,0 +1,76 @@
+{
+  "sessionId": "eval-fluxo-b-06",
+  "timestamp": "2026-11-13T12:06:00.000Z",
+  "url": "http://localhost:3000/",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "designFidelity": "snap-to-system",
+  "modifications": [
+    {
+      "id": "ajeito-1",
+      "tagName": "ul",
+      "selectorPath": "section > ul",
+      "componentStack": [
+        {
+          "componentName": "FeatureList",
+          "fileName": "src/components/feature-list.tsx",
+          "lineNumber": 3,
+          "columnNumber": 7,
+          "isDesignSystemPrimitive": false,
+          "atomicRole": "molecule"
+        }
+      ],
+      "targetScope": "instance-only",
+      "listContext": {
+        "isLikelyListItem": false,
+        "siblingCount": 0,
+        "itemIndex": 0,
+        "listScope": "all-items"
+      },
+      "behaviorContext": {
+        "hasBehaviors": false,
+        "isInteractive": false,
+        "types": [],
+        "eventHandlers": [],
+        "detectedStates": [],
+        "stateAttributes": {},
+        "behavioralClasses": [],
+        "hasStateHooks": false,
+        "activeStateTarget": "default",
+        "cssImpactNotes": []
+      },
+      "originalClasses": "flex flex-col gap-4",
+      "computedContext": {
+        "parentDisplay": "block",
+        "activeBreakpointWidth": 1440
+      },
+      "canvasActions": [
+        "style-changed"
+      ],
+      "styleDiff": {
+        "gap": {
+          "before": "16px",
+          "after": "23px",
+          "inheritedFromBase": false,
+          "isPreloaded": false,
+          "tailwindIntent": "gap-[23px]",
+          "exactValueRequested": false
+        }
+      },
+      "cascadeDiffs": {
+        "default": {
+          "gap": {
+            "before": "16px",
+            "after": "23px",
+            "inheritedFromBase": false,
+            "isPreloaded": false,
+            "tailwindIntent": "gap-[23px]",
+            "exactValueRequested": false
+          }
+        }
+      }
+    }
+  ]
+}

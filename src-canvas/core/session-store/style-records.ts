@@ -10,8 +10,20 @@ import {
 import { SessionStoreTailwind } from './tailwind-statics';
 import { SessionStoreStatePreview } from './state-preview';
 import { SessionStoreRecords } from './records';
+import { detectColorScheme, isColorProperty, resolveSchemeForEdit } from './color-scheme';
+import type { ColorSchemeDetection } from './color-scheme';
 
 export class SessionStoreStyleRecords extends SessionStoreStatePreview {
+  /** Tema ativo da página (document/window reais); fora do navegador, claro. */
+  public static detectPageColorScheme(): ColorSchemeDetection {
+    try {
+      if (typeof document === 'undefined') return { scheme: 'light', source: 'default', usesDarkVariant: false };
+      return detectColorScheme(document, typeof window !== 'undefined' ? window : undefined);
+    } catch {
+      return { scheme: 'light', source: 'default', usesDarkVariant: false };
+    }
+  }
+
   /**
    * Aplica e registra uma mutação de estilo CSS no elemento, calculando contraste WCAG
    * sempre que cores forem alteradas e preservando a flag `exactValueRequested`.
@@ -52,6 +64,28 @@ export class SessionStoreStyleRecords extends SessionStoreStatePreview {
       stateTarget === 'default'
         ? record.styleDiff[cssProperty] || record.cascadeDiffs?.default?.[cssProperty]
         : record.cascadeDiffs?.[stateTarget]?.[cssProperty];
+    // Tema escuro ativo + propriedade de cor: a intenção vira `dark:` (se o projeto usa a variante) e o
+    // diff ganha `colorScheme: 'dark'`. No tema claro (ou fora de cor) nada muda.
+    const schemeDetection = isColorProperty(cssProperty) ? SessionStoreStyleRecords.detectPageColorScheme() : null;
+    const isDarkEdit = schemeDetection?.scheme === 'dark';
+    const callerIntent =
+      options.tailwindIntent && schemeDetection
+        ? resolveSchemeForEdit(cssProperty, options.tailwindIntent, schemeDetection).tailwindIntent
+        : options.tailwindIntent;
+
+    // Mesma guarda de no-op abaixo, para a edição no escuro: compara com a intenção já com `dark:`.
+    if (
+      isDarkEdit &&
+      !this.isPerformingRedo &&
+      existingDiff &&
+      !existingDiff.isPreloaded &&
+      existingDiff.colorScheme === 'dark' &&
+      existingDiff.after === newValue &&
+      (!callerIntent || callerIntent === existingDiff.tailwindIntent)
+    ) {
+      return;
+    }
+
     // No-op: mesmo valor já registrado (ex.: 'input' + 'change' do mesmo campo numérico).
     // Sem esta guarda, cada edição digitada empilhava 2 entradas iguais e exigia 2× Ctrl+Z.
     if (
@@ -77,8 +111,10 @@ export class SessionStoreStyleRecords extends SessionStoreStatePreview {
     }
 
     // No-op: valor pedido idêntico ao que a classe do base já define (diff pré-carregado).
+    // No tema escuro não vale: o pré-carregado é a classe BASE (clara); `dark:` são ignoradas no preload.
     if (
       !this.isPerformingRedo &&
+      !isDarkEdit &&
       stateTarget === 'default' &&
       existingDiff?.isPreloaded &&
       typeof newValue === 'string' &&
@@ -141,6 +177,11 @@ export class SessionStoreStyleRecords extends SessionStoreStatePreview {
       }
     }
 
+    // Variante `dark:` por último (fica à frente das variantes de estado: `dark:hover:bg-x`).
+    if (schemeDetection && isDarkEdit) {
+      twIntent = resolveSchemeForEdit(cssProperty, twIntent, schemeDetection).tailwindIntent;
+    }
+
     const diffEntry: StyleValueDiff = {
       before: originalBefore,
       after: newValue,
@@ -150,6 +191,7 @@ export class SessionStoreStyleRecords extends SessionStoreStatePreview {
       stateTarget: stateTarget !== 'default' ? stateTarget : undefined,
       inheritedFromBase: false,
       isPreloaded: false,
+      ...(isDarkEdit ? { colorScheme: 'dark' as const } : {}),
     };
 
     // Voltou manualmente ao valor ORIGINAL (16px→20px→16px): não há mudança a reportar. A entrada

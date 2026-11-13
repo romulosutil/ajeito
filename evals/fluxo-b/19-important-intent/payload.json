@@ -1,0 +1,85 @@
+{
+  "sessionId": "eval-fluxo-b-19",
+  "timestamp": "2026-11-13T12:19:00.000Z",
+  "url": "http://localhost:3000/",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "designFidelity": "snap-to-system",
+  "modifications": [
+    {
+      "id": "ajeito-1",
+      "tagName": "button",
+      "selectorPath": "footer > button",
+      "componentStack": [
+        {
+          "componentName": "SaveBar",
+          "fileName": "src/components/save-bar.tsx",
+          "lineNumber": 4,
+          "columnNumber": 7,
+          "isDesignSystemPrimitive": false,
+          "atomicRole": "molecule"
+        }
+      ],
+      "targetScope": "instance-only",
+      "listContext": {
+        "isLikelyListItem": false,
+        "siblingCount": 0,
+        "itemIndex": 0,
+        "listScope": "all-items"
+      },
+      "behaviorContext": {
+        "hasBehaviors": true,
+        "isInteractive": true,
+        "types": [
+          "clickable",
+          "focusable",
+          "form-control"
+        ],
+        "eventHandlers": [],
+        "detectedStates": [],
+        "stateAttributes": {
+          "type": "submit"
+        },
+        "behavioralClasses": [],
+        "hasStateHooks": false,
+        "activeStateTarget": "default",
+        "cssImpactNotes": []
+      },
+      "originalClasses": "!bg-emerald-500 rounded-md px-4 py-2 text-white",
+      "computedContext": {
+        "parentDisplay": "flex",
+        "activeBreakpointWidth": 1440,
+        "parentJustifyContent": "flex-end"
+      },
+      "canvasActions": [
+        "style-changed"
+      ],
+      "styleDiff": {
+        "backgroundColor": {
+          "before": "#10b981",
+          "after": "#059669",
+          "inheritedFromBase": false,
+          "isPreloaded": false,
+          "tailwindIntent": "!bg-emerald-600",
+          "tokenName": "emerald-600",
+          "exactValueRequested": false
+        }
+      },
+      "cascadeDiffs": {
+        "default": {
+          "backgroundColor": {
+            "before": "#10b981",
+            "after": "#059669",
+            "inheritedFromBase": false,
+            "isPreloaded": false,
+            "tailwindIntent": "!bg-emerald-600",
+            "tokenName": "emerald-600",
+            "exactValueRequested": false
+          }
+        }
+      }
+    }
+  ]
+}

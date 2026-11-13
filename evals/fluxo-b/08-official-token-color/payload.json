@@ -1,0 +1,81 @@
+{
+  "sessionId": "eval-fluxo-b-08",
+  "timestamp": "2026-11-13T12:08:00.000Z",
+  "url": "http://localhost:3000/",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "designFidelity": "snap-to-system",
+  "modifications": [
+    {
+      "id": "ajeito-1",
+      "tagName": "div",
+      "selectorPath": "section > div.rounded-xl",
+      "componentStack": [
+        {
+          "componentName": "PlanCard",
+          "fileName": "src/components/plan-card.tsx",
+          "lineNumber": 3,
+          "columnNumber": 7,
+          "isDesignSystemPrimitive": false,
+          "atomicRole": "molecule",
+          "props": {
+            "title": "Pro"
+          }
+        }
+      ],
+      "targetScope": "component-definition",
+      "listContext": {
+        "isLikelyListItem": false,
+        "siblingCount": 0,
+        "itemIndex": 0,
+        "listScope": "all-items"
+      },
+      "behaviorContext": {
+        "hasBehaviors": false,
+        "isInteractive": false,
+        "types": [],
+        "eventHandlers": [],
+        "detectedStates": [],
+        "stateAttributes": {},
+        "behavioralClasses": [],
+        "hasStateHooks": false,
+        "activeStateTarget": "default",
+        "cssImpactNotes": []
+      },
+      "originalClasses": "rounded-xl bg-gray-100 p-6",
+      "computedContext": {
+        "parentDisplay": "block",
+        "activeBreakpointWidth": 1440
+      },
+      "canvasActions": [
+        "style-changed"
+      ],
+      "styleDiff": {
+        "backgroundColor": {
+          "before": "#f3f4f6",
+          "after": "#3b82f6",
+          "inheritedFromBase": false,
+          "isPreloaded": false,
+          "tailwindIntent": "bg-blue-500",
+          "tokenName": "blue-500",
+          "exactValueRequested": false
+        }
+      },
+      "cascadeDiffs": {
+        "default": {
+          "backgroundColor": {
+            "before": "#f3f4f6",
+            "after": "#3b82f6",
+            "inheritedFromBase": false,
+            "isPreloaded": false,
+            "tailwindIntent": "bg-blue-500",
+            "tokenName": "blue-500",
+            "exactValueRequested": false
+          }
+        }
+      }
+    }
+  ]
+}

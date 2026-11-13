@@ -1,0 +1,82 @@
+{
+  "sessionId": "eval-fluxo-b-17",
+  "timestamp": "2026-11-13T12:17:00.000Z",
+  "url": "http://localhost:3000/",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "designFidelity": "snap-to-system",
+  "modifications": [
+    {
+      "id": "ajeito-1",
+      "tagName": "button",
+      "selectorPath": "header.shell > div.actions > button.btn.btn--primary",
+      "componentStack": [
+        {
+          "componentName": "button",
+          "fileName": null,
+          "lineNumber": null,
+          "columnNumber": null,
+          "isDesignSystemPrimitive": false,
+          "atomicRole": "atom"
+        }
+      ],
+      "targetScope": "component-definition",
+      "listContext": {
+        "isLikelyListItem": false,
+        "siblingCount": 0,
+        "itemIndex": 0,
+        "listScope": "all-items"
+      },
+      "behaviorContext": {
+        "hasBehaviors": true,
+        "isInteractive": true,
+        "types": [
+          "clickable",
+          "hoverable",
+          "focusable"
+        ],
+        "eventHandlers": [],
+        "detectedStates": [
+          "hover"
+        ],
+        "stateAttributes": {},
+        "behavioralClasses": [],
+        "hasStateHooks": false,
+        "activeStateTarget": "default",
+        "cssImpactNotes": [
+          "Regra .btn--primary:hover em CSS puro."
+        ]
+      },
+      "originalClasses": "btn btn--primary",
+      "computedContext": {
+        "parentDisplay": "flex",
+        "activeBreakpointWidth": 1440,
+        "parentFlexDirection": "row",
+        "parentGap": "8px"
+      },
+      "canvasActions": [
+        "padding-dragged"
+      ],
+      "styleDiff": {
+        "paddingLeft": {
+          "before": "16px",
+          "after": "20px",
+          "inheritedFromBase": false,
+          "isPreloaded": false,
+          "tailwindIntent": "pl-5",
+          "exactValueRequested": false
+        },
+        "paddingRight": {
+          "before": "16px",
+          "after": "20px",
+          "inheritedFromBase": false,
+          "isPreloaded": false,
+          "tailwindIntent": "pr-5",
+          "exactValueRequested": false
+        }
+      }
+    }
+  ]
+}

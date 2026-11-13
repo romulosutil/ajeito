@@ -1,0 +1,37 @@
+{
+  "id": "07-exact-pixel-padding",
+  "title": "exact-pixel + exactValueRequested: padding 13px vira p-[13px]",
+  "skillRule": "Passo 2.1: \"Quando designFidelity === exact-pixel OU exactValueRequested === true... RESPEITE O VALOR EXATO! ... (p-[13px], gap-[19px]).\"",
+  "rules": [
+    "exact-pixel",
+    "dedupe-shorthand"
+  ],
+  "files": [
+    {
+      "workPath": "src/components/status-badge.tsx",
+      "before": "before.tsx",
+      "expected": "expected.tsx"
+    }
+  ],
+  "mustContain": [
+    {
+      "token": "p-[13px]"
+    },
+    "{label}"
+  ],
+  "mustNotContain": [
+    {
+      "token": "p-4"
+    },
+    {
+      "token": "p-3"
+    },
+    {
+      "token": "p-3.5"
+    },
+    {
+      "regex": "p-\\[1[26]px\\]",
+      "why": "snap indevido"
+    }
+  ]
+}

@@ -1,0 +1,37 @@
+{
+  "id": "08-official-token-color",
+  "title": "Cor da paleta oficial (tokenName blue-500) vira bg-blue-500, nunca hex",
+  "skillRule": "Passo 2.3: \"Prioridade Absoluta a Tokens Oficiais: utilize a classe sugerida em tailwindIntent (bg-blue-500) em vez de valores arbitrários (bg-[#3b82f6]).\"",
+  "rules": [
+    "official-token",
+    "no-arbitrary-hex",
+    "dedupe-shorthand"
+  ],
+  "files": [
+    {
+      "workPath": "src/components/plan-card.tsx",
+      "before": "before.tsx",
+      "expected": "expected.tsx"
+    }
+  ],
+  "mustContain": [
+    {
+      "token": "bg-blue-500"
+    }
+  ],
+  "mustNotContain": [
+    {
+      "regex": "#3b82f6",
+      "flags": "i"
+    },
+    {
+      "regex": "bg-\\["
+    },
+    {
+      "token": "bg-gray-100"
+    },
+    {
+      "regex": "style=\\{\\{"
+    }
+  ]
+}

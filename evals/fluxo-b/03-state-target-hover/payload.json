@@ -1,0 +1,95 @@
+{
+  "sessionId": "eval-fluxo-b-03",
+  "timestamp": "2026-11-13T12:03:00.000Z",
+  "url": "http://localhost:3000/",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "designFidelity": "snap-to-system",
+  "modifications": [
+    {
+      "id": "ajeito-1",
+      "tagName": "a",
+      "selectorPath": "nav > a",
+      "componentStack": [
+        {
+          "componentName": "NavCta",
+          "fileName": "src/components/nav-cta.tsx",
+          "lineNumber": 3,
+          "columnNumber": 7,
+          "isDesignSystemPrimitive": false,
+          "atomicRole": "molecule"
+        }
+      ],
+      "targetScope": "instance-only",
+      "listContext": {
+        "isLikelyListItem": false,
+        "siblingCount": 0,
+        "itemIndex": 0,
+        "listScope": "all-items"
+      },
+      "behaviorContext": {
+        "hasBehaviors": true,
+        "isInteractive": true,
+        "types": [
+          "clickable",
+          "hoverable",
+          "focusable",
+          "animated"
+        ],
+        "eventHandlers": [],
+        "detectedStates": [
+          "hover",
+          "focus"
+        ],
+        "stateAttributes": {},
+        "behavioralClasses": [
+          "hover:bg-blue-700",
+          "focus-visible:ring-2",
+          "transition-colors"
+        ],
+        "hasStateHooks": false,
+        "activeStateTarget": "hover",
+        "cssImpactNotes": [
+          "Edição no estado hover: altere somente hover:*."
+        ]
+      },
+      "originalClasses": "rounded-md bg-blue-600 px-4 py-2 text-white hover:bg-blue-700 focus-visible:ring-2 transition-colors",
+      "computedContext": {
+        "parentDisplay": "flex",
+        "activeBreakpointWidth": 1440,
+        "parentFlexDirection": "row"
+      },
+      "canvasActions": [
+        "style-changed"
+      ],
+      "styleDiff": {
+        "hover:backgroundColor": {
+          "before": "#1d4ed8",
+          "after": "#4f46e5",
+          "inheritedFromBase": false,
+          "isPreloaded": false,
+          "tailwindIntent": "hover:bg-indigo-600",
+          "tokenName": "indigo-600",
+          "exactValueRequested": false,
+          "stateTarget": "hover"
+        }
+      },
+      "cascadeDiffs": {
+        "hover": {
+          "backgroundColor": {
+            "before": "#1d4ed8",
+            "after": "#4f46e5",
+            "inheritedFromBase": false,
+            "isPreloaded": false,
+            "tailwindIntent": "hover:bg-indigo-600",
+            "tokenName": "indigo-600",
+            "exactValueRequested": false,
+            "stateTarget": "hover"
+          }
+        }
+      }
+    }
+  ]
+}

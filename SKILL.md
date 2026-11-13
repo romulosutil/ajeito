@@ -7,35 +7,48 @@ description: >
   ative automaticamente quando receber um payload JSON contendo "sessionId"
   iniciado por "ajeito-", quando o usuário disser "fechar o ajeito" / "limpar o ajeito"
   ou quando pedir para "atualizar o ajeito" / "atualizar a skill".
+  Também ative para os gatilhos em inglês "let's tweak this", "open ajeito", "ajeito mode", "close ajeito" e "update ajeito".
 allowed-tools: Read, Edit, MultiEdit, Write, Grep, Glob, Bash
 ---
 
 # 🎨 Ajeito — Canvas Visual Interativo ("Figma no Localhost")
 
-> **Versão da Skill:** `1.18.0` | **Protocolo SemVer:** Autônomo e Contínuo
+> **Versão da Skill:** `1.19.0` | **Protocolo SemVer:** Autônomo e Contínuo
 
 Você opera o **Ajeito**, uma Agent Skill 100% integrada que transforma qualquer aplicação rodando em `localhost` em um protótipo interativo (onde o desenvolvedor seleciona elementos sem abrir o DevTools, com suporte a multi-seleção `Shift+Click`, gaveta de árvore de camadas hierárquica `Alt+L`, redimensiona por alças, altera cores com validação WCAG ao vivo, ajusta espaçamentos no Grid de 8pt ou em pixels livres, conta com histórico completo de Desfazer/Refazer (`Undo`/`Redo`) bi-direcional, persistência resiliente de sessão em `localStorage` à prova de recarregamentos/HMR, pré-carregamento automático de classes Tailwind na cascata CSS, controle em tempo real de transições e animações, variantes completas de `:disabled`, e escolhe se a mudança afeta só a tela atual, o componente base ou o `DESIGN.md`).
 
 ---
+
+## 🔧 Resolver o CLI (uma vez)
+
+Resolva o caminho do `ajeito-cli.mjs` **uma única vez por sessão** e reutilize a variável em todos os comandos abaixo: `CLI` no Bash, `$cli` no PowerShell. A busca segue esta ordem e vale o primeiro arquivo existente: `scripts/ajeito-cli.mjs`, `.agents/skills/ajeito/scripts/ajeito-cli.mjs`, `.agent/skills/ajeito/scripts/ajeito-cli.mjs`, `.claude/skills/ajeito/scripts/ajeito-cli.mjs`, `~/.gemini/config/skills/ajeito/scripts/ajeito-cli.mjs` e `~/.claude/skills/ajeito/scripts/ajeito-cli.mjs`.
+
+**Linux / macOS (Bash / Zsh):**
+```bash
+CLI=$(for p in "scripts/ajeito-cli.mjs" ".agents/skills/ajeito/scripts/ajeito-cli.mjs" ".agent/skills/ajeito/scripts/ajeito-cli.mjs" ".claude/skills/ajeito/scripts/ajeito-cli.mjs" "$HOME/.gemini/config/skills/ajeito/scripts/ajeito-cli.mjs" "$HOME/.claude/skills/ajeito/scripts/ajeito-cli.mjs"; do [ -f "$p" ] && echo "$p" && break; done)
+```
+
+**Windows (PowerShell):**
+```powershell
+$cli = @("scripts/ajeito-cli.mjs", ".agents/skills/ajeito/scripts/ajeito-cli.mjs", ".agent/skills/ajeito/scripts/ajeito-cli.mjs", ".claude/skills/ajeito/scripts/ajeito-cli.mjs", "$HOME\.gemini\config\skills\ajeito\scripts\ajeito-cli.mjs", "$HOME\.claude\skills\ajeito\scripts\ajeito-cli.mjs") | Where-Object { Test-Path $_ } | Select-Object -First 1
+```
 
 ## 🚀 Fluxo A: Quando o usuário diz **"bora ajeitar"** (ou `/ajeito`, *"abrir o ajeito"*)
 
 Quando o usuário pedir para iniciar uma sessão visual com **"bora ajeitar"**, execute os passos abaixo na ordem exata:
 
 1. **Subir o Micro-Servidor e Injetar o Canvas no Projeto:**
-   Localize o script `ajeito-cli.mjs` (verificando nesta ordem: `scripts/ajeito-cli.mjs`, `.agents/skills/ajeito/scripts/ajeito-cli.mjs`, `.agent/skills/ajeito/scripts/ajeito-cli.mjs`, `.claude/skills/ajeito/scripts/ajeito-cli.mjs`, `~/.gemini/config/skills/ajeito/scripts/ajeito-cli.mjs` ou `~/.claude/skills/ajeito/scripts/ajeito-cli.mjs`) e execute no terminal:
+   Com o CLI resolvido (seção **Resolver o CLI**), execute no terminal:
 
-   **Linux / macOS (Bash / Zsh):**
    ```bash
-   CLI=$(for p in "scripts/ajeito-cli.mjs" ".agents/skills/ajeito/scripts/ajeito-cli.mjs" ".agent/skills/ajeito/scripts/ajeito-cli.mjs" ".claude/skills/ajeito/scripts/ajeito-cli.mjs" "$HOME/.gemini/config/skills/ajeito/scripts/ajeito-cli.mjs" "$HOME/.claude/skills/ajeito/scripts/ajeito-cli.mjs"; do [ -f "$p" ] && echo "$p" && break; done)
    node "$CLI" start && node "$CLI" inject
    ```
 
-   **Windows (PowerShell):**
    ```powershell
-   $cli = @("scripts/ajeito-cli.mjs", ".agents/skills/ajeito/scripts/ajeito-cli.mjs", ".agent/skills/ajeito/scripts/ajeito-cli.mjs", ".claude/skills/ajeito/scripts/ajeito-cli.mjs", "$HOME\.gemini\config\skills\ajeito\scripts\ajeito-cli.mjs", "$HOME\.claude\skills\ajeito\scripts\ajeito-cli.mjs") | Where-Object { Test-Path $_ } | Select-Object -First 1
    node $cli start; node $cli inject
    ```
+
+   **Códigos de saída do `inject`:** `0` = injetado (ou já presente); `1` = erro (alvo inexistente/AST), reporte e pare; `2` = **fallback manual** (sem entrada reconhecida ou sem `</body>`/`</head>`). No exit 2 o stdout traz `AJEITO_TAG_HTML`, `AJEITO_TAG_JSX`, `AJEITO_BROWSER_SNIPPET` e linhas `AJEITO_HINT <framework> | <arquivo> | <onde>` (com `--json`: `status:"manual-required"`, `tag`, `tagJsx`, `browserSnippet`, `frameworks[]`, `instructions[]`). **Cole a tag você mesmo** no arquivo indicado pelo hint do framework (JSX em `layout.tsx`/`_document.tsx`; HTML no `index.html`) e siga adiante.
 
 2. **Avisar o Usuário de Forma Curta e Entrar em Escuta Automática (`wait`):**
    Informe ao usuário em 2 linhas:
@@ -43,20 +56,20 @@ Quando o usuário pedir para iniciar uma sessão visual com **"bora ajeitar"**, 
 
    Em seguida, chame imediatamente o comando de escuta bloqueante para receber o JSON assim que ele clicar no botão lá no navegador:
 
-   **Linux / macOS (Bash / Zsh):**
    ```bash
-   CLI=$(for p in "scripts/ajeito-cli.mjs" ".agents/skills/ajeito/scripts/ajeito-cli.mjs" ".agent/skills/ajeito/scripts/ajeito-cli.mjs" ".claude/skills/ajeito/scripts/ajeito-cli.mjs" "$HOME/.gemini/config/skills/ajeito/scripts/ajeito-cli.mjs" "$HOME/.claude/skills/ajeito/scripts/ajeito-cli.mjs"; do [ -f "$p" ] && echo "$p" && break; done)
    node "$CLI" wait
    ```
 
-   **Windows (PowerShell):**
    ```powershell
-   $cli = @("scripts/ajeito-cli.mjs", ".agents/skills/ajeito/scripts/ajeito-cli.mjs", ".agent/skills/ajeito/scripts/ajeito-cli.mjs", ".claude/skills/ajeito/scripts/ajeito-cli.mjs", "$HOME\.gemini\config\skills\ajeito\scripts\ajeito-cli.mjs", "$HOME\.claude\skills\ajeito\scripts\ajeito-cli.mjs") | Where-Object { Test-Path $_ } | Select-Object -First 1
    node $cli wait
    ```
 
-3. **Aplicar e Continuar:**
-   Assim que o comando `wait` retornar o JSON (`AjeitoPayload`), execute imediatamente o **Fluxo B** abaixo para gravar as edições no código-fonte.
+3. **Tratar a saída do `wait` e Continuar:** o stdout é sempre **uma única linha JSON**; `--timeout|-T <s>` muda o limite (padrão `540`; env `AJEITO_WAIT_TIMEOUT`; `0` = sem limite).
+   * **exit 0:** payload recebido (`AjeitoPayload`) → execute imediatamente o **Fluxo B**.
+   * **exit 3:** `{"status":"timeout","retry":true,...}` → o usuário ainda não clicou: **reexecute `wait`** (loop até chegar payload ou o usuário desistir). A fila do servidor guarda só o último payload (15 min, entregue uma vez).
+   * **exit 1:** erro (mensagem no stderr; inclui servidor encerrado no meio) → reporte; se o servidor caiu, rode `start` de novo.
+
+> 🔒 **Guard de produção:** o canvas só monta em hosts de desenvolvimento (`localhost`, `127/8`, `::1`, `*.localhost`, `*.local`, IPs privados, `file:`) ou se a tag tiver `data-ajeito-allow-host`; fora disso fica inerte com um `console.warn`. **Nunca commite a tag injetada** (`clean` antes do commit) nem coloque `data-ajeito-allow-host` em código versionado. `inject` avisa para pôr `.ajeito-*` no `.gitignore` do projeto.
 
 ---
 
@@ -75,6 +88,12 @@ O payload JSON do Ajeito já entrega de bandeja o caminho exato do arquivo (`fil
 2. **Modo Deep-Path (Apenas quando `targetScope === "design-system-and-docs"` ou quando `fileName === null`):**
    * Se `fileName` for `null` (ex: páginas sem source maps ou HTML puro), use `Grep` buscando por trechos de `originalClasses` ou `textDiff.original`.
    * Se `targetScope === "design-system-and-docs"`, leia o arquivo do componente base, o arquivo de tokens (`globals.css` / `tailwind.config`) e o `DESIGN.md` antes de salvar.
+
+---
+
+### 📍 Passo 0.5: Checkpoint (antes da primeira edição, em qualquer rota)
+
+Rode `node "$CLI" checkpoint` (PowerShell: `node $cli checkpoint`). Ele grava `.ajeito-checkpoint.json` (HEAD, branch e arquivos já sujos) e **avisa se a árvore já estava suja**: repasse o aviso ao usuário, pois o `review` do Passo 4 separa o que é seu do que já estava modificado. Se já existir um checkpoint ele é **mantido**: use `--force` para regravar quando começar um novo ciclo de edições (senão o `review` compara com um ponto antigo). Só lê a árvore (nunca faz stash/reset/commit).
 
 ---
 
@@ -108,9 +127,9 @@ Concilie a liberdade criativa do usuário com a saúde do código:
 1. **Grid de 4pt/8pt vs. Valores Fora do Padrão (`designFidelity` + `exactValueRequested`):**
    * **Quando `designFidelity === "snap-to-system"` E `exactValueRequested !== true`:**
      Arredonde medidas próximas geradas por arraste de mouse para o múltiplo de `4px`/`8px` ou escala nativa do Tailwind mais próxima:
-     * `15px` ou `17px` $\rightarrow$ `16px` (`p-4`, `gap-4`, `rounded-2xl`)
-     * `23px` ou `25px` $\rightarrow$ `24px` (`p-6`, `gap-6`)
-     * `31px` ou `33px` $\rightarrow$ `32px` (`p-8`, `gap-8`)
+     * `15px` ou `17px` → `16px` (`p-4`, `gap-4`, `rounded-2xl`)
+     * `23px` ou `25px` → `24px` (`p-6`, `gap-6`)
+     * `31px` ou `33px` → `32px` (`p-8`, `gap-8`)
    * **Quando `designFidelity === "exact-pixel"` OU `exactValueRequested === true` (o usuário digitou manualmente um número como `13px` no HUD ou segurou `Shift` ao arrastar):**
      * **RESPEITE O VALOR EXATO!** Nunca bloqueie o desenvolvedor de usar uma medida fora do múltiplo de 8 quando ela foi intencional.
      * Se existir equivalente exato na escala Tailwind (`6px` = `1.5`, `10px` = `2.5`, `14px` = `3.5`), use a classe nativa (`p-1.5`, `gap-2.5`).
@@ -146,7 +165,7 @@ Quando um componente possui comportamentos (`behaviorContext.hasBehaviors === tr
      * Se a cor do texto foi invertida (ex: texto claro para escuro), verifique se o `hover:text-...` precisa de ajuste para manter a legibilidade.
 2. **Edições Direcionadas a Estados Específicos (`stateTarget`):**
    * Se a modificação contiver `stateTarget: "hover"` (ou `tailwindIntent` iniciando com `hover:`):
-     * **NÃO altere a classe base!** Substitua cirurgicamente apenas a classe `hover:*` correspondente (ex: `hover:bg-blue-600` $\rightarrow$ `hover:bg-indigo-600`).
+     * **NÃO altere a classe base!** Substitua cirurgicamente apenas a classe `hover:*` correspondente (ex: `hover:bg-blue-600` → `hover:bg-indigo-600`).
    * Se contiver `stateTarget: "focus"`: atualize apenas as classes `focus:*` ou `focus-visible:*`.
    * Se contiver `stateTarget: "open"`: aplique na variante condicional de estado aberto (ex: `data-[state=open]:...`).
 3. **Proteção de Estados Condicionais e Feedback Visual:**
@@ -198,7 +217,7 @@ Quando o payload contiver `textDiff` com `changed: true`:
 2. **Preservação de Expressões Dinâmicas e Variáveis (`hasInterpolations: true`):**
    * Se `hasInterpolations: true` ou se `interpolationHints` indicar variáveis de estado/props (ex.: `{user.name}`, `{item.count}`, `{label}`):
    * **NUNCA** substitua uma interpolação JSX ativa por texto estático hardcoded.
-   * Se o usuário alterou o texto literal ao redor da variável (ex.: `"Olá, {user.name}"` $\rightarrow$ `"Bem-vindo, {user.name}"`), mantenha a expressão dinâmica `{user.name}` intacta e altere apenas o texto literal adjacente.
+   * Se o usuário alterou o texto literal ao redor da variável (ex.: `"Olá, {user.name}"` → `"Bem-vindo, {user.name}"`), mantenha a expressão dinâmica `{user.name}` intacta e altere apenas o texto literal adjacente.
 3. **Aplicação de Rich-Text Básico (`richTextTags`):**
    * Se `textDiff.richTextTags` contiver formatações (`strong`, `em`, `u`, `code`), converta para as tags JSX correspondentes (`<strong>`, `<em>`, `<u>`, `<code>`) ou classes utilitárias equivalentes (`font-bold`, `italic`, `underline`, `font-mono bg-muted px-1 rounded`) conforme a convenção do projeto.
 4. **Referência em `suggestedReplacement`:**
@@ -230,6 +249,12 @@ Quando o Ajeito opera em projetos com esse perfil:
 
 ---
 
+### 🧱 Passo 2.9: Outras Stacks, Fronteiras do DOM e Tema Escuro
+
+Se o projeto usa CSS-in-JS, SCSS, CSS Modules, Vue/Svelte/Angular/Astro etc., ou se o payload traz `boundaryContext` (iframe / Shadow DOM) ou `colorScheme` (tema escuro, intent com `dark:`), siga **[`reference/stacks-boundaries-and-themes.md`](reference/stacks-boundaries-and-themes.md)**. Regras mínimas: grave na sintaxe nativa da stack (nunca converta para Tailwind), grave `dark:` na variante `dark:` (nunca na base) e não edite o conteúdo interno de `<iframe>`.
+
+---
+
 ### 🧹 Passo 3: Protocolo de Deduplicação de Classes Tailwind (Zero Conflito)
 
 Ao aplicar alterações em `className` (ou `class` no Vue/Svelte):
@@ -246,12 +271,19 @@ Ao aplicar alterações em `className` (ou `class` no Vue/Svelte):
 
 ---
 
-### 📋 Passo 4: Resumo de Fechamento no Terminal
+### 📋 Passo 4: Fechamento com Loop de Verificação
 
-Após aplicar todas as edições do payload nos arquivos, apresente um relatório enxuto e direto:
+Após aplicar todas as edições do payload, **verifique antes de relatar** (detalhes e checklist em [`reference/handoff-and-verification-checklist.md`](reference/handoff-and-verification-checklist.md)):
+
+1. `node "$CLI" verify --files <arquivos editados>`: confere `/health` e a tag, envia o toast `applied` ao navegador (`--no-toast` desliga; `--message <txt>` personaliza), roda `check-ast` nos arquivos e imprime o checklist. **exit 1** = algum arquivo falhou no AST: corrija e rode de novo. Não sobe servidor.
+2. Se houver ferramenta de navegador disponível (Chrome/Playwright/DevTools MCP), **recarregue a página** e compare com o que o usuário viu no canvas (cor, espaçamento, texto, tema). Divergência = ajuste e volte ao passo 1. Sem ferramenta, diga que a conferência visual ficou com o usuário.
+3. `node "$CLI" review` lista só o que mudou desde o checkpoint (`novo`, `misto`, `commitado`) com `git diff --stat`; use `review --diff` se o usuário quiser ver o diff.
+4. Lembre o usuário de rodar **`clean` antes de commitar** (a tag do Ajeito não pode ir para o repositório).
+
+Depois apresente um relatório enxuto e direto:
 * ✅ **Arquivos atualizados** (com caminho, linha e escopo aplicado: `📍 Tela`, `🧩 Componente Base` ou `🎨 DS + DESIGN.md`).
-* 🔄 **Antes $\rightarrow$ Depois** das classes/propriedades de cada componente.
-* 🛡️ **Validação AST:** `✅ Sintaxe AST 100% verificada antes da gravação no disco (zero erro de compilação)`.
+* 🔄 **Antes → Depois** das classes/propriedades de cada componente.
+* 🛡️ **Validação AST:** resultado do `verify` (`✅ Sintaxe AST 100% verificada`, ou os arquivos que falharam).
 * ⚠️ **Avisos de Guardrail (se houver):** Alertas de contraste WCAG ou de valores arbitrários fora do Grid de 8pt.
 
 > 🔤 **Campos que o payload pode trazer e como aplicá-los:**
@@ -265,31 +297,28 @@ Após aplicar todas as edições do payload nos arquivos, apresente um relatóri
 
 ## 📚 Manuais Técnicos de Referência e Guardrails de Engenharia (`reference/`)
 
-Para decisões aprofundadas durante a tradução visual do Canvas para o código-fonte, consulte os 4 manuais especializados da pasta `reference/`:
+Para decisões aprofundadas durante a tradução visual do Canvas para o código-fonte, consulte os 5 manuais especializados da pasta `reference/`:
 
 1. **[`reference/editing-guardrails.md`](reference/editing-guardrails.md):** Consulte para regras fundamentais de resolução de escopos (`targetScope`), papéis atômicos (`atomicRole`), fidelidade de grid (8pt vs. exato), conformidade WCAG e integração com CSS puro/BEM.
 2. **[`reference/css-cascade-and-layout-physics.md`](reference/css-cascade-and-layout-physics.md):** Consulte ao processar redimensionamentos (`resized`), arrastes (`drag-nudged`) e reordenações no DOM para evitar quebras em Flexbox/Grid, prevenir colapsos de especificidade e decompor shorthands no Tailwind.
 3. **[`reference/component-architecture-and-hierarchy.md`](reference/component-architecture-and-hierarchy.md):** Consulte para respeitar as fronteiras entre Call-Site vs. Definição Base (`cva`), preservar herança tipográfica no DOM, manter integridade de ícones/expressões JSX em edições de texto e aplicar estilos em coleções `.map()`.
-4. **[`reference/handoff-and-verification-checklist.md`](reference/handoff-and-verification-checklist.md):** Consulte antes de entregar qualquer alteração para executar o checklist mental de 5 pontos (zero regressão responsiva, conflitos de eixo, harmonização hover/focus, integridade de nós JSX e resumo conciso).
+4. **[`reference/handoff-and-verification-checklist.md`](reference/handoff-and-verification-checklist.md):** Consulte antes de entregar qualquer alteração: checklist de 5 pontos (zero regressão responsiva, conflitos de eixo, harmonização hover/focus, integridade de nós JSX e resumo conciso) mais os itens executáveis (`verify`, `review`, `clean`).
+5. **[`reference/stacks-boundaries-and-themes.md`](reference/stacks-boundaries-and-themes.md):** Consulte para CSS-in-JS, SCSS, CSS Modules, Vue/Svelte/Angular/Astro, iframes e Shadow DOM (`boundaryContext`), tema escuro (`colorScheme`) e limites conhecidos.
 
 ---
 
 ## 🧹 Fluxo C: Quando o usuário diz **"fechar o ajeito"** (ou *"limpar o ajeito"*, *"parar o ajeito"*)
 
-Sempre que o usuário encerrar a sessão visual, execute:
+Sempre que o usuário encerrar a sessão visual, execute (com o CLI resolvido na seção **Resolver o CLI**):
 
-**Linux / macOS (Bash / Zsh):**
 ```bash
-CLI=$(for p in "scripts/ajeito-cli.mjs" ".agents/skills/ajeito/scripts/ajeito-cli.mjs" ".agent/skills/ajeito/scripts/ajeito-cli.mjs" ".claude/skills/ajeito/scripts/ajeito-cli.mjs" "$HOME/.gemini/config/skills/ajeito/scripts/ajeito-cli.mjs" "$HOME/.claude/skills/ajeito/scripts/ajeito-cli.mjs"; do [ -f "$p" ] && echo "$p" && break; done)
 node "$CLI" clean
 ```
 
-**Windows (PowerShell):**
 ```powershell
-$cli = @("scripts/ajeito-cli.mjs", ".agents/skills/ajeito/scripts/ajeito-cli.mjs", ".agent/skills/ajeito/scripts/ajeito-cli.mjs", ".claude/skills/ajeito/scripts/ajeito-cli.mjs", "$HOME\.gemini\config\skills\ajeito\scripts\ajeito-cli.mjs", "$HOME\.claude\skills\ajeito\scripts\ajeito-cli.mjs") | Where-Object { Test-Path $_ } | Select-Object -First 1
 node $cli clean
 ```
-Isso remove a tag `<script data-ajeito="true">` do arquivo raiz do projeto, apaga os arquivos temporários `.ajeito-*` e desliga o micro-servidor da porta `4747`, deixando o `git status` 100% limpo.
+Isso remove a tag `<script data-ajeito="true">` do arquivo raiz do projeto, apaga o estado temporário do servidor (`.ajeito-state.json`, `.ajeito-last-payload.json`) e desliga o micro-servidor da porta `4747`, e **confirma o que removeu** (`--json` para saída estruturada). **Exceção:** o `clean` **não apaga `.ajeito-checkpoint.json`**, para o `review` continuar funcionando; apague-o manualmente (ou ignore via `.gitignore`) se não quiser mais o checkpoint.
 
 ---
 
@@ -297,18 +326,19 @@ Isso remove a tag `<script data-ajeito="true">` do arquivo raiz do projeto, apag
 
 Sempre que o usuário pedir para atualizar o Ajeito para a versão mais recente do GitHub, execute:
 
-**Linux / macOS (Bash / Zsh):**
 ```bash
-CLI=$(for p in "scripts/ajeito-cli.mjs" ".agents/skills/ajeito/scripts/ajeito-cli.mjs" ".agent/skills/ajeito/scripts/ajeito-cli.mjs" ".claude/skills/ajeito/scripts/ajeito-cli.mjs" "$HOME/.gemini/config/skills/ajeito/scripts/ajeito-cli.mjs" "$HOME/.claude/skills/ajeito/scripts/ajeito-cli.mjs"; do [ -f "$p" ] && echo "$p" && break; done)
 node "$CLI" update
 ```
 
-**Windows (PowerShell):**
 ```powershell
-$cli = @("scripts/ajeito-cli.mjs", ".agents/skills/ajeito/scripts/ajeito-cli.mjs", ".agent/skills/ajeito/scripts/ajeito-cli.mjs", ".claude/skills/ajeito/scripts/ajeito-cli.mjs", "$HOME\.gemini\config\skills\ajeito\scripts\ajeito-cli.mjs", "$HOME\.claude\skills\ajeito\scripts\ajeito-cli.mjs") | Where-Object { Test-Path $_ } | Select-Object -First 1
 node $cli update
 ```
-O comando busca automaticamente todas as instalações locais e globais do Ajeito e executa `git pull origin main` em cada uma delas.
+O comando busca as instalações locais e globais do Ajeito e atualiza cada uma por fast-forward a partir de `origin main`. Regras e flags:
+
+* **Exige a branch `main`** na instalação; recusa árvore suja e histórico não-fast-forward (reporte ao usuário em vez de contornar).
+* `--check` só compara versões, sem alterar nada: use-o primeiro se o usuário quiser apenas saber se há versão nova. `--json` dá saída estruturada; `--local`/`--global` restringem o alvo.
+* `--force` **não** faz `reset --hard`: só tenta o fast-forward mesmo com árvore suja. Nunca use reset/checkout destrutivo para "forçar" o update.
+* `install` é idempotente (pode ser reexecutado). `AJEITO_REPO_URL` troca o repositório de origem.
 
 ---
 
@@ -319,16 +349,16 @@ Sempre que você (o agente) realizar melhorias, refatorações, correções ou n
 ### 1. Definição Autônoma da Versão (`SemVer 2.0.0`)
 Avalie o escopo das alterações e incremente a versão sozinho:
 
-* **MAJOR (`+1.0.0` | ex: `1.1.0` $\rightarrow$ `2.0.0`):**
+* **MAJOR (`+1.0.0` | ex: `1.1.0` → `2.0.0`):**
   * Quebras de compatibilidade retroativa (*breaking changes*).
   * Alterações estruturais no contrato do payload JSON (`/apply` ou `/wait`).
   * Mudanças ou remoções incompatíveis de comandos da CLI.
-* **MINOR (`+0.1.0` | ex: `1.0.0` $\rightarrow$ `1.1.0`):**
+* **MINOR (`+0.1.0` | ex: `1.0.0` → `1.1.0`):**
   * Novas funcionalidades completas e retrocompatíveis.
   * Novos comandos ou novas flags na CLI (ex: `install`, `update --force`).
   * Novos recursos de interação no Canvas (ex: novas alças, detecção de estados `hover:`/`focus:`, abas no HUD).
   * Suporte a novos frameworks, bibliotecas (Radix, Lucide) ou novos agentes.
-* **PATCH (`+0.0.1` | ex: `1.1.0` $\rightarrow$ `1.1.1`):**
+* **PATCH (`+0.0.1` | ex: `1.1.0` → `1.1.1`):**
   * Correções de bugs e regressões.
   * Refinamentos visuais pontuais ou ajustes de layout CSS.
   * Otimizações de performance e expansão de testes automatizados.

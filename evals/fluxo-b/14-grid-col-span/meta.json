@@ -1,0 +1,37 @@
+{
+  "id": "14-grid-col-span",
+  "title": "Resize de filho de grid vira col-span-2, sem largura em px",
+  "skillRule": "Passo 2.6.4: \"Se parentDisplay === grid e o payload contiver gridSpan: NUNCA injete largura fixa em pixels... traduza para col-span-* no filho.\"",
+  "rules": [
+    "grid-col-span"
+  ],
+  "files": [
+    {
+      "workPath": "src/app/dashboard/dashboard.tsx",
+      "before": "before.tsx",
+      "expected": "expected.tsx"
+    }
+  ],
+  "mustContain": [
+    {
+      "regex": "className=\"[^\"]*\\bcol-span-2\\b[^\"]*\">Receita"
+    },
+    {
+      "token": "grid-cols-3"
+    }
+  ],
+  "mustNotContain": [
+    {
+      "regex": "\\bw-\\["
+    },
+    {
+      "regex": "max-w-"
+    },
+    {
+      "token": "w-full"
+    },
+    {
+      "regex": "width:"
+    }
+  ]
+}

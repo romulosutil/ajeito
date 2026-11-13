@@ -80,7 +80,16 @@
    * Utilizado pelo Canvas para renderizar badges e seletores de estado no HUD, e pelo
    * Agente (Claude/Gemini/Cursor) para harmonizar regras CSS sem quebrar interatividade.
    */
-                                                      
+                              
+  
+  /** Tema de cor ativo da página no momento da edição. */
+  
+  
+  /**
+   * Fronteira do elemento selecionado (opcional, 1.19+): `<iframe>` (caixa opaca, conteúdo não editável)
+   * ou elemento dentro de Shadow DOM aberto (selectorPath relativo à shadow root).
+   */
+                                           
   
   /**
    * Eventos trafegados no Canal SSE Bidirecional entre Navegador, Servidor e Agente
@@ -2403,6 +2412,195 @@
    */
 
   // ============================================================================
+  // MÓDULO: src-canvas/core/dom-boundaries.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Fronteiras do DOM da aplicação (`core/dom-boundaries.ts`): Shadow DOM aberto e `<iframe>`.
+   *
+   * Shadow DOM ABERTO (web components da própria app): `document.elementFromPoint` devolve o HOST
+   * (retargeting). Descemos por `shadowRoot.elementFromPoint` até o nó real, como faria
+   * `event.composedPath()[0]`. A navegação ao pai atravessa a fronteira (filho do topo do shadow -> host).
+   * Limites: shadow root FECHADO é invisível (seleciona-se o host); o `selectorPath` do registro é
+   * relativo à shadow root (o payload leva a cadeia de hosts em `boundaryContext.shadowHostSelectors`);
+   * classes Tailwind globais podem não alcançar estilos encapsulados.
+   *
+   * `<iframe>`: o canvas NÃO injeta nada no frame (nem same-origin). O iframe é selecionado como caixa
+   * opaca (tamanho, borda, raio, margem editáveis); o conteúdo interno não é editável e o payload/HUD
+   * avisam isso. Em modo edição, `pointer-events: none` nos iframes deixa o hover/clique chegarem ao
+   * documento pai (senão o frame engoliria os eventos); o alvo é resolvido por geometria.
+   *
+   * Sem dependências de módulo (só `import type`): testável com DOM falso / type-stripping do Node.
+   */
+
+
+
+  /** Id do `<style>` que desliga o hit-testing dos iframes durante o modo edição. */
+  const IFRAME_HIT_STYLE_ID = 'ajeito-iframe-hit-testing';
+
+  /** Shadow root (ou nó raiz duck-typed): tem `host` e é DocumentFragment (nodeType 11). */
+  function shadowRootOf(node) {
+    if (!node || typeof (node).getRootNode !== 'function') return null;
+    const root = (node).getRootNode();
+    if (root && (root).host && (root).nodeType === 11) return root;
+    return null;
+  }
+
+  /** true se o elemento vive dentro de uma shadow root (aberta; uma fechada nunca nos dá o nó). */
+  function isInsideShadowRoot(el) {
+    return Boolean(shadowRootOf(el));
+  }
+
+  /** Pai "composto": `parentElement` ou, no topo de uma shadow root, o host dela. */
+  function composedParentElement(el) {
+    if (!el) return null;
+    if (el.parentElement) return el.parentElement;
+    const root = shadowRootOf(el);
+    return root ? (root.host) : null;
+  }
+
+  /** `closest` que atravessa fronteiras de shadow root (sobe pelos hosts). */
+  function composedClosest(el, selector) {
+    let current = el;
+    let guard = 0;
+    while (current && guard++ < 64) {
+      const hit = typeof current.closest === 'function' ? current.closest(selector) : null;
+      if (hit) return hit;
+      const root = shadowRootOf(current);
+      current = root ? root.host : null;
+    }
+    return null;
+  }
+
+  /** Hosts de shadow root acima do elemento, do mais externo para o mais interno. */
+  function getShadowHostChain(el) {
+    const chain = [];
+    let root = shadowRootOf(el);
+    let guard = 0;
+    while (root && guard++ < 32) {
+      chain.unshift(root.host);
+      root = shadowRootOf(root.host);
+    }
+    return chain;
+  }
+
+  /**
+   * `elementFromPoint` que desce por shadow roots ABERTAS (equivale a `composedPath()[0]`).
+   * `isOpaqueHost` impede descer em hosts que não são da app (ex.: o `#ajeito-root`, cuja shadow root
+   * também é aberta).
+   */
+  function deepElementFromPoint(
+    doc,
+    x,
+    y,
+    isOpaqueHost = () => false
+  ) {
+    let el = doc.elementFromPoint(x, y);
+    let guard = 0;
+    while (el && guard++ < 32) {
+      if (isOpaqueHost(el)) break;
+      const root = (el).shadowRoot;
+      if (!root || typeof root.elementFromPoint !== 'function') break;
+      const inner = root.elementFromPoint(x, y);
+      if (!inner || inner === el) break;
+      el = inner;
+    }
+    return el;
+  }
+
+  function rectContains(r, x, y) {
+    return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+  }
+
+  /**
+   * Com `pointer-events: none` nos iframes, o `elementFromPoint` devolve o que está ATRÁS do frame
+   * (normalmente o container). Procura, no candidato e nos descendentes, o iframe mais interno cuja caixa
+   * contém o ponto. Devolve null se não houver.
+   */
+  function findIframeAtPoint(candidate, x, y) {
+    if (!candidate) return null;
+    if (candidate.tagName === 'IFRAME') return candidate;
+    if (typeof candidate.querySelectorAll !== 'function') return null;
+    const frames = Array.from(candidate.querySelectorAll('iframe'));
+    let found = null;
+    for (const frame of frames) {
+      if (typeof frame.getBoundingClientRect !== 'function') continue;
+      const r = frame.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) continue;
+      if (rectContains(r, x, y)) found = frame; // ordem do documento: o último que contém é o mais à frente
+    }
+    return found;
+  }
+
+  /** Liga/desliga `pointer-events: none` em todos os iframes da página (só durante o modo edição). */
+  function setIframeHitTesting(doc, disabledForEdit) {
+    if (!doc || typeof doc.getElementById !== 'function') return;
+    const existing = doc.getElementById(IFRAME_HIT_STYLE_ID);
+    if (!disabledForEdit) {
+      existing?.remove?.();
+      return;
+    }
+    if (existing || typeof doc.createElement !== 'function') return;
+    const style = doc.createElement('style');
+    style.id = IFRAME_HIT_STYLE_ID;
+    style.setAttribute('data-ajeito-ignore', '');
+    style.textContent = 'iframe { pointer-events: none !important; }';
+    (doc.head || doc.documentElement)?.appendChild(style);
+  }
+
+  /** Origem do iframe: same-origin se o documento interno é acessível (cross-origin dá null). */
+  function iframeIsSameOrigin(frame) {
+    try {
+      return Boolean(frame.contentDocument);
+    } catch {
+      return false;
+    }
+  }
+
+  const IFRAME_BOUNDARY_WARNING =
+    'Iframe selecionado como caixa opaca: só o próprio <iframe> (tamanho, borda, raio, margem) é editável. ' +
+    'O conteúdo interno não é editável pelo Ajeito; edite a página do frame diretamente.';
+
+  const SHADOW_BOUNDARY_WARNING =
+    'Elemento dentro de Shadow DOM aberto: o selectorPath é relativo à shadow root (veja shadowHostSelectors). ' +
+    'Classes Tailwind globais podem não alcançar estilos encapsulados; edite o template/CSS do componente.';
+
+  /**
+   * Descreve a fronteira do elemento selecionado (iframe ou shadow DOM), ou null para elemento comum.
+   * `buildSelector` gera o seletor de cada host (injetado para manter o módulo sem dependências).
+   */
+  function describeSelectionBoundary(
+    el,
+    buildSelector = (host) => host.tagName.toLowerCase()
+  ) {
+    if (!el) return null;
+    const hosts = getShadowHostChain(el);
+    const shadowHostSelectors = hosts.length > 0 ? hosts.map((h) => buildSelector(h)) : undefined;
+
+    if (el.tagName === 'IFRAME') {
+      const frame = el;
+      const src = typeof frame.getAttribute === 'function' ? frame.getAttribute('src') || undefined : undefined;
+      return {
+        kind: 'iframe',
+        sameOrigin: iframeIsSameOrigin(frame),
+        iframeSrc: src,
+        contentEditable: false,
+        ...(shadowHostSelectors ? { shadowHostSelectors } : {}),
+        warning: IFRAME_BOUNDARY_WARNING,
+      };
+    }
+    if (shadowHostSelectors) {
+      return {
+        kind: 'shadow-dom',
+        contentEditable: true,
+        shadowHostSelectors,
+        warning: SHADOW_BOUNDARY_WARNING,
+      };
+    }
+    return null;
+  }
+
+  // ============================================================================
   // MÓDULO: src-canvas/core/selection-engine.ts
   // ============================================================================
 
@@ -2461,6 +2659,9 @@
     enable() {
       if (this.enabled) return;
       this.enabled = true;
+      // Iframes engoliriam hover/clique (eventos do frame não chegam ao documento pai): durante o modo
+      // edição ficam sem hit-testing e são resolvidos por geometria como caixa opaca.
+      setIframeHitTesting(typeof document !== 'undefined' ? document : undefined, true);
       window.addEventListener('mousemove', this.boundMouseMove, true);
       window.addEventListener('pointerdown', this.boundPointerDown, true);
       window.addEventListener('mousedown', this.boundMouseDown, true);
@@ -2471,6 +2672,7 @@
     disable() {
       if (!this.enabled) return;
       this.enabled = false;
+      setIframeHitTesting(typeof document !== 'undefined' ? document : undefined, false);
       window.removeEventListener('mousemove', this.boundMouseMove, true);
       window.removeEventListener('pointerdown', this.boundPointerDown, true);
       window.removeEventListener('mousedown', this.boundMouseDown, true);
@@ -2554,7 +2756,7 @@
      */
     static getElementHierarchy(el, maxDepth = 6) {
       const hierarchy = [el];
-      let parent = el.parentElement;
+      let parent = composedParentElement(el);
       while (
         parent &&
         parent !== document.body &&
@@ -2567,7 +2769,7 @@
             hierarchy.push(parent);
           }
         }
-        parent = parent.parentElement;
+        parent = composedParentElement(parent);
       }
       return hierarchy;
     }
@@ -2579,10 +2781,11 @@
       const base = this.selectedElement || this.hoveredElement;
       if (!base) return null;
   
-      let parent = base.parentElement;
+      // Pai composto: no topo de uma shadow root ABERTA sobe para o host (web component da app).
+      let parent = composedParentElement(base);
       while (parent && parent !== document.body && parent !== document.documentElement) {
         if (parent.id === 'ajeito-root' || parent.hasAttribute('data-ajeito-ignore')) {
-          parent = parent.parentElement;
+          parent = composedParentElement(parent);
           continue;
         }
         const rect = parent.getBoundingClientRect();
@@ -2591,7 +2794,7 @@
           this.selectElementProgrammatically(parent);
           return parent;
         }
-        parent = parent.parentElement;
+        parent = composedParentElement(parent);
       }
       return null;
     }
@@ -2794,12 +2997,20 @@
     }
   
     resolveTargetElementAtPoint(clientX, clientY) {
-      const rawEl = document.elementFromPoint(clientX, clientY);
+      // Desce por shadow roots ABERTAS da app (equivale a composedPath()[0]); nunca na do #ajeito-root.
+      const rawEl = deepElementFromPoint(document, clientX, clientY, SelectionEngine.isOpaqueShadowHost);
       if (!rawEl) return null;
   
       // Camada travada no painel de camadas (e UI interna) usa data-ajeito-ignore: nem hover nem seleção
-      // pelo canvas, para o elemento e todos os seus descendentes.
-      if (typeof rawEl.closest === 'function' && rawEl.closest('[data-ajeito-ignore]')) return null;
+      // pelo canvas, para o elemento e todos os seus descendentes (atravessando hosts de shadow root).
+      if (typeof rawEl.closest === 'function' && composedClosest(rawEl, '[data-ajeito-ignore]')) return null;
+  
+      // Iframe sem hit-testing (modo edição): o ponto caiu no que está atrás do frame. Seleciona o próprio
+      // <iframe> como caixa opaca; o conteúdo interno nunca é tocado.
+      const frame = SelectionEngine.documentHasIframe() ? findIframeAtPoint(rawEl, clientX, clientY) : null;
+      if (frame) {
+        return composedClosest(frame, '[data-ajeito-ignore], #ajeito-root') ? null : frame;
+      }
   
       // Se for um elemento interno de um <svg> (<path>, <circle>, <rect>, <svg>), localiza o elemento clicável ou container HTML
       if (rawEl instanceof SVGElement) {
@@ -2817,7 +3028,7 @@
       }
   
       if (!(rawEl instanceof HTMLElement)) return null;
-      if (rawEl.id === 'ajeito-root' || rawEl.closest('#ajeito-root')) return null;
+      if (rawEl.id === 'ajeito-root' || composedClosest(rawEl, '#ajeito-root')) return null;
       if (rawEl.closest('astro-dev-toolbar')) return null;
       if (rawEl.tagName.startsWith('ASTRO-')) return null;
       if (IGNORED_TAGS.has(rawEl.tagName)) return null;
@@ -2842,6 +3053,20 @@
       }
   
       return rawEl;
+    }
+  
+    /** Host cuja shadow root não pertence à app (UI do Ajeito / camada travada): não descer nele. */
+    static isOpaqueShadowHost(el) {
+      return el.id === 'ajeito-root' || (typeof el.hasAttribute === 'function' && el.hasAttribute('data-ajeito-ignore'));
+    }
+  
+    /** Atalho barato: só procura iframe por geometria se a página tiver algum. */
+    static documentHasIframe() {
+      try {
+        return typeof document.querySelector === 'function' && document.querySelector('iframe') !== null;
+      } catch {
+        return false;
+      }
     }
   
     setHoveredElement(el) {
@@ -5664,6 +5889,18 @@
       return record;
     }
   
+    /**
+     * Anota a fronteira do elemento (iframe opaco / Shadow DOM aberto) no registro. `null` remove.
+     * Não conta como modificação: só acompanha o registro no payload quando houver edição real.
+     */
+    setBoundaryContext(el, ctx) {
+      if (!el) return;
+      if (!ctx && !this.records.has(el)) return;
+      const record = this.ensureRecord(el);
+      if (ctx) record.boundaryContext = ctx;
+      else delete record.boundaryContext;
+    }
+  
     /** Snapshot das classes do pré-carregamento: `className` atual + versão das cores do tema do projeto. */
     static preloadKeyFor(el) {
       return `${typeof el.className === 'string' ? el.className : ''}|${getTailwindCustomVersion()}`;
@@ -6184,6 +6421,118 @@
   }
 
   // ============================================================================
+  // MÓDULO: src-canvas/core/session-store/color-scheme.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Tema de cor ativo da página (`core/color-scheme.ts`).
+   *
+   * Lacuna coberta: editar uma cor com a página em tema escuro gravava a intenção como BASE
+   * (`bg-slate-900`), o que, aplicado no código, sobrescreve o tema claro. Agora:
+   *  - o tema ativo é detectado (`html.dark`/`body.dark`, `data-theme|data-mode|data-color-scheme`,
+   *    `style.colorScheme` do <html>, e por último `prefers-color-scheme`);
+   *  - se o projeto usa a variante `dark:` do Tailwind (há classes `dark:` no DOM), a intenção de cor
+   *    editada no escuro recebe o prefixo `dark:` (`dark:bg-slate-900`, `dark:hover:bg-x`);
+   *  - o diff ganha `colorScheme: 'dark'` (campo opcional; no tema claro nada muda no payload).
+   * Sem dependências de módulo: testável com objetos falsos.
+   */
+
+
+
+  const THEME_ATTRS = ['data-theme', 'data-mode', 'data-color-scheme', 'data-bs-theme'];
+
+  /** Propriedades de cor em que o tema escuro muda a intenção. Espaçamento/tamanho não dependem do tema. */
+  const COLOR_PROPERTIES = new Set([
+    'color',
+    'backgroundColor',
+    'borderColor',
+    'borderTopColor',
+    'borderRightColor',
+    'borderBottomColor',
+    'borderLeftColor',
+    'outlineColor',
+    'textDecorationColor',
+    'caretColor',
+    'accentColor',
+    'fill',
+    'stroke',
+  ]);
+
+  function isColorProperty(cssProperty) {
+    return COLOR_PROPERTIES.has(cssProperty);
+  }
+
+  function schemeFromToken(value) {
+    const v = String(value || '').toLowerCase();
+    if (!v) return null;
+    const hasDark = /\bdark\b/.test(v);
+    const hasLight = /\blight\b/.test(v);
+    if (hasDark && hasLight) return null; // "light dark": ambos suportados, não diz qual está ativo
+    if (hasDark) return 'dark';
+    if (/\blight\b/.test(v)) return 'light';
+    return null;
+  }
+
+  /** Detecta o tema ativo. Sinais explícitos do DOM vencem a preferência do sistema. */
+  function detectColorScheme(doc, win) {
+    let usesDarkVariant = false;
+    try {
+      usesDarkVariant = Boolean(doc?.querySelector?.('[class*="dark:"]'));
+    } catch {}
+
+    const nodes = [doc?.documentElement, doc?.body].filter(Boolean);
+
+    for (const node of nodes) {
+      try {
+        if (node.classList?.contains('dark')) return { scheme: 'dark', source: 'class', usesDarkVariant };
+        if (node.classList?.contains('light')) return { scheme: 'light', source: 'class', usesDarkVariant };
+      } catch {}
+    }
+    for (const node of nodes) {
+      for (const attr of THEME_ATTRS) {
+        const s = schemeFromToken(node.getAttribute?.(attr));
+        if (s) return { scheme: s, source: 'attribute', usesDarkVariant };
+      }
+    }
+    const styleScheme = schemeFromToken(doc?.documentElement?.style?.colorScheme);
+    if (styleScheme) {
+      return { scheme: styleScheme, source: 'style', usesDarkVariant };
+    }
+    try {
+      if (win?.matchMedia?.('(prefers-color-scheme: dark)')?.matches) {
+        return { scheme: 'dark', source: 'media', usesDarkVariant };
+      }
+    } catch {}
+    return { scheme: 'light', source: 'default', usesDarkVariant };
+  }
+
+  /** true se a intenção já carrega a variante `dark:` em qualquer posição das variantes. */
+  function hasDarkVariant(intent) {
+    const parts = String(intent || '').split(':');
+    return parts.slice(0, -1).includes('dark');
+  }
+
+  /** Prefixa `dark:` na intenção (antes das demais variantes), sem duplicar. Vazio fica vazio. */
+  function withDarkVariant(intent) {
+    if (!intent) return intent;
+    return hasDarkVariant(intent) ? intent : `dark:${intent}`;
+  }
+
+  /**
+   * Decide como gravar uma edição de cor conforme o tema. Devolve `colorScheme` só no escuro (payload do
+   * tema claro fica idêntico ao anterior) e a intenção ajustada.
+   */
+  function resolveSchemeForEdit(cssProperty, intent, detection) {
+    if (detection.scheme !== 'dark' || !isColorProperty(cssProperty)) {
+      return { tailwindIntent: intent };
+    }
+    return {
+      colorScheme: 'dark',
+      tailwindIntent: intent && detection.usesDarkVariant ? withDarkVariant(intent) : intent,
+    };
+  }
+
+  // ============================================================================
   // MÓDULO: src-canvas/core/session-store/style-records.ts
   // ============================================================================
 
@@ -6191,10 +6540,21 @@
    * Ajeito — Session Store (edição de estilo): `recordStyleChange` (diff Tailwind, cascata, geometria,
    * efeitos automáticos, contraste, undo) e registros de âncora, grid-span e trava de proporção.
    */
-  
-  
-  
+
+
+
+
   class SessionStoreStyleRecords extends SessionStoreStatePreview {
+    /** Tema ativo da página (document/window reais); fora do navegador, claro. */
+    static detectPageColorScheme() {
+      try {
+        if (typeof document === 'undefined') return { scheme: 'light', source: 'default', usesDarkVariant: false };
+        return detectColorScheme(document, typeof window !== 'undefined' ? window : undefined);
+      } catch {
+        return { scheme: 'light', source: 'default', usesDarkVariant: false };
+      }
+    }
+
     /**
      * Aplica e registra uma mutação de estilo CSS no elemento, calculando contraste WCAG
      * sempre que cores forem alteradas e preservando a flag `exactValueRequested`.
@@ -6203,9 +6563,9 @@
       // Alvo ausente ou removido do DOM (evento tardio de um controle cujo elemento já saiu da tela):
       // não há o que pintar, e gravar criaria um record fantasma (e undo) para um nó morto.
       if (!el || !el.style || el.isConnected === false) return;
-  
+
       const previousInline = el.style[cssProperty] || '';
-  
+
       const record = this.ensureRecord(el);
       // Snapshots para o undo reverter TUDO que esta mutação causa (flags, geometria, efeitos auto).
       const flagsBefore = [...record.canvasActions];
@@ -6222,6 +6582,28 @@
         stateTarget === 'default'
           ? record.styleDiff[cssProperty] || record.cascadeDiffs?.default?.[cssProperty]
           : record.cascadeDiffs?.[stateTarget]?.[cssProperty];
+      // Tema escuro ativo + propriedade de cor: a intenção vira `dark:` (se o projeto usa a variante) e o
+      // diff ganha `colorScheme: 'dark'`. No tema claro (ou fora de cor) nada muda.
+      const schemeDetection = isColorProperty(cssProperty) ? SessionStoreStyleRecords.detectPageColorScheme() : null;
+      const isDarkEdit = schemeDetection?.scheme === 'dark';
+      const callerIntent =
+        options.tailwindIntent && schemeDetection
+          ? resolveSchemeForEdit(cssProperty, options.tailwindIntent, schemeDetection).tailwindIntent
+          : options.tailwindIntent;
+
+      // Mesma guarda de no-op abaixo, para a edição no escuro: compara com a intenção já com `dark:`.
+      if (
+        isDarkEdit &&
+        !this.isPerformingRedo &&
+        existingDiff &&
+        !existingDiff.isPreloaded &&
+        existingDiff.colorScheme === 'dark' &&
+        existingDiff.after === newValue &&
+        (!callerIntent || callerIntent === existingDiff.tailwindIntent)
+      ) {
+        return;
+      }
+
       // No-op: mesmo valor já registrado (ex.: 'input' + 'change' do mesmo campo numérico).
       // Sem esta guarda, cada edição digitada empilhava 2 entradas iguais e exigia 2× Ctrl+Z.
       if (
@@ -6245,10 +6627,12 @@
       ) {
         return;
       }
-  
+
       // No-op: valor pedido idêntico ao que a classe do base já define (diff pré-carregado).
+      // No tema escuro não vale: o pré-carregado é a classe BASE (clara); `dark:` são ignoradas no preload.
       if (
         !this.isPerformingRedo &&
+        !isDarkEdit &&
         stateTarget === 'default' &&
         existingDiff?.isPreloaded &&
         typeof newValue === 'string' &&
@@ -6256,27 +6640,27 @@
       ) {
         return;
       }
-  
+
       // Em estado subordinado sem diff próprio, o "antes" é o valor efetivo do base (diff default).
       const baseDiffForBefore = stateTarget !== 'default' ? record.cascadeDiffs?.default?.[cssProperty] : undefined;
       const originalBefore = existingDiff
         ? existingDiff.before
         : baseDiffForBefore?.after || computedBefore || previousInline;
-  
+
       record.cascadeDiffs = record.cascadeDiffs || {};
       record.cascadeDiffs[stateTarget] = record.cascadeDiffs[stateTarget] || {};
-  
+
       const detectedToken =
         options.tokenName ||
         ((cssProperty === 'backgroundColor' || cssProperty === 'color' || cssProperty === 'borderColor') &&
         newValue.startsWith('#')
           ? SessionStoreTailwind.findTailwindToken(newValue)?.token
           : undefined);
-  
+
       const isExact =
         options.exactValueRequested ??
         (this.designFidelity === 'exact-pixel' || (detectedToken ? false : SessionStoreTailwind.isNonGridPixelValue(newValue)));
-  
+
       const primaryRole = record.componentStack[0]?.atomicRole || 'atom';
       // Cor que corresponde a um token oficial da paleta: a intenção é a classe do token
       // (ex.: bg-violet-950), não o valor arbitrário bg-[#2e1065].
@@ -6289,14 +6673,14 @@
         options.tailwindIntent ||
         tokenIntent ||
         SessionStoreTailwind.inferTailwindIntent(cssProperty, newValue, stateTarget, { atomicRole: primaryRole });
-  
+
       // `inferTailwindIntent` já devolve a variante do estado (`open` => `data-[state=open]:`); só prefixa o
       // que ainda não carrega a variante (intenções do chamador), senão saía `open:data-[state=open]:...`.
       const stateVariantPrefixes = stateTarget === 'open' ? ['open:', 'data-[state=open]:'] : [`${stateTarget}:`];
       if (twIntent && stateTarget !== 'default' && !stateVariantPrefixes.some((pre) => twIntent.startsWith(pre))) {
         twIntent = `${stateTarget}:${twIntent}`;
       }
-  
+
       // A classe que o usuário está substituindo era importante (`!bg-red-500`, `hover:p-4!`), ou o
       // estado edita uma propriedade cujo base é importante (que venceria o estado): a nova intenção
       // gerada herda o `!`, senão a mudança não teria efeito no código. Intenção dada pelo chamador
@@ -6310,7 +6694,12 @@
           twIntent = SessionStoreTailwind.markTailwindImportant(twIntent);
         }
       }
-  
+
+      // Variante `dark:` por último (fica à frente das variantes de estado: `dark:hover:bg-x`).
+      if (schemeDetection && isDarkEdit) {
+        twIntent = resolveSchemeForEdit(cssProperty, twIntent, schemeDetection).tailwindIntent;
+      }
+
       const diffEntry = {
         before: originalBefore,
         after: newValue,
@@ -6320,15 +6709,16 @@
         stateTarget: stateTarget !== 'default' ? stateTarget : undefined,
         inheritedFromBase: false,
         isPreloaded: false,
+        ...(isDarkEdit ? { colorScheme: 'dark'} : {}),
       };
-  
+
       // Voltou manualmente ao valor ORIGINAL (16px→20px→16px): não há mudança a reportar. A entrada
       // before===after ia ao payload; remove o diff (o undo continua podendo restaurar o anterior).
       const isRevert =
         Boolean(existingDiff) &&
         !existingDiff.isPreloaded &&
         String(newValue ?? '').trim() === String(existingDiff.before ?? '').trim();
-  
+
       if (isRevert) {
         delete record.cascadeDiffs[stateTarget][cssProperty];
         delete record.styleDiff[stateTarget === 'default' ? cssProperty : `${stateTarget}:${cssProperty}`];
@@ -6336,7 +6726,7 @@
       } else {
         // Salva no ramo correspondente da cascata CSS
         record.cascadeDiffs[stateTarget][cssProperty] = diffEntry;
-  
+
         // Preserva compatibilidade e acessibilidade direta em styleDiff
         if (stateTarget === 'default') {
           record.styleDiff[cssProperty] = diffEntry;
@@ -6344,7 +6734,7 @@
           record.styleDiff[`${stateTarget}:${cssProperty}`] = diffEntry;
         }
       }
-  
+
       // Coordena transições no inline style para pré-visualização ao vivo
       if (['transitionProperty', 'transitionDuration', 'transitionTimingFunction', 'transition'].includes(cssProperty)) {
         try {
@@ -6355,7 +6745,7 @@
           el.style.transition = SessionStoreStatePreview.buildTransitionShorthand(prop, dur, ease);
         } catch {}
       }
-  
+
       // Se o elemento for display: inline e estiver recebendo padding/margin/width/height/minHeight,
       // converte para inline-block para que a edição manual tenha impacto visual real imediato
       if (
@@ -6372,7 +6762,7 @@
           }
         } catch {}
       }
-  
+
       // Se estiver definindo borderWidth > 0, garante borderStyle: solid caso não haja
       if (!isRevert && cssProperty === 'borderWidth' && newValue !== '0px' && newValue !== '0') {
         if (!record.cascadeDiffs[stateTarget]?.borderStyle && !el.style.borderStyle) {
@@ -6380,7 +6770,7 @@
           el.style.borderStyle = 'solid';
         }
       }
-  
+
       // Guarda de overflow-hidden: ao aplicar border-radius em elementos containers com filhos,
       // garante overflow: hidden para evitar que elementos filhos vazem nos cantos arredondados
       const isRadiusProperty = [
@@ -6390,7 +6780,7 @@
         'borderBottomRightRadius',
         'borderBottomLeftRadius',
       ].includes(cssProperty);
-  
+
       if (
         !isRevert &&
         isRadiusProperty &&
@@ -6418,12 +6808,12 @@
           }
         } catch {}
       }
-  
+
       // Aplica o preview no DOM de acordo com o estado ativo
       this.applyStatePreview(el, record.behaviorContext.activeStateTarget);
-  
+
       if (!isRevert) this.addActionFlag(record, options.actionType || 'style-changed');
-  
+
       if (isRevert) {
         // Reverteu ao original: a geometria derivada e as flags acompanham o diff removido
         const siblingProp = cssProperty === 'height' ? 'minHeight' : cssProperty === 'minHeight' ? 'height' : null;
@@ -6448,7 +6838,7 @@
         record.geometryDiff = record.geometryDiff || {};
         const numMatch = newValue.match(/^(\d+(?:\.\d+)?)px$/);
         const px = numMatch ? parseFloat(numMatch[1]) : 0;
-  
+
         if (cssProperty === 'width') {
           const parentW = el.parentElement?.getBoundingClientRect().width || 0;
           const elW = el.getBoundingClientRect().width;
@@ -6485,10 +6875,10 @@
         }
         this.addActionFlag(record, 'resized');
       }
-  
+
       // Sempre recalcula o contraste WCAG para manter o badge de acessibilidade atualizado
       record.accessibilityCheck = this.computeContrast(el);
-  
+
       this.undoStack.push({
         element: el,
         selectorPath: buildDeterministicSelector(el),
@@ -6504,15 +6894,15 @@
         autoInline: Object.keys(autoInline).length > 0 ? autoInline : undefined,
         autoStyleDiffKeys: autoStyleDiffKeys.length > 0 ? autoStyleDiffKeys : undefined,
       });
-  
+
       if (!this.isPerformingRedo) {
         this.redoStack = [];
       }
-  
+
       this.persistToLocalStorage();
       this.emitChange();
     }
-  
+
     /**
      * Registra compensação de âncora nos eixos Oeste (W) e/ou Norte (N) para garantir
      * que os cantos opostos (Leste e Sul) permaneçam travados na tela durante o redimensionamento.
@@ -6529,7 +6919,7 @@
       this.addActionFlag(record, 'resized');
       this.emitChange();
     }
-  
+
     /**
      * Registra alteração de colunas/linhas em container CSS Grid (col-span-*, row-span-*).
      */
@@ -6559,14 +6949,14 @@
             : span === 1
               ? 'row-auto'
               : `row-span-${span}`;
-  
+
       record.geometryDiff.gridSpan = {
         type,
         span,
         totalTracks,
         tailwindIntent,
       };
-  
+
       const cssProp = type === 'column' ? 'gridColumn' : 'gridRow';
       const cssVal = span >= totalTracks ? '1 / -1' : span === 1 ? 'auto' : `span ${span}`;
       this.recordStyleChange(el, cssProp, cssVal, {
@@ -6575,7 +6965,7 @@
         tailwindIntent,
       });
     }
-  
+
     /**
      * Registra se o elemento foi redimensionado com trava de proporção ativa.
      */
@@ -7451,6 +7841,8 @@
         },
         designFidelity: this.designFidelity,
         userNotes: this.userNotes.trim() || undefined,
+        // Opcional: só aparece quando a página está em tema escuro (payload do tema claro inalterado).
+        ...(SessionStore.detectPageColorScheme().scheme === 'dark' ? { colorScheme: 'dark'} : {}),
         modifications: activeModifications.map((rec) => SessionStore.slimRecordForPayload(rec)),
       };
     }
@@ -18458,6 +18850,112 @@
   }
 
   // ============================================================================
+  // MÓDULO: src-canvas/core/runtime-guard.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Guard de produção (`core/runtime-guard.ts`)
+   * A tag `<script data-ajeito>` fica no arquivo do projeto enquanto a sessão dura. Se ela escapar para
+   * um deploy (esqueceram o `ajeito clean`), o canvas NÃO pode montar no domínio público: nada de UI,
+   * nada de SSE/fetch para o servidor local. Só monta em hosts de desenvolvimento ou quando a tag pede
+   * explicitamente com `data-ajeito-allow-host` (ex.: túnel/host customizado de dev).
+   * Módulo puro (sem DOM): testável com a tabela de hosts em tests/runtime-guard.test.mjs.
+   */
+
+  /** Atributo da tag que libera a montagem em qualquer host (opt-in explícito). */
+  const AJEITO_ALLOW_HOST_ATTR = 'data-ajeito-allow-host';
+
+
+
+  /** Hosts de desenvolvimento por nome. */
+  const DEV_HOSTNAMES = new Set(['localhost', '127.0.0.1', '::1', '0.0.0.0']);
+
+  /** Faixas IPv4 privadas/loopback/link-local (RFC 1918, RFC 3927, 127/8). */
+  function isPrivateIPv4(host) {
+    const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+    if (!m) return false;
+    const [a, b, c, d] = m.slice(1).map(Number);
+    if ([a, b, c, d].some((n) => n > 255)) return false;
+    if (a === 127) return true; // loopback
+    if (a === 10) return true; // 10.0.0.0/8
+    if (a === 192 && b === 168) return true; // 192.168.0.0/16
+    if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12
+    if (a === 169 && b === 254) return true; // link-local
+    return false;
+  }
+
+  /** IPv6 loopback, ULA (fc00::/7) e link-local (fe80::/10). */
+  function isPrivateIPv6(host) {
+    if (!host.includes(':')) return false;
+    const h = host.toLowerCase();
+    if (h === '::1' || /^0*:0*:0*:0*:0*:0*:0*:0*1$/.test(h)) return true;
+    if (/^f[cd][0-9a-f]{2}:/.test(h)) return true;
+    if (/^fe[89ab][0-9a-f]:/.test(h)) return true;
+    return false;
+  }
+
+  /** Normaliza o hostname: minúsculo, sem colchetes de IPv6 e sem ponto final de FQDN. */
+  function normalizeHostname(hostname) {
+    let h = String(hostname || '').trim().toLowerCase();
+    if (h.startsWith('[') && h.endsWith(']')) h = h.slice(1, -1);
+    if (h.endsWith('.')) h = h.slice(0, -1);
+    return h;
+  }
+
+  /**
+   * Decide se o canvas pode montar neste host.
+   * Liberado: localhost, 127.0.0.0/8, [::1], 0.0.0.0, `*.localhost`, `*.local` (mDNS de LAN),
+   * IPv4 privados (10/8, 172.16/12, 192.168/16, 169.254/16), IPv6 ULA/link-local, `file:` e host vazio
+   * (página aberta do disco); ou qualquer host quando a tag tem `data-ajeito-allow-host`.
+   */
+  function evaluateRuntimeGuard(input) {
+    if (input.allowHostAttr) return { allowed: true, reason: 'allow-host-attr' };
+    if (input.protocol === 'file:') return { allowed: true, reason: 'file-protocol' };
+
+    const host = normalizeHostname(input.hostname);
+    if (host === '') return { allowed: true, reason: 'file-protocol' };
+    if (DEV_HOSTNAMES.has(host)) return { allowed: true, reason: 'dev-host' };
+    if (host.endsWith('.localhost')) return { allowed: true, reason: 'dev-host' };
+    if (isPrivateIPv4(host) || isPrivateIPv6(host)) return { allowed: true, reason: 'private-network' };
+    if (host.endsWith('.local')) return { allowed: true, reason: 'private-network' };
+    return { allowed: false, reason: 'blocked-host' };
+  }
+
+  /** Mensagem única (pt-BR) do `console.warn` quando o guard bloqueia a montagem. */
+  function buildRuntimeGuardWarning(hostname) {
+    return (
+      `[Ajeito] Canvas NÃO montado em "${normalizeHostname(hostname)}": não é um host de desenvolvimento. ` +
+      'A tag <script data-ajeito> ficou no código do projeto. Remova-a com `npx ajeito clean` (ou ' +
+      '`node scripts/ajeito-cli.mjs clean`) antes do deploy. Para usar o Ajeito num host de dev ' +
+      `customizado (túnel, domínio interno), adicione o atributo ${AJEITO_ALLOW_HOST_ATTR} na tag.`
+    );
+  }
+
+  /** Lê a tag do Ajeito no documento (a que está executando, ou a primeira `script[data-ajeito]`). */
+  function findAjeitoScriptTag(doc, current) {
+    if (current && typeof current.hasAttribute === 'function' && current.hasAttribute('data-ajeito')) return current;
+    try {
+      return doc?.querySelector?.('script[data-ajeito]') ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Avalia o guard no ambiente real (window/document). Fora de navegador (testes, SSR) devolve
+   * permitido, para não mudar o comportamento de quem instancia o app à mão.
+   */
+  function checkRuntimeEnvironment(win, scriptTag) {
+    const loc = win?.location;
+    if (!loc || typeof loc.hostname !== 'string') {
+      return { allowed: true, reason: 'dev-host', hostname: '' };
+    }
+    const allowHostAttr = Boolean(scriptTag && typeof scriptTag.hasAttribute === 'function' && scriptTag.hasAttribute(AJEITO_ALLOW_HOST_ATTR));
+    const decision = evaluateRuntimeGuard({ hostname: loc.hostname, protocol: loc.protocol, allowHostAttr });
+    return { ...decision, hostname: loc.hostname };
+  }
+
+  // ============================================================================
   // MÓDULO: src-canvas/index.ts
   // ============================================================================
 
@@ -18478,6 +18976,10 @@
 
 
 
+  // Tag `<script data-ajeito>` capturada na avaliação do script (depois, `document.currentScript` é null).
+  const AJEITO_BOOT_SCRIPT =
+    typeof document !== 'undefined' ? findAjeitoScriptTag(document, document.currentScript) : null;
+
   class AjeitoCanvasApp {
     shadowHost;
     store;
@@ -18490,8 +18992,22 @@
     topbar;
     layersDrawer;
     sseClient;
+    /** true quando o guard de produção bloqueou a montagem (instância inerte: sem UI, SSE ou fetch). */
+    blockedByRuntimeGuard = false;
 
     constructor() {
+      // Guard de produção: fora de host de desenvolvimento (e sem `data-ajeito-allow-host` na tag) o
+      // canvas não monta nada, não abre SSE nem faz fetch ao servidor local; avisa UMA vez no console.
+      const guard = checkRuntimeEnvironment(typeof window !== 'undefined' ? window : undefined, AJEITO_BOOT_SCRIPT);
+      if (!guard.allowed) {
+        this.blockedByRuntimeGuard = true;
+        if (typeof window !== 'undefined' && !window.__AJEITO_GUARD_WARNED__) {
+          window.__AJEITO_GUARD_WARNED__ = true;
+          console.warn(buildRuntimeGuardWarning(guard.hostname));
+        }
+        return;
+      }
+
       // 0. Supressão transparente do Astro Dev Toolbar para não interferir na interface do Ajeito
       AjeitoCanvasApp.suppressAstroDevToolbar();
 
@@ -18586,6 +19102,7 @@
         },
         onSelectChange: (el, listCtx, allSelected) => {
           const selectionList = allSelected && allSelected.length > 0 ? allSelected : (el ? [el] : []);
+          this.notifySelectionBoundary(el);
           this.overlay.setSelectedElement(el, selectionList);
           this.gizmos.setSelectedElement(el);
           this.dragEngine.setSelectedElement(el);
@@ -18698,6 +19215,32 @@
       } else {
         this.shadowHost.showToast('Clique num elemento para editar.', 'info');
       }
+    }
+
+    /**
+     * Elemento selecionado num `<iframe>` (caixa opaca) ou dentro de Shadow DOM aberto: anota a fronteira
+     * no registro (vai no payload como `boundaryContext`) e avisa no HUD (toast) e no console, uma vez
+     * por elemento, o que NÃO é editável com segurança.
+     */
+    lastBoundaryNotified = null;
+
+    notifySelectionBoundary(el) {
+      if (!el) {
+        this.lastBoundaryNotified = null;
+        return;
+      }
+      let boundary = null;
+      try {
+        boundary = describeSelectionBoundary(el, (host) => buildDeterministicSelector(host));
+      } catch {
+        return;
+      }
+      if (!boundary) return;
+      this.store.setBoundaryContext(el, boundary);
+      if (this.lastBoundaryNotified === el) return;
+      this.lastBoundaryNotified = el;
+      this.shadowHost.showToast(boundary.warning, boundary.kind === 'iframe' ? 'warning' : 'info', 4500);
+      console.info(`[Ajeito] ${boundary.warning}`);
     }
 
     /** Carrega as cores do tema do projeto-alvo e atualiza o HUD se algo mudou. */
@@ -18889,6 +19432,9 @@
       return this.selectionEngine;
     }
   }
+
+  // Inicialização automática caso carregado diretamente como módulo no navegador
+  // (no bundle, este bloco é trocado pelo mount() do IIFE; o guard de produção fica no construtor).
 
   function mount() {
     if (!window.__AJEITO_INSTANCE__) {

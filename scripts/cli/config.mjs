@@ -52,5 +52,43 @@ export const ENTRYPOINT_CANDIDATES = [
   'app/root.tsx',
 ];
 
+/**
+ * Candidatos extras, tentados SOMENTE depois que ENTRYPOINT_CANDIDATES falhou na raiz e nos
+ * subdiretórios (não altera a escolha de nenhum projeto que já era detectado).
+ */
+export const EXTRA_ENTRYPOINT_CANDIDATES = [
+  'app/root.jsx',
+  'src/root.tsx',
+  'src/root.jsx',
+  'src/routes/__root.tsx',
+  'src/app/layout.js',
+  'app/layout.js',
+  'src/pages/_app.jsx',
+  'pages/_app.jsx',
+  'app/app.vue',
+  'src/layouts/BaseLayout.astro',
+  'src/layouts/Base.astro',
+  'src/layouts/MainLayout.astro',
+];
+
 /** Subdiretórios comuns de 1º nível onde procurar entradas (monorepos / projetos particionados). */
 export const COMMON_SUBDIRS = ['prototype', 'frontend', 'client', 'app', 'web', 'ui', 'demo'];
+
+/** Códigos de saída do `ajeito inject` (documentados em `ajeito help`). */
+export const INJECT_EXIT = { OK: 0, ERROR: 1, NO_ENTRYPOINT: 2 };
+
+/** Lembrete exibido após injetar: a tag vive no arquivo real do projeto. */
+export const INJECT_REMINDER =
+  'A tag <script data-ajeito> foi gravada no arquivo real do projeto: remova antes de commitar com `npx ajeito clean`.';
+
+/** Instruções por framework para o fallback manual do `inject` (curtas, para o agente seguir). */
+export const FRAMEWORK_HINTS = [
+  { framework: 'Next.js (App Router)', file: 'app/layout.tsx | src/app/layout.tsx', where: 'dentro de <body>, antes de </body>', jsx: true },
+  { framework: 'Next.js (Pages Router)', file: 'pages/_document.tsx', where: 'dentro de <body>, depois de <Main />', jsx: true },
+  { framework: 'Remix / React Router', file: 'app/root.tsx', where: 'no componente Layout, antes de <Scripts />', jsx: true },
+  { framework: 'SvelteKit', file: 'src/app.html', where: 'antes de </body>', jsx: false },
+  { framework: 'Nuxt', file: 'nuxt.config.ts', where: 'app.head.script: [{ src: "<url>", defer: true, "data-ajeito": "true" }]', jsx: false },
+  { framework: 'Angular', file: 'src/index.html', where: 'antes de </body>', jsx: false },
+  { framework: 'Vite / CRA / HTML estático', file: 'index.html | public/index.html', where: 'antes de </body>', jsx: false },
+  { framework: 'Astro', file: 'src/layouts/*.astro', where: 'antes de </body>', jsx: false },
+];
