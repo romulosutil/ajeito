@@ -12,6 +12,7 @@ import { extractComponentStack } from '../core/fiber-inspector';
 import { SelectionEngine } from '../core/selection-engine';
 import { SessionStore } from '../core/session-store';
 import { AjeitoIcons } from './icons';
+import { escapeHtmlLabel } from './html-escape';
 
 export interface LayersDrawerCallbacks {
   onHoverElement?: (el: HTMLElement | null) => void;
@@ -222,10 +223,10 @@ export class LayersDrawer {
       itemRow.innerHTML = `
         ${caretHtml}
         <span class="ajeito-layer-icon">${iconSvg}</span>
-        <div class="ajeito-layer-label" title="${tagName}${idStr}${classStr}">
-          <span class="ajeito-layer-name">${componentName || tagName}</span>
+        <div class="ajeito-layer-label" title="${escapeHtmlLabel(`${tagName}${idStr}${classStr}`)}">
+          <span class="ajeito-layer-name">${escapeHtmlLabel(componentName || tagName)}</span>
           ${roleBadge}
-          <span class="ajeito-layer-classes">${idStr}${classStr}</span>
+          <span class="ajeito-layer-classes">${escapeHtmlLabel(`${idStr}${classStr}`)}</span>
         </div>
         <div class="ajeito-layer-tools">
           <button class="ajeito-layer-btn ${isHidden ? 'ajeito-layer-btn--active' : ''}" data-action="toggle-visibility" title="Ocultar/Exibir">

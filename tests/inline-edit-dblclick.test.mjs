@@ -97,4 +97,22 @@ describe('Regressão: duplo clique → edição inline', () => {
       );
     });
   });
+
+  describe('Regressão: fechamento da toolbar e proteção de foco ao editar texto', () => {
+    it('SelectionEngine e EventShield não interceptam cliques dentro de elementos com contenteditable', () => {
+      const selTs = fs.readFileSync('src-canvas/core/selection-engine.ts', 'utf8');
+      const shieldTs = fs.readFileSync('src-canvas/core/event-shield.ts', 'utf8');
+      assert.match(selTs, /target\.isContentEditable/);
+      assert.match(shieldTs, /target\.isContentEditable/);
+      assert.match(selTs, /contenteditable="true"/);
+    });
+
+    it('FloatingHUD possui activeInlineEdit, finishCurrentInlineEdit e fecha ao trocar de elemento', () => {
+      const hudTs = fs.readFileSync('src-canvas/ui/floating-hud.ts', 'utf8');
+      assert.match(hudTs, /activeInlineEdit/);
+      assert.match(hudTs, /finishCurrentInlineEdit/);
+      assert.match(hudTs, /this\.activeInlineEdit\.element !== el/);
+      assert.match(hudTs, /window\.addEventListener\('pointerdown', onWindowPointerDown/);
+    });
+  });
 });

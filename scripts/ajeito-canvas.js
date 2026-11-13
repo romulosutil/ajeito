@@ -186,7 +186,7 @@
       // Se o usuário está editando texto inline com contentEditable, permite posicionar o cursor
       if (this.isInlineEditingText) {
         const target = e.target;
-        if (target && target.isContentEditable) {
+        if (target && (target.isContentEditable || (typeof target.closest === 'function' && target.closest('[contenteditable="true"]')))) {
           return;
         }
       }
@@ -201,7 +201,9 @@
 
       // Se o foco está num input dentro do #ajeito-root ou em edição de texto inline, não intercepta digitação
       if (EventShield.isEventInsideAjeitoUI(e) || this.isInlineEditingText) {
-        if (e.key === 'Escape' && this.callbacks.onEscapePressed) {
+        // Durante a edição inline o Esc pertence ao editor (cancelEdit). Se o shield fechasse o HUD
+        // aqui, finishCurrentInlineEdit() confirmaria o texto antes do cancelamento.
+        if (e.key === 'Escape' && !this.isInlineEditingText && this.callbacks.onEscapePressed) {
           this.callbacks.onEscapePressed();
         }
         return;
@@ -2218,6 +2220,11 @@
 
     selectElementProgrammatically(el, isMulti = false) {
       if (!el) {
+        if (typeof document !== 'undefined') {
+          document.querySelectorAll?.('[data-ajeito-editing-base]').forEach((node) => {
+            node.removeAttribute('data-ajeito-editing-base');
+          });
+        }
         this.selectedElement = null;
         this.selectedElements = [];
         this.callbacks.onSelectChange(null, null, []);
@@ -2540,6 +2547,10 @@
       }
 
       const target = this.resolveTargetElementAtPoint(e.clientX, e.clientY);
+      if (target && (target.isContentEditable || (typeof target.closest === 'function' && target.closest('[contenteditable="true"]')))) {
+        this.setHoveredElement(null);
+        return;
+      }
       this.setHoveredElement(target);
     }
 
@@ -2549,6 +2560,10 @@
 
       const target = this.resolveTargetElementAtPoint(e.clientX, e.clientY);
       if (target) {
+        if (target.isContentEditable || (typeof target.closest === 'function' && target.closest('[contenteditable="true"]'))) {
+          return;
+        }
+
         e.preventDefault();
         e.stopPropagation();
         const now = Date.now();
@@ -2597,6 +2612,10 @@
 
       const target = this.resolveTargetElementAtPoint(e.clientX, e.clientY);
       if (target) {
+        if (target.isContentEditable || (typeof target.closest === 'function' && target.closest('[contenteditable="true"]'))) {
+          return;
+        }
+
         e.preventDefault();
         e.stopPropagation();
 
@@ -2665,9 +2684,9 @@
    * Guarda todas as mutações feitas pelo usuário na sessão atual, calcula o contraste WCAG
    * em tempo real e constrói o `AjeitoPayload` pronto para enviar ao Claude Code.
    */
-
-
-
+  
+  
+  
   const TAILWIND_PALETTE = {
     slate: {
       '50': '#f8fafc', '100': '#f1f5f9', '200': '#e2e8f0', '300': '#cbd5e1', '400': '#94a3b8',
@@ -2758,7 +2777,7 @@
       '500': '#f43f5e', '600': '#e11d48', '700': '#be123c', '800': '#9f1239', '900': '#881337', '950': '#4c0519',
     },
   };
-
+  
   function resolveTailwindColor(name) {
     if (name === 'white') return '#ffffff';
     if (name === 'black') return '#000000';
@@ -2777,9 +2796,9 @@
     }
     return null;
   }
-
-
-
+  
+  
+  
   class SessionStore {
     sessionId;
     records = new Map();
@@ -2790,94 +2809,95 @@
     changeListeners = new Set();
     counter = 0;
     isPerformingRedo = false;
+    originalStyleAttrs = new WeakMap();
     autoPersistenceEnabled = true;
     customStorageKey;
     customStorageProvider;
     editModeEnabled = true;
-
+  
     constructor() {
       this.sessionId = `ajeito-${Date.now().toString(36)}`;
     }
-
+  
     onChange(listener) {
       this.changeListeners.add(listener);
       return () => this.changeListeners.delete(listener);
     }
-
+  
     emitChange() {
       for (const listener of this.changeListeners) {
         listener();
       }
     }
-
+  
     getDesignFidelity() {
       return this.designFidelity;
     }
-
+  
     setDesignFidelity(mode) {
       this.designFidelity = mode;
       this.persistToLocalStorage();
       this.emitChange();
     }
-
+  
     getUserNotes() {
       return this.userNotes;
     }
-
+  
     setUserNotes(notes) {
       this.userNotes = notes;
       this.persistToLocalStorage();
     }
-
+  
     isEditMode() {
       return this.editModeEnabled;
     }
-
+  
     setEditMode(enabled) {
       this.editModeEnabled = enabled;
       this.persistToLocalStorage();
       this.emitChange();
     }
-
+  
     canUndo() {
       return this.undoStack.length > 0;
     }
-
+  
     canRedo() {
       return this.redoStack.length > 0;
     }
-
+  
     getUndoCount() {
       return this.undoStack.length;
     }
-
+  
     getRedoCount() {
       return this.redoStack.length;
     }
-
+  
     clearUndoRedo() {
       this.undoStack = [];
       this.redoStack = [];
       this.persistToLocalStorage();
       this.emitChange();
     }
-
+  
     enableAutoPersistence(enabled = true) {
       this.autoPersistenceEnabled = enabled;
     }
-
+  
     isAutoPersistenceEnabled() {
       return this.autoPersistenceEnabled;
     }
-
+  
     setStorageKey(key) {
       this.customStorageKey = key;
     }
-
+  
     setStorageProvider(storage) {
       this.customStorageProvider = storage;
     }
-
+  
     getStorageKey() {
       if (this.customStorageKey) return this.customStorageKey;
       const path =
@@ -2886,7 +2906,7 @@
           : '';
       return path ? `ajeito:session:${path}` : 'ajeito:session';
     }
-
+  
     getStorage() {
       if (this.customStorageProvider) {
         return this.customStorageProvider;
@@ -2896,33 +2916,39 @@
       }
       return null;
     }
-
+  
     getModificationCount() {
       return this.records.size;
     }
-
+  
     getRecordForElement(el) {
       return this.records.get(el);
     }
-
+  
     getRecord(el) {
       return this.records.get(el);
     }
-
+  
     /**
      * Cria ou recupera o registro de modificação para um elemento DOM.
      */
     ensureRecord(el, listContextOverride) {
       let existing = this.records.get(el);
       if (existing) return existing;
-
+  
+      // Guarda o atributo style original (antes de qualquer preview do Ajeito) para que
+      // Undo total / Limpar devolvam o elemento exatamente ao estado inicial.
+      if (!this.originalStyleAttrs.has(el) && typeof el.getAttribute === 'function') {
+        this.originalStyleAttrs.set(el, el.getAttribute('style') || '');
+      }
+  
       this.counter += 1;
       const parent = el.parentElement;
       const parentComputed = parent ? window.getComputedStyle(parent) : null;
       const stack = extractComponentStack(el);
       const listContext = listContextOverride || SelectionEngine.detectListContext(el);
       const behaviorContext = detectComponentBehaviors(el);
-
+  
       const record = {
         id: `ajeito-${this.counter}`,
         tagName: el.tagName.toLowerCase(),
@@ -2951,19 +2977,19 @@
           disabled: {},
         },
       };
-
+  
       SessionStore.preloadExistingClasses(el, record);
-
+  
       this.records.set(el, record);
       return record;
     }
-
+  
     addActionFlag(record, action) {
       if (!record.canvasActions.includes(action)) {
         record.canvasActions.push(action);
       }
     }
-
+  
     /**
      * Atualiza o escopo de aplicação (`instance-only`, `component-definition`, `design-system-and-docs`).
      */
@@ -2972,7 +2998,7 @@
       record.targetScope = scope;
       this.emitChange();
     }
-
+  
     /**
      * Atualiza o escopo de lista (`all-items` vs `single-item`).
      */
@@ -2981,7 +3007,7 @@
       record.listContext.listScope = listScope;
       this.emitChange();
     }
-
+  
     /**
      * Atualiza o estado interativo alvo da edição no HUD ('default', 'hover', 'focus', 'active', 'open').
      * Aplica preview em tempo real no elemento conforme a cascata CSS.
@@ -2992,7 +3018,7 @@
       this.applyStatePreview(el, target);
       this.emitChange();
     }
-
+  
     /**
      * Aplica a cascata CSS no inline style do elemento para simulação ao vivo do estado ativo
      * e sincroniza as regras de :hover / :focus / :active na folha de estilo de preview
@@ -3001,12 +3027,12 @@
     applyStatePreview(el, target) {
       const record = this.records.get(el);
       if (!record) return;
-
+  
       // Atribui ID determinístico para escopo da folha dinâmica
       if (typeof el.setAttribute === 'function' && !el.getAttribute('data-ajeito-id')) {
         el.setAttribute('data-ajeito-id', record.id);
       }
-
+  
       if (target !== 'default') {
         if (typeof el.setAttribute === 'function') {
           el.setAttribute('data-ajeito-state-target', target);
@@ -3022,7 +3048,7 @@
           el.setAttribute('data-ajeito-editing-base', 'true');
         }
       }
-
+  
       // Propriedades registradas em qualquer nível da cascata
       const propsToApply = new Set();
       if (record.cascadeDiffs) {
@@ -3035,31 +3061,63 @@
           }
         }
       }
-
+  
       // 1. Aplica o nível base (default)
       for (const prop of propsToApply) {
         const baseDiff = record.cascadeDiffs?.default?.[prop];
         if (baseDiff) {
-          el.style[prop] = baseDiff.after;
+          el.style[prop] = SessionStore.toInlinePreviewValue(prop, baseDiff);
         } else {
           el.style[prop] = '';
         }
       }
-
+  
       // 2. Se o estado selecionado for uma pseudo-classe (hover, focus, active, open, disabled), aplica seus overrides subordinados
       if (target !== 'default' && record.cascadeDiffs?.[target]) {
         for (const [prop, diff] of Object.entries(record.cascadeDiffs[target])) {
-          el.style[prop] = diff.after;
+          el.style[prop] = SessionStore.toInlinePreviewValue(prop, diff);
         }
         if (record.cascadeDiffs[target]['backgroundColor']) {
           el.style.backgroundImage = 'none';
         }
       }
-
+  
       // 3. Sincroniza a folha de estilo de simulação dinâmica para preservar :hover e :focus reais
       this.syncDynamicPreviewStylesheet(el, record);
     }
-
+  
+    /**
+     * Converte tokens internos da cascata em CSS válido para o style inline do preview.
+     * `transitionProperty` guarda tokens do Tailwind ("colors", "shadow"); escrevê-los crus gerava
+     * `transition-property: colors` (inválido) e `transition` virava `all` (mais amplo que o Tailwind v3).
+     */
+    static toInlinePreviewValue(prop, diff) {
+      const value = diff?.after ?? '';
+      if (prop !== 'transitionProperty') return value;
+      const intent = (diff.tailwindIntent || '').replace(/^[a-z-]+:/, '');
+      const TW_DEFAULT =
+        'color, background-color, border-color, text-decoration-color, fill, stroke, opacity, box-shadow, transform, filter, backdrop-filter';
+      const TW_COLORS = 'color, background-color, border-color, text-decoration-color, fill, stroke';
+      if (intent === 'transition') return TW_DEFAULT;
+      const v = value.trim().toLowerCase();
+      if (v === 'colors') return TW_COLORS;
+      if (v === 'shadow') return 'box-shadow';
+      return value;
+    }
+  
+    /**
+     * Monta o shorthand `transition` com duração/easing em CADA propriedade da lista.
+     * `transition: color, background-color 200ms ease` só anima a última (as demais ficam 0s).
+     */
+    static buildTransitionShorthand(propList, duration, easing) {
+      const props = String(propList || 'all')
+        .split(',')
+        .map((p) => p.trim())
+        .filter(Boolean);
+      if (props.length === 0 || props.includes('none')) return 'none';
+      return props.map((p) => `${p} ${duration} ${easing}`).join(', ');
+    }
+  
     syncDynamicPreviewStylesheet(el, record) {
       if (typeof document === 'undefined') return;
       let sheet = document.getElementById('ajeito-preview-sheet');
@@ -3068,50 +3126,50 @@
         sheet.id = 'ajeito-preview-sheet';
         document.head?.appendChild(sheet);
       }
-
+  
       const id = el.getAttribute ? el.getAttribute('data-ajeito-id') || record.id : record.id;
       const cssRules = [];
-
+  
       if (record.cascadeDiffs?.hover && Object.keys(record.cascadeDiffs.hover).length > 0) {
         const hasBg = Boolean(record.cascadeDiffs.hover.backgroundColor);
         const bgImageRule = hasBg ? ' background-image: none !important;' : '';
         const hoverProps = Object.entries(record.cascadeDiffs.hover)
-          .map(([p, d]) => `${p.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}: ${d.after} !important;`)
+          .map(([p, d]) => `${p.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}: ${SessionStore.toInlinePreviewValue(p, d)} !important;`)
           .join(' ');
         cssRules.push(`[data-ajeito-id="${id}"]:not([data-ajeito-editing-base="true"]):hover { ${hoverProps}${bgImageRule} }`);
       }
-
+  
       if (record.cascadeDiffs?.focus && Object.keys(record.cascadeDiffs.focus).length > 0) {
         const focusProps = Object.entries(record.cascadeDiffs.focus)
-          .map(([p, d]) => `${p.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}: ${d.after} !important;`)
+          .map(([p, d]) => `${p.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}: ${SessionStore.toInlinePreviewValue(p, d)} !important;`)
           .join(' ');
         cssRules.push(`[data-ajeito-id="${id}"]:focus, [data-ajeito-id="${id}"]:focus-visible { ${focusProps} }`);
       }
-
+  
       if (record.cascadeDiffs?.active && Object.keys(record.cascadeDiffs.active).length > 0) {
         const activeProps = Object.entries(record.cascadeDiffs.active)
-          .map(([p, d]) => `${p.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}: ${d.after} !important;`)
+          .map(([p, d]) => `${p.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}: ${SessionStore.toInlinePreviewValue(p, d)} !important;`)
           .join(' ');
         cssRules.push(`[data-ajeito-id="${id}"]:active { ${activeProps} }`);
       }
-
+  
       if (record.cascadeDiffs?.disabled && Object.keys(record.cascadeDiffs.disabled).length > 0) {
         const disabledProps = Object.entries(record.cascadeDiffs.disabled)
-          .map(([p, d]) => `${p.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}: ${d.after} !important;`)
+          .map(([p, d]) => `${p.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}: ${SessionStore.toInlinePreviewValue(p, d)} !important;`)
           .join(' ');
         cssRules.push(`[data-ajeito-id="${id}"]:disabled, [data-ajeito-id="${id}"][disabled], [data-ajeito-id="${id}"][aria-disabled="true"], [data-ajeito-id="${id}"][data-disabled] { ${disabledProps} }`);
       }
-
+  
       (this)._previewCssMap = (this)._previewCssMap || new Map();
       (this)._previewCssMap.set(id, cssRules.join('\n'));
-
+  
       let fullCss = '';
       for (const r of (this)._previewCssMap.values()) {
         fullCss += r + '\n';
       }
       sheet.textContent = fullCss;
     }
-
+  
     /**
      * Remove uma sobrescrita específica de um estado subordinado, fazendo a propriedade
      * voltar a herdar o valor da base na cascata CSS.
@@ -3119,14 +3177,14 @@
     removeStateStyleOverride(el, cssProperty, target) {
       const record = this.records.get(el);
       if (!record || !record.cascadeDiffs?.[target]) return;
-
+  
       delete record.cascadeDiffs[target][cssProperty];
       delete record.styleDiff[`${target}:${cssProperty}`];
-
+  
       this.applyStatePreview(el, record.behaviorContext.activeStateTarget);
       this.emitChange();
     }
-
+  
     /**
      * Obtém o estilo efetivo considerando a cascata CSS (Base -> Estado Ativo)
      * e indica se o valor exibido é herdado da base ou sobrescrito no estado.
@@ -3134,7 +3192,7 @@
     getEffectiveStyle(el, cssProperty, target) {
       const record = this.records.get(el);
       const activeTarget = target || record?.behaviorContext?.activeStateTarget || 'default';
-
+  
       // 1. Se estiver em estado pseudo-classe e houver override específico para esse estado
       if (activeTarget !== 'default' && record?.cascadeDiffs?.[activeTarget]?.[cssProperty]) {
         const diff = record.cascadeDiffs[activeTarget][cssProperty];
@@ -3145,7 +3203,7 @@
           isPreloaded: Boolean(diff.isPreloaded),
         };
       }
-
+  
       // 2. Herança da Base (default)
       if (record?.cascadeDiffs?.default?.[cssProperty]) {
         const diff = record.cascadeDiffs.default[cssProperty];
@@ -3156,7 +3214,7 @@
           isPreloaded: Boolean(diff.isPreloaded),
         };
       }
-
+  
       // 3. Fallback do ComputedStyle original do navegador
       const computed = window.getComputedStyle(el);
       const val = (computed)[cssProperty] || el.style[cssProperty] || '';
@@ -3165,7 +3223,7 @@
         isInherited: activeTarget !== 'default',
       };
     }
-
+  
     /**
      * Verifica se uma medida em pixels foge do Grid padrão de 4pt/8pt (ex: 13px, 19px).
      */
@@ -3176,21 +3234,21 @@
       if (num === 0 || num === 1 || num === 2) return false;
       return num % 4 !== 0;
     }
-
+  
     /**
      * Retorna a paleta completa de cores oficiais do Tailwind CSS.
      */
     static getTailwindPalette() {
       return TAILWIND_PALETTE;
     }
-
+  
     /**
      * Resolve um token de cor do Tailwind (ex: "slate-900", "blue-500", "white") para seu valor hexadecimal.
      */
     static resolveTailwindColor(name) {
       return resolveTailwindColor(name);
     }
-
+  
     /**
      * Identifica se uma cor hexadecimal corresponde a um token oficial do Tailwind CSS.
      */
@@ -3199,7 +3257,7 @@
       const lower = hex.toLowerCase().trim();
       if (lower === '#ffffff') return { family: 'base', shade: 'white', token: 'white', hex: '#ffffff' };
       if (lower === '#000000') return { family: 'base', shade: 'black', token: 'black', hex: '#000000' };
-
+  
       for (const [family, shades] of Object.entries(TAILWIND_PALETTE)) {
         for (const [shade, h] of Object.entries(shades)) {
           if (h.toLowerCase() === lower) {
@@ -3209,7 +3267,7 @@
       }
       return null;
     }
-
+  
     /**
      * Gera o elemento HTML <datalist> com as cores oficiais do Tailwind CSS
      * para ser anexado ao DOM e lido pelo seletor nativo de cor (<input type="color" list="...">).
@@ -3226,19 +3284,19 @@
       }
       return `<datalist id="${id}">${options.join('')}</datalist>`;
     }
-
+  
     /**
      * Converte uma classe utilitária do Tailwind para propriedades e valores de estilo CSS.
      */
     static parseTailwindUtility(utility) {
       const u = utility.trim();
-
+  
       // 1. Background color
       if (u.startsWith('bg-')) {
         const col = resolveTailwindColor(u.slice(3));
         if (col) return { backgroundColor: col };
       }
-
+  
       // 2. Text color e Font size
       if (u.startsWith('text-')) {
         const rest = u.slice(5);
@@ -3262,7 +3320,7 @@
         const col = resolveTailwindColor(rest);
         if (col) return { color: col };
       }
-
+  
       // 3. Font weight
       if (u.startsWith('font-')) {
         const rest = u.slice(5);
@@ -3281,7 +3339,7 @@
         const arb = rest.match(/^\[(\d+)\]$/);
         if (arb) return { fontWeight: arb[1] };
       }
-
+  
       // 4. Border width, color, style
       if (u.startsWith('border-')) {
         const rest = u.slice(7);
@@ -3294,16 +3352,16 @@
         if (widths[rest]) return { borderWidth: widths[rest] };
         const arbWidth = rest.match(/^\[(\d+)px\]$/);
         if (arbWidth) return { borderWidth: `${arbWidth[1]}px` };
-
+  
         const styles = ['solid', 'dashed', 'dotted', 'double', 'none'];
         if (styles.includes(rest)) return { borderStyle: rest };
-
+  
         const col = resolveTailwindColor(rest);
         if (col) return { borderColor: col };
       } else if (u === 'border') {
         return { borderWidth: '1px' };
       }
-
+  
       // 5. Border radius
       if (u.startsWith('rounded-')) {
         const rest = u.slice(8);
@@ -3323,7 +3381,7 @@
       } else if (u === 'rounded') {
         return { borderRadius: '4px' };
       }
-
+  
       // 6. Padding
       if (u.startsWith('p-')) {
         const rest = u.slice(2);
@@ -3343,7 +3401,7 @@
         const arb = rest.match(/^\[(\d+)px\]$/);
         if (arb) return { padding: `${arb[1]}px`, paddingTop: `${arb[1]}px` };
       }
-
+  
       // 7. Gap
       if (u.startsWith('gap-')) {
         const rest = u.slice(4);
@@ -3360,7 +3418,7 @@
         const arb = rest.match(/^\[(\d+)px\]$/);
         if (arb) return { gap: `${arb[1]}px` };
       }
-
+  
       // 8. Opacity
       if (u.startsWith('opacity-')) {
         const rest = u.slice(8);
@@ -3377,13 +3435,13 @@
         const arb = rest.match(/^\[([0-9.]+)\]$/);
         if (arb) return { opacity: arb[1] };
       }
-
+  
       // 9. Cursor
       if (u.startsWith('cursor-')) {
         const rest = u.slice(7);
         return { cursor: rest };
       }
-
+  
       // 10. Transitions
       if (u.startsWith('transition-')) {
         const rest = u.slice(11);
@@ -3391,22 +3449,22 @@
       } else if (u === 'transition') {
         return { transitionProperty: 'all' };
       }
-
+  
       if (u.startsWith('duration-')) {
         const rest = u.slice(9);
         if (/^\d+$/.test(rest)) return { transitionDuration: `${rest}ms` };
         const arb = rest.match(/^\[(\d+)ms\]$/);
         if (arb) return { transitionDuration: `${arb[1]}ms` };
       }
-
+  
       if (u.startsWith('ease-')) {
         const rest = u.slice(5);
         return { transitionTimingFunction: rest === 'in-out' ? 'ease-in-out' : (rest === 'in' ? 'ease-in' : (rest === 'out' ? 'ease-out' : rest)) };
       }
-
+  
       return null;
     }
-
+  
     /**
      * Pré-carrega classes utilitárias existentes no HTML/JSX do elemento para a estrutura de cascata,
      * indexando estilos da base e de modificadores (:hover, :focus, :active, :disabled, open).
@@ -3414,7 +3472,7 @@
     static preloadExistingClasses(el, record) {
       const rawClass = typeof el.className === 'string' ? el.className : '';
       if (!rawClass.trim()) return;
-
+  
       record.cascadeDiffs = record.cascadeDiffs || {
         default: {},
         hover: {},
@@ -3423,13 +3481,13 @@
         open: {},
         disabled: {},
       };
-
+  
       const tokens = rawClass.split(/\s+/).filter(Boolean);
-
+  
       for (const token of tokens) {
         let stateTarget = 'default';
         let utility = token;
-
+  
         if (token.startsWith('hover:')) {
           stateTarget = 'hover';
           utility = token.slice(6);
@@ -3448,9 +3506,9 @@
         } else if (token.includes(':')) {
           continue;
         }
-
+  
         record.cascadeDiffs[stateTarget] = record.cascadeDiffs[stateTarget] || {};
-
+  
         const parsed = SessionStore.parseTailwindUtility(utility);
         if (parsed) {
           for (const [prop, val] of Object.entries(parsed)) {
@@ -3466,7 +3524,7 @@
         }
       }
     }
-
+  
     /**
      * Infere a classe utilitária do Tailwind para valores de espaçamento, borda, dimensões e cores,
      * aplicando o modificador do estado alvo quando aplicável (ex: hover:bg-slate-800)
@@ -3474,7 +3532,7 @@
      */
     static inferTailwindIntent(cssProperty, value, stateTarget = 'default', options = {}) {
       let baseIntent;
-
+  
       // 1. Suporte a CSS Grid Columns e Rows
       if (cssProperty === 'gridColumn') {
         const v = value.trim();
@@ -3505,7 +3563,7 @@
           }
         }
       }
-
+  
       // Suporte a margens auto (ml-auto, mr-auto, mt-auto, mb-auto, mx-auto, m-auto)
       const trimmedVal = value.trim().toLowerCase();
       if (!baseIntent && (trimmedVal === 'auto' || trimmedVal === '0 auto')) {
@@ -3515,13 +3573,13 @@
         else if (cssProperty === 'marginBottom') baseIntent = 'mb-auto';
         else if (cssProperty === 'margin') baseIntent = trimmedVal === '0 auto' ? 'mx-auto' : 'm-auto';
       }
-
+  
       const numMatch = value.trim().match(/^(\d+(?:\.\d+)?)px$/);
       if (!baseIntent && numMatch) {
         const px = parseFloat(numMatch[1]);
         const scaleUnit = px / 4;
         const isScale = Number.isInteger(scaleUnit);
-
+  
         const prefixMap = {
           padding: 'p',
           paddingTop: 'pt',
@@ -3540,14 +3598,14 @@
           height: 'h',
           minHeight: 'min-h',
         };
-
+  
         const cornerPropMap = {
           borderTopLeftRadius: 'rounded-tl',
           borderTopRightRadius: 'rounded-tr',
           borderBottomRightRadius: 'rounded-br',
           borderBottomLeftRadius: 'rounded-bl',
         };
-
+  
         if (cornerPropMap[cssProperty]) {
           const prefix = cornerPropMap[cssProperty];
           const cornerMap = {
@@ -3727,19 +3785,19 @@
         else if (v === 'ease-in-out' || v.includes('0.4, 0, 0.2')) baseIntent = 'ease-in-out';
         else baseIntent = `ease-[${value}]`;
       }
-
+  
       if (!baseIntent) return undefined;
-
+  
       // Aplica o modificador correspondente ao estado alvo ativo
       if (stateTarget === 'hover') return `hover:${baseIntent}`;
       if (stateTarget === 'focus') return `focus:${baseIntent}`;
       if (stateTarget === 'active') return `active:${baseIntent}`;
       if (stateTarget === 'open') return `data-[state=open]:${baseIntent}`;
       if (stateTarget === 'disabled') return `disabled:${baseIntent}`;
-
+  
       return baseIntent;
     }
-
+  
     /**
      * Aplica e registra uma mutação de estilo CSS no elemento, calculando contraste WCAG
      * sempre que cores forem alteradas e preservando a flag `exactValueRequested`.
@@ -3749,38 +3807,50 @@
         cssProperty.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)
       );
       const previousInline = el.style[cssProperty] || '';
-
+  
       const record = this.ensureRecord(el);
       const stateTarget = options.stateTarget || record.behaviorContext?.activeStateTarget || 'default';
       const existingDiff =
         stateTarget === 'default'
           ? record.styleDiff[cssProperty]
           : record.cascadeDiffs?.[stateTarget]?.[cssProperty];
+      // No-op: mesmo valor já registrado (ex.: 'input' + 'change' do mesmo campo numérico).
+      // Sem esta guarda, cada edição digitada empilhava 2 entradas iguais e exigia 2× Ctrl+Z.
+      if (
+        !this.isPerformingRedo &&
+        existingDiff &&
+        !existingDiff.isPreloaded &&
+        existingDiff.after === newValue &&
+        (!options.tailwindIntent || options.tailwindIntent === existingDiff.tailwindIntent)
+      ) {
+        return;
+      }
+  
       const originalBefore = existingDiff ? existingDiff.before : computedBefore || previousInline;
-
+  
       record.cascadeDiffs = record.cascadeDiffs || {};
       record.cascadeDiffs[stateTarget] = record.cascadeDiffs[stateTarget] || {};
-
+  
       const detectedToken =
         options.tokenName ||
         ((cssProperty === 'backgroundColor' || cssProperty === 'color' || cssProperty === 'borderColor') &&
         newValue.startsWith('#')
           ? SessionStore.findTailwindToken(newValue)?.token
           : undefined);
-
+  
       const isExact =
         options.exactValueRequested ??
         (this.designFidelity === 'exact-pixel' || (detectedToken ? false : SessionStore.isNonGridPixelValue(newValue)));
-
+  
       const primaryRole = record.componentStack[0]?.atomicRole || 'atom';
       let twIntent =
         options.tailwindIntent ||
         SessionStore.inferTailwindIntent(cssProperty, newValue, stateTarget, { atomicRole: primaryRole });
-
+  
       if (twIntent && stateTarget !== 'default' && !twIntent.startsWith(`${stateTarget}:`)) {
         twIntent = `${stateTarget}:${twIntent}`;
       }
-
+  
       const diffEntry = {
         before: originalBefore,
         after: newValue,
@@ -3791,31 +3861,28 @@
         inheritedFromBase: false,
         isPreloaded: false,
       };
-
+  
       // Salva no ramo correspondente da cascata CSS
       record.cascadeDiffs[stateTarget][cssProperty] = diffEntry;
-
+  
       // Preserva compatibilidade e acessibilidade direta em styleDiff
       if (stateTarget === 'default') {
         record.styleDiff[cssProperty] = diffEntry;
       } else {
         record.styleDiff[`${stateTarget}:${cssProperty}`] = diffEntry;
       }
-
+  
       // Coordena transições no inline style para pré-visualização ao vivo
       if (['transitionProperty', 'transitionDuration', 'transitionTimingFunction', 'transition'].includes(cssProperty)) {
         try {
-          const prop = record.cascadeDiffs?.[stateTarget]?.transitionProperty?.after || record.cascadeDiffs?.default?.transitionProperty?.after || 'all';
+          const propDiff = record.cascadeDiffs?.[stateTarget]?.transitionProperty || record.cascadeDiffs?.default?.transitionProperty;
+          const prop = propDiff ? SessionStore.toInlinePreviewValue('transitionProperty', propDiff) : 'all';
           const dur = record.cascadeDiffs?.[stateTarget]?.transitionDuration?.after || record.cascadeDiffs?.default?.transitionDuration?.after || '200ms';
           const ease = record.cascadeDiffs?.[stateTarget]?.transitionTimingFunction?.after || record.cascadeDiffs?.default?.transitionTimingFunction?.after || 'ease-in-out';
-          if (prop === 'none') {
-            el.style.transition = 'none';
-          } else {
-            el.style.transition = `${prop === 'colors' ? 'color, background-color, border-color' : prop} ${dur} ${ease}`;
-          }
+          el.style.transition = SessionStore.buildTransitionShorthand(prop, dur, ease);
         } catch {}
       }
-
+  
       // Se o elemento for display: inline e estiver recebendo padding/margin/width/height/minHeight,
       // converte para inline-block para que a edição manual tenha impacto visual real imediato
       if (
@@ -3830,14 +3897,14 @@
           }
         } catch {}
       }
-
+  
       // Se estiver definindo borderWidth > 0, garante borderStyle: solid caso não haja
       if (cssProperty === 'borderWidth' && newValue !== '0px' && newValue !== '0') {
         if (!record.cascadeDiffs[stateTarget]?.borderStyle && !el.style.borderStyle) {
           el.style.borderStyle = 'solid';
         }
       }
-
+  
       // Guarda de overflow-hidden: ao aplicar border-radius em elementos containers com filhos,
       // garante overflow: hidden para evitar que elementos filhos vazem nos cantos arredondados
       const isRadiusProperty = [
@@ -3847,7 +3914,7 @@
         'borderBottomRightRadius',
         'borderBottomLeftRadius',
       ].includes(cssProperty);
-
+  
       if (
         isRadiusProperty &&
         newValue !== '0px' &&
@@ -3872,18 +3939,18 @@
           }
         } catch {}
       }
-
+  
       // Aplica o preview no DOM de acordo com o estado ativo
       this.applyStatePreview(el, record.behaviorContext.activeStateTarget);
-
+  
       this.addActionFlag(record, options.actionType || 'style-changed');
-
+  
       // Se mudou largura ou altura/minHeight, sincroniza também em geometryDiff
       if (cssProperty === 'width' || cssProperty === 'height' || cssProperty === 'minHeight') {
         record.geometryDiff = record.geometryDiff || {};
         const numMatch = newValue.match(/^(\d+(?:\.\d+)?)px$/);
         const px = numMatch ? parseFloat(numMatch[1]) : 0;
-
+  
         if (cssProperty === 'width') {
           const parentW = el.parentElement?.getBoundingClientRect().width || 0;
           const elW = el.getBoundingClientRect().width;
@@ -3920,10 +3987,10 @@
         }
         this.addActionFlag(record, 'resized');
       }
-
+  
       // Sempre recalcula o contraste WCAG para manter o badge de acessibilidade atualizado
       record.accessibilityCheck = SessionStore.computeElementContrast(el);
-
+  
       this.undoStack.push({
         element: el,
         selectorPath: buildDeterministicSelector(el),
@@ -3934,15 +4001,15 @@
         previousDiffEntry: existingDiff ? { ...existingDiff } : undefined,
         styleOptions: { ...options, stateTarget },
       });
-
+  
       if (!this.isPerformingRedo) {
         this.redoStack = [];
       }
-
+  
       this.persistToLocalStorage();
       this.emitChange();
     }
-
+  
     /**
      * Registra compensação de âncora nos eixos Oeste (W) e/ou Norte (N) para garantir
      * que os cantos opostos (Leste e Sul) permaneçam travados na tela durante o redimensionamento.
@@ -3959,7 +4026,7 @@
       this.addActionFlag(record, 'resized');
       this.emitChange();
     }
-
+  
     /**
      * Registra alteração de colunas/linhas em container CSS Grid (col-span-*, row-span-*).
      */
@@ -3978,14 +4045,14 @@
             : span === 1
               ? 'row-auto'
               : `row-span-${span}`;
-
+  
       record.geometryDiff.gridSpan = {
         type,
         span,
         totalTracks,
         tailwindIntent,
       };
-
+  
       const cssProp = type === 'column' ? 'gridColumn' : 'gridRow';
       const cssVal = span >= totalTracks ? '1 / -1' : span === 1 ? 'auto' : `span ${span}`;
       this.recordStyleChange(el, cssProp, cssVal, {
@@ -3994,7 +4061,7 @@
         tailwindIntent,
       });
     }
-
+  
     /**
      * Registra se o elemento foi redimensionado com trava de proporção ativa.
      */
@@ -4004,7 +4071,7 @@
       record.geometryDiff.aspectRatioLocked = locked;
       this.emitChange();
     }
-
+  
     /**
      * Registra edição de texto inline (`dblclick`), com suporte à preservação cirúrgica de nós filhos
      * (ícones JSX, badges e slots), detecção de interpolações dinâmicas e formatação rich-text.
@@ -4017,7 +4084,7 @@
       const existing = record.textDiff;
       const hasPreserved = Boolean(details?.preservedChildren && details.preservedChildren.length > 0);
       const hasInterp = Boolean(details?.hasInterpolations);
-
+  
       let suggested = details?.suggestedReplacement;
       if (!suggested) {
         if (hasPreserved) {
@@ -4030,7 +4097,7 @@
           suggested = `Substitua o texto '${originalText.trim()}' por '${newText.trim()}'.`;
         }
       }
-
+  
       record.textDiff = {
         changed: true,
         original: existing ? existing.original : originalText,
@@ -4044,13 +4111,13 @@
         richTextTags: details?.richTextTags || existing?.richTextTags || [],
         suggestedReplacement: suggested,
       };
-
+  
       // Quando o usuário edita o texto de um card em lista, o padrão natural é apenas aquele card
       if (record.listContext.isLikelyListItem) {
         record.listContext.listScope = 'single-item';
       }
       this.addActionFlag(record, 'text-edited');
-
+  
       this.undoStack.push({
         element: el,
         selectorPath: buildDeterministicSelector(el),
@@ -4061,15 +4128,15 @@
         newHtml: details?.currentHtml,
         textDetails: details,
       });
-
+  
       if (!this.isPerformingRedo) {
         this.redoStack = [];
       }
-
+  
       this.persistToLocalStorage();
       this.emitChange();
     }
-
+  
     /**
      * Registra deslocamento visual (Nudge por arraste com Alt ou setas do teclado)
      * com tradução arquitetural inteligente para auto-margin (ml-auto, mt-auto),
@@ -4078,18 +4145,34 @@
     recordNudgeOffset(el, deltaX, deltaY, exactValueRequested, override) {
       const record = this.ensureRecord(el);
       record.geometryDiff = record.geometryDiff || {};
+  
+      // O deslocamento reportado é o TOTAL acumulado em relação às margens originais (styleDiff),
+      // não só o delta da última tecla/arraste. Antes, 2× → (1px cada) virava "ml-[1px]" e um nudge
+      // vertical seguinte apagava o eixo X da sugestão.
+      if (!override) {
+        const totalFromDiff = (prop, fallback) => {
+          const d = record.styleDiff[prop];
+          if (!d || !/px$/.test(String(d.after)) || !/px$/.test(String(d.before))) return fallback;
+          const a = parseFloat(d.after);
+          const b = parseFloat(d.before);
+          return Number.isFinite(a) && Number.isFinite(b) ? a - b : fallback;
+        };
+        deltaX = totalFromDiff('marginLeft', deltaX);
+        deltaY = totalFromDiff('marginTop', deltaY);
+      }
+  
       const toTw = (prefix, px) => {
         if (px === 0) return '';
         const unit = px / 4;
         return Number.isInteger(unit) && unit > 0 ? `${prefix}-${unit}` : `${prefix}-[${px}px]`;
       };
-
+  
       let layoutTranslation = override?.layoutTranslation || 'margin';
       let suggestedCss = override?.suggestedCss;
       let suggestedParentCss = override?.suggestedParentCss;
       let autoMarginDirection = override?.autoMarginDirection;
       let gapValuePx = override?.gapValuePx;
-
+  
       const parent = el.parentElement;
       if (!override?.layoutTranslation && parent && parent !== document.body) {
         const parentComputed = window.getComputedStyle(parent);
@@ -4098,14 +4181,14 @@
         const flexDir = parentComputed.flexDirection;
         const isRow = isGrid || (isFlex && !flexDir.startsWith('column'));
         const isColumn = isFlex && flexDir.startsWith('column');
-
+  
         const siblings = Array.from(parent.children).filter(
           (c) => c instanceof HTMLElement && c !== el && c.id !== 'ajeito-root'
         );
-
+  
         const elRect = el.getBoundingClientRect();
         const parentRect = parent.getBoundingClientRect();
-
+  
         // 1. Árvore de Decisão: Empurrão de Extremidade (Auto-Margin)
         if (isFlex) {
           if (isRow && deltaX > 0) {
@@ -4142,7 +4225,7 @@
             }
           }
         }
-
+  
         // 2. Árvore de Decisão: Afastamento entre Irmãos (Gap)
         if (layoutTranslation === 'margin' && (isFlex || isGrid) && siblings.length >= 1) {
           if (isRow && Math.abs(deltaX) >= 4) {
@@ -4172,13 +4255,13 @@
           }
         }
       }
-
+  
       if (!suggestedCss) {
         suggestedCss = [toTw('mt', Math.round(deltaY)), toTw('ml', Math.round(deltaX))]
           .filter(Boolean)
           .join(' ') || 'mt-0';
       }
-
+  
       const nudgeResult = {
         deltaX: Math.round(deltaX),
         deltaY: Math.round(deltaY),
@@ -4189,13 +4272,15 @@
         autoMarginDirection,
         gapValuePx,
       };
-
+  
       record.geometryDiff.nudgeOffset = nudgeResult;
       this.addActionFlag(record, 'drag-nudged');
+      // Persiste também a sugestão de nudge (antes o localStorage ficava um passo atrás).
+      this.persistToLocalStorage();
       this.emitChange();
       return nudgeResult;
     }
-
+  
     /**
      * Executa animação fluida FLIP (First, Last, Invert, Play) ao alterar elementos no DOM.
      * Transiciona os irmãos suavemente de sua posição inicial para a posição final com curva de interpolação bezier.
@@ -4212,20 +4297,20 @@
           resolve();
           return;
         }
-
+  
         const children = Array.from(container.children).filter(
           (c) => c instanceof HTMLElement && c.id !== 'ajeito-root'
         );
-
+  
         // 1. FIRST: Coordenadas iniciais
         const firstRects = new Map();
         for (const child of children) {
           firstRects.set(child, child.getBoundingClientRect());
         }
-
+  
         // 2. LAST: Mutação no DOM
         mutateFn();
-
+  
         // 3. INVERT: Mede coordenadas finais e calcula delta
         const toAnimate = [];
         for (const child of children) {
@@ -4234,7 +4319,7 @@
           const last = child.getBoundingClientRect();
           const dx = first.left - last.left;
           const dy = first.top - last.top;
-
+  
           if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
             toAnimate.push({ el: child, dx, dy });
             child.style.transition = 'none';
@@ -4242,18 +4327,18 @@
             child.style.willChange = 'transform';
           }
         }
-
+  
         if (toAnimate.length === 0) {
           resolve();
           return;
         }
-
+  
         // 4. PLAY: No frame seguinte, remove o transform e aplica a transição suave
         requestAnimationFrame(() => {
           for (const item of toAnimate) {
             void item.el.offsetWidth; // Força reflow síncrono do layout
           }
-
+  
           requestAnimationFrame(() => {
             let completed = 0;
             const total = toAnimate.length;
@@ -4266,11 +4351,11 @@
                 resolve();
               }
             };
-
+  
             for (const item of toAnimate) {
               item.el.style.transition = `transform ${duration}ms cubic-bezier(0.2, 0, 0, 1)`;
               item.el.style.transform = '';
-
+  
               let cleaned = false;
               const handler = (evt) => {
                 if (evt.target === item.el && (evt).propertyName === 'transform') {
@@ -4280,9 +4365,9 @@
                   cleanup(item.el);
                 }
               };
-
+  
               item.el.addEventListener('transitionend', handler);
-
+  
               // Timeout de segurança caso o transitionend não seja disparado
               setTimeout(() => {
                 if (cleaned) return;
@@ -4295,7 +4380,7 @@
         });
       });
     }
-
+  
     /**
      * Reordena fisicamente o elemento no DOM dentro do container pai com animação fluida FLIP,
      * detecta se é uma iteração de lista .map() (inclusive chaves do React Fiber)
@@ -4309,7 +4394,7 @@
       );
       const targetSibling = siblings[newIndex];
       if (!targetSibling) return;
-
+  
       // Detecção de lista (.map() / v-for / React Fiber)
       const listCtx = SelectionEngine.detectListContext(el);
       const fiber = findReactFiberOnElement(el);
@@ -4320,7 +4405,7 @@
       });
       const hasAnyKeys = siblingKeys.some((k) => k !== null);
       const isMapList = listCtx.isLikelyListItem || hasAnyKeys;
-
+  
       // Mutação DOM sob Animação Fluida FLIP
       SessionStore.animateFlip(parent, () => {
         if (newIndex > previousIndex) {
@@ -4329,7 +4414,7 @@
           parent.insertBefore(el, targetSibling);
         }
       });
-
+  
       const record = this.ensureRecord(el);
       record.layoutAction = {
         type: 'reorder-in-parent',
@@ -4343,16 +4428,16 @@
           ? `Reordenar item de índice ${previousIndex} (${itemKey ? `key: "${itemKey}"` : 'item'}) para índice ${newIndex} no array de dados do .map()`
           : `Mover nó JSX de índice ${previousIndex} para índice ${newIndex} no container pai`,
       };
-
+  
       if (isMapList) {
         record.listContext.isLikelyListItem = true;
         record.listContext.itemIndex = newIndex;
         record.listContext.isMapIteration = true;
         record.listContext.itemKey = itemKey;
       }
-
+  
       this.addActionFlag(record, 'reordered');
-
+  
       this.undoStack.push({
         element: el,
         selectorPath: buildDeterministicSelector(el),
@@ -4364,35 +4449,61 @@
         previousSibling,
         targetSibling: newIndex > previousIndex ? targetSibling.nextSibling : targetSibling,
       });
-
+  
       if (!this.isPerformingRedo) {
         this.redoStack = [];
       }
-
+  
       this.persistToLocalStorage();
       this.emitChange();
     }
-
+  
     /**
      * Desfaz a última alteração realizada na sessão (`Ctrl+Z`).
      */
     undoLastAction() {
       const last = this.undoStack.pop();
       if (!last) return null;
-
+  
       if (last.type === 'style' && last.cssProperty) {
-        (last.element.style)[last.cssProperty] = last.previousInlineValue || '';
+        const prop = last.cssProperty;
+        (last.element.style)[prop] = last.previousInlineValue || '';
         const rec = this.records.get(last.element);
         if (rec) {
-          if (last.previousDiffEntry) {
-            rec.styleDiff[last.cssProperty] = last.previousDiffEntry;
-          } else {
-            delete rec.styleDiff[last.cssProperty];
-            const stateTarget = last.styleOptions?.stateTarget || 'default';
-            if (rec.cascadeDiffs?.[stateTarget]?.[last.cssProperty]) {
-              delete rec.cascadeDiffs[stateTarget][last.cssProperty];
+          // Restaura o ramo correto da cascata (default → styleDiff[prop]; estados → styleDiff["hover:prop"]).
+          // Antes, o diff anterior era gravado sempre em styleDiff[prop] e cascadeDiffs mantinha o valor novo.
+          const stateTarget = last.styleOptions?.stateTarget || 'default';
+          const diffKey = stateTarget === 'default' ? prop : `${stateTarget}:${prop}`;
+          rec.cascadeDiffs = rec.cascadeDiffs || {};
+          rec.cascadeDiffs[stateTarget] = rec.cascadeDiffs[stateTarget] || {};
+          const prev = last.previousDiffEntry;
+          if (prev) {
+            rec.cascadeDiffs[stateTarget][prop] = prev;
+            if (prev.isPreloaded) {
+              delete rec.styleDiff[diffKey];
+            } else {
+              rec.styleDiff[diffKey] = prev;
             }
-            delete rec.styleDiff[`${stateTarget}:${last.cssProperty}`];
+          } else {
+            delete rec.cascadeDiffs[stateTarget][prop];
+            delete rec.styleDiff[diffKey];
+          }
+          if (Object.keys(rec.styleDiff).length > 0) {
+            this.applyStatePreview(last.element, rec.behaviorContext?.activeStateTarget || 'default');
+          }
+          // Undo de nudge: o nudgeOffset (sugestão mt-*/ml-*/gap-* para a IA) precisa acompanhar as
+          // margens restantes; antes ficava no payload mesmo com o DOM já restaurado.
+          if (last.styleOptions?.actionType === 'drag-nudged' && rec.geometryDiff?.nudgeOffset) {
+            const hasMarginDiff = ['marginTop', 'marginLeft', 'marginRight', 'marginBottom'].some(
+              (p) => rec.styleDiff[p]
+            );
+            if (hasMarginDiff) {
+              this.recordNudgeOffset(last.element, 0, 0, Boolean(rec.geometryDiff.nudgeOffset.exactValueRequested));
+            } else {
+              delete rec.geometryDiff.nudgeOffset;
+              if (Object.keys(rec.geometryDiff).length === 0) delete rec.geometryDiff;
+              rec.canvasActions = rec.canvasActions.filter((a) => a !== 'drag-nudged');
+            }
           }
           rec.accessibilityCheck = SessionStore.computeElementContrast(last.element);
           this.cleanupEmptyRecord(last.element);
@@ -4421,20 +4532,20 @@
           this.cleanupEmptyRecord(element);
         }
       }
-
+  
       this.redoStack.push(last);
       this.persistToLocalStorage();
       this.emitChange();
       return last.element;
     }
-
+  
     /**
      * Refaz a última alteração desfeita na sessão (`Ctrl+Shift+Z` / `Ctrl+Y`).
      */
     redoLastAction() {
       const entry = this.redoStack.pop();
       if (!entry) return null;
-
+  
       this.isPerformingRedo = true;
       try {
         if (entry.type === 'style' && entry.cssProperty && entry.newValue !== undefined) {
@@ -4457,12 +4568,12 @@
       } finally {
         this.isPerformingRedo = false;
       }
-
+  
       this.persistToLocalStorage();
       this.emitChange();
       return entry.element;
     }
-
+  
     cleanupEmptyRecord(el) {
       const rec = this.records.get(el);
       if (!rec) return;
@@ -4471,10 +4582,50 @@
       const hasGeo = Boolean(rec.geometryDiff && Object.keys(rec.geometryDiff).length > 0);
       const hasLayout = Boolean(rec.layoutAction);
       if (!hasStyles && !hasText && !hasGeo && !hasLayout) {
+        this.restoreOriginalInlineStyles(el, rec);
         this.records.delete(el);
       }
     }
-
+  
+    /**
+     * Devolve ao elemento os valores inline originais de todas as propriedades que o preview
+     * do Ajeito escreveu (inclusive as pré-carregadas das classes, ex.: font-weight/color),
+     * e remove as regras de preview (:hover/:focus) e atributos de estado associados.
+     * Sem isso, um Undo total deixava `color`/`font-weight` inline que anulam `hover:`/`md:`.
+     */
+    restoreOriginalInlineStyles(el, rec) {
+      if (typeof document === 'undefined' || !el?.style) return;
+      const props = new Set();
+      for (const branch of Object.values(rec.cascadeDiffs || {})) {
+        for (const k of Object.keys(branch || {})) props.add(k);
+      }
+      for (const k of Object.keys(rec.styleDiff || {})) {
+        props.add(k.includes(':') ? k.split(':').pop(): k);
+      }
+  
+      const originalAttr = this.originalStyleAttrs.get(el) ?? '';
+      const tmp = document.createElement('div');
+      tmp.setAttribute('style', originalAttr);
+      for (const prop of props) {
+        el.style[prop] = (tmp.style)[prop] || '';
+      }
+      if (props.has('backgroundColor')) {
+        el.style.backgroundImage = tmp.style.backgroundImage || '';
+      }
+      if (!originalAttr && el.getAttribute('style') === '') {
+        el.removeAttribute('style');
+      }
+  
+      el.removeAttribute?.('data-ajeito-state-target');
+      el.removeAttribute?.('data-ajeito-editing-base');
+      const id = (el.getAttribute?.('data-ajeito-id')) || rec.id;
+      const map = (this)._previewCssMap;
+      if (map?.delete(id)) {
+        const sheet = document.getElementById('ajeito-preview-sheet');
+        if (sheet) sheet.textContent = Array.from(map.values()).join('\n');
+      }
+    }
+  
     /**
      * Persiste o estado completo da sessão no localStorage.
      */
@@ -4482,9 +4633,9 @@
       if (!this.autoPersistenceEnabled) return false;
       const storage = this.getStorage();
       if (!storage) return false;
-
+  
       const key = customKey || this.getStorageKey();
-
+  
       try {
         const activeRecords = [];
         for (const [el, rec] of this.records.entries()) {
@@ -4492,7 +4643,7 @@
           const hasText = Boolean(rec.textDiff?.changed);
           const hasGeo = Boolean(rec.geometryDiff && Object.keys(rec.geometryDiff).length > 0);
           const hasLayout = Boolean(rec.layoutAction);
-
+  
           if (hasStyles || hasText || hasGeo || hasLayout) {
             activeRecords.push({
               selectorPath: rec.selectorPath || buildDeterministicSelector(el),
@@ -4508,7 +4659,7 @@
             });
           }
         }
-
+  
         if (
           activeRecords.length === 0 &&
           this.undoStack.length === 0 &&
@@ -4518,7 +4669,7 @@
           storage.removeItem(key);
           return true;
         }
-
+  
         const serializedUndo = this.undoStack.map((entry) => ({
           selectorPath: entry.selectorPath || (entry.element ? buildDeterministicSelector(entry.element) : ''),
           type: entry.type,
@@ -4528,11 +4679,14 @@
           styleOptions: entry.styleOptions,
           previousText: entry.previousText,
           newText: entry.newText,
+          previousHtml: entry.previousHtml,
+          newHtml: entry.newHtml,
+          previousDiffEntry: entry.previousDiffEntry,
           parentSelector: entry.parent ? (entry.parentSelector || buildDeterministicSelector(entry.parent)) : undefined,
           previousIndex: entry.previousIndex,
           newIndex: entry.newIndex,
         }));
-
+  
         const serializedRedo = this.redoStack.map((entry) => ({
           selectorPath: entry.selectorPath || (entry.element ? buildDeterministicSelector(entry.element) : ''),
           type: entry.type,
@@ -4542,11 +4696,14 @@
           styleOptions: entry.styleOptions,
           previousText: entry.previousText,
           newText: entry.newText,
+          previousHtml: entry.previousHtml,
+          newHtml: entry.newHtml,
+          previousDiffEntry: entry.previousDiffEntry,
           parentSelector: entry.parent ? (entry.parentSelector || buildDeterministicSelector(entry.parent)) : undefined,
           previousIndex: entry.previousIndex,
           newIndex: entry.newIndex,
         }));
-
+  
         const state = {
           version: 1,
           sessionId: this.sessionId,
@@ -4559,37 +4716,37 @@
           undoStack: serializedUndo,
           redoStack: serializedRedo,
         };
-
+  
         storage.setItem(key, JSON.stringify(state));
         return true;
       } catch {
         return false;
       }
     }
-
+  
     /**
      * Restaura o estado da sessão a partir do localStorage, aplicando modificações de volta ao DOM.
      */
     restoreFromLocalStorage(customKey) {
       const storage = this.getStorage();
       if (!storage) return false;
-
+  
       const key = customKey || this.getStorageKey();
-
+  
       try {
         const raw = storage.getItem(key);
         if (!raw) return false;
-
+  
         const state = JSON.parse(raw);
         if (!state || state.version !== 1) return false;
-
+  
         if (state.sessionId) this.sessionId = state.sessionId;
         if (state.designFidelity) this.designFidelity = state.designFidelity;
         if (typeof state.userNotes === 'string') this.userNotes = state.userNotes;
         if (typeof state.editModeEnabled === 'boolean') this.editModeEnabled = state.editModeEnabled;
-
+  
         let restoredCount = 0;
-
+  
         if (Array.isArray(state.records) && typeof document !== 'undefined') {
           for (const item of state.records) {
             if (!item.selectorPath) continue;
@@ -4598,7 +4755,7 @@
               el = document.querySelector(item.selectorPath);
             } catch {}
             if (!el) continue;
-
+  
             const rec = this.ensureRecord(el);
             rec.targetScope = item.targetScope || 'instance-only';
             if (item.canvasActions) rec.canvasActions = item.canvasActions;
@@ -4607,7 +4764,7 @@
             if (item.cascadeDiffs) rec.cascadeDiffs = item.cascadeDiffs;
             if (item.styleDiff) rec.styleDiff = item.styleDiff;
             if (item.textDiff) rec.textDiff = item.textDiff;
-
+  
             // Re-aplica estilos inline no elemento
             if (item.styleDiff) {
               for (const [prop, diff] of Object.entries(item.styleDiff)) {
@@ -4616,7 +4773,7 @@
                 }
               }
             }
-
+  
             // Se tiver texto editado, re-aplica
             if (item.textDiff?.changed) {
               if (item.textDiff.currentHtml) {
@@ -4625,19 +4782,18 @@
                 el.textContent = item.textDiff.current;
               }
             }
-
-            // Se tiver overrides de estado na cascata, re-aplica
+  
+            // Re-aplica a cascata UMA vez, no estado ativo do elemento (normalmente "default").
+            // Antes, iterava todos os estados e o último (disabled) ficava "preso" no preview.
             if (item.cascadeDiffs) {
-              for (const st of Object.keys(item.cascadeDiffs)) {
-                this.applyStatePreview(el, st);
-              }
+              this.applyStatePreview(el, rec.behaviorContext?.activeStateTarget || 'default');
             }
-
+  
             rec.accessibilityCheck = SessionStore.computeElementContrast(el);
             restoredCount++;
           }
         }
-
+  
         // Restaura pilhas de Undo e Redo conectando aos elementos reais
         if (Array.isArray(state.undoStack) && typeof document !== 'undefined') {
           this.undoStack = [];
@@ -4653,7 +4809,7 @@
                 parent = (document.querySelector(item.parentSelector)) || undefined;
               } catch {}
             }
-
+  
             this.undoStack.push({
               element: el,
               selectorPath: item.selectorPath,
@@ -4664,6 +4820,9 @@
               styleOptions: item.styleOptions,
               previousText: item.previousText,
               newText: item.newText,
+              previousHtml: item.previousHtml,
+              newHtml: item.newHtml,
+              previousDiffEntry: item.previousDiffEntry,
               parent,
               parentSelector: item.parentSelector,
               previousIndex: item.previousIndex,
@@ -4671,7 +4830,7 @@
             });
           }
         }
-
+  
         if (Array.isArray(state.redoStack) && typeof document !== 'undefined') {
           this.redoStack = [];
           for (const item of state.redoStack) {
@@ -4686,7 +4845,7 @@
                 parent = (document.querySelector(item.parentSelector)) || undefined;
               } catch {}
             }
-
+  
             this.redoStack.push({
               element: el,
               selectorPath: item.selectorPath,
@@ -4697,6 +4856,9 @@
               styleOptions: item.styleOptions,
               previousText: item.previousText,
               newText: item.newText,
+              previousHtml: item.previousHtml,
+              newHtml: item.newHtml,
+              previousDiffEntry: item.previousDiffEntry,
               parent,
               parentSelector: item.parentSelector,
               previousIndex: item.previousIndex,
@@ -4704,14 +4866,14 @@
             });
           }
         }
-
+  
         this.emitChange();
         return restoredCount > 0 || this.undoStack.length > 0;
       } catch {
         return false;
       }
     }
-
+  
     /**
      * Remove os dados da sessão gravados no localStorage.
      */
@@ -4722,7 +4884,7 @@
         storage.removeItem(customKey || this.getStorageKey());
       } catch {}
     }
-
+  
     /**
      * Limpa todas as modificações da sessão atual e remove dados persistidos no localStorage.
      * Se resetDom for true, desfaz as alterações visuais aplicadas nos elementos DOM da página.
@@ -4730,11 +4892,9 @@
     clearSession(resetDom = false) {
       if (resetDom) {
         for (const [el, rec] of this.records.entries()) {
-          for (const [prop, diff] of Object.entries(rec.styleDiff)) {
-            if (!prop.includes(':')) {
-              el.style[prop] = diff.before || '';
-            }
-          }
+          // Restaura o inline ORIGINAL (não o computed "before", que deixava ex. font-size: 18px
+          // fixo no style e anulava classes responsivas/hover depois do "Limpar").
+          this.restoreOriginalInlineStyles(el, rec);
           if (rec.textDiff?.originalHtml) {
             el.innerHTML = rec.textDiff.originalHtml;
           } else if (rec.textDiff?.original) {
@@ -4749,7 +4909,7 @@
       this.clearLocalStorage();
       this.emitChange();
     }
-
+  
     /**
      * Calcula a taxa de contraste WCAG 2.1 entre a cor do texto (`color`)
      * e a cor de fundo efetiva (`backgroundColor`) do elemento ou de seus ancestrais.
@@ -4762,14 +4922,14 @@
         (customFgHex ? SessionStore.parseCssColorToRgb(customFgHex) : null) ||
         SessionStore.parseCssColorToRgb(computed.color) || [15, 23, 42];
       const fgHex = SessionStore.rgbToHex(fgRgb[0], fgRgb[1], fgRgb[2]);
-
+  
       const sampling = SessionStore.resolveBackgroundSampling(el, customBgHex);
       const lumFg = SessionStore.relativeLuminance(fgRgb[0], fgRgb[1], fgRgb[2]);
-
+  
       let minRatio = Infinity;
       let maxRatio = -Infinity;
       let worstBgHex = sampling.primaryHex;
-
+  
       for (const bgHex of sampling.sampledBackgrounds) {
         const bgRgb = SessionStore.parseCssColorToRgb(bgHex) || [255, 255, 255];
         const lumBg = SessionStore.relativeLuminance(bgRgb[0], bgRgb[1], bgRgb[2]);
@@ -4784,16 +4944,16 @@
           maxRatio = ratio;
         }
       }
-
+  
       if (minRatio === Infinity) {
         minRatio = 1.0;
         maxRatio = 1.0;
       }
-
+  
       const fontSizePx = parseFloat(computed.fontSize || '16');
       const fontWeight = parseInt(computed.fontWeight || '400', 10);
       const isLargeText = fontSizePx >= 24 || (fontSizePx >= 18.66 && fontWeight >= 700);
-
+  
       let wcagLevel = 'FAIL';
       if (minRatio >= 7.0) {
         wcagLevel = 'AAA';
@@ -4802,14 +4962,14 @@
       } else if (minRatio >= 3.0 && isLargeText) {
         wcagLevel = 'AA-Large';
       }
-
+  
       const autoFixResult = SessionStore.calculateAutoFixColor(
         fgHex,
         sampling.sampledBackgrounds,
         4.5,
         isLargeText
       );
-
+  
       return {
         foregroundHex: fgHex,
         backgroundHex: worstBgHex,
@@ -4825,7 +4985,7 @@
         canAutoFix: minRatio < 4.5,
       };
     }
-
+  
     /**
      * Resolve a amostragem de fundo do elemento analisando hierarquia DOM,
      * CSS gradients (linear, radial, conic), URLs de imagem de fundo e tags <img> sobrepostas.
@@ -4840,25 +5000,29 @@
           worstBackgroundHex: hex,
         };
       }
-
+  
       let curr = el;
       let foundGradientStr = null;
       let foundImageUrl = null;
       let foundImageEl = null;
       let foundSolidRgb = null;
-
+      let foundGradientEl = null;
+  
       while (curr) {
         if (typeof window !== 'undefined' && window.getComputedStyle) {
           const comp = window.getComputedStyle(curr);
           const bgImg = comp.backgroundImage || '';
           if (bgImg && bgImg !== 'none') {
             if (/gradient/i.test(bgImg)) {
-              if (!foundGradientStr) foundGradientStr = bgImg;
+              if (!foundGradientStr) {
+                foundGradientStr = bgImg;
+                foundGradientEl = curr;
+              }
             } else if (/url\(/i.test(bgImg)) {
               if (!foundImageUrl) foundImageUrl = bgImg;
             }
           }
-
+  
           // Detecta <img> ou <picture> próximo atuando como camada de fundo
           if (!foundImageEl && curr.querySelector) {
             const img = curr.querySelector('img, picture');
@@ -4881,22 +5045,26 @@
               }
             }
           }
-
+  
           if (!foundSolidRgb) {
             const parsed = SessionStore.parseCssColorToRgb(comp.backgroundColor, true);
             if (parsed) foundSolidRgb = parsed;
           }
-
+  
           if (foundGradientStr || foundImageUrl || foundImageEl) {
             break;
           }
         }
         curr = curr.parentElement;
       }
-
+  
       // 1. Caso Fundo com Gradiente
       if (foundGradientStr) {
-        const extractedRgb = SessionStore.extractColorsFromCssString(foundGradientStr);
+        // Fundo sob o gradiente = background-color do próprio elemento + ancestrais (alpha blending)
+        const backdrop = foundGradientEl
+          ? SessionStore.compositeSolidBackground(foundGradientEl) || [255, 255, 255]
+          : null;
+        const extractedRgb = SessionStore.extractColorsFromCssString(foundGradientStr, backdrop);
         if (extractedRgb.length > 0) {
           const hexList = Array.from(
             new Set(extractedRgb.map((c) => SessionStore.rgbToHex(c[0], c[1], c[2])))
@@ -4910,7 +5078,7 @@
           };
         }
       }
-
+  
       // 2. Caso Fundo com Imagem
       if (foundImageUrl || foundImageEl) {
         const sampledRgb = SessionStore.sampleImageBackground(foundImageEl || el);
@@ -4928,12 +5096,14 @@
           worstBackgroundHex: hexList[0],
         };
       }
-
-      // 3. Caso Fundo Sólido Padrão
-      const solidHex = foundSolidRgb
-        ? SessionStore.rgbToHex(foundSolidRgb[0], foundSolidRgb[1], foundSolidRgb[2])
+  
+      // 3. Caso Fundo Sólido Padrão (com composição alfa de camadas translúcidas, ex.: bg-slate-800/60)
+      const composited = SessionStore.compositeSolidBackground(el);
+      const solidRgb = composited || foundSolidRgb;
+      const solidHex = solidRgb
+        ? SessionStore.rgbToHex(solidRgb[0], solidRgb[1], solidRgb[2])
         : '#ffffff';
-
+  
       return {
         backgroundType: 'solid',
         primaryHex: solidHex,
@@ -4941,7 +5111,51 @@
         worstBackgroundHex: solidHex,
       };
     }
-
+  
+    /**
+     * Compõe (alpha blending "source-over") os background-color translúcidos do elemento
+     * e de seus ancestrais até encontrar uma camada opaca (ou o branco do canvas do navegador).
+     * Retorna null se nenhuma camada tiver cor visível.
+     */
+    static compositeSolidBackground(el) {
+      if (typeof window === 'undefined' || !window.getComputedStyle) return null;
+      const layers = [];
+      let curr = el;
+      while (curr) {
+        const bg = window.getComputedStyle(curr).backgroundColor || '';
+        const m = bg
+          .trim()
+          .toLowerCase()
+          .match(/rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)(?:[,/\s]+([\d.]+%?))?\s*\)/);
+        if (m) {
+          let a = 1;
+          if (m[4] !== undefined) a = m[4].endsWith('%') ? parseFloat(m[4]) / 100 : parseFloat(m[4]);
+          if (a > 0) {
+            layers.push([parseInt(m[1], 10), parseInt(m[2], 10), parseInt(m[3], 10), Math.min(1, a)]);
+            if (a >= 1) break;
+          }
+        } else if (bg && bg !== 'transparent') {
+          const rgb = SessionStore.parseCssColorToRgb(bg, true);
+          if (rgb) {
+            layers.push([rgb[0], rgb[1], rgb[2], 1]);
+            break;
+          }
+        }
+        curr = curr.parentElement;
+      }
+      if (layers.length === 0) return null;
+      let out = [255, 255, 255];
+      for (let i = layers.length - 1; i >= 0; i--) {
+        const [r, g, b, a] = layers[i];
+        out = [
+          Math.round(r * a + out[0] * (1 - a)),
+          Math.round(g * a + out[1] * (1 - a)),
+          Math.round(b * a + out[2] * (1 - a)),
+        ];
+      }
+      return out;
+    }
+  
     /**
      * Amostra pixels de um elemento <img> ou imagem de fundo via Canvas 2D offscreen.
      */
@@ -4952,7 +5166,7 @@
           imgOrEl instanceof HTMLImageElement
             ? imgOrEl
             : (imgOrEl.querySelector('img'));
-
+  
         if (img && img.complete && img.naturalWidth > 0) {
           const canvas = document.createElement('canvas');
           canvas.width = 64;
@@ -4982,23 +5196,40 @@
       }
       return [];
     }
-
+  
     /**
      * Extrai e interpola pontos de cor a partir de definições de gradiente CSS
      * (linear-gradient, radial-gradient, conic-gradient) para amostragem fiel.
      */
-    static extractColorsFromCssString(cssStr) {
+    static extractColorsFromCssString(cssStr, backdrop) {
       if (!cssStr) return [];
       const colors = [];
-
+  
       // 1. Cores RGBA / RGB
       const rgbRegex = /rgba?\(\s*\d+\s*[,\s]+\s*\d+\s*[,\s]+\s*\d+(?:\s*[,/\s]+\s*[\d.]+%?\s*)?\)/gi;
       let rgbMatch;
       while ((rgbMatch = rgbRegex.exec(cssStr)) !== null) {
+        // Paradas translúcidas (ex.: from-slate-800/80) são compostas sobre o fundo REAL por baixo
+        // do gradiente (backdrop), não sobre branco — antes, card escuro virava #a5a9b1 e FAIL falso.
+        if (backdrop) {
+          const m = rgbMatch[0].match(/rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)(?:[,/\s]+([\d.]+%?))?\s*\)/i);
+          if (m && m[4] !== undefined) {
+            const alpha = m[4].endsWith('%') ? parseFloat(m[4]) / 100 : parseFloat(m[4]);
+            if (Number.isFinite(alpha) && alpha < 1) {
+              const a = Math.max(0, alpha);
+              colors.push([
+                Math.round(parseInt(m[1], 10) * a + backdrop[0] * (1 - a)),
+                Math.round(parseInt(m[2], 10) * a + backdrop[1] * (1 - a)),
+                Math.round(parseInt(m[3], 10) * a + backdrop[2] * (1 - a)),
+              ]);
+              continue;
+            }
+          }
+        }
         const parsed = SessionStore.parseCssColorToRgb(rgbMatch[0]);
         if (parsed) colors.push(parsed);
       }
-
+  
       // 2. Cores Hex (#fff, #ffffff, #ffffffff)
       const hexRegex = /#(?:[0-9a-fA-F]{3,8})\b/g;
       let hexM;
@@ -5006,7 +5237,7 @@
         const parsed = SessionStore.parseCssColorToRgb(hexM[0]);
         if (parsed) colors.push(parsed);
       }
-
+  
       // 3. Cores HSL
       const hslRegex = /hsla?\(\s*[\d.]+\s*(?:deg)?[,\s]+[\d.]+%[,\s]+[\d.]+(?:%|\s*[,/\s]+[\d.]+%?)?\)/gi;
       let hslM;
@@ -5014,7 +5245,7 @@
         const parsed = SessionStore.parseCssColorToRgb(hslM[0]);
         if (parsed) colors.push(parsed);
       }
-
+  
       // Se houver 2 ou mais paradas, interpola pontos intermediários (50%) para amostragem contínua
       if (colors.length >= 2) {
         const interpolated = [];
@@ -5031,10 +5262,10 @@
         interpolated.push(colors[colors.length - 1]);
         return interpolated;
       }
-
+  
       return colors;
     }
-
+  
     /**
      * Calcula matematicamente o ajuste mínimo de tom/luminosidade na cor do texto
      * para atingir o contraste alvo WCAG (4.5:1 AA por padrão), preservando o matiz
@@ -5043,14 +5274,14 @@
     static calculateAutoFixColor(fgHex, backgroundHexes, targetRatio = 4.5, isLargeText = false) {
       const bgList = Array.isArray(backgroundHexes) ? backgroundHexes : [backgroundHexes];
       const safeBgList = bgList.length > 0 ? bgList : ['#ffffff'];
-
+  
       const bgRgbList = safeBgList.map((bg) => {
         return SessionStore.parseCssColorToRgb(bg) || [255, 255, 255];
       });
-
+  
       const fgRgb = SessionStore.parseCssColorToRgb(fgHex) || [15, 23, 42];
       const [h, s, origL] = SessionStore.rgbToHsl(fgRgb[0], fgRgb[1], fgRgb[2]);
-
+  
       const evalContrastAgainstAll = (testRgb) => {
         const lumFg = SessionStore.relativeLuminance(testRgb[0], testRgb[1], testRgb[2]);
         let minRatio = Infinity;
@@ -5068,7 +5299,7 @@
         }
         return { minRatio, worstHex };
       };
-
+  
       // Se a cor atual já atinge o contraste exigido, preserva
       const currentEval = evalContrastAgainstAll(fgRgb);
       if (currentEval.minRatio >= targetRatio) {
@@ -5079,12 +5310,12 @@
           worstBackgroundHex: currentEval.worstHex,
         };
       }
-
+  
       // Calcula luminância média do fundo para priorizar escurecer vs clarear
       const avgBgLum =
         bgRgbList.reduce((acc, c) => acc + SessionStore.relativeLuminance(c[0], c[1], c[2]), 0) /
         bgRgbList.length;
-
+  
       // 1. Busca por Escurecimento (diminuir Lightness mantendo Tom/Saturação)
       let bestDarkenL = null;
       let bestDarkenRatio = 0;
@@ -5097,7 +5328,7 @@
           break; // Maior L que atinge targetRatio (menor alteração visual)
         }
       }
-
+  
       // 2. Busca por Clareamento (aumentar Lightness mantendo Tom/Saturação)
       let bestLightenL = null;
       let bestLightenRatio = 0;
@@ -5110,7 +5341,7 @@
           break; // Menor L que atinge targetRatio (menor alteração visual)
         }
       }
-
+  
       let chosenRgb = null;
       if (avgBgLum >= 0.179) {
         // Fundo predominantemente claro: prioriza escurecer
@@ -5127,17 +5358,17 @@
           chosenRgb = SessionStore.hslToRgb(h, s, bestDarkenL);
         }
       }
-
+  
       // Se mantendo a saturação ainda não alcança (ex: amarelo muito vivo ou fundo misto), desatura para preto ou branco
       if (!chosenRgb) {
         const blackEval = evalContrastAgainstAll([0, 0, 0]);
         const whiteEval = evalContrastAgainstAll([255, 255, 255]);
         chosenRgb = blackEval.minRatio >= whiteEval.minRatio ? [0, 0, 0] : [255, 255, 255];
       }
-
+  
       const finalEval = evalContrastAgainstAll(chosenRgb);
       const autoFixHex = SessionStore.rgbToHex(chosenRgb[0], chosenRgb[1], chosenRgb[2]);
-
+  
       return {
         autoFixHex,
         targetRatio,
@@ -5145,7 +5376,7 @@
         worstBackgroundHex: finalEval.worstHex,
       };
     }
-
+  
     static rgbToHsl(r, g, b) {
       const rn = r / 255;
       const gn = g / 255;
@@ -5155,7 +5386,7 @@
       let h = 0;
       let s = 0;
       const l = (max + min) / 2;
-
+  
       if (max !== min) {
         const d = max - min;
         s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
@@ -5173,17 +5404,17 @@
       }
       return [Math.round(h), Math.round(s * 100), Math.round(l * 100)];
     }
-
+  
     static hslToRgb(h, s, l) {
       const hn = (((h % 360) + 360) % 360) / 360;
       const sn = Math.max(0, Math.min(100, s)) / 100;
       const ln = Math.max(0, Math.min(100, l)) / 100;
-
+  
       if (sn === 0) {
         const val = Math.round(ln * 255);
         return [val, val, val];
       }
-
+  
       const hue2rgb = (p, q, t) => {
         let tc = t;
         if (tc < 0) tc += 1;
@@ -5193,16 +5424,16 @@
         if (tc < 2 / 3) return p + (q - p) * (2 / 3 - tc) * 6;
         return p;
       };
-
+  
       const q = ln < 0.5 ? ln * (1 + sn) : ln + sn - ln * sn;
       const p = 2 * ln - q;
       const r = Math.round(hue2rgb(p, q, hn + 1 / 3) * 255);
       const g = Math.round(hue2rgb(p, q, hn) * 255);
       const b = Math.round(hue2rgb(p, q, hn - 1 / 3) * 255);
-
+  
       return [r, g, b];
     }
-
+  
     static resolveEffectiveBackgroundRgb(el) {
       let curr = el;
       while (curr) {
@@ -5213,12 +5444,12 @@
       }
       return [255, 255, 255];
     }
-
+  
     static parseCssColorToRgb(cssColor, ignoreTransparent = false) {
       if (!cssColor) return null;
       const trimmed = cssColor.trim().toLowerCase();
       if (trimmed === 'transparent') return ignoreTransparent ? null : [255, 255, 255];
-
+  
       const NAMED_COLORS = {
         black: [0, 0, 0],
         white: [255, 255, 255],
@@ -5232,7 +5463,7 @@
       if (NAMED_COLORS[trimmed]) {
         return NAMED_COLORS[trimmed];
       }
-
+  
       const rgbaMatch = trimmed.match(/rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)(?:[,/\s]+([\d.]+%?))?\s*\)/);
       if (rgbaMatch) {
         let alpha = 1;
@@ -5254,7 +5485,7 @@
         }
         return [r, g, b];
       }
-
+  
       const hexMatch = trimmed.match(/^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i);
       if (hexMatch) {
         const hex = hexMatch[1];
@@ -5280,7 +5511,7 @@
           ];
         }
       }
-
+  
       const hslMatch = trimmed.match(/^hsla?\(\s*([\d.]+)(?:deg)?[\s,]+([\d.]+)%?[\s,]+([\d.]+)%?(?:[\s,/]+[\d.]+%?)?\s*\)$/i);
       if (hslMatch) {
         return SessionStore.hslToRgb(
@@ -5289,15 +5520,15 @@
           parseFloat(hslMatch[3])
         );
       }
-
+  
       return null;
     }
-
+  
     static rgbToHex(r, g, b) {
       const toHex = (n) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0');
       return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
     }
-
+  
     static relativeLuminance(r, g, b) {
       const [rs, gs, bs] = [r, g, b].map((c) => {
         const s = c / 255;
@@ -5305,7 +5536,7 @@
       });
       return 0.2126 * rs + 0.7152 * gs + 0.0722 * bs;
     }
-
+  
     /**
      * Exporta o payload completo da sessão para enviar via `POST /apply` ao servidor do Ajeito.
      */
@@ -5317,7 +5548,7 @@
           Boolean(rec.geometryDiff) ||
           Boolean(rec.layoutAction)
       );
-
+  
       return {
         sessionId: this.sessionId,
         timestamp: new Date().toISOString(),
@@ -5331,7 +5562,7 @@
         modifications: activeModifications.map((rec) => SessionStore.slimRecordForPayload(rec)),
       };
     }
-
+  
     /**
      * Remove redundância do registro antes do envio ao agente: `memoizedProps` é apenas um alias
      * ergonômico de `props` nos frames do `componentStack`. `behaviorContext.componentProps` é mantido
@@ -5664,18 +5895,18 @@
    * 7. Scrubber Inputs Estilo Figma com Pointer Lock API (arraste infinito e aceleração com teclas modificadoras Shift/Alt/Ctrl)
    * 8. Edição de texto inline ao dar duplo clique
    */
-
-
-
+  
+  
+  
   function escapeHtml(str) {
-    return str
+    return String(str ?? '')
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
   }
-
+  
   function detectCssModuleClass(rawClasses, componentName, tagName) {
     if (rawClasses) {
       const list = rawClasses.trim().split(/\s+/);
@@ -5683,11 +5914,11 @@
         // 1. Next.js / Webpack / CRA: Component_local__hash (ex: Button_button__1a2b3)
         const m1 = cls.match(/^[A-Za-z0-9-]+_([a-zA-Z][a-zA-Z0-9_-]*)__[a-zA-Z0-9_-]+$/);
         if (m1) return { className: m1[1], isExistingModule: true };
-
+  
         // 2. Vite / Rollup: _local_hash_index ou _local_hash (ex: _button_1x8e2_1)
         const m2 = cls.match(/^_([a-zA-Z][a-zA-Z0-9_-]*)_[a-zA-Z0-9]{4,}(?:_\d+)?$/);
         if (m2) return { className: m2[1], isExistingModule: true };
-
+  
         // 3. Scoped genérico: local_hash (ex: button_8f32a) evitando utilitários do Tailwind
         const m3 = cls.match(/^([a-zA-Z][a-zA-Z0-9-]*)_[a-f0-9]{4,}$/i);
         if (m3 && !/^(bg|text|border|p|m|gap|rounded|w|h|flex|grid)_/.test(cls)) {
@@ -5695,13 +5926,13 @@
         }
       }
     }
-
+  
     // Fallback semântico a partir do nome do componente ou da tag
     if (componentName && componentName !== 'Unknown' && !/^(div|span|button|section|article)$/i.test(componentName)) {
       const c = componentName.charAt(0).toLowerCase() + componentName.slice(1);
       return { className: c, isExistingModule: false };
     }
-
+  
     if (tagName) {
       const t = tagName.toLowerCase();
       const tagMap = {
@@ -5728,10 +5959,10 @@
       };
       return { className: tagMap[t] || t, isExistingModule: false };
     }
-
+  
     return { className: 'root', isExistingModule: false };
   }
-
+  
   function getCssModuleFileName(fileName, componentName) {
     if (fileName) {
       const base = fileName.split(/[\\/]/).pop() || '';
@@ -5742,7 +5973,7 @@
     const name = componentName && componentName !== 'Unknown' ? componentName : 'Component';
     return `${name}.module.css`;
   }
-
+  
   /**
    * Resolve o arquivo `.module.css` real do elemento, em ordem de confiabilidade:
    *  1. Vite (dev): a folha injetada `<style data-vite-dev-id="/src/Foo.module.css">` que contém a classe com hash;
@@ -5753,7 +5984,7 @@
   function resolveCssModuleFileName(rawClasses, fileName, componentName, doc) {
     const tokens = (rawClasses || '').trim().split(/\s+/).filter(Boolean);
     const targetDoc = doc ?? (typeof document !== 'undefined' ? document : null);
-
+  
     if (targetDoc && tokens.length > 0) {
       try {
         const sheets = targetDoc.querySelectorAll('style[data-vite-dev-id]');
@@ -5770,15 +6001,15 @@
         /* ignora e segue para heurísticas */
       }
     }
-
+  
     for (const token of tokens) {
       const m = token.match(/^([A-Za-z0-9-]+)_[a-zA-Z][a-zA-Z0-9_-]*__[a-zA-Z0-9_-]+$/);
       if (m) return `${m[1]}.module.css`;
     }
-
+  
     return getCssModuleFileName(fileName, componentName);
   }
-
+  
   const CSS_PROP_MAP = {
     backgroundColor: 'background-color',
     borderRadius: 'border-radius',
@@ -5810,37 +6041,37 @@
     transitionDuration: 'transition-duration',
     transitionTimingFunction: 'transition-timing-function',
   };
-
+  
   /** Arredonda valores medidos do navegador (ex.: 13.3333px -> 13.33px) para ficarem legíveis no diff. */
   function tidyCssValue(value) {
     return value.replace(/(\d+\.\d{3,})(px|rem|em|%)?/g, (_m, num, unit) => {
       return `${parseFloat(parseFloat(num).toFixed(2))}${unit || ''}`;
     });
   }
-
+  
   function toKebabCase(prop) {
     if (CSS_PROP_MAP[prop]) return CSS_PROP_MAP[prop];
     return prop.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`);
   }
-
+  
   function generateCssModuleRule(record, className) {
     const diffLines = [];
     const cleanLines = [];
     let hasStyles = false;
-
+  
     // 1. Bloco Principal (.className)
     const baseDiffs = record.cascadeDiffs?.default || {};
     const baseEntries = Object.entries(baseDiffs).filter(([_, d]) => !d.isPreloaded);
-
+  
     const nudge = record.geometryDiff?.nudgeOffset;
     const geomW = record.geometryDiff?.width;
     const geomH = record.geometryDiff?.height;
-
+  
     const hasBaseContent = baseEntries.length > 0 || Boolean(nudge) || Boolean(geomW) || Boolean(geomH);
-
+  
     diffLines.push(`.${className} {`);
     cleanLines.push(`.${className} {`);
-
+  
     if (hasBaseContent) {
       hasStyles = true;
       for (const [prop, diff] of baseEntries) {
@@ -5851,12 +6082,12 @@
         diffLines.push(`+  ${kebab}: ${tidyCssValue(diff.after)};`);
         cleanLines.push(`  ${kebab}: ${tidyCssValue(diff.after)};`);
       }
-
+  
       if (nudge && (nudge.deltaX !== 0 || nudge.deltaY !== 0)) {
         diffLines.push(`+  transform: translate(${nudge.deltaX}px, ${nudge.deltaY}px);`);
         cleanLines.push(`  transform: translate(${nudge.deltaX}px, ${nudge.deltaY}px);`);
       }
-
+  
       if (geomW) {
         diffLines.push(`+  width: ${geomW.value}px;`);
         cleanLines.push(`  width: ${geomW.value}px;`);
@@ -5869,10 +6100,10 @@
       diffLines.push(`   /* Nenhuma propriedade base alterada */`);
       cleanLines.push(`   /* Nenhuma propriedade base alterada */`);
     }
-
+  
     diffLines.push(`}`);
     cleanLines.push(`}`);
-
+  
     // 2. Estados Interativos (:hover, :focus, :active, etc.)
     const stateSelectors = {
       hover: `.${className}:hover`,
@@ -5881,7 +6112,7 @@
       open: `.${className}[data-state="open"]`,
       disabled: `.${className}:disabled`,
     };
-
+  
     if (record.cascadeDiffs) {
       for (const [state, sel] of Object.entries(stateSelectors)) {
         const branch = record.cascadeDiffs[state];
@@ -5906,7 +6137,7 @@
         }
       }
     }
-
+  
     return {
       rules: diffLines.join('\n'),
       diffLines,
@@ -5914,7 +6145,7 @@
       hasStyles,
     };
   }
-
+  
   function mergeTailwindClasses(originalClasses, newClasses) {
     if (!originalClasses || !originalClasses.trim()) {
       return (newClasses || []).join(' ');
@@ -5922,14 +6153,14 @@
     if (!newClasses || newClasses.length === 0) {
       return originalClasses.trim();
     }
-
+  
     const origTokens = originalClasses.trim().split(/\s+/);
-
+  
     const getUtilityPrefix = (cls) => {
       const parts = cls.split(':');
       const base = parts.pop() || '';
       const modifier = parts.join(':');
-
+  
       let category = '';
       if (base.startsWith('bg-')) category = 'bg';
       else if (base.startsWith('text-')) category = base.match(/^text-(xs|sm|base|lg|xl|\d+xl|\[\d+px\])$/) ? 'text-size' : 'text-color';
@@ -5951,13 +6182,13 @@
       else if (base.startsWith('translate-x-')) category = 'translate-x';
       else if (base.startsWith('translate-y-')) category = 'translate-y';
       else category = base;
-
+  
       return modifier ? `${modifier}:${category}` : category;
     };
-
+  
     const finalClasses = [];
     const handledNew = new Set();
-
+  
     for (const token of origTokens) {
       const tokenCat = getUtilityPrefix(token);
       const repIdx = newClasses.findIndex((nc) => getUtilityPrefix(nc) === tokenCat);
@@ -5971,17 +6202,17 @@
         finalClasses.push(token);
       }
     }
-
+  
     for (const nc of newClasses) {
       if (!handledNew.has(nc)) {
         finalClasses.push(nc);
         handledNew.add(nc);
       }
     }
-
+  
     return finalClasses.join(' ');
   }
-
+  
   function generateJsxDiffSnippet(record, primaryFrame, format, el) {
     const isCustom =
       primaryFrame.componentName &&
@@ -5990,9 +6221,9 @@
       /^[A-Z]/.test(primaryFrame.componentName);
     const jsxTag = isCustom ? primaryFrame.componentName : record.tagName;
     const isSelfClosing = /^(input|img|br|hr|meta|link)$/i.test(record.tagName);
-
+  
     const origClasses = (record.originalClasses || '').trim();
-
+  
     // Compila classes novas do Tailwind
     const compiledTailwind = [];
     if (record.cascadeDiffs) {
@@ -6011,14 +6242,14 @@
         compiledTailwind.push(nudgeCls);
       }
     }
-
+  
     const cssMod = detectCssModuleClass(record.originalClasses, primaryFrame.componentName, record.tagName);
     const cssRule = generateCssModuleRule(record, cssMod.className);
-
+  
     let beforeTag = '';
     let afterTag = '';
     let tagChanged = false;
-
+  
     if (format === 'tailwind') {
       const afterClasses = mergeTailwindClasses(origClasses, compiledTailwind);
       beforeTag = origClasses ? `<${jsxTag} className="${origClasses}">` : `<${jsxTag}>`;
@@ -6032,22 +6263,22 @@
       afterTag = `<${jsxTag} className={styles.${cssMod.className}}>`;
       tagChanged = beforeTag !== afterTag;
     }
-
+  
     const textChanged = Boolean(
       record.textDiff &&
       record.textDiff.original !== record.textDiff.current &&
       record.textDiff.original.trim() !== record.textDiff.current.trim()
     );
-
+  
     const layoutAction = record.layoutAction;
-
+  
     const hasChanges =
       (format === 'tailwind' ? tagChanged : (tagChanged || cssRule.hasStyles)) ||
       textChanged ||
       Boolean(layoutAction);
-
+  
     const diffLines = [];
-
+  
     if (!hasChanges) {
       diffLines.push(`// Nenhum diff ainda. Ajuste estilos, dimensões ou texto no canvas.`);
       if (isSelfClosing) {
@@ -6079,7 +6310,7 @@
         } else {
           diffLines.push(`  ${afterTag}`);
         }
-
+  
         // Reordenação de nós / .map()
         if (layoutAction) {
           if (layoutAction.isMapList) {
@@ -6090,7 +6321,7 @@
             diffLines.push(`+   {/* Nova posição: nó #${layoutAction.newIndex + 1} */}`);
           }
         }
-
+  
         // Conteúdo / Texto
         if (textChanged) {
           diffLines.push(`-   ${record.textDiff.original}`);
@@ -6099,12 +6330,12 @@
           const text = el.children.length > 0 ? '{children}' : (el.textContent?.trim() || '{children}');
           diffLines.push(`    ${text}`);
         }
-
+  
         // Tag de Fechamento
         diffLines.push(`  </${jsxTag}>`);
       }
     }
-
+  
     const rawDiff = diffLines.join('\n');
     const formattedHtml = diffLines
       .map((line) => {
@@ -6120,10 +6351,10 @@
         return `<div class="ajeito-diff-line ajeito-diff-line--ctx">${escapeHtml(line)}</div>`;
       })
       .join('');
-
+  
     return { rawDiff, formattedHtml, hasChanges };
   }
-
+  
   class FloatingHUD {
     uiLayer;
     store;
@@ -6133,7 +6364,7 @@
     onJumpParent;
     onJumpChild;
     onToast;
-
+  
     hudEl;
     activeElement = null;
     allSelectedElements = [];
@@ -6141,12 +6372,13 @@
     currentTab = 'design';
     devModeFormat = 'tailwind';
     inlineToolbarEl = null;
-
+    activeInlineEdit = null;
+  
     // Paleta Oficial Tailwind CSS & Seleção de Tokens
     isPaletteOpen = false;
     selectedPaletteFamily = 'blue';
     activePaletteTarget = 'bg';
-
+  
     // Seções em Accordion Colapsáveis (Persistência durante a sessão)
     openSections = new Set([
       'colors',
@@ -6154,17 +6386,17 @@
       'borders',
       'spacing',
     ]);
-
+  
     // Memória de Preferências do Usuário (User Override por elemento ou por tipo)
     userExpandedSections = new Map();
-
+  
     /**
      * Infere as seções ideais para o elemento com base na semântica DOM e Design Atômico.
      */
     inferOptimalOpenSections(el, role, activeStateTarget) {
       return inferOptimalOpenSections(el, role, activeStateTarget);
     }
-
+  
     /**
      * Aplica a exibição contextual inteligente respeitando eventuais overrides manuais do usuário.
      */
@@ -6177,11 +6409,11 @@
       };
       const activeTarget = record.behaviorContext?.activeStateTarget || 'default';
       const optimal = this.inferOptimalOpenSections(el, primaryFrame.atomicRole, activeTarget);
-
+  
       const typeKey = (el.tagName || '').toLowerCase();
       const elementOverride = this.userExpandedSections.get(el);
       const typeOverride = typeKey ? this.userExpandedSections.get(typeKey) : undefined;
-
+  
       if (elementOverride) {
         this.openSections = new Set(elementOverride);
       } else if (typeOverride) {
@@ -6189,12 +6421,12 @@
       } else {
         this.openSections = new Set(optimal);
       }
-
+  
       if (activeTarget === 'disabled') {
         this.openSections.add('disabled');
       }
     }
-
+  
     /**
      * Registra a preferência manual do usuário ao expandir/colapsar uma seção de accordion.
      */
@@ -6204,17 +6436,17 @@
       } else {
         this.openSections.delete(sectionId);
       }
-
+  
       // Grava para a instância específica do elemento
       this.userExpandedSections.set(el, new Set(this.openSections));
-
+  
       // Grava também para a chave de tipo (tagName)
       const typeKey = (el.tagName || '').toLowerCase();
       if (typeKey) {
         this.userExpandedSections.set(typeKey, new Set(this.openSections));
       }
     }
-
+  
     renderAccordionSection(sectionId, title, iconSvg, statusHtml, bodyHtml) {
       const isOpen = this.openSections.has(sectionId);
       return `
@@ -6235,7 +6467,7 @@
         </div>
       `;
     }
-
+  
     constructor(uiLayer, store, shield, onUpdateOverlay, onSelectElement, onJumpParent, onJumpChild, onToast) {
       this.uiLayer = uiLayer;
       this.store = store;
@@ -6245,23 +6477,61 @@
       this.onJumpParent = onJumpParent;
       this.onJumpChild = onJumpChild;
       this.onToast = onToast;
-
+  
       this.hudEl = document.createElement('div');
       this.hudEl.className = 'ajeito-hud';
       this.hudEl.style.display = 'none';
       this.hudEl.style.flexDirection = 'column';
       this.uiLayer.appendChild(this.hudEl);
     }
-
+  
+    isInlineEditing() {
+      return Boolean(this.activeInlineEdit);
+    }
+  
+    getInlineEditingElement() {
+      return this.activeInlineEdit ? this.activeInlineEdit.element : null;
+    }
+  
+    finishCurrentInlineEdit() {
+      if (this.activeInlineEdit) {
+        const active = this.activeInlineEdit;
+        this.activeInlineEdit = null;
+        active.finish();
+      }
+    }
+  
+    cancelCurrentInlineEdit() {
+      if (this.activeInlineEdit) {
+        const active = this.activeInlineEdit;
+        this.activeInlineEdit = null;
+        active.cancel();
+      }
+    }
+  
     showForElement(el, listContext = null, allSelected) {
+      if (this.activeInlineEdit && this.activeInlineEdit.element !== el) {
+        this.finishCurrentInlineEdit();
+      }
+      if (this.activeElement && this.activeElement !== el) {
+        if (typeof this.activeElement.removeAttribute === 'function') {
+          this.activeElement.removeAttribute('data-ajeito-editing-base');
+          this.activeElement.removeAttribute('data-ajeito-state-target');
+        }
+      }
       this.activeElement = el;
       this.allSelectedElements = allSelected && allSelected.length > 0 ? [...allSelected] : (el ? [el] : []);
       if (!el && this.allSelectedElements.length === 0) {
         this.hudEl.style.display = 'none';
         this.removeInlineToolbar();
+        if (typeof document !== 'undefined') {
+          document.querySelectorAll?.('[data-ajeito-editing-base]').forEach((node) => {
+            node.removeAttribute('data-ajeito-editing-base');
+          });
+        }
         return;
       }
-
+  
       const primary = el || this.allSelectedElements[0];
       const rec = this.store.ensureRecord(primary, listContext);
       if (detectCssModuleClass(rec.originalClasses).isExistingModule) {
@@ -6273,7 +6543,7 @@
       this.renderContent();
       this.positionNearElement(primary);
     }
-
+  
     applyStyleToSelection(prop, val, options) {
       const targets =
         this.allSelectedElements.length > 0 ? this.allSelectedElements : (this.activeElement ? [this.activeElement] : []);
@@ -6281,12 +6551,12 @@
         this.store.recordStyleChange(target, prop, val, options);
       }
     }
-
+  
     refresh() {
       if (!this.activeElement) return;
       this.renderContent();
     }
-
+  
     /**
      * Localiza o primeiro nó de texto editável direto dentro do elemento ou de seus filhos,
      * ignorando elementos marcados como protegidos (ilhas void de ícones/badges).
@@ -6313,13 +6583,13 @@
       }
       return null;
     }
-
+  
     toggleInlineCodeFormat(containerEl) {
       if (typeof window === 'undefined') return;
       const sel = window.getSelection();
       if (!sel || sel.rangeCount === 0) return;
       const range = sel.getRangeAt(0);
-
+  
       let parent = sel.anchorNode?.parentElement;
       let codeEl = null;
       while (parent && containerEl.contains(parent)) {
@@ -6329,7 +6599,7 @@
         }
         parent = parent.parentElement;
       }
-
+  
       if (codeEl) {
         const parentNode = codeEl.parentNode;
         if (parentNode) {
@@ -6346,33 +6616,37 @@
         range.selectNodeContents(codeNode);
       }
     }
-
+  
     removeInlineToolbar() {
       if (this.inlineToolbarEl) {
         this.inlineToolbarEl.remove();
         this.inlineToolbarEl = null;
       }
     }
-
+  
     /**
      * Ativa edição de texto inline (`contentEditable`) ao dar duplo clique em um elemento de texto/botão,
      * garantindo a preservação cirúrgica de nós filhos JSX (ícones SVG, badges e slots), detecção
      * de interpolações dinâmicas e suporte completo a atalhos e barra flutuante de rich-text.
      */
     enableInlineTextEdit(el) {
+      if (this.activeInlineEdit) {
+        this.finishCurrentInlineEdit();
+      }
+  
       const originalHtml = el.innerHTML;
       const originalText = el.textContent || '';
-
+  
       this.removeInlineToolbar();
-
+  
       // 1. ANÁLISE DE FILHOS ESTRUTURAIS E INTERPOLAÇÕES
       const preservedChildren = detectPreservedChildren(el);
       const interpInfo = detectInterpolations(el);
       const hasPreserved = preservedChildren.length > 0;
       const hasInterp = interpInfo.hasInterpolations;
-
+  
       const protectedElements = [];
-
+  
       // 2. ISOLAMENTO E PROTEÇÃO DE NÓS FILHOS (Ícones, Badges, Slots)
       Array.from(el.childNodes).forEach((node) => {
         if (node.nodeType === 1 /* Node.ELEMENT_NODE */) {
@@ -6393,11 +6667,11 @@
           }
         }
       });
-
+  
       this.shield.setInlineEditingText(true);
       el.contentEditable = 'true';
       if (typeof el.focus === 'function') el.focus();
-
+  
       // 3. SELEÇÃO CIRÚRGICA: Seleciona apenas o nó de texto, NUNCA o elemento inteiro
       if (typeof window !== 'undefined' && typeof window.getSelection === 'function' && typeof document.createRange === 'function') {
         const selection = window.getSelection();
@@ -6413,16 +6687,16 @@
           selection.addRange(range);
         }
       }
-
+  
       // 4. BARRA DE FERRAMENTAS FLUTUANTE DE RICH-TEXT & PRESERVAÇÃO
       let toolbar = null;
       let positionToolbar = () => {};
       let updateButtonStates = () => {};
-
+  
       if (typeof document !== 'undefined' && typeof document.createElement === 'function' && this.uiLayer) {
         toolbar = document.createElement('div');
         toolbar.className = 'ajeito-inline-toolbar';
-
+  
         let badgesHtml = '';
         if (hasPreserved) {
           const count = preservedChildren.length;
@@ -6432,7 +6706,7 @@
         if (hasInterp) {
           badgesHtml += `<span class="ajeito-inline-badge ajeito-inline-badge--interp" title="Expressão dinâmica detectada — será mantida no código">⚡ Interpolação JSX</span>`;
         }
-
+  
         toolbar.innerHTML = `
           ${badgesHtml}
           <div class="ajeito-inline-group">
@@ -6445,10 +6719,10 @@
           <button type="button" class="ajeito-inline-action ajeito-inline-action--confirm" data-action="confirm" title="Confirmar edição (Enter)">✓</button>
           <button type="button" class="ajeito-inline-action ajeito-inline-action--cancel" data-action="cancel" title="Cancelar edição e restaurar original (Esc)">✕</button>
         `;
-
+  
         this.uiLayer.appendChild(toolbar);
         this.inlineToolbarEl = toolbar;
-
+  
         positionToolbar = () => {
           if (!toolbar || typeof el.getBoundingClientRect !== 'function') return;
           const rect = el.getBoundingClientRect();
@@ -6464,7 +6738,7 @@
           toolbar.style.top = `${Math.round(top)}px`;
         };
         positionToolbar();
-
+  
         updateButtonStates = () => {
           if (!toolbar || typeof document.queryCommandState !== 'function') return;
           const isBold = document.queryCommandState('bold');
@@ -6474,16 +6748,16 @@
           toolbar.querySelector('[data-cmd="italic"]')?.classList.toggle('ajeito-inline-btn--active', Boolean(isItalic));
           toolbar.querySelector('[data-cmd="underline"]')?.classList.toggle('ajeito-inline-btn--active', Boolean(isUnderline));
         };
-
+  
         toolbar.addEventListener('mousedown', (e) => {
           e.preventDefault();
           e.stopPropagation();
           const target = (e.target)?.closest('button');
           if (!target) return;
-
+  
           const cmd = target.dataset.cmd;
           const action = target.dataset.action;
-
+  
           if (cmd === 'bold' || cmd === 'italic' || cmd === 'underline') {
             if (typeof document.execCommand === 'function') {
               document.execCommand(cmd, false);
@@ -6498,7 +6772,7 @@
           }
         });
       }
-
+  
       const cleanupProtectedElements = () => {
         protectedElements.forEach(({ el: child, prevContentEditable, prevUserSelect, prevPointerEvents }) => {
           if (prevContentEditable !== null) {
@@ -6511,18 +6785,35 @@
           child.style.pointerEvents = prevPointerEvents;
         });
       };
-
+  
       let isDone = false;
-
+  
+      const onWindowPointerDown = (e) => {
+        const target = e.target;
+        if (!target) return;
+        if (el.contains(target) || (toolbar && toolbar.contains(target))) {
+          return;
+        }
+        finishEdit();
+      };
+  
+      if (typeof window !== 'undefined') {
+        window.addEventListener('pointerdown', onWindowPointerDown, true);
+      }
+  
       const cancelEdit = () => {
         if (isDone) return;
         isDone = true;
+        if (typeof window !== 'undefined') {
+          window.removeEventListener('pointerdown', onWindowPointerDown, true);
+        }
+        this.activeInlineEdit = null;
         el.removeEventListener('blur', onBlur);
         el.removeEventListener('keydown', onKey);
         if (typeof document !== 'undefined') {
           document.removeEventListener('selectionchange', updateButtonStates);
         }
-
+  
         el.innerHTML = originalHtml;
         cleanupProtectedElements();
         el.contentEditable = 'false';
@@ -6530,25 +6821,29 @@
         this.removeInlineToolbar();
         this.onUpdateOverlay();
       };
-
+  
       const finishEdit = () => {
         if (isDone) return;
         isDone = true;
+        if (typeof window !== 'undefined') {
+          window.removeEventListener('pointerdown', onWindowPointerDown, true);
+        }
+        this.activeInlineEdit = null;
         el.removeEventListener('blur', onBlur);
         el.removeEventListener('keydown', onKey);
         if (typeof document !== 'undefined') {
           document.removeEventListener('selectionchange', updateButtonStates);
         }
-
+  
         cleanupProtectedElements();
         el.contentEditable = 'false';
         this.shield.setInlineEditingText(false);
         this.removeInlineToolbar();
-
+  
         const updatedText = el.textContent || '';
         const updatedHtml = el.innerHTML;
         const richTextTags = extractRichTextTags(el);
-
+  
         if (originalText !== updatedText || originalHtml !== updatedHtml) {
           this.store.recordTextChange(el, originalText, updatedText, {
             originalHtml,
@@ -6559,21 +6854,21 @@
             richTextTags,
           });
         }
-
+  
         this.onUpdateOverlay();
       };
-
+  
       const onBlur = (e) => {
         if (toolbar && e.relatedTarget && toolbar.contains(e.relatedTarget)) {
           return;
         }
         finishEdit();
       };
-
+  
       const onKey = (e) => {
         const isMac = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform);
         const mod = isMac ? e.metaKey : e.ctrlKey;
-
+  
         if (mod && e.key.toLowerCase() === 'b') {
           e.preventDefault();
           if (typeof document.execCommand === 'function') {
@@ -6605,31 +6900,37 @@
           cancelEdit();
         }
       };
-
+  
       el.addEventListener('blur', onBlur);
       el.addEventListener('keydown', onKey);
       if (typeof document !== 'undefined') {
         document.addEventListener('selectionchange', updateButtonStates);
       }
+  
+      this.activeInlineEdit = {
+        element: el,
+        finish: finishEdit,
+        cancel: cancelEdit,
+      };
     }
-
+  
     positionNearElement(el) {
       if (this.userDraggedPosition) {
         this.hudEl.style.left = `${this.userDraggedPosition.x}px`;
         this.hudEl.style.top = `${this.userDraggedPosition.y}px`;
         return;
       }
-
+  
       const rect = el.getBoundingClientRect();
       const vw = window.innerWidth;
       const vh = window.innerHeight;
       const hudWidth = 320;
       const hudMargin = 12;
       const safetyMargin = 16;
-
+  
       const hudRect = this.hudEl.getBoundingClientRect();
       const hudHeight = hudRect.height || this.hudEl.offsetHeight || 380;
-
+  
       // Eixo Horizontal (X):
       // 1. Prioridade 1: posicionar à direita do elemento
       let left = rect.right + hudMargin;
@@ -6641,19 +6942,19 @@
           left = Math.max(safetyMargin, vw - hudWidth - safetyMargin);
         }
       }
-
+  
       // Eixo Vertical (Y): alinhar topo do HUD com topo do elemento e aplicar clamp rigoroso
       let top = rect.top;
       top = Math.max(64, Math.min(top, vh - hudHeight - 16));
-
+  
       this.hudEl.style.left = `${Math.round(left)}px`;
       this.hudEl.style.top = `${Math.round(top)}px`;
     }
-
+  
     renderContent() {
       const el = this.activeElement;
       if (!el) return;
-
+  
       const record = this.store.ensureRecord(el);
       const primaryFrame = record.componentStack[0] || {
         componentName: `<${record.tagName}>`,
@@ -6661,10 +6962,10 @@
         fileName: null,
       };
       const activeTarget = record.behaviorContext.activeStateTarget || 'default';
-
+  
       // Borda temática por escopo no HUD
       this.hudEl.dataset.scope = record.targetScope;
-
+  
       // Lê estilos efetivos com base na cascata CSS (Base -> Pseudo-classes/Estados)
       const bgStyle = this.store.getEffectiveStyle(el, 'backgroundColor', activeTarget);
       const fgStyle = this.store.getEffectiveStyle(el, 'color', activeTarget);
@@ -6680,26 +6981,35 @@
       const transPropStyle = this.store.getEffectiveStyle(el, 'transitionProperty', activeTarget);
       const transDurStyle = this.store.getEffectiveStyle(el, 'transitionDuration', activeTarget);
       const transEaseStyle = this.store.getEffectiveStyle(el, 'transitionTimingFunction', activeTarget);
-
-      const bgHex = SessionStore.rgbToHex(
-        ...(SessionStore.parseCssColorToRgb(bgStyle.value, true) || [255, 255, 255])
-      );
+  
+      // Fundo próprio transparente (ex.: <h2> dentro de card escuro): o contraste e o swatch
+      // devem usar o fundo efetivo herdado dos ancestrais, nunca um #FFFFFF fictício.
+      const ownBgRgb = SessionStore.parseCssColorToRgb(bgStyle.value, true);
+      const bgIsInherited = !ownBgRgb;
+      // Fundo próprio translúcido (ex.: bg-slate-800/60): exibe/avalia a cor composta sobre os ancestrais.
+      const ownBgIsTranslucent = Boolean(ownBgRgb) && /rgba?\([^)]*[,/]\s*0?\.\d+\s*\)/.test(String(bgStyle.value));
+      const compositedOwnBg = ownBgIsTranslucent ? SessionStore.compositeSolidBackground(el) : null;
+      const bgHex = compositedOwnBg
+        ? SessionStore.rgbToHex(...compositedOwnBg)
+        : ownBgRgb
+          ? SessionStore.rgbToHex(...ownBgRgb)
+          : SessionStore.resolveBackgroundSampling(el).primaryHex;
       const fgHex = SessionStore.rgbToHex(
         ...(SessionStore.parseCssColorToRgb(fgStyle.value) || [15, 23, 42])
       );
       const borderHex = SessionStore.rgbToHex(
         ...(SessionStore.parseCssColorToRgb(borderColorStyle.value, true) || [203, 213, 225])
       );
-
+  
       // Reconhecimento de Tokens Oficiais da Paleta Tailwind CSS (tailwind.config)
       const bgToken = SessionStore.findTailwindToken(bgHex);
       const fgToken = SessionStore.findTailwindToken(fgHex);
       const borderToken = SessionStore.findTailwindToken(borderHex);
-
+  
       const palette = SessionStore.getTailwindPalette();
       const currentFamily = this.selectedPaletteFamily || 'blue';
       const shadesObj = palette[currentFamily] || palette['blue'] || {};
-
+  
       const paletteFamiliesHtml = Object.keys(palette)
         .map((family) => {
           const familyDotColor = palette[family]['500'] || '#3b82f6';
@@ -6709,7 +7019,7 @@
           </button>`;
         })
         .join('');
-
+  
       const paletteShadesHtml = Object.entries(shadesObj)
         .map(([shade, hex]) => {
           const shadeNum = parseInt(shade, 10);
@@ -6720,7 +7030,7 @@
             (this.activePaletteTarget === 'border' && borderHex.toLowerCase() === hex.toLowerCase());
           const tokenName = `${currentFamily}-${shade}`;
           const activeClass = isCurrentVal ? 'ajeito-palette-swatch-btn--active' : '';
-
+  
           return `<button class="ajeito-palette-swatch-btn ${activeClass}" data-palette-hex="${hex}" data-palette-token="${tokenName}" style="background:${hex};color:${textColor};" title="${tokenName} (${hex.toUpperCase()})">
             ${shade}
           </button>`;
@@ -6728,8 +7038,8 @@
         .join('') +
         `<button class="ajeito-palette-swatch-btn ${(this.activePaletteTarget === 'bg' && bgHex.toLowerCase() === '#ffffff') || (this.activePaletteTarget === 'fg' && fgHex.toLowerCase() === '#ffffff') || (this.activePaletteTarget === 'border' && borderHex.toLowerCase() === '#ffffff') ? 'ajeito-palette-swatch-btn--active' : ''}" data-palette-hex="#ffffff" data-palette-token="white" style="background:#ffffff;color:#000000;" title="white (#FFFFFF)">Wht</button>` +
         `<button class="ajeito-palette-swatch-btn ${(this.activePaletteTarget === 'bg' && bgHex.toLowerCase() === '#000000') || (this.activePaletteTarget === 'fg' && fgHex.toLowerCase() === '#000000') || (this.activePaletteTarget === 'border' && borderHex.toLowerCase() === '#000000') ? 'ajeito-palette-swatch-btn--active' : ''}" data-palette-hex="#000000" data-palette-token="black" style="background:#000000;color:#ffffff;" title="black (#000000)">Blk</button>`;
-
-      const contrast = SessionStore.computeElementContrast(el, fgHex, bgHex);
+  
+      const contrast = SessionStore.computeElementContrast(el, fgHex, bgIsInherited ? undefined : bgHex);
       const wcagPass = contrast.wcagLevel !== 'FAIL';
       const wcagClass = wcagPass ? 'ajeito-wcag-badge--pass' : 'ajeito-wcag-badge--fail';
       const wcagIcon = wcagPass ? AjeitoIcons.checkCircle2(11) : AjeitoIcons.alertTriangle(11);
@@ -6737,7 +7047,7 @@
         contrast.backgroundType && contrast.backgroundType !== 'solid'
           ? `Contraste WCAG 2.1 em ${contrast.backgroundType}: min ${contrast.minContrastRatio}:1 (${contrast.worstBackgroundHex}), máx ${contrast.maxContrastRatio}:1 em ${contrast.sampledBackgrounds?.length || 0} pontos amostrados`
           : `Contraste WCAG 2.1 entre texto (${contrast.foregroundHex}) e fundo (${contrast.backgroundHex}) no estado ${activeTarget}`;
-
+  
       const currentPadding = Math.round(parseFloat(paddingStyle.value || '0'));
       const currentRadius = Math.round(parseFloat(radiusStyle.value || '0'));
       const currentGap = Math.round(parseFloat(gapStyle.value || '0')) || 0;
@@ -6749,7 +7059,7 @@
       const currentTransProp = transPropStyle.value || 'none';
       const currentTransDur = transDurStyle.value || '200ms';
       const currentTransEase = transEaseStyle.value || 'ease-in-out';
-
+  
       // Detecção de Breakpoint para responsividade na cascata
       const winW = window.innerWidth;
       const bpName =
@@ -6762,7 +7072,7 @@
               : winW < 1280
                 ? 'lg (Desktop)'
                 : 'xl (Wide)';
-
+  
       // Helpers de status de herança vs sobrescrita para a cascata
       const renderInheritanceBadge = (isOverridden, revertKey) => {
         if (activeTarget === 'default') {
@@ -6773,14 +7083,14 @@
         }
         return `<span class="ajeito-inheritance-tag ajeito-inheritance-tag--inherited" title="Herdado do estado padrão (Base)">Herdado da Base</span>`;
       };
-
+  
       const colorsStatusHtml = renderInheritanceBadge(!bgStyle.isInherited || !fgStyle.isInherited, 'colors');
       const typoStatusHtml = renderInheritanceBadge(!weightStyle.isInherited || !sizeStyle.isInherited, 'typography');
       const borderStatusHtml = renderInheritanceBadge(!borderWidthStyle.isInherited || !borderColorStyle.isInherited || !radiusStyle.isInherited, 'borders');
       const spacingStatusHtml = renderInheritanceBadge(!paddingStyle.isInherited || !gapStyle.isInherited, 'spacing');
       const opacityStatusHtml = renderInheritanceBadge(!opacityStyle.isInherited || !cursorStyle.isInherited, 'opacity');
       const transitionStatusHtml = renderInheritanceBadge(!transPropStyle.isInherited || !transDurStyle.isInherited || !transEaseStyle.isInherited, 'transitions');
-
+  
       // Trilha hierárquica (Breadcrumbs DOM)
       const hierarchy = SelectionEngine.getElementHierarchy(el, 5);
       const breadcrumbsHtml = hierarchy
@@ -6792,10 +7102,10 @@
           const firstCls = ancestor.classList[0] ? `.${ancestor.classList[0]}` : '';
           const name = `${tag}${firstCls}`;
           const cls = isCurrent ? 'ajeito-crumb-pill ajeito-crumb-pill--current' : 'ajeito-crumb-pill';
-          return `<button class="${cls}" data-ancestor-idx="${hierarchy.indexOf(ancestor)}" title="Selecionar <${tag}>">${name}</button>`;
+          return `<button class="${cls}" data-ancestor-idx="${hierarchy.indexOf(ancestor)}" title="Selecionar &lt;${tag}&gt;">${escapeHtml(name)}</button>`;
         })
         .join('<span style="color:#64748b;font-size:10px;">›</span>');
-
+  
       // Trilha de Componentes React (Salto entre componentes React)
       const reactHierarchy = SelectionEngine.getReactComponentHierarchy(el, 5);
       const hasReactHierarchy = reactHierarchy.length > 0;
@@ -6812,17 +7122,17 @@
               const fileInfo = item.fileName
                 ? ` (${item.fileName.split('/').pop()}${item.lineNumber ? `:${item.lineNumber}` : ''})`
                 : '';
-              return `<button class="${cls}" data-react-comp-idx="${reactHierarchy.indexOf(item)}" title="Saltar para componente React <${item.componentName}>${fileInfo}">${roleDot}&lt;${item.componentName}&gt;</button>`;
+              return `<button class="${cls}" data-react-comp-idx="${reactHierarchy.indexOf(item)}" title="Saltar para componente React &lt;${escapeHtml(item.componentName)}&gt;${escapeHtml(fileInfo)}">${roleDot}&lt;${escapeHtml(item.componentName)}&gt;</button>`;
             })
             .join('<span style="color:#64748b;font-size:10px;">›</span>')
         : '';
-
+  
       // Verifica se elemento possui estado de foco
       const hasFocusState =
         record.behaviorContext.detectedStates.includes('focus') ||
         record.behaviorContext.detectedStates.includes('focus-visible') ||
         (record.cascadeDiffs && record.cascadeDiffs.focus && Object.keys(record.cascadeDiffs.focus).length > 0);
-
+  
       // Lista de classes do Tailwind compiladas para o Dev Mode
       const compiledTailwindClasses = [];
       if (record.cascadeDiffs) {
@@ -6841,13 +7151,13 @@
           compiledTailwindClasses.push(nudgeCls);
         }
       }
-
+  
       // Preparação dos dados para o Dev Mode (JSX Diff & CSS Modules)
       const cssModInfo = detectCssModuleClass(record.originalClasses, primaryFrame.componentName, record.tagName);
       const cssModFileName = resolveCssModuleFileName(record.originalClasses, primaryFrame.fileName, primaryFrame.componentName);
       const cssRuleResult = generateCssModuleRule(record, cssModInfo.className);
       const jsxDiffResult = generateJsxDiffSnippet(record, primaryFrame, this.devModeFormat, el);
-
+  
       const cssModHtml = cssRuleResult.diffLines
         .map((line) => {
           if (line.startsWith('- ')) {
@@ -6862,7 +7172,7 @@
           return `<div class="ajeito-diff-line ajeito-diff-line--ctx">${escapeHtml(line)}</div>`;
         })
         .join('');
-
+  
       this.hudEl.innerHTML = `
         <div class="ajeito-hud-sticky-header">
           <!-- Cabeçalho Arrastável com Ícones SVG -->
@@ -6875,13 +7185,13 @@
             </div>
             <button class="ajeito-chip-btn" id="ajeito-hud-close" title="Fechar (Esc)">${AjeitoIcons.x(13)}</button>
           </div>
-
+  
           ${
             this.allSelectedElements.length > 1
               ? `<div class="ajeito-hud-multi-banner">${AjeitoIcons.layers(12)} Multi-seleção ativa: <strong>${this.allSelectedElements.length} itens</strong></div>`
               : ''
           }
-
+  
           <!-- Abas de Modo: Design vs Dev Mode -->
           <div class="ajeito-hud-tabs">
             <button class="ajeito-hud-tab ${this.currentTab === 'design' ? 'ajeito-hud-tab--active' : ''}" data-hud-tab="design">
@@ -6891,7 +7201,7 @@
               ${AjeitoIcons.code(12)} Dev Mode
             </button>
           </div>
-
+  
           <!-- Trilha de Navegação Hierárquica (Breadcrumbs & Salto React) -->
           <div class="ajeito-breadcrumbs-section">
             ${
@@ -6920,7 +7230,7 @@
             </div>
           </div>
         </div>
-
+  
         <div class="ajeito-hud-body">
         ${
           this.currentTab === 'dev'
@@ -6936,7 +7246,7 @@
               ${AjeitoIcons.layers(12)} CSS Modules
             </button>
           </div>
-
+  
           <!-- 2. Snippet com Diff de Código JSX ao Vivo -->
           <div class="ajeito-section-label">
             <span style="display:flex;align-items:center;gap:5px;">
@@ -6951,7 +7261,7 @@
           <div class="ajeito-code-snippet ajeito-diff-container" id="ajeito-jsx-diff-preview">
             ${jsxDiffResult.formattedHtml}
           </div>
-
+  
           <!-- 3. Snippet de Estilos (Tailwind ou CSS Module) -->
           ${
             this.devModeFormat === 'tailwind'
@@ -6980,7 +7290,7 @@
           <button id="ajeito-copy-tw" style="display:none;"></button>
           `
           }
-
+  
           <!-- 4. Arquivo de Origem -->
           <div class="ajeito-section-label" style="margin-top:6px;">
             <span>Arquivo de Origem</span>
@@ -6992,15 +7302,15 @@
                 : (primaryFrame.fileName || 'Layout / HTML Estático')
             }
           </div>
-
+  
           <!-- 5. Seletor Determinístico -->
           <div class="ajeito-section-label" style="margin-top:6px;">
             <span>Seletor Determinístico</span>
           </div>
           <div class="ajeito-code-snippet" style="color:#94a3b8;font-size:9px;">
-            ${record.selectorPath}
+            ${escapeHtml(record.selectorPath || '')}
           </div>
-
+  
           <!-- 6. Ambiente & Renderização -->
           <div class="ajeito-section-label" style="margin-top:6px;">
             <span>Ambiente & Renderização</span>
@@ -7009,14 +7319,14 @@
             <span style="display:inline-flex;align-items:center;gap:4px;">${primaryFrame.isServerComponent ? `${AjeitoIcons.zap(11)} Server Component (RSC)` : `${AjeitoIcons.mousePointer(11)} Client Component (RCC)`}</span>
             ${primaryFrame.rscReason ? `<span style="display:block;font-size:10px;color:#94a3b8;margin-top:2px;">Origem: ${escapeHtml(primaryFrame.rscReason)}</span>` : ''}
           </div>
-
+  
           <!-- 7. Props do Componente -->
           <div class="ajeito-section-label" style="margin-top:6px;">
             <span>Props do Componente (${primaryFrame.props ? Object.keys(primaryFrame.props).length : 0})</span>
             ${primaryFrame.props && Object.keys(primaryFrame.props).length > 0 ? `<button class="ajeito-chip-btn" id="ajeito-copy-props" title="Copiar props em JSON">${AjeitoIcons.copy(11)} Copiar Props</button>` : ''}
           </div>
           <div class="ajeito-code-snippet" id="ajeito-props-snippet" style="color:#e2e8f0;font-size:10px;max-height:140px;overflow-y:auto;white-space:pre-wrap;">${primaryFrame.props && Object.keys(primaryFrame.props).length > 0 ? escapeHtml(JSON.stringify(primaryFrame.props, null, 2)) : '/* Nenhuma prop explícita capturada no Fiber */'}</div>
-
+  
           <!-- 8. Reordenação (se houver) -->
           ${
             record.layoutAction
@@ -7038,7 +7348,7 @@
         `
             : `
         <!-- ================= DESIGN MODE ================= -->
-
+  
         <!-- 1. Seletor de Escopo de Aplicação (Tela vs Componente Base vs DESIGN.md) -->
         <div class="ajeito-section">
           <div class="ajeito-section-label">
@@ -7056,7 +7366,7 @@
             </button>
           </div>
         </div>
-
+  
         <!-- 2. Seletor de Lista (.map) se detectado -->
         ${
           record.listContext.isLikelyListItem
@@ -7077,7 +7387,7 @@
         `
             : ''
         }
-
+  
         <!-- 3. CASCATA CSS: Comportamentos & Estados -->
         <div class="ajeito-section ajeito-section--behaviors">
           <div class="ajeito-section-label">
@@ -7094,7 +7404,7 @@
               }
             </span>
           </div>
-
+  
           ${
             record.behaviorContext.types.length > 0 ||
             record.behaviorContext.eventHandlers.length > 0 ||
@@ -7129,7 +7439,7 @@
           `
               : ''
           }
-
+  
           <!-- Seletor de Nível da Cascata (Modificar Estado Alvo) -->
           <div class="ajeito-state-selector-label">
             <span>Modificar Estado:</span>
@@ -7156,7 +7466,7 @@
               Aberto
             </button>
           </div>
-
+  
           <!-- Se o componente não possui foco configurado, oferece adicionar comportamento -->
           ${
             !hasFocusState
@@ -7167,7 +7477,7 @@
           `
               : ''
           }
-
+  
           <!-- Barra de Contexto: Responsividade & Usabilidade subordinadas ao estado -->
           <div class="ajeito-cascade-context-bar">
             <span title="Breakpoint de tela ativo na cascata">${bpName} (${winW}px)</span>
@@ -7193,7 +7503,7 @@
                 : ''
             }
           </div>
-
+  
           ${
             record.behaviorContext.cssImpactNotes.length > 0
               ? `
@@ -7203,7 +7513,7 @@
           `
               : ''
           }
-
+  
           <!-- PROPRIEDADES SUBORDINADAS À CASCATA (ACCORDIONS FIGMA UI3) -->
           <div class="ajeito-accordion-group">
             <!-- 1. CORES & PALETA TAILWIND -->
@@ -7214,10 +7524,10 @@
               colorsStatusHtml,
               `
               <div class="ajeito-row">
-                <div class="ajeito-color-chip" id="ajeito-chip-bg" title="Cor de Fundo (${bgToken ? `Token: ${bgToken.token}` : bgHex})">
+                <div class="ajeito-color-chip" id="ajeito-chip-bg" data-bg-inherited="${bgIsInherited ? 'true' : 'false'}" title="${bgIsInherited ? `Fundo transparente — herdado do container (${bgHex})` : `Cor de Fundo (${bgToken ? `Token: ${bgToken.token}` : bgHex})`}">
                   <div class="ajeito-swatch-preview" style="background:${bgHex};"></div>
                   <span class="ajeito-swatch-hex">${bgHex.toUpperCase()}${bgToken ? `<span class="ajeito-token-pill">${bgToken.token}</span>` : ''}</span>
-                  <span class="ajeito-swatch-label">Fundo</span>
+                  <span class="ajeito-swatch-label">${bgIsInherited ? 'Fundo (herdado)' : 'Fundo'}</span>
                   <input type="color" class="ajeito-color-input" id="ajeito-color-bg" value="${bgHex}" list="ajeito-tailwind-palette" />
                 </div>
                 <div class="ajeito-color-chip" id="ajeito-chip-fg" title="Cor do Texto (${fgToken ? `Token: ${fgToken.token}` : fgHex})">
@@ -7240,7 +7550,7 @@
                   ${AjeitoIcons.palette(12)} Paleta
                 </button>
               </div>
-
+  
               <!-- Painel Expansível da Paleta Oficial Tailwind CSS -->
               <div class="ajeito-tailwind-palette-panel" id="ajeito-palette-panel" style="display:${this.isPaletteOpen ? 'flex' : 'none'};">
                 <div class="ajeito-palette-header">
@@ -7259,18 +7569,18 @@
                     ${record.targetScope === 'design-system-and-docs' ? '🎨 Tokens DS' : record.targetScope === 'component-definition' ? '🧩 Comp. Base' : '📍 Só na Tela'}
                   </span>
                 </div>
-
+  
                 <div class="ajeito-palette-families-bar">
                   ${paletteFamiliesHtml}
                 </div>
-
+  
                 <div class="ajeito-palette-shades-grid">
                   ${paletteShadesHtml}
                 </div>
               </div>
               `
             )}
-
+  
             <!-- 2. TIPOGRAFIA: PESO & TAMANHO -->
             ${this.renderAccordionSection(
               'typography',
@@ -7316,7 +7626,7 @@
               </div>
               `
             )}
-
+  
             <!-- 3. BORDAS & RAIO DE ARREDONDAMENTO -->
             ${this.renderAccordionSection(
               'borders',
@@ -7361,7 +7671,7 @@
               </div>
               `
             )}
-
+  
             <!-- 4. ESPAÇAMENTO & LAYOUT (Padding, Gap, Flexbox) -->
             ${this.renderAccordionSection(
               'spacing',
@@ -7403,7 +7713,7 @@
               </div>
               `
             )}
-
+  
             <!-- 5. ESTADO DISABLED (Opacidade & Cursor) -->
             ${this.renderAccordionSection(
               'disabled',
@@ -7447,7 +7757,7 @@
               </div>
               `
             )}
-
+  
             <!-- 6. TRANSIÇÕES & MOVIMENTO (Cascata CSS) -->
             ${this.renderAccordionSection(
               'motion',
@@ -7515,28 +7825,28 @@
         </div>
         ${SessionStore.generateTailwindColorDatalistHtml('ajeito-tailwind-palette')}
       `;
-
+  
       this.bindHUDListeners(el);
     }
-
+  
     bindHUDListeners(el) {
       const record = this.store.ensureRecord(el);
-
+  
       // Fechar HUD
       this.hudEl.querySelector('#ajeito-hud-close')?.addEventListener('click', () => {
         this.showForElement(null);
       });
-
+  
       // Alternar Accordions (Clique e Acessibilidade por Teclado: Enter / Espaço)
       this.hudEl.querySelectorAll('.ajeito-accordion-header').forEach((header) => {
         const sectionId = header.dataset.accordionHeader;
         if (!sectionId) return;
-
+  
         const toggle = () => {
           const item = this.hudEl.querySelector(`.ajeito-accordion-item[data-accordion-id="${sectionId}"]`);
           const body = item?.querySelector('.ajeito-accordion-body');
           const willBeOpen = !this.openSections.has(sectionId);
-
+  
           if (willBeOpen) {
             this.openSections.add(sectionId);
             item?.classList.add('ajeito-accordion-item--open');
@@ -7548,17 +7858,17 @@
             header.setAttribute('aria-expanded', 'false');
             if (body) body.style.display = 'none';
           }
-
+  
           this.recordUserSectionOverride(el, sectionId, willBeOpen);
         };
-
+  
         header.addEventListener('click', (e) => {
           if ((e.target).closest('.ajeito-revert-btn')) {
             return;
           }
           toggle();
         });
-
+  
         header.addEventListener('keydown', (e) => {
           if (e.key === 'Enter' || e.key === ' ') {
             if ((e.target).closest('.ajeito-revert-btn')) {
@@ -7569,7 +7879,7 @@
           }
         });
       });
-
+  
       // Alternar Abas (Design vs Dev Mode)
       this.hudEl.querySelectorAll('[data-hud-tab]').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -7577,7 +7887,7 @@
           this.renderContent();
         });
       });
-
+  
       // Alternar Formato no Dev Mode (Tailwind vs CSS Modules)
       this.hudEl.querySelectorAll('[data-dev-format]').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -7585,13 +7895,13 @@
           this.renderContent();
         });
       });
-
+  
       const primaryFrame = record.componentStack[0] || {
         componentName: 'Unknown',
         atomicRole: 'atom',
         fileName: null,
       };
-
+  
       // Copiar Diff JSX ao Vivo no Dev Mode
       this.hudEl.querySelector('#ajeito-copy-jsx')?.addEventListener('click', async () => {
         const jsxDiff = generateJsxDiffSnippet(record, primaryFrame, this.devModeFormat, el);
@@ -7606,7 +7916,7 @@
           }
         } catch {}
       });
-
+  
       // Copiar Regra CSS Module no Dev Mode
       this.hudEl.querySelector('#ajeito-copy-cssmodule')?.addEventListener('click', async () => {
         const cssMod = detectCssModuleClass(record.originalClasses, primaryFrame.componentName, record.tagName);
@@ -7622,7 +7932,7 @@
           }
         } catch {}
       });
-
+  
       // Copiar classes Tailwind no Dev Mode
       this.hudEl.querySelector('#ajeito-copy-tw')?.addEventListener('click', async () => {
         const snippet = this.hudEl.querySelector('#ajeito-tw-classes-preview')?.textContent?.trim() || '';
@@ -7637,7 +7947,7 @@
           }
         } catch {}
       });
-
+  
       // Copiar Props do Componente no Dev Mode
       this.hudEl.querySelector('#ajeito-copy-props')?.addEventListener('click', async () => {
         const snippet = this.hudEl.querySelector('#ajeito-props-snippet')?.textContent?.trim() || '';
@@ -7649,7 +7959,7 @@
           }
         } catch {}
       });
-
+  
       // Cliques nos Breadcrumbs DOM
       const hierarchy = SelectionEngine.getElementHierarchy(el, 5);
       this.hudEl.querySelectorAll('[data-ancestor-idx]').forEach((btn) => {
@@ -7661,7 +7971,7 @@
           }
         });
       });
-
+  
       // Cliques nos Breadcrumbs de Componentes React (Salto entre componentes React)
       const reactHierarchy = SelectionEngine.getReactComponentHierarchy(el, 5);
       this.hudEl.querySelectorAll('[data-react-comp-idx]').forEach((btn) => {
@@ -7673,16 +7983,16 @@
           }
         });
       });
-
+  
       // Botões de Ação Rápida de Salto na Barra de Breadcrumbs (Shift+Enter / Enter)
       this.hudEl.querySelector('#ajeito-jump-parent')?.addEventListener('click', () => {
         this.onJumpParent?.();
       });
-
+  
       this.hudEl.querySelector('#ajeito-jump-child')?.addEventListener('click', () => {
         this.onJumpChild?.();
       });
-
+  
       // Ação: Adicionar Estado de Foco (Borda / Ring)
       this.hudEl.querySelector('#ajeito-action-add-focus')?.addEventListener('click', () => {
         this.store.setElementStateTarget(el, 'focus');
@@ -7692,7 +8002,7 @@
         this.renderContent();
         this.onUpdateOverlay();
       });
-
+  
       // Arrastar HUD pela barra de título
       const dragHeader = this.hudEl.querySelector('#ajeito-hud-drag');
       dragHeader?.addEventListener('mousedown', (e) => {
@@ -7701,7 +8011,7 @@
         const rect = this.hudEl.getBoundingClientRect();
         const offsetX = e.clientX - rect.left;
         const offsetY = e.clientY - rect.top;
-
+  
         const onMove = (moveEvt) => {
           const x = Math.max(8, Math.min(window.innerWidth - rect.width - 8, moveEvt.clientX - offsetX));
           const y = Math.max(8, Math.min(window.innerHeight - rect.height - 8, moveEvt.clientY - offsetY));
@@ -7716,7 +8026,7 @@
         window.addEventListener('mousemove', onMove, true);
         window.addEventListener('mouseup', onUp, true);
       });
-
+  
       // Botões de Escopo (TargetScopeMode)
       this.hudEl.querySelectorAll('[data-scope]').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -7726,7 +8036,7 @@
           this.onUpdateOverlay();
         });
       });
-
+  
       // Botões de Escopo de Lista (ListScopeMode)
       this.hudEl.querySelectorAll('[data-list-scope]').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -7735,7 +8045,7 @@
           this.renderContent();
         });
       });
-
+  
       // Botões de Estado Alvo (InteractiveStateTarget: default, hover, focus, active, open)
       this.hudEl.querySelectorAll('[data-state-target]').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -7748,10 +8058,15 @@
           this.onUpdateOverlay();
         });
       });
-
+  
       // Função de atualização em tempo real do badge de acessibilidade WCAG
+      // Enquanto o fundo for herdado (transparente) e o usuário não escolher um novo,
+      // o contraste é resolvido pelos ancestrais (inclui gradientes/imagens).
+      let bgPicked = false;
+      const getContrastBg = () =>
+        bgPicked || bgInput?.closest('[data-bg-inherited="false"]') ? bgInput?.value : undefined;
       const updateWCAGBadge = () => {
-        const bgVal = bgInput?.value;
+        const bgVal = getContrastBg();
         const fgVal = fgInput?.value;
         const contrast = SessionStore.computeElementContrast(el, fgVal, bgVal);
         const badge = this.hudEl.querySelector('.ajeito-wcag-badge');
@@ -7767,12 +8082,12 @@
           badge.title = tooltip;
           badge.innerHTML = `${contrast.wcagLevel} ${contrast.contrastRatio}:1 ${wcagIcon}`;
         }
-
+  
         // Atualiza botões de auto-correção
         const autofixBtn1 = this.hudEl.querySelector('#ajeito-action-autofix-contrast');
         const autofixBtn2 = this.hudEl.querySelector('#ajeito-btn-autofix-color');
         const shouldShow = Boolean(contrast.canAutoFix && contrast.autoFixHex);
-
+  
         if (autofixBtn1) {
           autofixBtn1.style.display = shouldShow ? 'inline-flex' : 'none';
           if (contrast.autoFixHex) {
@@ -7786,33 +8101,33 @@
           }
         }
       };
-
+  
       // Handler do Botão de Auto-correção para 4.5:1 (WCAG AA)
       const handleAutoFix = () => {
-        const currentContrast = SessionStore.computeElementContrast(el, fgInput?.value, bgInput?.value);
+        const currentContrast = SessionStore.computeElementContrast(el, fgInput?.value, getContrastBg());
         if (!currentContrast.autoFixHex) return;
         const targetHex = currentContrast.autoFixHex;
-
+  
         this.store.recordStyleChange(el, 'color', targetHex, {
           actionType: 'wcag-autofix',
           exactValueRequested: true,
         });
-
+  
         if (fgInput) fgInput.value = targetHex;
         const fgChip = this.hudEl.querySelector('#ajeito-chip-fg');
         const preview = fgChip?.querySelector('.ajeito-swatch-preview');
         const hexSpan = fgChip?.querySelector('.ajeito-swatch-hex');
         if (preview) preview.style.background = targetHex;
         if (hexSpan) hexSpan.textContent = targetHex.toUpperCase();
-
+  
         updateWCAGBadge();
         this.onUpdateOverlay();
         this.onToast?.(`Contraste auto-corrigido para 4.5:1 (${targetHex.toUpperCase()}) com sucesso!`, 'success');
       };
-
+  
       this.hudEl.querySelector('#ajeito-action-autofix-contrast')?.addEventListener('click', handleAutoFix);
       this.hudEl.querySelector('#ajeito-btn-autofix-color')?.addEventListener('click', handleAutoFix);
-
+  
       // Pickers de Cor com Swatches
       const bgInput = this.hudEl.querySelector('#ajeito-color-bg');
       const bgChip = this.hudEl.querySelector('#ajeito-chip-bg');
@@ -7820,9 +8135,10 @@
         this.activePaletteTarget = 'bg';
         if (e.target !== bgInput) bgInput?.click();
       });
-
+  
       const handleBgColorChange = () => {
         if (!bgInput) return;
+        bgPicked = true;
         const record = this.activeElement ? (this.store.getRecordForElement(this.activeElement) || this.store.ensureRecord(this.activeElement)) : null;
         const activeTarget = record?.behaviorContext?.activeStateTarget || 'default';
         this.applyStyleToSelection('backgroundColor', bgInput.value, { stateTarget: activeTarget });
@@ -7836,14 +8152,14 @@
       };
       bgInput?.addEventListener('input', handleBgColorChange);
       bgInput?.addEventListener('change', handleBgColorChange);
-
+  
       const fgInput = this.hudEl.querySelector('#ajeito-color-fg');
       const fgChip = this.hudEl.querySelector('#ajeito-chip-fg');
       fgChip?.addEventListener('click', (e) => {
         this.activePaletteTarget = 'fg';
         if (e.target !== fgInput) fgInput?.click();
       });
-
+  
       const handleFgColorChange = () => {
         if (!fgInput) return;
         const record = this.activeElement ? (this.store.getRecordForElement(this.activeElement) || this.store.ensureRecord(this.activeElement)) : null;
@@ -7858,7 +8174,7 @@
       };
       fgInput?.addEventListener('input', handleFgColorChange);
       fgInput?.addEventListener('change', handleFgColorChange);
-
+  
       // Cor da Borda (borderColor)
       const borderInput = this.hudEl.querySelector('#ajeito-color-border');
       const borderChip = this.hudEl.querySelector('#ajeito-chip-border');
@@ -7866,7 +8182,7 @@
         this.activePaletteTarget = 'border';
         if (e.target !== borderInput) borderInput?.click();
       });
-
+  
       const handleBorderColorChange = () => {
         if (!borderInput) return;
         const record = this.activeElement ? (this.store.getRecordForElement(this.activeElement) || this.store.ensureRecord(this.activeElement)) : null;
@@ -7879,27 +8195,27 @@
       };
       borderInput?.addEventListener('input', handleBorderColorChange);
       borderInput?.addEventListener('change', handleBorderColorChange);
-
+  
       // Toggle e Seleção da Paleta Oficial Tailwind CSS (tailwind.config)
       this.hudEl.querySelector('#ajeito-btn-toggle-palette')?.addEventListener('click', () => {
         this.isPaletteOpen = !this.isPaletteOpen;
         this.renderContent();
       });
-
+  
       this.hudEl.querySelectorAll('[data-palette-target]').forEach((btn) => {
         btn.addEventListener('click', () => {
           this.activePaletteTarget = (btn.dataset.paletteTarget) || 'bg';
           this.renderContent();
         });
       });
-
+  
       this.hudEl.querySelectorAll('[data-palette-family]').forEach((btn) => {
         btn.addEventListener('click', () => {
           this.selectedPaletteFamily = btn.dataset.paletteFamily || 'blue';
           this.renderContent();
         });
       });
-
+  
       this.hudEl.querySelectorAll('[data-palette-hex]').forEach((btn) => {
         btn.addEventListener('click', () => {
           const hex = btn.dataset.paletteHex;
@@ -7907,49 +8223,53 @@
           const target = this.activePaletteTarget;
           const prop = target === 'bg' ? 'backgroundColor' : target === 'fg' ? 'color' : 'borderColor';
           const twPrefix = target === 'bg' ? 'bg' : target === 'fg' ? 'text' : 'border';
-
+  
           const record = this.activeElement ? (this.store.getRecordForElement(this.activeElement) || this.store.ensureRecord(this.activeElement)) : null;
           const activeTarget = record?.behaviorContext?.activeStateTarget || 'default';
           const statePrefix = activeTarget !== 'default' ? `${activeTarget}:` : '';
           const fullTwClass = `${statePrefix}${twPrefix}-${token}`;
-
+  
           this.applyStyleToSelection(prop, hex, {
             tailwindIntent: fullTwClass,
             tokenName: token,
             exactValueRequested: false,
             stateTarget: activeTarget,
           });
-
+  
           if (target === 'bg') {
             // Garante que gradiente/background-image não cubra a cor sólida selecionada
             this.applyStyleToSelection('backgroundImage', 'none', {
               stateTarget: activeTarget,
             });
           }
-
+  
           if (target === 'border') {
             this.applyStyleToSelection('borderStyle', 'solid', { stateTarget: activeTarget });
           }
-
+  
           if (target === 'bg' && bgInput) bgInput.value = hex;
           if (target === 'fg' && fgInput) fgInput.value = hex;
           if (target === 'border' && borderInput) borderInput.value = hex;
-
+  
           this.renderContent();
           this.onUpdateOverlay();
           this.onToast?.(`Token Tailwind aplicado: ${fullTwClass} (${hex.toUpperCase()})`, 'success');
         });
       });
-
+  
       // EyeDropper nativo do navegador
       this.hudEl.querySelector('#ajeito-eyedropper')?.addEventListener('click', async () => {
         try {
           const dropper = new (window).EyeDropper();
           const result = await dropper.open();
           if (result?.sRGBHex) {
+            const record = this.activeElement ? (this.store.getRecordForElement(this.activeElement) || this.store.ensureRecord(this.activeElement)) : null;
+            const activeTarget = record?.behaviorContext?.activeStateTarget || 'default';
             this.applyStyleToSelection('backgroundColor', result.sRGBHex, {
               exactValueRequested: true,
+              stateTarget: activeTarget,
             });
+            bgPicked = true;
             if (bgInput) bgInput.value = result.sRGBHex;
             const preview = bgChip?.querySelector('.ajeito-swatch-preview');
             const hexSpan = bgChip?.querySelector('.ajeito-swatch-hex');
@@ -7962,7 +8282,7 @@
           // Cancelado pelo usuário
         }
       });
-
+  
       // Botões de Reversão de Cascata (Voltar a herdar da base)
       this.hudEl.querySelectorAll('[data-revert]').forEach((btn) => {
         btn.addEventListener('click', (e) => {
@@ -7970,7 +8290,7 @@
           const section = btn.dataset.revert;
           const target = record.behaviorContext.activeStateTarget;
           if (target === 'default') return;
-
+  
           if (section === 'colors') {
             this.store.removeStateStyleOverride(el, 'backgroundColor', target);
             this.store.removeStateStyleOverride(el, 'color', target);
@@ -7993,12 +8313,12 @@
             this.store.removeStateStyleOverride(el, 'transitionDuration', target);
             this.store.removeStateStyleOverride(el, 'transitionTimingFunction', target);
           }
-
+  
           this.renderContent();
           this.onUpdateOverlay();
         });
       });
-
+  
       // Botões de Transição (Propriedade, Duração, Ease)
       this.hudEl.querySelectorAll('[data-transition-prop]').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -8007,7 +8327,7 @@
           this.onUpdateOverlay();
         });
       });
-
+  
       this.hudEl.querySelectorAll('[data-transition-duration]').forEach((btn) => {
         btn.addEventListener('click', () => {
           this.store.recordStyleChange(el, 'transitionDuration', btn.dataset.transitionDuration || '200ms');
@@ -8015,7 +8335,7 @@
           this.onUpdateOverlay();
         });
       });
-
+  
       this.hudEl.querySelectorAll('[data-transition-ease]').forEach((btn) => {
         btn.addEventListener('click', () => {
           this.store.recordStyleChange(el, 'transitionTimingFunction', btn.dataset.transitionEase || 'ease-in-out');
@@ -8023,7 +8343,7 @@
           this.onUpdateOverlay();
         });
       });
-
+  
       // Botões de Preset (Grid 4pt/8pt -> exactValueRequested: false)
       this.hudEl.querySelectorAll('[data-prop]').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -8039,7 +8359,7 @@
           this.onUpdateOverlay();
         });
       });
-
+  
       // Helper: Scrubber Inputs Estilo Figma com Pointer Lock API (arraste infinito) e Aceleração por Teclas Modificadoras
       const bindScrubberField = (
         containerSelector,
@@ -8051,33 +8371,44 @@
         const input = this.hudEl.querySelector(inputSelector);
         const label = container?.querySelector('.ajeito-scrubber-label');
         if (!input || !label) return;
-
+  
+        // Piso por propriedade: CSS rejeita padding/radius/gap negativos e fontSize <= 0 esconde o texto.
+        // Sem essa guarda, "-5" era descartado pelo navegador mas gravado como "-5px" no payload.
+        const minValue = getScrubberMinValue(cssProp);
+        input.min = String(minValue);
+  
         // Evento de digitação direta (atualiza instantaneamente em 'input' e em 'change')
-        const handleInputOrChange = () => {
+        const handleInputOrChange = (evt) => {
           const num = parseFloat(input.value);
-          if (!Number.isNaN(num)) {
-            this.applyStyleToSelection(cssProp, `${num}px`, {
-              exactValueRequested: true,
-            });
-            this.onUpdateOverlay();
+          if (Number.isNaN(num) || num < minValue) {
+            // Valor intermediário/inválido: não grava. No blur/Enter ('change'), restaura o valor real.
+            if (evt.type === 'change' && this.activeElement) {
+              const current = parseFloat(window.getComputedStyle(this.activeElement)[cssProp]);
+              input.value = String(Number.isNaN(current) ? minValue : Math.max(minValue, current));
+            }
+            return;
           }
+          this.applyStyleToSelection(cssProp, `${num}px`, {
+            exactValueRequested: true,
+          });
+          this.onUpdateOverlay();
         };
         input.addEventListener('input', handleInputOrChange);
         input.addEventListener('change', handleInputOrChange);
-
+  
         // Micro-interação de Arraste Infinito com Pointer Lock API e Teclas Modificadoras
         label.addEventListener('mousedown', (e) => {
           // Apenas botão principal (esquerdo)
           if (e.button !== 0) return;
           e.preventDefault();
           e.stopPropagation();
-
+  
           const initialVal = parseFloat(input.value) || 0;
           let virtualVal = initialVal;
           let lastApplied = initialVal;
           let lastClientX = e.clientX;
           let isDragging = true;
-
+  
           // Solicita Pointer Lock API para arraste infinito além dos limites da tela
           try {
             const lockPromise = label.requestPointerLock?.();
@@ -8089,13 +8420,13 @@
           } catch {
             // Fallback gracioso caso Pointer Lock não seja suportado no ambiente
           }
-
+  
           // Estilos visuais e cursor de arraste ativo
           label.classList.add('is-dragging', 'ajeito-scrubber-label--dragging');
           container?.classList.add('is-dragging', 'ajeito-scrubber-field--dragging');
           const prevBodyCursor = document.body.style.cursor;
           document.body.style.cursor = 'ew-resize';
-
+  
           const updateModifierVisuals = (evt) => {
             if (evt.shiftKey) {
               label.classList.add('ajeito-scrubber-label--accelerated');
@@ -8107,10 +8438,10 @@
               label.classList.remove('ajeito-scrubber-label--accelerated', 'ajeito-scrubber-label--precision');
             }
           };
-
+  
           const onMove = (moveEvt) => {
             if (!isDragging) return;
-
+  
             // Arraste Infinito: prioriza movementX nativo do Pointer Lock API; fallback para clientX delta
             let dx = 0;
             if (typeof moveEvt.movementX === 'number' && !Number.isNaN(moveEvt.movementX) && moveEvt.movementX !== 0) {
@@ -8119,11 +8450,11 @@
               dx = moveEvt.clientX - lastClientX;
             }
             lastClientX = moveEvt.clientX;
-
+  
             if (dx === 0) return;
-
+  
             updateModifierVisuals(moveEvt);
-
+  
             // Cálculo de Aceleração com Teclas Modificadoras:
             // - Shift + (Ctrl|Meta): Super Turbo 100x
             // - Shift: Turbo 10x (Aceleração Rápida padrão Figma)
@@ -8134,10 +8465,10 @@
             const isCtrlMeta = moveEvt.ctrlKey || moveEvt.metaKey;
             const isAlt = moveEvt.altKey;
             const isFidelityExact = this.store.getDesignFidelity() === 'exact-pixel';
-
+  
             let speedMultiplier = 1;
             let isExact = isFidelityExact;
-
+  
             if (isShift && isCtrlMeta) {
               speedMultiplier = 100;
               isExact = true;
@@ -8149,23 +8480,23 @@
               speedMultiplier = 0.25;
               isExact = true;
             }
-
+  
             const baseStep = isExact ? 1 : gridStep;
             const deltaValue = (dx / 3) * speedMultiplier * baseStep;
             virtualVal += deltaValue;
-
+  
             // Clampa no piso zero (padding, radius, gap e fontSize não admitem valores negativos em CSS)
-            if (virtualVal < 0) {
-              virtualVal = 0;
+            if (virtualVal < minValue) {
+              virtualVal = minValue;
             }
-
+  
             let nextVal = 0;
             if (isExact) {
-              nextVal = Math.max(0, Math.round(virtualVal));
+              nextVal = Math.max(minValue, Math.round(virtualVal));
             } else {
-              nextVal = Math.max(0, Math.round(virtualVal / gridStep) * gridStep);
+              nextVal = Math.max(minValue, Math.round(virtualVal / gridStep) * gridStep);
             }
-
+  
             if (nextVal !== lastApplied) {
               lastApplied = nextVal;
               input.value = String(nextVal);
@@ -8175,22 +8506,22 @@
               this.onUpdateOverlay();
             }
           };
-
+  
           const cleanupDrag = () => {
             if (!isDragging) return;
             isDragging = false;
-
+  
             window.removeEventListener('mousemove', onMove, true);
             window.removeEventListener('mouseup', onUp, true);
             document.removeEventListener('pointerlockchange', onLockChange);
             document.removeEventListener('pointerlockerror', onLockChange);
             window.removeEventListener('keydown', onKeyDown, true);
-
+  
             const rootNode = label.getRootNode();
             const isLocked = document.pointerLockElement === label ||
               (rootNode && rootNode.pointerLockElement === label) ||
               Boolean(document.pointerLockElement);
-
+  
             if (isLocked) {
               try {
                 document.exitPointerLock?.();
@@ -8198,7 +8529,7 @@
                 // Silencioso se já liberado
               }
             }
-
+  
             label.classList.remove(
               'is-dragging',
               'ajeito-scrubber-label--dragging',
@@ -8207,14 +8538,14 @@
             );
             container?.classList.remove('is-dragging', 'ajeito-scrubber-field--dragging');
             document.body.style.cursor = prevBodyCursor;
-
+  
             this.renderContent();
           };
-
+  
           const onUp = () => {
             cleanupDrag();
           };
-
+  
           const onLockChange = () => {
             const rootNode = label.getRootNode();
             const currentLock = (rootNode && rootNode.pointerLockElement) || document.pointerLockElement;
@@ -8222,13 +8553,13 @@
               cleanupDrag();
             }
           };
-
+  
           const onKeyDown = (keyEvt) => {
             if (keyEvt.key === 'Escape') {
               cleanupDrag();
             }
           };
-
+  
           window.addEventListener('mousemove', onMove, true);
           window.addEventListener('mouseup', onUp, true);
           document.addEventListener('pointerlockchange', onLockChange);
@@ -8236,12 +8567,12 @@
           window.addEventListener('keydown', onKeyDown, true);
         });
       };
-
+  
       bindScrubberField('#ajeito-scrubber-padding', '#ajeito-input-padding', 'padding', 4);
       bindScrubberField('#ajeito-scrubber-radius', '#ajeito-input-radius', 'borderRadius', 2);
       bindScrubberField('#ajeito-scrubber-gap', '#ajeito-input-gap', 'gap', 4);
       bindScrubberField('#ajeito-scrubber-font-size', '#ajeito-input-font-size', 'fontSize', 2);
-
+  
       // Botões rápidos de Flexbox
       this.hudEl.querySelectorAll('[data-flex-dir]').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -8251,7 +8582,7 @@
           this.onUpdateOverlay();
         });
       });
-
+  
       this.hudEl.querySelector('[data-flex-center]')?.addEventListener('click', () => {
         this.applyStyleToSelection('display', 'flex');
         this.applyStyleToSelection('alignItems', 'center');
@@ -8259,6 +8590,31 @@
         this.onUpdateOverlay();
       });
     }
+  }
+  
+  /** Valor mínimo aceito pelos campos numéricos/scrubbers do HUD (fontSize >= 1px; demais >= 0px). */
+  function getScrubberMinValue(cssProp) {
+    return cssProp === 'fontSize' ? 1 : 0;
+  }
+
+  // ============================================================================
+  // MÓDULO: src-canvas/ui/html-escape.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Escape de rótulos vindos da página do usuário (id, classes, displayName de componentes)
+   * antes de interpolá-los em `innerHTML` no Shadow DOM do canvas.
+   *
+   * Regressão (QA 1.16.4): um elemento com `id='x"><img src=x onerror=...>'` executava o handler
+   * ao ser selecionado, pois o rótulo do badge/HUD/camadas era montado via template string crua.
+   */
+  function escapeHtmlLabel(value) {
+    return String(value ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
   }
 
   // ============================================================================
@@ -8271,30 +8627,30 @@
    * de classificação atômica (`[Átomo] Button`), ícones SVG inline (`AjeitoIcons`),
    * cor dinâmica (Azul vs Violeta de Componente Base) e 8 alças interativas para redimensionar.
    */
-
-
-
-
+  
+  
+  
+  
   class SelectionOverlay {
     overlayLayer;
     store;
     onAfterResize;
     onSelectAncestor;
-
+  
     hoverBox;
     hoverBadge;
-
+  
     selectBox;
     selectBadge;
     dimPill;
     multiBadge;
     secondarySelectBoxes = [];
-
+  
     currentHovered = null;
     currentSelected = null;
     currentSelectedList = [];
     rafId = null;
-
+  
     // Estado de arraste de redimensionamento
     isResizing = false;
     resizeDir = null;
@@ -8302,11 +8658,11 @@
     startY = 0;
     startWidth = 0;
     startHeight = 0;
-
+  
     // Trava de proporção (Aspect Ratio Lock)
     isAspectRatioLocked = false;
     initialAspectRatio = 1;
-
+  
     // Estado inicial para compensação de âncora nos eixos O/N
     startMarginLeft = 0;
     startMarginTop = 0;
@@ -8315,7 +8671,7 @@
     isPositionedAbsolute = false;
     hasExplicitLeft = false;
     hasExplicitTop = false;
-
+  
     // Contexto de container CSS Grid
     isGridParent = false;
     gridColCount = 1;
@@ -8324,20 +8680,20 @@
     gridRowCount = 1;
     gridRowTrackHeight = 0;
     gridRowGap = 0;
-
+  
     // Metadados visuais de feedback durante o arraste
     activeAnchorCompX = 0;
     activeAnchorCompY = 0;
     activeColSpan = 1;
     activeRowSpan = 1;
     activeResponsiveWarning = null;
-
+  
     constructor(overlayLayer, store, onAfterResize, onSelectAncestor) {
       this.overlayLayer = overlayLayer;
       this.store = store;
       this.onAfterResize = onAfterResize;
       this.onSelectAncestor = onSelectAncestor;
-
+  
       // 1. Constrói Hover Box
       this.hoverBox = document.createElement('div');
       this.hoverBox.className = 'ajeito-hover-box';
@@ -8345,19 +8701,19 @@
       this.hoverBadge.className = 'ajeito-hover-badge';
       this.hoverBox.appendChild(this.hoverBadge);
       this.overlayLayer.appendChild(this.hoverBox);
-
+  
       // 2. Constrói Selection Box + 8 Handles
       this.selectBox = document.createElement('div');
       this.selectBox.className = 'ajeito-select-box';
-
+  
       this.selectBadge = document.createElement('div');
       this.selectBadge.className = 'ajeito-select-badge';
       this.selectBox.appendChild(this.selectBadge);
-
+  
       this.dimPill = document.createElement('div');
       this.dimPill.className = 'ajeito-dim-pill';
       this.selectBox.appendChild(this.dimPill);
-
+  
       const directions = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
       for (const dir of directions) {
         const handle = document.createElement('div');
@@ -8366,27 +8722,27 @@
         handle.addEventListener('mousedown', (e) => this.startResizeDrag(e, dir));
         this.selectBox.appendChild(handle);
       }
-
+  
       this.overlayLayer.appendChild(this.selectBox);
-
+  
       // 3. Constrói Badge de Resumo de Multi-seleção
       this.multiBadge = document.createElement('div');
       this.multiBadge.className = 'ajeito-multi-badge';
       this.multiBadge.style.display = 'none';
       this.overlayLayer.appendChild(this.multiBadge);
-
+  
       // Sincroniza posição em scroll/resize da janela
       const syncBound = () => this.scheduleSync();
       window.addEventListener('scroll', syncBound, true);
       window.addEventListener('resize', syncBound, true);
     }
-
+  
     setHoveredElement(el) {
       if (this.isResizing) return;
       this.currentHovered = el && el !== this.currentSelected && !this.currentSelectedList.includes(el) ? el : null;
       this.scheduleSync();
     }
-
+  
     setSelectedElement(el, allSelected) {
       this.currentSelected = el;
       this.currentSelectedList = allSelected && allSelected.length > 0 ? [...allSelected] : (el ? [el] : []);
@@ -8395,7 +8751,7 @@
       }
       this.scheduleSync();
     }
-
+  
     setSelectedElements(allSelected, primary = null) {
       this.currentSelectedList = [...allSelected];
       this.currentSelected = primary || allSelected[allSelected.length - 1] || null;
@@ -8404,7 +8760,7 @@
       }
       this.scheduleSync();
     }
-
+  
     toggleAspectRatioLock() {
       this.isAspectRatioLocked = !this.isAspectRatioLocked;
       if (this.currentSelected) {
@@ -8413,7 +8769,7 @@
       this.scheduleSync();
       return this.isAspectRatioLocked;
     }
-
+  
     setAspectRatioLocked(locked) {
       this.isAspectRatioLocked = locked;
       if (this.currentSelected) {
@@ -8421,11 +8777,11 @@
       }
       this.scheduleSync();
     }
-
+  
     isAspectLocked() {
       return this.isAspectRatioLocked;
     }
-
+  
     scheduleSync() {
       if (this.rafId !== null) return;
       this.rafId = requestAnimationFrame(() => {
@@ -8433,7 +8789,7 @@
         this.renderBoxes();
       });
     }
-
+  
     renderBoxes() {
       // Atualiza Hover Box
       if (this.currentHovered && document.body.contains(this.currentHovered)) {
@@ -8443,19 +8799,19 @@
         this.hoverBox.style.left = `${rect.left}px`;
         this.hoverBox.style.width = `${rect.width}px`;
         this.hoverBox.style.height = `${rect.height}px`;
-
+  
         const stack = extractComponentStack(this.currentHovered, 1);
         const topFrame = stack[0];
         const hoverBehavior = detectComponentBehaviors(this.currentHovered);
         const hoverBehaviorIcon = hoverBehavior.hasBehaviors ? ` ${AjeitoIcons.zap(11)}` : '';
         const label = topFrame
-          ? `${topFrame.componentName} <${this.currentHovered.tagName.toLowerCase()}>${hoverBehaviorIcon}`
-          : `<${this.currentHovered.tagName.toLowerCase()}>${hoverBehaviorIcon}`;
+          ? `${escapeHtmlLabel(topFrame.componentName)} &lt;${this.currentHovered.tagName.toLowerCase()}&gt;${hoverBehaviorIcon}`
+          : `&lt;${this.currentHovered.tagName.toLowerCase()}&gt;${hoverBehaviorIcon}`;
         this.hoverBadge.innerHTML = label;
       } else {
         this.hoverBox.style.display = 'none';
       }
-
+  
       // Atualiza Selection Box
       if (this.currentSelected && document.body.contains(this.currentSelected)) {
         const rect = this.currentSelected.getBoundingClientRect();
@@ -8464,14 +8820,14 @@
         this.selectBox.style.left = `${rect.left}px`;
         this.selectBox.style.width = `${rect.width}px`;
         this.selectBox.style.height = `${rect.height}px`;
-
+  
         const stack = extractComponentStack(this.currentSelected, 2);
         const primary = stack[0] || {
           componentName: `<${this.currentSelected.tagName.toLowerCase()}>`,
           atomicRole: 'atom',
           fileName: null,
         };
-
+  
         const roleLabels = {
           atom: 'Átomo',
           molecule: 'Molécula',
@@ -8479,22 +8835,22 @@
           page: 'Página',
         };
         const roleText = roleLabels[primary.atomicRole] || 'Elemento';
-
+  
         const rec = this.store.getRecordForElement(this.currentSelected);
         const isComponentScope =
           rec?.targetScope === 'component-definition' || rec?.targetScope === 'design-system-and-docs';
-
+  
         // Cor Dinâmica estilo Figma: Violeta para Componente Mestre/DS e Azul para Instância
         this.selectBox.classList.toggle('ajeito-select-box--component', isComponentScope);
         this.selectBox.classList.toggle('ajeito-select-box--instance', !isComponentScope);
-
+  
         const scopeIcon =
           rec?.targetScope === 'component-definition'
             ? `${AjeitoIcons.component(12)} Global`
             : rec?.targetScope === 'design-system-and-docs'
               ? `${AjeitoIcons.bookOpen(12)} DS+Docs`
               : `${AjeitoIcons.mapPin(12)} Tela`;
-
+  
         const behaviorInfo = rec?.behaviorContext;
         const behaviorPill = behaviorInfo?.hasBehaviors
           ? `<span class="ajeito-behavior-pill" title="Comportamentos detectados: ${behaviorInfo.types.join(', ')}${
@@ -8507,27 +8863,27 @@
                   : 'Comportamento'
             }</span>`
           : '';
-
+  
         // Botão rápido para subir para o Pai direto na Badge
         const parentEl = this.currentSelected.parentElement;
         const parentBtnHtml =
           parentEl && parentEl !== document.body && parentEl !== document.documentElement
             ? `<button class="ajeito-crumb-pill" id="ajeito-badge-parent" title="Subir para container Pai (${parentEl.tagName.toLowerCase()})">${AjeitoIcons.cornerLeftUp(11)} ${parentEl.tagName.toLowerCase()}</button>`
             : '';
-
+  
         const rscPill = primary.isServerComponent
           ? `<span class="ajeito-rsc-pill ajeito-rsc-pill--server" title="${String(primary.rscReason || 'React Server Component (RSC)').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)}">RSC</span>`
           : '';
-
+  
         this.selectBadge.innerHTML = `
           <span class="ajeito-role-pill ajeito-role-pill--${primary.atomicRole}">${roleText}</span>
           ${rscPill}
-          <span style="font-weight:700;">${primary.componentName}</span>
+          <span style="font-weight:700;">${escapeHtmlLabel(primary.componentName)}</span>
           ${behaviorPill}
           <span style="opacity:0.75;font-weight:500;display:inline-flex;align-items:center;gap:3px;">${scopeIcon}</span>
           ${parentBtnHtml}
         `;
-
+  
         // Listener para o botão de subir nível
         if (parentBtnHtml) {
           this.selectBadge.querySelector('#ajeito-badge-parent')?.addEventListener('click', (e) => {
@@ -8538,26 +8894,26 @@
             }
           });
         }
-
+  
         // Ajusta badge se o elemento estiver colado no topo da viewport
         this.selectBadge.style.top = rect.top < 32 ? '4px' : '-26px';
-
+  
         const widthPx = Math.round(rect.width);
         const heightPx = Math.round(rect.height);
-
+  
         let gridBadge = '';
         if (this.isGridParent && this.gridColCount > 1) {
           const spanText = this.activeColSpan >= this.gridColCount ? 'full' : `${this.activeColSpan}`;
           gridBadge = `<span class="ajeito-dim-badge" title="CSS Grid: ${this.gridColCount} colunas">${AjeitoIcons.grid(10)} col-${spanText}/${this.gridColCount}</span>`;
         }
-
+  
         let guardBadge = '';
         if (this.activeResponsiveWarning) {
           guardBadge = `<span class="ajeito-dim-badge" style="color:#fde047;" title="Guard Responsivo: largura > 340px adaptada">${this.activeResponsiveWarning}</span>`;
         } else if (primary.atomicRole !== 'atom' && (this.isResizing || rec?.geometryDiff?.height?.responsiveGuard)) {
           guardBadge = `<span class="ajeito-dim-badge" title="Guard de Altura: min-height seguro">min-h</span>`;
         }
-
+  
         let anchorBadge = '';
         if (this.isResizing && (this.activeAnchorCompX !== 0 || this.activeAnchorCompY !== 0)) {
           const axes =
@@ -8568,7 +8924,7 @@
                 : 'N';
           anchorBadge = `<span class="ajeito-dim-badge" style="color:#93c5fd;" title="Compensação de âncora ativa">⚓ ${axes}</span>`;
         }
-
+  
         let nudgeBadge = '';
         const nudge = rec?.geometryDiff?.nudgeOffset;
         if (nudge) {
@@ -8580,7 +8936,7 @@
             nudgeBadge = `<span class="ajeito-dim-badge" title="Nudge de margem: ${nudge.suggestedCss}">${nudge.suggestedCss}</span>`;
           }
         }
-
+  
         const lockIcon = this.isAspectRatioLocked ? AjeitoIcons.lock(10) : AjeitoIcons.unlock(10);
         const lockTitle = this.isAspectRatioLocked
           ? 'Trava de proporção ativa (Clique para destravar)'
@@ -8589,9 +8945,9 @@
           this.isAspectRatioLocked ? 'ajeito-ratio-lock-btn--active' : ''
         }`;
         const lockButtonHtml = `<button class="${lockBtnClass}" id="ajeito-btn-ratio-lock" title="${lockTitle}">${lockIcon}</button>`;
-
+  
         this.dimPill.innerHTML = `<span>${widthPx} × ${heightPx} px</span> ${lockButtonHtml} ${gridBadge} ${guardBadge} ${anchorBadge} ${nudgeBadge}`;
-
+  
         this.dimPill.querySelector('#ajeito-btn-ratio-lock')?.addEventListener('click', (ev) => {
           ev.stopPropagation();
           ev.preventDefault();
@@ -8600,14 +8956,14 @@
       } else {
         this.selectBox.style.display = 'none';
       }
-
+  
       // 3. Renderiza Caixas Secundárias e Badge de Multi-seleção
       const isMulti = this.currentSelectedList.length > 1;
       if (isMulti) {
         const validSecondary = this.currentSelectedList.filter(
           (el) => el !== this.currentSelected && document.body.contains(el)
         );
-
+  
         // Garante que existam caixas secundárias suficientes
         while (this.secondarySelectBoxes.length < validSecondary.length) {
           const box = document.createElement('div');
@@ -8618,7 +8974,7 @@
           this.overlayLayer.appendChild(box);
           this.secondarySelectBoxes.push(box);
         }
-
+  
         // Posiciona as caixas secundárias
         validSecondary.forEach((secEl, idx) => {
           const secBox = this.secondarySelectBoxes[idx];
@@ -8628,18 +8984,18 @@
           secBox.style.left = `${secRect.left}px`;
           secBox.style.width = `${secRect.width}px`;
           secBox.style.height = `${secRect.height}px`;
-
+  
           const badge = secBox.querySelector('.ajeito-select-badge');
           if (badge) {
             badge.textContent = `<${secEl.tagName.toLowerCase()}>`;
           }
         });
-
+  
         // Esconde caixas secundárias excedentes
         for (let i = validSecondary.length; i < this.secondarySelectBoxes.length; i++) {
           this.secondarySelectBoxes[i].style.display = 'none';
         }
-
+  
         // Atualiza Badge Geral de Multi-seleção
         const allValid = this.currentSelectedList.filter((el) => document.body.contains(el));
         if (allValid.length > 1) {
@@ -8650,7 +9006,7 @@
             if (r.top < minTop) minTop = r.top;
             if (r.left < minLeft) minLeft = r.left;
           }
-
+  
           this.multiBadge.style.display = 'inline-flex';
           this.multiBadge.style.top = `${Math.max(8, minTop - 28)}px`;
           this.multiBadge.style.left = `${Math.max(8, minLeft)}px`;
@@ -8665,24 +9021,24 @@
         this.multiBadge.style.display = 'none';
       }
     }
-
+  
     startResizeDrag(e, dir) {
       if (!this.currentSelected) return;
       e.preventDefault();
       e.stopPropagation();
-
+  
       this.isResizing = true;
       this.resizeDir = dir;
       this.startX = e.clientX;
       this.startY = e.clientY;
-
+  
       const el = this.currentSelected;
       const rect = el.getBoundingClientRect();
       this.startWidth = rect.width;
       this.startHeight = rect.height;
       this.initialAspectRatio =
         rect.width > 0 && rect.height > 0 ? rect.width / rect.height : 1;
-
+  
       // 1. Inspeciona CSS Computed para compensação de âncora nos eixos O/N
       const computed = window.getComputedStyle(el);
       this.startMarginLeft = parseFloat(computed.marginLeft || '0') || 0;
@@ -8696,26 +9052,26 @@
       this.activeAnchorCompX = 0;
       this.activeAnchorCompY = 0;
       this.activeResponsiveWarning = null;
-
+  
       // 2. Inspeciona se o container pai é CSS Grid para suporte a col-span / row-span
       const parent = el.parentElement;
       const parentComputed = parent ? window.getComputedStyle(parent) : null;
       this.isGridParent = parentComputed ? parentComputed.display.includes('grid') : false;
-
+  
       if (this.isGridParent && parentComputed && parent) {
         const templateCols = parentComputed.gridTemplateColumns;
         const colTracks = templateCols ? templateCols.split(/\s+/).filter(Boolean) : [];
         this.gridColCount = Math.max(1, colTracks.length);
         this.gridColGap =
           parseFloat(parentComputed.columnGap || parentComputed.gap || '0') || 0;
-
+  
         const parentWidth = parent.getBoundingClientRect().width;
         const parsedColTrack = colTracks[0] ? parseFloat(colTracks[0]) : 0;
         this.gridColTrackWidth =
           parsedColTrack > 0
             ? parsedColTrack
             : (parentWidth - this.gridColGap * (this.gridColCount - 1)) / this.gridColCount;
-
+  
         const templateRows = parentComputed.gridTemplateRows;
         const rowTracks = templateRows ? templateRows.split(/\s+/).filter(Boolean) : [];
         this.gridRowCount = Math.max(1, rowTracks.length);
@@ -8727,7 +9083,7 @@
         this.gridColCount = 1;
         this.gridRowCount = 1;
       }
-
+  
       const onMove = (moveEvt) => this.handleResizeMove(moveEvt);
       const onUp = () => {
         this.isResizing = false;
@@ -8738,43 +9094,43 @@
           this.onAfterResize(this.currentSelected);
         }
       };
-
+  
       window.addEventListener('mousemove', onMove, true);
       window.addEventListener('mouseup', onUp, true);
     }
-
+  
     handleResizeMove(e) {
       if (!this.isResizing || !this.currentSelected || !this.resizeDir) return;
-
+  
       const el = this.currentSelected;
       const dx = e.clientX - this.startX;
       const dy = e.clientY - this.startY;
-
+  
       // Modos de fidelidade e proporção
       const isShiftHeld = e.shiftKey;
       const isAltHeld = e.altKey;
       const isExactFidelity = this.store.getDesignFidelity() === 'exact-pixel';
       const isExactMode = isAltHeld || isExactFidelity;
-
+  
       // Trava de proporção: ativada pelo botão toggle do HUD/dimPill OU pela tecla Shift
       const isProportional = this.isAspectRatioLocked || isShiftHeld;
-
+  
       const snapValue = (raw) => {
         const clamped = Math.max(16, Math.round(raw));
         if (isExactMode) return clamped;
         return Math.max(16, Math.round(clamped / 4) * 4);
       };
-
+  
       const affectsWidth = ['e', 'ne', 'se', 'w', 'nw', 'sw'].includes(this.resizeDir);
       const affectsHeight = ['s', 'se', 'sw', 'n', 'ne', 'nw'].includes(this.resizeDir);
       const isCorner = ['nw', 'ne', 'se', 'sw'].includes(this.resizeDir);
-
+  
       const signX = this.resizeDir.includes('w') ? -1 : 1;
       const signY = this.resizeDir.includes('n') ? -1 : 1;
-
+  
       let targetW = this.startWidth;
       let targetH = this.startHeight;
-
+  
       // 1. CÁLCULO BASE DAS DIMENSÕES (COM TRAVA DE PROPORÇÃO)
       if (isProportional) {
         this.store.recordAspectRatioLocked(el, true);
@@ -8803,20 +9159,20 @@
           targetH = snapValue(this.startHeight + dy * signY);
         }
       }
-
+  
       // 2. GUARDS RESPONSIVOS (Anti-Overflow, Viewport Clamping & Papel Atômico)
       const maxSafeViewportW = Math.max(200, window.innerWidth - 16);
       targetW = Math.min(targetW, maxSafeViewportW);
       targetH = Math.max(16, targetH);
-
+  
       const stack = extractComponentStack(el, 1);
       const primaryRole = stack[0]?.atomicRole || 'atom';
-
+  
       this.activeResponsiveWarning = null;
       if (targetW > 340 && primaryRole !== 'atom') {
         this.activeResponsiveWarning = 'max-w guard';
       }
-
+  
       // 3. SUPORTE A CSS GRID (col-span-* e row-span-*)
       if (this.isGridParent && this.gridColCount > 1 && !isExactMode && affectsWidth) {
         const effectiveTrack = Math.max(20, this.gridColTrackWidth + this.gridColGap);
@@ -8825,14 +9181,14 @@
           Math.max(1, Math.round((targetW + this.gridColGap / 2) / effectiveTrack))
         );
         this.activeColSpan = spanCols;
-
+  
         this.store.recordGridSpan(el, 'column', spanCols, this.gridColCount, {
           exactValueRequested: false,
         });
-
+  
         // Limpa inline width fixo para não concorrer com as colunas do Grid
         el.style.width = '';
-
+  
         // Se houver redimensionamento vertical associado em grid
         if (affectsHeight || isProportional) {
           if (this.gridRowCount > 1) {
@@ -8863,7 +9219,7 @@
             exactValueRequested: isExactMode,
           });
         }
-
+  
         if (affectsHeight || isProportional) {
           // Regra de Ouro: Moléculas, Organismos e Páginas usam minHeight para prevenir corte de conteúdo
           const heightProp = primaryRole === 'atom' ? 'height' : 'minHeight';
@@ -8873,20 +9229,20 @@
           });
         }
       }
-
+  
       // 4. COMPENSAÇÃO DE ÂNCORA NOS EIXOS O/N (Oeste / Norte)
       // Garante que ao puxar alças Oeste (w, nw, sw) ou Norte (n, nw, ne),
       // o lado oposto permaneça matematicamente fixo na tela.
       const compensatedAxes = [];
       let deltaXCompensation = 0;
       let deltaYCompensation = 0;
-
+  
       // Eixo Oeste (W): o lado Leste (East) deve permanecer ancorado
       if (this.resizeDir.includes('w')) {
         const deltaW = targetW - this.startWidth;
         deltaXCompensation = -deltaW;
         compensatedAxes.push('west');
-
+  
         if (this.isPositionedAbsolute && this.hasExplicitLeft) {
           const nextLeft = Math.round(this.startLeft - deltaW);
           this.store.recordStyleChange(el, 'left', `${nextLeft}px`, {
@@ -8903,13 +9259,13 @@
           });
         }
       }
-
+  
       // Eixo Norte (N): o lado Sul (South) deve permanecer ancorado
       if (this.resizeDir.includes('n')) {
         const deltaH = targetH - this.startHeight;
         deltaYCompensation = -deltaH;
         compensatedAxes.push('north');
-
+  
         if (this.isPositionedAbsolute && this.hasExplicitTop) {
           const nextTop = Math.round(this.startTop - deltaH);
           this.store.recordStyleChange(el, 'top', `${nextTop}px`, {
@@ -8926,7 +9282,7 @@
           });
         }
       }
-
+  
       if (compensatedAxes.length > 0) {
         const method =
           this.isPositionedAbsolute && (this.hasExplicitLeft || this.hasExplicitTop)
@@ -8942,7 +9298,7 @@
         this.activeAnchorCompX = deltaXCompensation;
         this.activeAnchorCompY = deltaYCompensation;
       }
-
+  
       this.scheduleSync();
     }
   }
@@ -10501,6 +10857,21 @@
           z-index: 20;
           color: #f8fafc;
           font-size: 12px;
+          /* Telas estreitas: antes a barra (~1064px) transbordava dos dois lados e "Ajeitar Código"
+             ficava inalcançável. Agora cabe na viewport e rola horizontalmente. */
+          max-width: calc(100vw - 16px);
+          box-sizing: border-box;
+          overflow-x: auto;
+          overflow-y: hidden;
+          scrollbar-width: none;
+        }
+  
+        .ajeito-topbar::-webkit-scrollbar {
+          display: none;
+        }
+  
+        .ajeito-topbar > * {
+          flex-shrink: 0;
         }
   
         .ajeito-divider {
@@ -11339,6 +11710,9 @@
     }
 
     render() {
+      // A fonte da verdade é o store: o modo pode ter sido restaurado do localStorage depois
+      // do construtor (antes, após reload em "Interagindo" a topbar mostrava "Editando").
+      this.editModeEnabled = this.store.isEditMode();
       const modCount = this.store.getModificationCount();
       const fidelity = this.store.getDesignFidelity();
 
@@ -12808,10 +13182,10 @@
    * 4. Ações rápidas por camada: ocultar/exibir (Eye Toggle) e travar/destravar seleção (Lock Toggle).
    * 5. Barra de busca/filtro instantâneo de camadas por tag, ID, classe ou nome de componente.
    */
-
-
-
-
+  
+  
+  
+  
   const IGNORED_LAYER_TAGS = new Set([
     'SCRIPT',
     'STYLE',
@@ -12822,38 +13196,38 @@
     'BR',
     'ASTRO-DEV-TOOLBAR',
   ]);
-
+  
   class LayersDrawer {
     uiLayer;
     selectionEngine;
     store;
     callbacks;
-
+  
     drawerEl;
     treeContainerEl;
     countEl;
     footerStatusEl;
     searchInput;
-
+  
     isOpen = false;
     searchQuery = '';
     collapsedNodes = new WeakSet();
     hiddenElements = new WeakMap();
     lockedElements = new WeakSet();
-
+  
     // Mapeamento bidirecional elemento DOM -> nó da árvore na gaveta
     elementToItemMap = new Map();
-
+  
     constructor(uiLayer, selectionEngine, store, callbacks = {}) {
       this.uiLayer = uiLayer;
       this.selectionEngine = selectionEngine;
       this.store = store;
       this.callbacks = callbacks;
-
+  
       this.drawerEl = document.createElement('div');
       this.drawerEl.className = 'ajeito-layers-drawer';
       this.drawerEl.setAttribute('data-ajeito-ignore', 'true');
-
+  
       // Constrói HTML estrutural da Gaveta
       this.drawerEl.innerHTML = `
         <div class="ajeito-layers-header">
@@ -12871,7 +13245,7 @@
             </button>
           </div>
         </div>
-
+  
         <div class="ajeito-layers-search-bar">
           <input
             type="text"
@@ -12880,29 +13254,29 @@
             placeholder="Filtrar camadas (tag, id, classe)..."
           />
         </div>
-
+  
         <div class="ajeito-layers-tree" id="ajeito-layers-tree"></div>
-
+  
         <div class="ajeito-layers-footer">
           <span id="ajeito-layers-footer-status">Nenhum selecionado</span>
           <span style="opacity:0.6;">Shift+Clique multi-seleciona</span>
         </div>
       `;
-
+  
       this.uiLayer.appendChild(this.drawerEl);
-
+  
       this.treeContainerEl = this.drawerEl.querySelector('#ajeito-layers-tree');
       this.countEl = this.drawerEl.querySelector('#ajeito-layers-count');
       this.footerStatusEl = this.drawerEl.querySelector('#ajeito-layers-footer-status');
       this.searchInput = this.drawerEl.querySelector('#ajeito-layers-search');
-
+  
       this.bindHeaderEvents();
     }
-
+  
     isDrawerOpen() {
       return this.isOpen;
     }
-
+  
     open() {
       if (this.isOpen) return;
       this.isOpen = true;
@@ -12910,14 +13284,14 @@
       this.refreshTree();
       this.callbacks.onStateChange?.(true);
     }
-
+  
     close() {
       if (!this.isOpen) return;
       this.isOpen = false;
       this.drawerEl.classList.remove('ajeito-layers-drawer--open');
       this.callbacks.onStateChange?.(false);
     }
-
+  
     toggle(force) {
       const next = typeof force === 'boolean' ? force : !this.isOpen;
       if (next) {
@@ -12927,27 +13301,27 @@
       }
       return this.isOpen;
     }
-
+  
     /**
      * Recarrega e renderiza a árvore de nós a partir de document.body
      */
     refreshTree() {
       this.elementToItemMap.clear();
       this.treeContainerEl.innerHTML = '';
-
+  
       if (!document.body) return;
-
+  
       let totalCount = 0;
       const query = this.searchQuery.trim().toLowerCase();
-
+  
       const buildNode = (el, depth) => {
         if (this.shouldIgnoreElement(el)) return null;
-
+  
         totalCount++;
         const validChildren = Array.from(el.children).filter(
           (c) => c instanceof HTMLElement && !this.shouldIgnoreElement(c)
         );
-
+  
         // Metadados semânticos e React Fiber
         const stack = extractComponentStack(el, 1);
         const componentName = stack[0]?.componentName || null;
@@ -12955,27 +13329,27 @@
         const tagName = el.tagName.toLowerCase();
         const idStr = el.id ? `#${el.id}` : '';
         const classStr = Array.from(el.classList).slice(0, 2).map((c) => `.${c}`).join('');
-
+  
         const matchesSearch =
           !query ||
           tagName.includes(query) ||
           (componentName && componentName.toLowerCase().includes(query)) ||
           idStr.toLowerCase().includes(query) ||
           classStr.toLowerCase().includes(query);
-
+  
         // Container da Linha
         const itemRow = document.createElement('div');
         itemRow.className = 'ajeito-layer-item';
         itemRow.style.paddingLeft = `${Math.min(depth * 14 + 8, 140)}px`;
         itemRow.dataset.tag = tagName;
-
+  
         const isCollapsed = this.collapsedNodes.has(el);
         const isSelected = this.selectionEngine.isElementSelected(el);
         const isPrimary = this.selectionEngine.getSelectedElement() === el;
-
+  
         if (isSelected) itemRow.classList.add('ajeito-layer-item--selected');
         if (isPrimary) itemRow.classList.add('ajeito-layer-item--primary');
-
+  
         // Caret de Expandir/Recolher
         const hasChildren = validChildren.length > 0;
         const caretHtml = hasChildren
@@ -12983,7 +13357,7 @@
               isCollapsed ? AjeitoIcons.chevronRight(10) : AjeitoIcons.chevronDown(10)
             }</span>`
           : `<span class="ajeito-layer-caret ajeito-layer-caret--empty"></span>`;
-
+  
         // Ícone Semântico
         let iconSvg = AjeitoIcons.box(12);
         if (componentName) {
@@ -12995,25 +13369,25 @@
         } else if (tagName === 'button' || tagName === 'a' || el.getAttribute('role') === 'button') {
           iconSvg = AjeitoIcons.cursorClick(12);
         }
-
+  
         // Role Pill se for componente identificado
         const roleBadge = componentName
           ? `<span class="ajeito-role-pill ajeito-role-pill--${atomicRole}" style="font-size:8px;padding:0 3px;">${atomicRole[0].toUpperCase()}</span>`
           : '';
-
+  
         const isHidden = this.hiddenElements.has(el);
         const isLocked = this.lockedElements.has(el);
-
+  
         const eyeIcon = isHidden ? AjeitoIcons.eyeOff(12) : AjeitoIcons.eye(12);
         const lockIcon = isLocked ? AjeitoIcons.lock(12) : AjeitoIcons.unlock(12);
-
+  
         itemRow.innerHTML = `
           ${caretHtml}
           <span class="ajeito-layer-icon">${iconSvg}</span>
-          <div class="ajeito-layer-label" title="${tagName}${idStr}${classStr}">
-            <span class="ajeito-layer-name">${componentName || tagName}</span>
+          <div class="ajeito-layer-label" title="${escapeHtmlLabel(`${tagName}${idStr}${classStr}`)}">
+            <span class="ajeito-layer-name">${escapeHtmlLabel(componentName || tagName)}</span>
             ${roleBadge}
-            <span class="ajeito-layer-classes">${idStr}${classStr}</span>
+            <span class="ajeito-layer-classes">${escapeHtmlLabel(`${idStr}${classStr}`)}</span>
           </div>
           <div class="ajeito-layer-tools">
             <button class="ajeito-layer-btn ${isHidden ? 'ajeito-layer-btn--active' : ''}" data-action="toggle-visibility" title="Ocultar/Exibir">
@@ -13024,7 +13398,7 @@
             </button>
           </div>
         `;
-
+  
         // Eventos de clique, seleção e hover no item da árvore
         itemRow.addEventListener('click', (e) => {
           const target = e.target;
@@ -13054,34 +13428,34 @@
               return;
             }
           }
-
+  
           e.stopPropagation();
           if (this.lockedElements.has(el)) {
             this.callbacks.onToast?.(`Elemento <${tagName}> está travado.`, 'warning');
             return;
           }
-
+  
           // Multi-seleção com Shift+Click ou Seleção Única
           const isShift = e.shiftKey;
           this.selectionEngine.selectElementProgrammatically(el, isShift);
         });
-
+  
         itemRow.addEventListener('mouseenter', () => {
           itemRow.classList.add('ajeito-layer-item--hovered');
           this.callbacks.onHoverElement?.(el);
         });
-
+  
         itemRow.addEventListener('mouseleave', () => {
           itemRow.classList.remove('ajeito-layer-item--hovered');
           this.callbacks.onHoverElement?.(null);
         });
-
+  
         this.elementToItemMap.set(el, itemRow);
-
+  
         const wrapper = document.createElement('div');
         wrapper.className = 'ajeito-layer-node-wrapper';
         wrapper.appendChild(itemRow);
-
+  
         // Renderiza filhos se não estiver recolhido
         let childMatchedAny = false;
         if (hasChildren && !isCollapsed) {
@@ -13096,14 +13470,14 @@
           }
           wrapper.appendChild(childrenGroup);
         }
-
+  
         if (query && !matchesSearch && !childMatchedAny) {
           return null;
         }
-
+  
         return wrapper;
       };
-
+  
       // Renderiza a partir de document.body
       for (const child of Array.from(document.body.children)) {
         if (child instanceof HTMLElement && !this.shouldIgnoreElement(child)) {
@@ -13113,11 +13487,11 @@
           }
         }
       }
-
+  
       this.countEl.textContent = `${totalCount} nós`;
       this.syncSelection(this.selectionEngine.getSelectedElements(), this.selectionEngine.getSelectedElement());
     }
-
+  
     /**
      * Sincroniza classes visuais de seleção nos itens da árvore e faz scroll até o item ativo.
      */
@@ -13128,7 +13502,7 @@
         itemRow.classList.toggle('ajeito-layer-item--selected', isSelected);
         itemRow.classList.toggle('ajeito-layer-item--primary', isPrimary);
       }
-
+  
       if (primary && this.isOpen) {
         // Expande ancestrais se estiverem recolhidos
         let curr = primary.parentElement;
@@ -13143,13 +13517,13 @@
         if (needsRefresh) {
           this.refreshTree();
         }
-
+  
         const activeItem = this.elementToItemMap.get(primary);
         if (activeItem) {
           activeItem.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
         }
       }
-
+  
       // Atualiza status no rodapé da gaveta
       if (selectedElements.length === 0) {
         this.footerStatusEl.textContent = 'Nenhum selecionado';
@@ -13160,7 +13534,7 @@
         this.footerStatusEl.textContent = `Multi-seleção (${selectedElements.length} elementos)`;
       }
     }
-
+  
     toggleElementVisibility(el) {
       if (this.hiddenElements.has(el)) {
         const prevDisplay = this.hiddenElements.get(el) || '';
@@ -13173,7 +13547,7 @@
         this.callbacks.onToast?.(`Elemento <${el.tagName.toLowerCase()}> ocultado.`, 'info');
       }
     }
-
+  
     toggleElementLock(el) {
       if (this.lockedElements.has(el)) {
         this.lockedElements.delete(el);
@@ -13185,24 +13559,24 @@
         this.callbacks.onToast?.(`Elemento <${el.tagName.toLowerCase()}> travado para edição.`, 'warning');
       }
     }
-
+  
     shouldIgnoreElement(el) {
       if (el.id === 'ajeito-root' || el.hasAttribute('data-ajeito-ignore-internal')) return true;
       if (IGNORED_LAYER_TAGS.has(el.tagName)) return true;
       if (el.tagName.startsWith('ASTRO-') || el.hasAttribute('data-astro-dev-toolbar')) return true;
       return false;
     }
-
+  
     bindHeaderEvents() {
       this.drawerEl.querySelector('#ajeito-layers-btn-refresh')?.addEventListener('click', () => {
         this.refreshTree();
         this.callbacks.onToast?.('Árvore de camadas atualizada.', 'info');
       });
-
+  
       this.drawerEl.querySelector('#ajeito-layers-btn-close')?.addEventListener('click', () => {
         this.close();
       });
-
+  
       this.searchInput.addEventListener('input', () => {
         this.searchQuery = this.searchInput.value;
         this.refreshTree();
@@ -13634,10 +14008,17 @@
       });
 
       this.sseClient.on('highlight', (data) => {
-        if (data && data.selector) {
-          const target = document.querySelector(data.selector);
+        if (data && typeof data.selector === 'string' && data.selector) {
+          let target = null;
+          try {
+            target = document.querySelector(data.selector);
+          } catch {
+            this.shadowHost.showToast(`Seletor inválido recebido do agente: ${data.selector}`, 'warning');
+            return;
+          }
           if (target instanceof HTMLElement) {
-            this.selectionEngine.selectElement(target);
+            // `selectElement` não existe no SelectionEngine (TypeError ao receber o evento SSE).
+            this.selectionEngine.selectElementProgrammatically(target);
             target.scrollIntoView({ behavior: 'smooth', block: 'center' });
           }
         }
@@ -13764,14 +14145,20 @@
         const nextMt = startMt + dy;
         const nextMl = startMl + dx;
 
-        this.store.recordStyleChange(el, 'marginTop', `${nextMt}px`, {
-          actionType: 'drag-nudged',
-          exactValueRequested: isShiftHeld,
-        });
-        this.store.recordStyleChange(el, 'marginLeft', `${nextMl}px`, {
-          actionType: 'drag-nudged',
-          exactValueRequested: isShiftHeld,
-        });
+        // Só grava o eixo que mudou: antes, ← → também gravava marginTop "0px → 0px" (entrada de
+        // undo e diff fantasma no payload).
+        if (dy !== 0) {
+          this.store.recordStyleChange(el, 'marginTop', `${nextMt}px`, {
+            actionType: 'drag-nudged',
+            exactValueRequested: isShiftHeld,
+          });
+        }
+        if (dx !== 0) {
+          this.store.recordStyleChange(el, 'marginLeft', `${nextMl}px`, {
+            actionType: 'drag-nudged',
+            exactValueRequested: isShiftHeld,
+          });
+        }
 
         const nudgeResult = this.store.recordNudgeOffset(el, dx, dy, isShiftHeld);
 

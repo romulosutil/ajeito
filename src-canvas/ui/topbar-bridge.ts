@@ -97,6 +97,9 @@ export class TopBarBridge {
   }
 
   public render(): void {
+    // A fonte da verdade é o store: o modo pode ter sido restaurado do localStorage depois
+    // do construtor (antes, após reload em "Interagindo" a topbar mostrava "Editando").
+    this.editModeEnabled = this.store.isEditMode();
     const modCount = this.store.getModificationCount();
     const fidelity = this.store.getDesignFidelity();
 

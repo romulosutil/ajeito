@@ -3,13 +3,27 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { fiberBundleDeps } from './helpers/fiber-bundle-deps.mjs';
 import path from 'node:path';
-import { execSync } from 'node:child_process';
+import { execSync as rawExecSync } from 'node:child_process';
+import net from 'node:net';
 
 const CLI_PATH = path.resolve('scripts/ajeito-cli.mjs');
 const PROTOTYPE_DIR = path.resolve('prototype');
 const INDEX_HTML = path.join(PROTOTYPE_DIR, 'index.html');
 const DS_HTML = path.join(PROTOTYPE_DIR, 'design-system.html');
 const bundleContent = fs.readFileSync('scripts/ajeito-canvas.js', 'utf8');
+
+// Regressão (QA 1.16.4): `ajeito-cli clean` faz POST /shutdown na porta configurada.
+// Sem isolar a porta, cada `npm test` derrubava o Ajeito Server do usuário em :4747.
+const ISOLATED_PORT = await new Promise((resolve, reject) => {
+  const srv = net.createServer();
+  srv.once('error', reject);
+  srv.listen(0, '127.0.0.1', () => {
+    const { port } = srv.address();
+    srv.close(() => resolve(port));
+  });
+});
+const CLI_ENV = { ...process.env, AJEITO_PORT: String(ISOLATED_PORT) };
+const execSync = (cmd, opts = {}) => rawExecSync(cmd, { ...opts, env: { ...CLI_ENV, ...(opts.env || {}) } });
 
 describe('QA Suite — Prototype (TaxShield) & Ajeito Skill Interoperability', () => {
 

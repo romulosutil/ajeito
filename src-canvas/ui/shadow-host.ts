@@ -1549,6 +1549,21 @@ export class ShadowHost {
         z-index: 20;
         color: #f8fafc;
         font-size: 12px;
+        /* Telas estreitas: antes a barra (~1064px) transbordava dos dois lados e "Ajeitar Código"
+           ficava inalcançável. Agora cabe na viewport e rola horizontalmente. */
+        max-width: calc(100vw - 16px);
+        box-sizing: border-box;
+        overflow-x: auto;
+        overflow-y: hidden;
+        scrollbar-width: none;
+      }
+
+      .ajeito-topbar::-webkit-scrollbar {
+        display: none;
+      }
+
+      .ajeito-topbar > * {
+        flex-shrink: 0;
       }
 
       .ajeito-divider {

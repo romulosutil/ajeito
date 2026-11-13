@@ -211,10 +211,17 @@ export class AjeitoCanvasApp {
     });
 
     this.sseClient.on('highlight', (data: any) => {
-      if (data && data.selector) {
-        const target = document.querySelector(data.selector);
+      if (data && typeof data.selector === 'string' && data.selector) {
+        let target: Element | null = null;
+        try {
+          target = document.querySelector(data.selector);
+        } catch {
+          this.shadowHost.showToast(`Seletor inválido recebido do agente: ${data.selector}`, 'warning');
+          return;
+        }
         if (target instanceof HTMLElement) {
-          this.selectionEngine.selectElement(target);
+          // `selectElement` não existe no SelectionEngine (TypeError ao receber o evento SSE).
+          this.selectionEngine.selectElementProgrammatically(target);
           target.scrollIntoView({ behavior: 'smooth', block: 'center' });
         }
       }
@@ -341,14 +348,20 @@ export class AjeitoCanvasApp {
       const nextMt = startMt + dy;
       const nextMl = startMl + dx;
 
-      this.store.recordStyleChange(el, 'marginTop', `${nextMt}px`, {
-        actionType: 'drag-nudged',
-        exactValueRequested: isShiftHeld,
-      });
-      this.store.recordStyleChange(el, 'marginLeft', `${nextMl}px`, {
-        actionType: 'drag-nudged',
-        exactValueRequested: isShiftHeld,
-      });
+      // Só grava o eixo que mudou: antes, ← → também gravava marginTop "0px → 0px" (entrada de
+      // undo e diff fantasma no payload).
+      if (dy !== 0) {
+        this.store.recordStyleChange(el, 'marginTop', `${nextMt}px`, {
+          actionType: 'drag-nudged',
+          exactValueRequested: isShiftHeld,
+        });
+      }
+      if (dx !== 0) {
+        this.store.recordStyleChange(el, 'marginLeft', `${nextMl}px`, {
+          actionType: 'drag-nudged',
+          exactValueRequested: isShiftHeld,
+        });
+      }
 
       const nudgeResult = this.store.recordNudgeOffset(el, dx, dy, isShiftHeld);
 

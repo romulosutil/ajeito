@@ -24,6 +24,39 @@ A cada novo lançamento, o assistente atualiza:
 
 ---
 
+## [1.16.4] - 2026-11-12
+
+### 🐛 Correções (rodada de QA exploratório no demo `localhost:3000`, com testes de regressão em `tests/qa-regressions.test.mjs`)
+- **Contraste WCAG:**
+  - Elemento com fundo transparente (ex.: `<h2>` branco em card escuro) era avaliado contra `#FFFFFF` ("FAIL 1:1"). Agora usa o fundo efetivo herdado; o chip mostra "Fundo (herdado)".
+  - Fundos translúcidos (`bg-slate-800/60`) passam a ser compostos (alpha blending) sobre os ancestrais (`SessionStore.compositeSolidBackground`).
+  - Paradas de gradiente translúcidas (`from-slate-800/80`) eram compostas sobre branco (FAIL 2.36:1 falso); agora sobre o fundo real por baixo do gradiente.
+- **Campos numéricos do HUD:** valores negativos eram rejeitados pelo navegador mas gravados no payload (`-5px`) e `font-size: 0` sumia com o texto. Agora há piso por propriedade (`fontSize ≥ 1`, demais `≥ 0`), também no arraste do scrubber.
+- **Undo / Redo / Limpar:**
+  - Edição digitada empilhava 2 entradas iguais (`input` + `change`); mudanças sem efeito não geram mais entrada.
+  - Undo restaurava o ramo errado da cascata em estados (`hover:` etc.) e perdia o diff anterior após reload (`previousDiffEntry`/HTML rico agora persistidos).
+  - Undo total e "Limpar" deixavam `color`/`font-weight`/`font-size` inline (anulando `hover:`/`md:`); agora o `style` original é restaurado e o preview limpo.
+  - Restauração da sessão deixava o preview preso no estado `disabled`.
+- **Nudge (setas / arraste):** só grava o eixo que mudou; `nudgeOffset` passa a ser o deslocamento total acumulado, é recalculado/removido no Undo e é persistido.
+- **Edição inline:** Esc confirmava o texto em vez de cancelar (o shield fechava o HUD antes do editor).
+- **Segurança:** `id`/classes/displayName com HTML eram injetados via `innerHTML` (overlay, HUD, Camadas, Dev Mode) e executavam `onerror`. Rótulos agora são escapados (`src-canvas/ui/html-escape.ts`).
+- **Topbar:** após reload no modo "Interagindo" mostrava "Editando"; em telas estreitas transbordava da viewport (agora rola horizontalmente).
+- **SSE `highlight`:** chamava `selectionEngine.selectElement` (inexistente → TypeError); seletor inválido agora vira toast.
+- **Preview de transições:** `transition-colors` gerava CSS inválido, `transition` virava `all` e o shorthand só animava a última propriedade.
+- **Testes:** `tests/prototype-qa.test.mjs` rodava `ajeito-cli clean` na porta padrão e derrubava o Ajeito Server do usuário (:4747) a cada `npm test`; agora usa porta isolada.
+- **Demo:** header do `demo.html` transbordava em 390px.
+
+## [1.16.3] - 2026-11-12
+
+### 🐛 Correções & Refinamentos
+- **Edição de Texto Inline (WYSIWYG & Toolbar Flutuante):**
+  - Adicionado encerramento automático da edição (`finishCurrentInlineEdit`) e remoção da mini-toolbar flutuante (`[B] [I] [U] [</>] [✓] [✕]`) ao clicar fora do elemento de texto em edição (`onWindowPointerDown`) ou ao selecionar outro elemento (`SelectionEngine.select` / `FloatingHUD.showForElement`).
+  - Protegido o posicionamento do cursor (caret) dentro de elementos com `contenteditable="true"`: cliques dentro do texto não sobem mais acidentalmente para o container pai (card/div) nem chamam `preventDefault()`, permitindo digitação e seleção normais de texto.
+  - Ocultada a caixa de hover durante a edição sobre o elemento de texto ativo para não poluir a visualização nem bloquear o cursor.
+- **Fluxo "Ajeitar Código" & Handoff para a IA:**
+  - Esclarecido o fluxo bidirecional do Ajeito (o botão no canvas envia o payload para a IA via `POST /apply` / `.ajeito-last-payload.json`, e a IA aplica cirurgicamente as modificações no código-fonte).
+  - Aplicadas as mudanças de redimensionamento do card no arquivo `demo.html` correspondentes ao último payload enviado pelo usuário.
+
 ## [1.16.2] - 2026-11-12
 
 ### 🐛 Correções & Refinamentos

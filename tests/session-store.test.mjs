@@ -43,7 +43,7 @@ const hslToRgb = new Function(
 const extractColorsMatch = bundleContent.match(/static extractColorsFromCssString\([^)]*\)\s*\{[\s\S]*?\n    \}/);
 const extractColorsFromCssString = new Function(
   'SessionStore',
-  `${extractColorsMatch[0].replace(/static extractColorsFromCssString\([^)]*\)/, 'function extractColorsFromCssString(cssStr)')}; return extractColorsFromCssString;`
+  `${extractColorsMatch[0].replace(/static extractColorsFromCssString\([^)]*\)/, 'function extractColorsFromCssString(cssStr, backdrop)')}; return extractColorsFromCssString;`
 )({ parseCssColorToRgb });
 
 const calcAutoFixMatch = bundleContent.match(/static calculateAutoFixColor\([^)]*\) \{[\s\S]*?\n    \}/);

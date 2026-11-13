@@ -194,6 +194,9 @@ export interface SerializedUndoEntry {
   styleOptions?: any;
   previousText?: string;
   newText?: string;
+  previousHtml?: string;
+  newHtml?: string;
+  previousDiffEntry?: StyleValueDiff;
   parentSelector?: string;
   previousIndex?: number;
   newIndex?: number;
@@ -222,6 +225,7 @@ export class SessionStore {
   private changeListeners = new Set<() => void>();
   private counter = 0;
   private isPerformingRedo = false;
+  private originalStyleAttrs = new WeakMap<HTMLElement, string>();
   private autoPersistenceEnabled = true;
   private customStorageKey?: string;
   private customStorageProvider?: Storage;
@@ -348,6 +352,12 @@ export class SessionStore {
     let existing = this.records.get(el);
     if (existing) return existing;
 
+    // Guarda o atributo style original (antes de qualquer preview do Ajeito) para que
+    // Undo total / Limpar devolvam o elemento exatamente ao estado inicial.
+    if (!this.originalStyleAttrs.has(el) && typeof el.getAttribute === 'function') {
+      this.originalStyleAttrs.set(el, el.getAttribute('style') || '');
+    }
+
     this.counter += 1;
     const parent = el.parentElement;
     const parentComputed = parent ? window.getComputedStyle(parent) : null;
@@ -472,7 +482,7 @@ export class SessionStore {
     for (const prop of propsToApply) {
       const baseDiff = record.cascadeDiffs?.default?.[prop];
       if (baseDiff) {
-        (el.style as any)[prop] = baseDiff.after;
+        (el.style as any)[prop] = SessionStore.toInlinePreviewValue(prop, baseDiff);
       } else {
         (el.style as any)[prop] = '';
       }
@@ -481,7 +491,7 @@ export class SessionStore {
     // 2. Se o estado selecionado for uma pseudo-classe (hover, focus, active, open, disabled), aplica seus overrides subordinados
     if (target !== 'default' && record.cascadeDiffs?.[target]) {
       for (const [prop, diff] of Object.entries(record.cascadeDiffs[target])) {
-        (el.style as any)[prop] = diff.after;
+        (el.style as any)[prop] = SessionStore.toInlinePreviewValue(prop, diff);
       }
       if (record.cascadeDiffs[target]['backgroundColor']) {
         (el.style as any).backgroundImage = 'none';
@@ -490,6 +500,38 @@ export class SessionStore {
 
     // 3. Sincroniza a folha de estilo de simulação dinâmica para preservar :hover e :focus reais
     this.syncDynamicPreviewStylesheet(el, record);
+  }
+
+  /**
+   * Converte tokens internos da cascata em CSS válido para o style inline do preview.
+   * `transitionProperty` guarda tokens do Tailwind ("colors", "shadow"); escrevê-los crus gerava
+   * `transition-property: colors` (inválido) e `transition` virava `all` (mais amplo que o Tailwind v3).
+   */
+  public static toInlinePreviewValue(prop: string, diff: { after: string; tailwindIntent?: string }): string {
+    const value = diff?.after ?? '';
+    if (prop !== 'transitionProperty') return value;
+    const intent = (diff.tailwindIntent || '').replace(/^[a-z-]+:/, '');
+    const TW_DEFAULT =
+      'color, background-color, border-color, text-decoration-color, fill, stroke, opacity, box-shadow, transform, filter, backdrop-filter';
+    const TW_COLORS = 'color, background-color, border-color, text-decoration-color, fill, stroke';
+    if (intent === 'transition') return TW_DEFAULT;
+    const v = value.trim().toLowerCase();
+    if (v === 'colors') return TW_COLORS;
+    if (v === 'shadow') return 'box-shadow';
+    return value;
+  }
+
+  /**
+   * Monta o shorthand `transition` com duração/easing em CADA propriedade da lista.
+   * `transition: color, background-color 200ms ease` só anima a última (as demais ficam 0s).
+   */
+  public static buildTransitionShorthand(propList: string, duration: string, easing: string): string {
+    const props = String(propList || 'all')
+      .split(',')
+      .map((p) => p.trim())
+      .filter(Boolean);
+    if (props.length === 0 || props.includes('none')) return 'none';
+    return props.map((p) => `${p} ${duration} ${easing}`).join(', ');
   }
 
   private syncDynamicPreviewStylesheet(el: HTMLElement, record: ElementModificationRecord): void {
@@ -508,28 +550,28 @@ export class SessionStore {
       const hasBg = Boolean(record.cascadeDiffs.hover.backgroundColor);
       const bgImageRule = hasBg ? ' background-image: none !important;' : '';
       const hoverProps = Object.entries(record.cascadeDiffs.hover)
-        .map(([p, d]) => `${p.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}: ${d.after} !important;`)
+        .map(([p, d]) => `${p.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}: ${SessionStore.toInlinePreviewValue(p, d)} !important;`)
         .join(' ');
       cssRules.push(`[data-ajeito-id="${id}"]:not([data-ajeito-editing-base="true"]):hover { ${hoverProps}${bgImageRule} }`);
     }
 
     if (record.cascadeDiffs?.focus && Object.keys(record.cascadeDiffs.focus).length > 0) {
       const focusProps = Object.entries(record.cascadeDiffs.focus)
-        .map(([p, d]) => `${p.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}: ${d.after} !important;`)
+        .map(([p, d]) => `${p.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}: ${SessionStore.toInlinePreviewValue(p, d)} !important;`)
         .join(' ');
       cssRules.push(`[data-ajeito-id="${id}"]:focus, [data-ajeito-id="${id}"]:focus-visible { ${focusProps} }`);
     }
 
     if (record.cascadeDiffs?.active && Object.keys(record.cascadeDiffs.active).length > 0) {
       const activeProps = Object.entries(record.cascadeDiffs.active)
-        .map(([p, d]) => `${p.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}: ${d.after} !important;`)
+        .map(([p, d]) => `${p.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}: ${SessionStore.toInlinePreviewValue(p, d)} !important;`)
         .join(' ');
       cssRules.push(`[data-ajeito-id="${id}"]:active { ${activeProps} }`);
     }
 
     if (record.cascadeDiffs?.disabled && Object.keys(record.cascadeDiffs.disabled).length > 0) {
       const disabledProps = Object.entries(record.cascadeDiffs.disabled)
-        .map(([p, d]) => `${p.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}: ${d.after} !important;`)
+        .map(([p, d]) => `${p.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}: ${SessionStore.toInlinePreviewValue(p, d)} !important;`)
         .join(' ');
       cssRules.push(`[data-ajeito-id="${id}"]:disabled, [data-ajeito-id="${id}"][disabled], [data-ajeito-id="${id}"][aria-disabled="true"], [data-ajeito-id="${id}"][data-disabled] { ${disabledProps} }`);
     }
@@ -1219,6 +1261,18 @@ export class SessionStore {
       stateTarget === 'default'
         ? record.styleDiff[cssProperty]
         : record.cascadeDiffs?.[stateTarget]?.[cssProperty];
+    // No-op: mesmo valor já registrado (ex.: 'input' + 'change' do mesmo campo numérico).
+    // Sem esta guarda, cada edição digitada empilhava 2 entradas iguais e exigia 2× Ctrl+Z.
+    if (
+      !this.isPerformingRedo &&
+      existingDiff &&
+      !existingDiff.isPreloaded &&
+      existingDiff.after === newValue &&
+      (!options.tailwindIntent || options.tailwindIntent === existingDiff.tailwindIntent)
+    ) {
+      return;
+    }
+
     const originalBefore = existingDiff ? existingDiff.before : computedBefore || previousInline;
 
     record.cascadeDiffs = record.cascadeDiffs || {};
@@ -1268,14 +1322,11 @@ export class SessionStore {
     // Coordena transições no inline style para pré-visualização ao vivo
     if (['transitionProperty', 'transitionDuration', 'transitionTimingFunction', 'transition'].includes(cssProperty)) {
       try {
-        const prop = record.cascadeDiffs?.[stateTarget]?.transitionProperty?.after || record.cascadeDiffs?.default?.transitionProperty?.after || 'all';
+        const propDiff = record.cascadeDiffs?.[stateTarget]?.transitionProperty || record.cascadeDiffs?.default?.transitionProperty;
+        const prop = propDiff ? SessionStore.toInlinePreviewValue('transitionProperty', propDiff) : 'all';
         const dur = record.cascadeDiffs?.[stateTarget]?.transitionDuration?.after || record.cascadeDiffs?.default?.transitionDuration?.after || '200ms';
         const ease = record.cascadeDiffs?.[stateTarget]?.transitionTimingFunction?.after || record.cascadeDiffs?.default?.transitionTimingFunction?.after || 'ease-in-out';
-        if (prop === 'none') {
-          el.style.transition = 'none';
-        } else {
-          el.style.transition = `${prop === 'colors' ? 'color, background-color, border-color' : prop} ${dur} ${ease}`;
-        }
+        el.style.transition = SessionStore.buildTransitionShorthand(prop, dur, ease);
       } catch {}
     }
 
@@ -1572,6 +1623,22 @@ export class SessionStore {
   ): NudgeOffsetDiff {
     const record = this.ensureRecord(el);
     record.geometryDiff = record.geometryDiff || {};
+
+    // O deslocamento reportado é o TOTAL acumulado em relação às margens originais (styleDiff),
+    // não só o delta da última tecla/arraste. Antes, 2× → (1px cada) virava "ml-[1px]" e um nudge
+    // vertical seguinte apagava o eixo X da sugestão.
+    if (!override) {
+      const totalFromDiff = (prop: string, fallback: number): number => {
+        const d = record.styleDiff[prop];
+        if (!d || !/px$/.test(String(d.after)) || !/px$/.test(String(d.before))) return fallback;
+        const a = parseFloat(d.after);
+        const b = parseFloat(d.before);
+        return Number.isFinite(a) && Number.isFinite(b) ? a - b : fallback;
+      };
+      deltaX = totalFromDiff('marginLeft', deltaX);
+      deltaY = totalFromDiff('marginTop', deltaY);
+    }
+
     const toTw = (prefix: string, px: number) => {
       if (px === 0) return '';
       const unit = px / 4;
@@ -1686,6 +1753,8 @@ export class SessionStore {
 
     record.geometryDiff.nudgeOffset = nudgeResult;
     this.addActionFlag(record, 'drag-nudged');
+    // Persiste também a sugestão de nudge (antes o localStorage ficava um passo atrás).
+    this.persistToLocalStorage();
     this.emitChange();
     return nudgeResult;
   }
@@ -1884,18 +1953,44 @@ export class SessionStore {
     if (!last) return null;
 
     if (last.type === 'style' && last.cssProperty) {
-      (last.element.style as any)[last.cssProperty] = last.previousInlineValue || '';
+      const prop = last.cssProperty;
+      (last.element.style as any)[prop] = last.previousInlineValue || '';
       const rec = this.records.get(last.element);
       if (rec) {
-        if (last.previousDiffEntry) {
-          rec.styleDiff[last.cssProperty] = last.previousDiffEntry;
-        } else {
-          delete rec.styleDiff[last.cssProperty];
-          const stateTarget = last.styleOptions?.stateTarget || 'default';
-          if (rec.cascadeDiffs?.[stateTarget]?.[last.cssProperty]) {
-            delete rec.cascadeDiffs[stateTarget][last.cssProperty];
+        // Restaura o ramo correto da cascata (default → styleDiff[prop]; estados → styleDiff["hover:prop"]).
+        // Antes, o diff anterior era gravado sempre em styleDiff[prop] e cascadeDiffs mantinha o valor novo.
+        const stateTarget = last.styleOptions?.stateTarget || 'default';
+        const diffKey = stateTarget === 'default' ? prop : `${stateTarget}:${prop}`;
+        rec.cascadeDiffs = rec.cascadeDiffs || {};
+        rec.cascadeDiffs[stateTarget] = rec.cascadeDiffs[stateTarget] || {};
+        const prev = last.previousDiffEntry;
+        if (prev) {
+          rec.cascadeDiffs[stateTarget]![prop] = prev;
+          if (prev.isPreloaded) {
+            delete rec.styleDiff[diffKey];
+          } else {
+            rec.styleDiff[diffKey] = prev;
           }
-          delete rec.styleDiff[`${stateTarget}:${last.cssProperty}`];
+        } else {
+          delete rec.cascadeDiffs[stateTarget]![prop];
+          delete rec.styleDiff[diffKey];
+        }
+        if (Object.keys(rec.styleDiff).length > 0) {
+          this.applyStatePreview(last.element, rec.behaviorContext?.activeStateTarget || 'default');
+        }
+        // Undo de nudge: o nudgeOffset (sugestão mt-*/ml-*/gap-* para a IA) precisa acompanhar as
+        // margens restantes; antes ficava no payload mesmo com o DOM já restaurado.
+        if (last.styleOptions?.actionType === 'drag-nudged' && rec.geometryDiff?.nudgeOffset) {
+          const hasMarginDiff = ['marginTop', 'marginLeft', 'marginRight', 'marginBottom'].some(
+            (p) => rec.styleDiff[p]
+          );
+          if (hasMarginDiff) {
+            this.recordNudgeOffset(last.element, 0, 0, Boolean(rec.geometryDiff.nudgeOffset.exactValueRequested));
+          } else {
+            delete rec.geometryDiff.nudgeOffset;
+            if (Object.keys(rec.geometryDiff).length === 0) delete rec.geometryDiff;
+            rec.canvasActions = rec.canvasActions.filter((a) => a !== 'drag-nudged');
+          }
         }
         rec.accessibilityCheck = SessionStore.computeElementContrast(last.element);
         this.cleanupEmptyRecord(last.element);
@@ -1974,7 +2069,47 @@ export class SessionStore {
     const hasGeo = Boolean(rec.geometryDiff && Object.keys(rec.geometryDiff).length > 0);
     const hasLayout = Boolean(rec.layoutAction);
     if (!hasStyles && !hasText && !hasGeo && !hasLayout) {
+      this.restoreOriginalInlineStyles(el, rec);
       this.records.delete(el);
+    }
+  }
+
+  /**
+   * Devolve ao elemento os valores inline originais de todas as propriedades que o preview
+   * do Ajeito escreveu (inclusive as pré-carregadas das classes, ex.: font-weight/color),
+   * e remove as regras de preview (:hover/:focus) e atributos de estado associados.
+   * Sem isso, um Undo total deixava `color`/`font-weight` inline que anulam `hover:`/`md:`.
+   */
+  private restoreOriginalInlineStyles(el: HTMLElement, rec: ElementModificationRecord): void {
+    if (typeof document === 'undefined' || !el?.style) return;
+    const props = new Set<string>();
+    for (const branch of Object.values(rec.cascadeDiffs || {})) {
+      for (const k of Object.keys(branch || {})) props.add(k);
+    }
+    for (const k of Object.keys(rec.styleDiff || {})) {
+      props.add(k.includes(':') ? k.split(':').pop()! : k);
+    }
+
+    const originalAttr = this.originalStyleAttrs.get(el) ?? '';
+    const tmp = document.createElement('div');
+    tmp.setAttribute('style', originalAttr);
+    for (const prop of props) {
+      (el.style as any)[prop] = (tmp.style as any)[prop] || '';
+    }
+    if (props.has('backgroundColor')) {
+      el.style.backgroundImage = tmp.style.backgroundImage || '';
+    }
+    if (!originalAttr && el.getAttribute('style') === '') {
+      el.removeAttribute('style');
+    }
+
+    el.removeAttribute?.('data-ajeito-state-target');
+    el.removeAttribute?.('data-ajeito-editing-base');
+    const id = (el.getAttribute?.('data-ajeito-id')) || rec.id;
+    const map: Map<string, string> | undefined = (this as any)._previewCssMap;
+    if (map?.delete(id)) {
+      const sheet = document.getElementById('ajeito-preview-sheet');
+      if (sheet) sheet.textContent = Array.from(map.values()).join('\n');
     }
   }
 
@@ -2031,6 +2166,9 @@ export class SessionStore {
         styleOptions: entry.styleOptions,
         previousText: entry.previousText,
         newText: entry.newText,
+        previousHtml: entry.previousHtml,
+        newHtml: entry.newHtml,
+        previousDiffEntry: entry.previousDiffEntry,
         parentSelector: entry.parent ? (entry.parentSelector || buildDeterministicSelector(entry.parent)) : undefined,
         previousIndex: entry.previousIndex,
         newIndex: entry.newIndex,
@@ -2045,6 +2183,9 @@ export class SessionStore {
         styleOptions: entry.styleOptions,
         previousText: entry.previousText,
         newText: entry.newText,
+        previousHtml: entry.previousHtml,
+        newHtml: entry.newHtml,
+        previousDiffEntry: entry.previousDiffEntry,
         parentSelector: entry.parent ? (entry.parentSelector || buildDeterministicSelector(entry.parent)) : undefined,
         previousIndex: entry.previousIndex,
         newIndex: entry.newIndex,
@@ -2129,11 +2270,10 @@ export class SessionStore {
             }
           }
 
-          // Se tiver overrides de estado na cascata, re-aplica
+          // Re-aplica a cascata UMA vez, no estado ativo do elemento (normalmente "default").
+          // Antes, iterava todos os estados e o último (disabled) ficava "preso" no preview.
           if (item.cascadeDiffs) {
-            for (const st of Object.keys(item.cascadeDiffs)) {
-              this.applyStatePreview(el, st as InteractiveStateTarget);
-            }
+            this.applyStatePreview(el, rec.behaviorContext?.activeStateTarget || 'default');
           }
 
           rec.accessibilityCheck = SessionStore.computeElementContrast(el);
@@ -2167,6 +2307,9 @@ export class SessionStore {
             styleOptions: item.styleOptions,
             previousText: item.previousText,
             newText: item.newText,
+            previousHtml: item.previousHtml,
+            newHtml: item.newHtml,
+            previousDiffEntry: item.previousDiffEntry,
             parent,
             parentSelector: item.parentSelector,
             previousIndex: item.previousIndex,
@@ -2200,6 +2343,9 @@ export class SessionStore {
             styleOptions: item.styleOptions,
             previousText: item.previousText,
             newText: item.newText,
+            previousHtml: item.previousHtml,
+            newHtml: item.newHtml,
+            previousDiffEntry: item.previousDiffEntry,
             parent,
             parentSelector: item.parentSelector,
             previousIndex: item.previousIndex,
@@ -2233,11 +2379,9 @@ export class SessionStore {
   public clearSession(resetDom = false): void {
     if (resetDom) {
       for (const [el, rec] of this.records.entries()) {
-        for (const [prop, diff] of Object.entries(rec.styleDiff)) {
-          if (!prop.includes(':')) {
-            (el.style as any)[prop] = diff.before || '';
-          }
-        }
+        // Restaura o inline ORIGINAL (não o computed "before", que deixava ex. font-size: 18px
+        // fixo no style e anulava classes responsivas/hover depois do "Limpar").
+        this.restoreOriginalInlineStyles(el, rec);
         if (rec.textDiff?.originalHtml) {
           el.innerHTML = rec.textDiff.originalHtml;
         } else if (rec.textDiff?.original) {
@@ -2362,6 +2506,7 @@ export class SessionStore {
     let foundImageUrl: string | null = null;
     let foundImageEl: HTMLElement | null = null;
     let foundSolidRgb: [number, number, number] | null = null;
+    let foundGradientEl: HTMLElement | null = null;
 
     while (curr) {
       if (typeof window !== 'undefined' && window.getComputedStyle) {
@@ -2369,7 +2514,10 @@ export class SessionStore {
         const bgImg = comp.backgroundImage || '';
         if (bgImg && bgImg !== 'none') {
           if (/gradient/i.test(bgImg)) {
-            if (!foundGradientStr) foundGradientStr = bgImg;
+            if (!foundGradientStr) {
+              foundGradientStr = bgImg;
+              foundGradientEl = curr;
+            }
           } else if (/url\(/i.test(bgImg)) {
             if (!foundImageUrl) foundImageUrl = bgImg;
           }
@@ -2412,7 +2560,11 @@ export class SessionStore {
 
     // 1. Caso Fundo com Gradiente
     if (foundGradientStr) {
-      const extractedRgb = SessionStore.extractColorsFromCssString(foundGradientStr);
+      // Fundo sob o gradiente = background-color do próprio elemento + ancestrais (alpha blending)
+      const backdrop = foundGradientEl
+        ? SessionStore.compositeSolidBackground(foundGradientEl) || [255, 255, 255]
+        : null;
+      const extractedRgb = SessionStore.extractColorsFromCssString(foundGradientStr, backdrop as [number, number, number] | null);
       if (extractedRgb.length > 0) {
         const hexList = Array.from(
           new Set(extractedRgb.map((c) => SessionStore.rgbToHex(c[0], c[1], c[2])))
@@ -2445,9 +2597,11 @@ export class SessionStore {
       };
     }
 
-    // 3. Caso Fundo Sólido Padrão
-    const solidHex = foundSolidRgb
-      ? SessionStore.rgbToHex(foundSolidRgb[0], foundSolidRgb[1], foundSolidRgb[2])
+    // 3. Caso Fundo Sólido Padrão (com composição alfa de camadas translúcidas, ex.: bg-slate-800/60)
+    const composited = SessionStore.compositeSolidBackground(el);
+    const solidRgb = composited || foundSolidRgb;
+    const solidHex = solidRgb
+      ? SessionStore.rgbToHex(solidRgb[0], solidRgb[1], solidRgb[2])
       : '#ffffff';
 
     return {
@@ -2456,6 +2610,50 @@ export class SessionStore {
       sampledBackgrounds: [solidHex],
       worstBackgroundHex: solidHex,
     };
+  }
+
+  /**
+   * Compõe (alpha blending "source-over") os background-color translúcidos do elemento
+   * e de seus ancestrais até encontrar uma camada opaca (ou o branco do canvas do navegador).
+   * Retorna null se nenhuma camada tiver cor visível.
+   */
+  public static compositeSolidBackground(el: HTMLElement): [number, number, number] | null {
+    if (typeof window === 'undefined' || !window.getComputedStyle) return null;
+    const layers: Array<[number, number, number, number]> = [];
+    let curr: HTMLElement | null = el;
+    while (curr) {
+      const bg = window.getComputedStyle(curr).backgroundColor || '';
+      const m = bg
+        .trim()
+        .toLowerCase()
+        .match(/rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)(?:[,/\s]+([\d.]+%?))?\s*\)/);
+      if (m) {
+        let a = 1;
+        if (m[4] !== undefined) a = m[4].endsWith('%') ? parseFloat(m[4]) / 100 : parseFloat(m[4]);
+        if (a > 0) {
+          layers.push([parseInt(m[1], 10), parseInt(m[2], 10), parseInt(m[3], 10), Math.min(1, a)]);
+          if (a >= 1) break;
+        }
+      } else if (bg && bg !== 'transparent') {
+        const rgb = SessionStore.parseCssColorToRgb(bg, true);
+        if (rgb) {
+          layers.push([rgb[0], rgb[1], rgb[2], 1]);
+          break;
+        }
+      }
+      curr = curr.parentElement;
+    }
+    if (layers.length === 0) return null;
+    let out: [number, number, number] = [255, 255, 255];
+    for (let i = layers.length - 1; i >= 0; i--) {
+      const [r, g, b, a] = layers[i];
+      out = [
+        Math.round(r * a + out[0] * (1 - a)),
+        Math.round(g * a + out[1] * (1 - a)),
+        Math.round(b * a + out[2] * (1 - a)),
+      ];
+    }
+    return out;
   }
 
   /**
@@ -2506,7 +2704,10 @@ export class SessionStore {
    * Extrai e interpola pontos de cor a partir de definições de gradiente CSS
    * (linear-gradient, radial-gradient, conic-gradient) para amostragem fiel.
    */
-  public static extractColorsFromCssString(cssStr: string): [number, number, number][] {
+  public static extractColorsFromCssString(
+    cssStr: string,
+    backdrop?: [number, number, number] | null
+  ): [number, number, number][] {
     if (!cssStr) return [];
     const colors: [number, number, number][] = [];
 
@@ -2514,6 +2715,23 @@ export class SessionStore {
     const rgbRegex = /rgba?\(\s*\d+\s*[,\s]+\s*\d+\s*[,\s]+\s*\d+(?:\s*[,/\s]+\s*[\d.]+%?\s*)?\)/gi;
     let rgbMatch: RegExpExecArray | null;
     while ((rgbMatch = rgbRegex.exec(cssStr)) !== null) {
+      // Paradas translúcidas (ex.: from-slate-800/80) são compostas sobre o fundo REAL por baixo
+      // do gradiente (backdrop), não sobre branco — antes, card escuro virava #a5a9b1 e FAIL falso.
+      if (backdrop) {
+        const m = rgbMatch[0].match(/rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)(?:[,/\s]+([\d.]+%?))?\s*\)/i);
+        if (m && m[4] !== undefined) {
+          const alpha = m[4].endsWith('%') ? parseFloat(m[4]) / 100 : parseFloat(m[4]);
+          if (Number.isFinite(alpha) && alpha < 1) {
+            const a = Math.max(0, alpha);
+            colors.push([
+              Math.round(parseInt(m[1], 10) * a + backdrop[0] * (1 - a)),
+              Math.round(parseInt(m[2], 10) * a + backdrop[1] * (1 - a)),
+              Math.round(parseInt(m[3], 10) * a + backdrop[2] * (1 - a)),
+            ]);
+            continue;
+          }
+        }
+      }
       const parsed = SessionStore.parseCssColorToRgb(rgbMatch[0]);
       if (parsed) colors.push(parsed);
     }

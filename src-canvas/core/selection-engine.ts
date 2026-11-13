@@ -100,6 +100,11 @@ export class SelectionEngine {
 
   public selectElementProgrammatically(el: HTMLElement | null, isMulti = false): void {
     if (!el) {
+      if (typeof document !== 'undefined') {
+        document.querySelectorAll?.('[data-ajeito-editing-base]').forEach((node) => {
+          node.removeAttribute('data-ajeito-editing-base');
+        });
+      }
       this.selectedElement = null;
       this.selectedElements = [];
       this.callbacks.onSelectChange(null, null, []);
@@ -430,6 +435,10 @@ export class SelectionEngine {
     }
 
     const target = this.resolveTargetElementAtPoint(e.clientX, e.clientY);
+    if (target && (target.isContentEditable || (typeof target.closest === 'function' && target.closest('[contenteditable="true"]')))) {
+      this.setHoveredElement(null);
+      return;
+    }
     this.setHoveredElement(target);
   }
 
@@ -439,6 +448,10 @@ export class SelectionEngine {
 
     const target = this.resolveTargetElementAtPoint(e.clientX, e.clientY);
     if (target) {
+      if (target.isContentEditable || (typeof target.closest === 'function' && target.closest('[contenteditable="true"]'))) {
+        return;
+      }
+
       e.preventDefault();
       e.stopPropagation();
       const now = Date.now();
@@ -487,6 +500,10 @@ export class SelectionEngine {
 
     const target = this.resolveTargetElementAtPoint(e.clientX, e.clientY);
     if (target) {
+      if (target.isContentEditable || (typeof target.closest === 'function' && target.closest('[contenteditable="true"]'))) {
+        return;
+      }
+
       e.preventDefault();
       e.stopPropagation();
 

@@ -8,6 +8,7 @@
 import { detectComponentBehaviors, extractComponentStack } from '../core/fiber-inspector';
 import { SessionStore } from '../core/session-store';
 import { AjeitoIcons } from './icons';
+import { escapeHtmlLabel } from './html-escape';
 
 type ResizeDirection = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
 
@@ -190,8 +191,8 @@ export class SelectionOverlay {
       const hoverBehavior = detectComponentBehaviors(this.currentHovered);
       const hoverBehaviorIcon = hoverBehavior.hasBehaviors ? ` ${AjeitoIcons.zap(11)}` : '';
       const label = topFrame
-        ? `${topFrame.componentName} <${this.currentHovered.tagName.toLowerCase()}>${hoverBehaviorIcon}`
-        : `<${this.currentHovered.tagName.toLowerCase()}>${hoverBehaviorIcon}`;
+        ? `${escapeHtmlLabel(topFrame.componentName)} &lt;${this.currentHovered.tagName.toLowerCase()}&gt;${hoverBehaviorIcon}`
+        : `&lt;${this.currentHovered.tagName.toLowerCase()}&gt;${hoverBehaviorIcon}`;
       this.hoverBadge.innerHTML = label;
     } else {
       this.hoverBox.style.display = 'none';
@@ -263,7 +264,7 @@ export class SelectionOverlay {
       this.selectBadge.innerHTML = `
         <span class="ajeito-role-pill ajeito-role-pill--${primary.atomicRole}">${roleText}</span>
         ${rscPill}
-        <span style="font-weight:700;">${primary.componentName}</span>
+        <span style="font-weight:700;">${escapeHtmlLabel(primary.componentName)}</span>
         ${behaviorPill}
         <span style="opacity:0.75;font-weight:500;display:inline-flex;align-items:center;gap:3px;">${scopeIcon}</span>
         ${parentBtnHtml}

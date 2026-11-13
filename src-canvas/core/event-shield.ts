@@ -87,7 +87,7 @@ export class EventShield {
     // Se o usuário está editando texto inline com contentEditable, permite posicionar o cursor
     if (this.isInlineEditingText) {
       const target = e.target as HTMLElement | null;
-      if (target && target.isContentEditable) {
+      if (target && (target.isContentEditable || (typeof target.closest === 'function' && target.closest('[contenteditable="true"]')))) {
         return;
       }
     }
@@ -102,7 +102,9 @@ export class EventShield {
 
     // Se o foco está num input dentro do #ajeito-root ou em edição de texto inline, não intercepta digitação
     if (EventShield.isEventInsideAjeitoUI(e) || this.isInlineEditingText) {
-      if (e.key === 'Escape' && this.callbacks.onEscapePressed) {
+      // Durante a edição inline o Esc pertence ao editor (cancelEdit). Se o shield fechasse o HUD
+      // aqui, finishCurrentInlineEdit() confirmaria o texto antes do cancelamento.
+      if (e.key === 'Escape' && !this.isInlineEditingText && this.callbacks.onEscapePressed) {
         this.callbacks.onEscapePressed();
       }
       return;

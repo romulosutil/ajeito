@@ -35,7 +35,7 @@ import { SessionStore } from '../core/session-store';
 import { AjeitoIcons } from './icons';
 
 function escapeHtml(str: string): string {
-  return str
+  return String(str ?? '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -525,6 +525,11 @@ export class FloatingHUD {
   private currentTab: 'design' | 'dev' = 'design';
   private devModeFormat: 'tailwind' | 'css-modules' = 'tailwind';
   private inlineToolbarEl: HTMLElement | null = null;
+  private activeInlineEdit: {
+    element: HTMLElement;
+    finish: () => void;
+    cancel: () => void;
+  } | null = null;
 
   // Paleta Oficial Tailwind CSS & Seleção de Tokens
   private isPaletteOpen = false;
@@ -663,16 +668,54 @@ export class FloatingHUD {
     this.uiLayer.appendChild(this.hudEl);
   }
 
+  public isInlineEditing(): boolean {
+    return Boolean(this.activeInlineEdit);
+  }
+
+  public getInlineEditingElement(): HTMLElement | null {
+    return this.activeInlineEdit ? this.activeInlineEdit.element : null;
+  }
+
+  public finishCurrentInlineEdit(): void {
+    if (this.activeInlineEdit) {
+      const active = this.activeInlineEdit;
+      this.activeInlineEdit = null;
+      active.finish();
+    }
+  }
+
+  public cancelCurrentInlineEdit(): void {
+    if (this.activeInlineEdit) {
+      const active = this.activeInlineEdit;
+      this.activeInlineEdit = null;
+      active.cancel();
+    }
+  }
+
   public showForElement(
     el: HTMLElement | null,
     listContext: ListContextInfo | null = null,
     allSelected?: HTMLElement[]
   ): void {
+    if (this.activeInlineEdit && this.activeInlineEdit.element !== el) {
+      this.finishCurrentInlineEdit();
+    }
+    if (this.activeElement && this.activeElement !== el) {
+      if (typeof this.activeElement.removeAttribute === 'function') {
+        this.activeElement.removeAttribute('data-ajeito-editing-base');
+        this.activeElement.removeAttribute('data-ajeito-state-target');
+      }
+    }
     this.activeElement = el;
     this.allSelectedElements = allSelected && allSelected.length > 0 ? [...allSelected] : (el ? [el] : []);
     if (!el && this.allSelectedElements.length === 0) {
       this.hudEl.style.display = 'none';
       this.removeInlineToolbar();
+      if (typeof document !== 'undefined') {
+        document.querySelectorAll?.('[data-ajeito-editing-base]').forEach((node) => {
+          node.removeAttribute('data-ajeito-editing-base');
+        });
+      }
       return;
     }
 
@@ -784,6 +827,10 @@ export class FloatingHUD {
    * de interpolações dinâmicas e suporte completo a atalhos e barra flutuante de rich-text.
    */
   public enableInlineTextEdit(el: HTMLElement): void {
+    if (this.activeInlineEdit) {
+      this.finishCurrentInlineEdit();
+    }
+
     const originalHtml = el.innerHTML;
     const originalText = el.textContent || '';
 
@@ -943,9 +990,26 @@ export class FloatingHUD {
 
     let isDone = false;
 
+    const onWindowPointerDown = (e: MouseEvent | PointerEvent) => {
+      const target = e.target as Node | null;
+      if (!target) return;
+      if (el.contains(target) || (toolbar && toolbar.contains(target))) {
+        return;
+      }
+      finishEdit();
+    };
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('pointerdown', onWindowPointerDown, true);
+    }
+
     const cancelEdit = () => {
       if (isDone) return;
       isDone = true;
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('pointerdown', onWindowPointerDown, true);
+      }
+      this.activeInlineEdit = null;
       el.removeEventListener('blur', onBlur);
       el.removeEventListener('keydown', onKey);
       if (typeof document !== 'undefined') {
@@ -963,6 +1027,10 @@ export class FloatingHUD {
     const finishEdit = () => {
       if (isDone) return;
       isDone = true;
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('pointerdown', onWindowPointerDown, true);
+      }
+      this.activeInlineEdit = null;
       el.removeEventListener('blur', onBlur);
       el.removeEventListener('keydown', onKey);
       if (typeof document !== 'undefined') {
@@ -1040,6 +1108,12 @@ export class FloatingHUD {
     if (typeof document !== 'undefined') {
       document.addEventListener('selectionchange', updateButtonStates);
     }
+
+    this.activeInlineEdit = {
+      element: el,
+      finish: finishEdit,
+      cancel: cancelEdit,
+    };
   }
 
   private positionNearElement(el: HTMLElement): void {
@@ -1110,9 +1184,18 @@ export class FloatingHUD {
     const transDurStyle = this.store.getEffectiveStyle(el, 'transitionDuration', activeTarget);
     const transEaseStyle = this.store.getEffectiveStyle(el, 'transitionTimingFunction', activeTarget);
 
-    const bgHex = SessionStore.rgbToHex(
-      ...(SessionStore.parseCssColorToRgb(bgStyle.value, true) || [255, 255, 255])
-    );
+    // Fundo próprio transparente (ex.: <h2> dentro de card escuro): o contraste e o swatch
+    // devem usar o fundo efetivo herdado dos ancestrais, nunca um #FFFFFF fictício.
+    const ownBgRgb = SessionStore.parseCssColorToRgb(bgStyle.value, true);
+    const bgIsInherited = !ownBgRgb;
+    // Fundo próprio translúcido (ex.: bg-slate-800/60): exibe/avalia a cor composta sobre os ancestrais.
+    const ownBgIsTranslucent = Boolean(ownBgRgb) && /rgba?\([^)]*[,/]\s*0?\.\d+\s*\)/.test(String(bgStyle.value));
+    const compositedOwnBg = ownBgIsTranslucent ? SessionStore.compositeSolidBackground(el) : null;
+    const bgHex = compositedOwnBg
+      ? SessionStore.rgbToHex(...compositedOwnBg)
+      : ownBgRgb
+        ? SessionStore.rgbToHex(...ownBgRgb)
+        : SessionStore.resolveBackgroundSampling(el).primaryHex;
     const fgHex = SessionStore.rgbToHex(
       ...(SessionStore.parseCssColorToRgb(fgStyle.value) || [15, 23, 42])
     );
@@ -1158,7 +1241,7 @@ export class FloatingHUD {
       `<button class="ajeito-palette-swatch-btn ${(this.activePaletteTarget === 'bg' && bgHex.toLowerCase() === '#ffffff') || (this.activePaletteTarget === 'fg' && fgHex.toLowerCase() === '#ffffff') || (this.activePaletteTarget === 'border' && borderHex.toLowerCase() === '#ffffff') ? 'ajeito-palette-swatch-btn--active' : ''}" data-palette-hex="#ffffff" data-palette-token="white" style="background:#ffffff;color:#000000;" title="white (#FFFFFF)">Wht</button>` +
       `<button class="ajeito-palette-swatch-btn ${(this.activePaletteTarget === 'bg' && bgHex.toLowerCase() === '#000000') || (this.activePaletteTarget === 'fg' && fgHex.toLowerCase() === '#000000') || (this.activePaletteTarget === 'border' && borderHex.toLowerCase() === '#000000') ? 'ajeito-palette-swatch-btn--active' : ''}" data-palette-hex="#000000" data-palette-token="black" style="background:#000000;color:#ffffff;" title="black (#000000)">Blk</button>`;
 
-    const contrast = SessionStore.computeElementContrast(el, fgHex, bgHex);
+    const contrast = SessionStore.computeElementContrast(el, fgHex, bgIsInherited ? undefined : bgHex);
     const wcagPass = contrast.wcagLevel !== 'FAIL';
     const wcagClass = wcagPass ? 'ajeito-wcag-badge--pass' : 'ajeito-wcag-badge--fail';
     const wcagIcon = wcagPass ? AjeitoIcons.checkCircle2(11) : AjeitoIcons.alertTriangle(11);
@@ -1221,7 +1304,7 @@ export class FloatingHUD {
         const firstCls = ancestor.classList[0] ? `.${ancestor.classList[0]}` : '';
         const name = `${tag}${firstCls}`;
         const cls = isCurrent ? 'ajeito-crumb-pill ajeito-crumb-pill--current' : 'ajeito-crumb-pill';
-        return `<button class="${cls}" data-ancestor-idx="${hierarchy.indexOf(ancestor)}" title="Selecionar <${tag}>">${name}</button>`;
+        return `<button class="${cls}" data-ancestor-idx="${hierarchy.indexOf(ancestor)}" title="Selecionar &lt;${tag}&gt;">${escapeHtml(name)}</button>`;
       })
       .join('<span style="color:#64748b;font-size:10px;">›</span>');
 
@@ -1241,7 +1324,7 @@ export class FloatingHUD {
             const fileInfo = item.fileName
               ? ` (${item.fileName.split('/').pop()}${item.lineNumber ? `:${item.lineNumber}` : ''})`
               : '';
-            return `<button class="${cls}" data-react-comp-idx="${reactHierarchy.indexOf(item)}" title="Saltar para componente React <${item.componentName}>${fileInfo}">${roleDot}&lt;${item.componentName}&gt;</button>`;
+            return `<button class="${cls}" data-react-comp-idx="${reactHierarchy.indexOf(item)}" title="Saltar para componente React &lt;${escapeHtml(item.componentName)}&gt;${escapeHtml(fileInfo)}">${roleDot}&lt;${escapeHtml(item.componentName)}&gt;</button>`;
           })
           .join('<span style="color:#64748b;font-size:10px;">›</span>')
       : '';
@@ -1427,7 +1510,7 @@ export class FloatingHUD {
           <span>Seletor Determinístico</span>
         </div>
         <div class="ajeito-code-snippet" style="color:#94a3b8;font-size:9px;">
-          ${record.selectorPath}
+          ${escapeHtml(record.selectorPath || '')}
         </div>
 
         <!-- 6. Ambiente & Renderização -->
@@ -1643,10 +1726,10 @@ export class FloatingHUD {
             colorsStatusHtml,
             `
             <div class="ajeito-row">
-              <div class="ajeito-color-chip" id="ajeito-chip-bg" title="Cor de Fundo (${bgToken ? `Token: ${bgToken.token}` : bgHex})">
+              <div class="ajeito-color-chip" id="ajeito-chip-bg" data-bg-inherited="${bgIsInherited ? 'true' : 'false'}" title="${bgIsInherited ? `Fundo transparente — herdado do container (${bgHex})` : `Cor de Fundo (${bgToken ? `Token: ${bgToken.token}` : bgHex})`}">
                 <div class="ajeito-swatch-preview" style="background:${bgHex};"></div>
                 <span class="ajeito-swatch-hex">${bgHex.toUpperCase()}${bgToken ? `<span class="ajeito-token-pill">${bgToken.token}</span>` : ''}</span>
-                <span class="ajeito-swatch-label">Fundo</span>
+                <span class="ajeito-swatch-label">${bgIsInherited ? 'Fundo (herdado)' : 'Fundo'}</span>
                 <input type="color" class="ajeito-color-input" id="ajeito-color-bg" value="${bgHex}" list="ajeito-tailwind-palette" />
               </div>
               <div class="ajeito-color-chip" id="ajeito-chip-fg" title="Cor do Texto (${fgToken ? `Token: ${fgToken.token}` : fgHex})">
@@ -2179,8 +2262,13 @@ export class FloatingHUD {
     });
 
     // Função de atualização em tempo real do badge de acessibilidade WCAG
+    // Enquanto o fundo for herdado (transparente) e o usuário não escolher um novo,
+    // o contraste é resolvido pelos ancestrais (inclui gradientes/imagens).
+    let bgPicked = false;
+    const getContrastBg = () =>
+      bgPicked || bgInput?.closest('[data-bg-inherited="false"]') ? bgInput?.value : undefined;
     const updateWCAGBadge = () => {
-      const bgVal = bgInput?.value;
+      const bgVal = getContrastBg();
       const fgVal = fgInput?.value;
       const contrast = SessionStore.computeElementContrast(el, fgVal, bgVal);
       const badge = this.hudEl.querySelector('.ajeito-wcag-badge') as HTMLElement | null;
@@ -2218,7 +2306,7 @@ export class FloatingHUD {
 
     // Handler do Botão de Auto-correção para 4.5:1 (WCAG AA)
     const handleAutoFix = () => {
-      const currentContrast = SessionStore.computeElementContrast(el, fgInput?.value, bgInput?.value);
+      const currentContrast = SessionStore.computeElementContrast(el, fgInput?.value, getContrastBg());
       if (!currentContrast.autoFixHex) return;
       const targetHex = currentContrast.autoFixHex;
 
@@ -2252,6 +2340,7 @@ export class FloatingHUD {
 
     const handleBgColorChange = () => {
       if (!bgInput) return;
+      bgPicked = true;
       const record = this.activeElement ? (this.store.getRecordForElement(this.activeElement) || this.store.ensureRecord(this.activeElement)) : null;
       const activeTarget = record?.behaviorContext?.activeStateTarget || 'default';
       this.applyStyleToSelection('backgroundColor', bgInput.value, { stateTarget: activeTarget });
@@ -2376,9 +2465,13 @@ export class FloatingHUD {
         const dropper = new (window as any).EyeDropper();
         const result = await dropper.open();
         if (result?.sRGBHex) {
+          const record = this.activeElement ? (this.store.getRecordForElement(this.activeElement) || this.store.ensureRecord(this.activeElement)) : null;
+          const activeTarget = record?.behaviorContext?.activeStateTarget || 'default';
           this.applyStyleToSelection('backgroundColor', result.sRGBHex, {
             exactValueRequested: true,
+            stateTarget: activeTarget,
           });
+          bgPicked = true;
           if (bgInput) bgInput.value = result.sRGBHex;
           const preview = bgChip?.querySelector('.ajeito-swatch-preview') as HTMLElement | null;
           const hexSpan = bgChip?.querySelector('.ajeito-swatch-hex');
@@ -2481,15 +2574,26 @@ export class FloatingHUD {
       const label = container?.querySelector('.ajeito-scrubber-label') as HTMLElement | null;
       if (!input || !label) return;
 
+      // Piso por propriedade: CSS rejeita padding/radius/gap negativos e fontSize <= 0 esconde o texto.
+      // Sem essa guarda, "-5" era descartado pelo navegador mas gravado como "-5px" no payload.
+      const minValue = getScrubberMinValue(cssProp);
+      input.min = String(minValue);
+
       // Evento de digitação direta (atualiza instantaneamente em 'input' e em 'change')
-      const handleInputOrChange = () => {
+      const handleInputOrChange = (evt: Event) => {
         const num = parseFloat(input.value);
-        if (!Number.isNaN(num)) {
-          this.applyStyleToSelection(cssProp, `${num}px`, {
-            exactValueRequested: true,
-          });
-          this.onUpdateOverlay();
+        if (Number.isNaN(num) || num < minValue) {
+          // Valor intermediário/inválido: não grava. No blur/Enter ('change'), restaura o valor real.
+          if (evt.type === 'change' && this.activeElement) {
+            const current = parseFloat(window.getComputedStyle(this.activeElement)[cssProp as any] as string);
+            input.value = String(Number.isNaN(current) ? minValue : Math.max(minValue, current));
+          }
+          return;
         }
+        this.applyStyleToSelection(cssProp, `${num}px`, {
+          exactValueRequested: true,
+        });
+        this.onUpdateOverlay();
       };
       input.addEventListener('input', handleInputOrChange);
       input.addEventListener('change', handleInputOrChange);
@@ -2584,15 +2688,15 @@ export class FloatingHUD {
           virtualVal += deltaValue;
 
           // Clampa no piso zero (padding, radius, gap e fontSize não admitem valores negativos em CSS)
-          if (virtualVal < 0) {
-            virtualVal = 0;
+          if (virtualVal < minValue) {
+            virtualVal = minValue;
           }
 
           let nextVal = 0;
           if (isExact) {
-            nextVal = Math.max(0, Math.round(virtualVal));
+            nextVal = Math.max(minValue, Math.round(virtualVal));
           } else {
-            nextVal = Math.max(0, Math.round(virtualVal / gridStep) * gridStep);
+            nextVal = Math.max(minValue, Math.round(virtualVal / gridStep) * gridStep);
           }
 
           if (nextVal !== lastApplied) {
@@ -2690,5 +2794,10 @@ export class FloatingHUD {
   }
 }
 
-export { inferOptimalOpenSections };
+/** Valor mínimo aceito pelos campos numéricos/scrubbers do HUD (fontSize >= 1px; demais >= 0px). */
+function getScrubberMinValue(cssProp: string): number {
+  return cssProp === 'fontSize' ? 1 : 0;
+}
+
+export { inferOptimalOpenSections, getScrubberMinValue };
 
