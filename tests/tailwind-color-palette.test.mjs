@@ -6,6 +6,8 @@ const bundleContent = fs.readFileSync('scripts/ajeito-canvas.js', 'utf8');
 const shadowHostTs = fs.readFileSync('src-canvas/ui/shadow-host.ts', 'utf8');
 const floatingHudTs = fs.readFileSync('src-canvas/ui/floating-hud.ts', 'utf8');
 const sessionStoreTs = fs.readFileSync('src-canvas/core/session-store.ts', 'utf8');
+// As regras/paleta de cores vivem no módulo puro tailwind-colors.ts (importado pelo session-store.ts)
+const tailwindColorsTs = fs.readFileSync('src-canvas/core/tailwind-colors.ts', 'utf8');
 
 describe('Paleta de Cores Oficial do tailwind.config & Seletor de Escopo & Fidelidade', () => {
   describe('1. Integridade da Paleta Oficial Tailwind CSS (22 Famílias + Tons 50-950 + Preto e Branco)', () => {
@@ -19,7 +21,7 @@ describe('Paleta de Cores Oficial do tailwind.config & Seletor de Escopo & Fidel
       ];
 
       for (const family of EXPECTED_FAMILIES) {
-        assert.match(sessionStoreTs, new RegExp(`\\b${family}:\\s*\\{`));
+        assert.match(tailwindColorsTs, new RegExp(`\\b${family}:\\s*\\{`));
         assert.match(bundleContent, new RegExp(`\\b${family}:\\s*\\{`));
       }
     });
@@ -27,7 +29,7 @@ describe('Paleta de Cores Oficial do tailwind.config & Seletor de Escopo & Fidel
     it('garante que cada família possui os 11 tons oficiais de 50 até 950', () => {
       const EXPECTED_SHADES = ['50', '100', '200', '300', '400', '500', '600', '700', '800', '900', '950'];
       for (const shade of EXPECTED_SHADES) {
-        assert.match(sessionStoreTs, new RegExp(`'${shade}':\\s*['"]#[0-9a-fA-F]{6}['"]`));
+        assert.match(tailwindColorsTs, new RegExp(`'${shade}':\\s*['"]#[0-9a-fA-F]{6}['"]`));
         assert.match(bundleContent, new RegExp(`'${shade}':\\s*['"]#[0-9a-fA-F]{6}['"]`));
       }
     });

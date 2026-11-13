@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { loadPureModule } from './helpers/ts-modules.mjs';
 import { fiberBundleDeps } from './helpers/fiber-bundle-deps.mjs';
 import path from 'node:path';
 import { execSync as rawExecSync } from 'node:child_process';
@@ -270,15 +271,15 @@ describe('QA Suite — Prototype (TaxShield) & Ajeito Skill Interoperability', (
       assert.ok(ratio < 4.5, 'warn-mark deve ser detectado como abaixo de 4.5:1 para orientar o agente');
     });
 
-    it('auto-corrige --warn-mark (#e9a23b) para atingir WCAG AA (>= 4.5:1) mantendo a identidade visual', () => {
+    it('auto-corrige --warn-mark (#e9a23b) para atingir WCAG AA (>= 4.5:1) mantendo a identidade visual', async () => {
       const calcAutoFixMatch = bundleContent.match(/static calculateAutoFixColor\([^)]*\) \{[\s\S]*?\n    \}/);
-      const parseCssColorMatch = bundleContent.match(/static parseCssColorToRgb\(cssColor, ignoreTransparent = false\) \{[\s\S]*?\n    \}/);
       const rgbToHexMatch = bundleContent.match(/static rgbToHex\(r, g, b\) \{[\s\S]*?\n    \}/);
       const relativeLuminanceMatch = bundleContent.match(/static relativeLuminance\(r, g, b\) \{[\s\S]*?\n    \}/);
       const rgbToHslMatch = bundleContent.match(/static rgbToHsl\(r, g, b\) \{[\s\S]*?\n    \}/);
       const hslToRgbMatch = bundleContent.match(/static hslToRgb\(h, s, l\) \{[\s\S]*?\n    \}/);
 
-      const parseCssColorToRgb = new Function(`${parseCssColorMatch[0].replace('static parseCssColorToRgb', 'function parseCssColorToRgb')}; return parseCssColorToRgb;`)();
+      // parseCssColorToRgb vive no módulo puro tailwind-colors.ts (o método estático só delega)
+      const { parseCssColorToRgb } = await loadPureModule('src-canvas/core/tailwind-colors.ts');
       const rgbToHex = new Function(`${rgbToHexMatch[0].replace('static rgbToHex', 'function rgbToHex')}; return rgbToHex;`)();
       const relativeLuminance = new Function(`${relativeLuminanceMatch[0].replace('static relativeLuminance', 'function relativeLuminance')}; return relativeLuminance;`)();
       const rgbToHsl = new Function(`${rgbToHslMatch[0].replace('static rgbToHsl', 'function rgbToHsl')}; return rgbToHsl;`)();

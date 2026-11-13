@@ -8,6 +8,11 @@
 import type { ListContextInfo, ReactComponentHierarchyItem } from '../types/schema';
 import { EventShield } from './event-shield';
 import {
+  PRESS_DRAG_THRESHOLD_PX,
+  isDoublePress,
+  resolvePressOutcome,
+} from './pointer-gesture';
+import {
   findParentReactComponent,
   findChildReactComponent,
   getReactComponentHierarchy,
@@ -22,6 +27,23 @@ export interface SelectionEngineCallbacks {
   ) => void;
   onDoubleClickInlineEdit: (el: HTMLElement) => void;
   onMultiSelectChange?: (selectedElements: HTMLElement[], primary: HTMLElement | null) => void;
+  /**
+   * Disparado no pointerdown, depois de resolver a seleção, quando um arraste pode começar
+   * (botão primário, sem Shift, sem multi-seleção, fora de contenteditable). O index.ts liga isto
+   * ao `DragEngine.startDrag`: o motor de seleção cancela o pointerdown (e com ele os eventos de
+   * mouse de compatibilidade), então o arraste não pode depender de `mousedown`.
+   */
+  onPointerDownOnSelection?: (x: number, y: number, mods: { shiftKey: boolean; altKey: boolean }) => void;
+}
+
+/** Press sobre o selecionado (ou filho) cuja promoção ao pai só é decidida ao soltar. */
+interface PendingPromote {
+  x: number;
+  y: number;
+  target: HTMLElement;
+  selected: HTMLElement;
+  dragged: boolean;
+  cleanup: () => void;
 }
 
 const IGNORED_TAGS = new Set([
@@ -44,6 +66,7 @@ export class SelectionEngine {
   private lastHandledPointerTime = 0;
   private lastPointerDownTime = 0;
   private lastPointerDownTarget: HTMLElement | null = null;
+  private pendingPromote: PendingPromote | null = null;
   private callbacks: SelectionEngineCallbacks;
 
   private boundMouseMove: (e: MouseEvent) => void;
@@ -79,6 +102,7 @@ export class SelectionEngine {
     window.removeEventListener('mousedown', this.boundMouseDown, true);
     window.removeEventListener('dblclick', this.boundDoubleClick, true);
     window.removeEventListener('wheel', this.boundWheelDrilldown, true);
+    this.cancelPendingPromote();
     this.setHoveredElement(null);
   }
 
@@ -331,6 +355,30 @@ export class SelectionEngine {
    * Detecta se um elemento faz parte de uma lista renderizada via `.map()` / `v-for`
    * analisando os elementos irmãos dentro do mesmo container pai.
    */
+  private static readonly GENERIC_CLASSES = new Set([
+    // utilitárias de layout/display genéricas (Tailwind): não identificam "o tipo" do item
+    'flex', 'grid', 'block', 'inline', 'inline-block', 'inline-flex', 'inline-grid', 'hidden', 'contents',
+    'flow-root', 'table', 'relative', 'absolute', 'fixed', 'sticky', 'static', 'container',
+    // classes de estado: variam entre itens da mesma lista
+    'active', 'selected', 'current', 'open', 'opened', 'disabled', 'checked', 'expanded', 'collapsed',
+    'show', 'shown', 'visible', 'hover', 'focus', 'focused', 'highlight', 'highlighted',
+  ]);
+
+  private static meaningfulClasses(el: HTMLElement): string[] {
+    return Array.from(el.classList).filter(
+      (c) =>
+        !SelectionEngine.GENERIC_CLASSES.has(c) &&
+        !c.includes(':') &&
+        !c.startsWith('is-') &&
+        !c.startsWith('has-')
+    );
+  }
+
+  private static sameClassSet(a: HTMLElement, b: HTMLElement): boolean {
+    const ac = Array.from(a.classList);
+    return ac.length === b.classList.length && ac.every((c) => b.classList.contains(c));
+  }
+
   public static detectListContext(el: HTMLElement): ListContextInfo {
     const defaultCtx: ListContextInfo = {
       isLikelyListItem: false,
@@ -351,12 +399,17 @@ export class SelectionEngine {
 
       if (validChildren.length >= 2) {
         const targetTag = candidate.tagName;
-        const targetFirstClass = candidate.classList[0] || '';
+        const targetClasses = SelectionEngine.meaningfulClasses(candidate);
 
         const matchingSiblings = validChildren.filter((sib) => {
           if (sib.tagName !== targetTag) return false;
-          if (targetFirstClass && sib.classList.contains(targetFirstClass)) return true;
-          return candidate!.classList.length === 0 && sib.classList.length === 0;
+          if (sib === candidate) return true;
+          if (targetClasses.length > 0) {
+            // Simétrico: basta compartilhar alguma classe significativa (ignora estado/utilitárias genéricas)
+            return targetClasses.some((c) => sib.classList.contains(c));
+          }
+          // Sem classe significativa: só casa com irmão de conjunto de classes idêntico (inclui "sem classe")
+          return SelectionEngine.sameClassSet(candidate!, sib);
         });
 
         if (matchingSiblings.length >= 2 && matchingSiblings.length >= validChildren.length * 0.6) {
@@ -377,6 +430,10 @@ export class SelectionEngine {
   private resolveTargetElementAtPoint(clientX: number, clientY: number): HTMLElement | null {
     const rawEl = document.elementFromPoint(clientX, clientY);
     if (!rawEl) return null;
+
+    // Camada travada no painel de camadas (e UI interna) usa data-ajeito-ignore: nem hover nem seleção
+    // pelo canvas, para o elemento e todos os seus descendentes.
+    if (typeof rawEl.closest === 'function' && rawEl.closest('[data-ajeito-ignore]')) return null;
 
     // Se for um elemento interno de um <svg> (<path>, <circle>, <rect>, <svg>), localiza o elemento clicável ou container HTML
     if (rawEl instanceof SVGElement) {
@@ -413,7 +470,7 @@ export class SelectionEngine {
           Math.abs(aRect.height - pRect.height) <= 8;
 
         if (isStretchedOverlay && this.selectedElement !== parent) {
-          return parent;
+          return parent.closest('[data-ajeito-ignore]') ? null : parent;
         }
       }
     }
@@ -446,6 +503,9 @@ export class SelectionEngine {
     if (!this.enabled || e.button !== 0) return;
     if (EventShield.isEventInsideAjeitoUI(e)) return;
 
+    // Um novo press descarta qualquer promoção pendente de um press anterior que nunca foi solto.
+    this.cancelPendingPromote();
+
     const target = this.resolveTargetElementAtPoint(e.clientX, e.clientY);
     if (target) {
       if (target.isContentEditable || (typeof target.closest === 'function' && target.closest('[contenteditable="true"]'))) {
@@ -457,13 +517,16 @@ export class SelectionEngine {
       const now = Date.now();
       // Segundo pointerdown rápido no mesmo alvo = início de duplo clique: não sobe para o pai,
       // senão a edição inline (dblclick) abriria no container em vez do texto clicado.
-      const isDoubleClickSequence =
-        now - this.lastPointerDownTime < 450 && this.lastPointerDownTarget === target;
+      const isDoubleClickSequence = isDoublePress(
+        { time: this.lastPointerDownTime, target: this.lastPointerDownTarget },
+        now,
+        target
+      );
       this.lastPointerDownTime = now;
       this.lastPointerDownTarget = target;
       this.lastHandledPointerTime = now;
 
-      // Multi-seleção com Shift+Click
+      // Multi-seleção com Shift+Click (sem arraste)
       if (e.shiftKey) {
         this.selectElementProgrammatically(target, true);
         return;
@@ -475,18 +538,95 @@ export class SelectionEngine {
         return;
       }
 
-      // Clique no elemento já selecionado: sobe para o container pai (Card / List / Div)
+      const mods = { shiftKey: e.shiftKey, altKey: e.altKey };
+
+      // Press no elemento já selecionado (ou num filho): NÃO sobe para o pai agora. Se o usuário
+      // arrastar (>= 6px) o selecionado é movido sem perder a seleção; só um clique (soltar sem
+      // mover) promove ao container pai (Card / List / Div), resolvido em resolvePendingPromote.
       if (
         !isDoubleClickSequence &&
         this.selectedElement &&
         (target === this.selectedElement || this.selectedElement.contains(target))
       ) {
-        const parent = this.selectParentElement();
-        if (parent) return;
+        this.beginPendingPromote(e.clientX, e.clientY, target, this.selectedElement);
+        this.callbacks.onPointerDownOnSelection?.(e.clientX, e.clientY, mods);
+        return;
       }
 
       this.selectElementProgrammatically(target, false);
+      this.callbacks.onPointerDownOnSelection?.(e.clientX, e.clientY, mods);
     }
+  }
+
+  /**
+   * Registra a promoção pendente e os ouvintes (window, captura) que a resolvem:
+   * pointermove marca "arrastou" ao passar do limiar; pointerup decide; pointercancel descarta.
+   */
+  private beginPendingPromote(x: number, y: number, target: HTMLElement, selected: HTMLElement): void {
+    this.cancelPendingPromote();
+
+    const onMove = (ev: PointerEvent) => {
+      const pending = this.pendingPromote;
+      if (!pending || pending.dragged) return;
+      if (
+        resolvePressOutcome({
+          startX: pending.x,
+          startY: pending.y,
+          endX: ev.clientX,
+          endY: ev.clientY,
+          threshold: PRESS_DRAG_THRESHOLD_PX,
+        }) === 'drag'
+      ) {
+        pending.dragged = true;
+      }
+    };
+    const onUp = (ev: PointerEvent) => this.resolvePendingPromote(ev.clientX, ev.clientY);
+    const onCancel = () => this.cancelPendingPromote();
+
+    window.addEventListener('pointermove', onMove, true);
+    window.addEventListener('pointerup', onUp, true);
+    window.addEventListener('pointercancel', onCancel, true);
+
+    this.pendingPromote = {
+      x,
+      y,
+      target,
+      selected,
+      dragged: false,
+      cleanup: () => {
+        window.removeEventListener('pointermove', onMove, true);
+        window.removeEventListener('pointerup', onUp, true);
+        window.removeEventListener('pointercancel', onCancel, true);
+      },
+    };
+  }
+
+  private resolvePendingPromote(endX: number, endY: number): void {
+    const pending = this.pendingPromote;
+    if (!pending) return;
+    this.cancelPendingPromote();
+    if (!this.enabled) return;
+
+    const outcome = resolvePressOutcome({
+      startX: pending.x,
+      startY: pending.y,
+      endX,
+      endY,
+    });
+    // Arraste (mesmo que o ponteiro tenha voltado ao ponto inicial) nunca promove.
+    if (pending.dragged || outcome === 'drag') return;
+    // A seleção mudou no meio do gesto (Esc, camadas, atalho): nada a promover.
+    if (this.selectedElement !== pending.selected) return;
+
+    if (!this.selectParentElement()) {
+      this.selectElementProgrammatically(pending.target, false);
+    }
+  }
+
+  private cancelPendingPromote(): void {
+    const pending = this.pendingPromote;
+    this.pendingPromote = null;
+    if (pending) pending.cleanup();
   }
 
   private handleMouseDown(e: MouseEvent): void {
@@ -531,7 +671,7 @@ export class SelectionEngine {
       target &&
       !isVoidOrExcluded &&
       hasText &&
-      (target.children.length <= 6 || Array.from(target.children).every((c) => ['SVG', 'I', 'SPAN', 'STRONG', 'B', 'EM', 'U', 'CODE', 'SMALL', 'A'].includes(c.tagName)));
+      (target.children.length <= 6 || Array.from(target.children).every((c) => ['SVG', 'I', 'SPAN', 'STRONG', 'B', 'EM', 'U', 'CODE', 'SMALL', 'A'].includes(c.tagName.toUpperCase())));
 
     if (target && isAcceptableTextContainer) {
       e.preventDefault();

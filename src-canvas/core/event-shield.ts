@@ -46,6 +46,23 @@ export class EventShield {
     return Boolean(target && target.closest && target.closest('#ajeito-root'));
   }
 
+  /**
+   * Alvo do teclado é um campo editável da PÁGINA (input/textarea/select/contenteditable)?
+   * Usa o primeiro nó de composedPath() para enxergar dentro de Shadow DOM aberto.
+   */
+  public static isEditableKeyTarget(e: Event): boolean {
+    let node: unknown = e.target;
+    if (typeof e.composedPath === 'function') {
+      const path = e.composedPath();
+      if (path && path.length > 0) node = path[0];
+    }
+    const el = node as HTMLElement | null;
+    if (!el) return false;
+    if (el.isContentEditable) return true;
+    const tag = typeof el.tagName === 'string' ? el.tagName.toUpperCase() : '';
+    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+  }
+
   public enable(): void {
     if (this.active) return;
     this.active = true;
@@ -110,6 +127,19 @@ export class EventShield {
       return;
     }
 
+    // Campo editável da página: Enter, setas e Ctrl+Z pertencem ao campo (só Esc segue global).
+    if (EventShield.isEditableKeyTarget(e)) {
+      if (e.key === 'Escape' && this.callbacks.onEscapePressed) {
+        e.preventDefault();
+        e.stopPropagation();
+        this.callbacks.onEscapePressed();
+      }
+      return;
+    }
+
+    // IME (composição): Enter confirma o candidato, nunca é "selecionar filho/pai".
+    if (e.isComposing && e.key === 'Enter') return;
+
     // Atalho Global: Shift+Enter para subir na hierarquia para o container/componente Pai (estilo Figma)
     if (e.key === 'Enter' && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && this.callbacks.onSelectParentShortcut) {
       e.preventDefault();
@@ -127,7 +157,8 @@ export class EventShield {
     }
 
     // Atalho Global: Alt+L para alternar gaveta de árvore de camadas (Layers)
-    if (e.altKey && e.key.toLowerCase() === 'l' && this.callbacks.onToggleLayersShortcut) {
+    // e.code cobre macOS, onde Option+L gera key "¬"
+    if ((e.altKey && e.key.toLowerCase() === 'l' || e.altKey && e.code === 'KeyL') && this.callbacks.onToggleLayersShortcut) {
       e.preventDefault();
       e.stopPropagation();
       this.callbacks.onToggleLayersShortcut();

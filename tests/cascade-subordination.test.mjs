@@ -6,6 +6,8 @@ const bundleContent = fs.readFileSync('scripts/ajeito-canvas.js', 'utf8');
 const floatingHudTs = fs.readFileSync('src-canvas/ui/floating-hud.ts', 'utf8');
 const shadowHostTs = fs.readFileSync('src-canvas/ui/shadow-host.ts', 'utf8');
 const sessionStoreTs = fs.readFileSync('src-canvas/core/session-store.ts', 'utf8');
+// As regras da folha de preview vivem no módulo puro tailwind-colors.ts (buildPreviewCss)
+const tailwindColorsTs = fs.readFileSync('src-canvas/core/tailwind-colors.ts', 'utf8');
 
 // Extrai inferTailwindIntent do bundle
 const inferTailwindMatch = bundleContent.match(/static inferTailwindIntent\(cssProperty, value(?:,\s*stateTarget[^)]*)?\) \{[\s\S]*?\n    \}/);
@@ -347,9 +349,9 @@ describe('CSS Cascade & Behavior Subordination Engine (Cores, Peso, Borda, Taman
     });
 
     it('SessionStore injeta regras CSS completas de :disabled na folha dinâmica', () => {
-      assert.match(sessionStoreTs, /\[data-ajeito-id="\$\{id\}"\]:disabled/);
-      assert.match(sessionStoreTs, /aria-disabled="true"/);
-      assert.match(sessionStoreTs, /data-disabled/);
+      assert.match(tailwindColorsTs, /\[data-ajeito-id="\$\{id\}"\]:disabled/);
+      assert.match(tailwindColorsTs, /aria-disabled="true"/);
+      assert.match(tailwindColorsTs, /data-disabled/);
 
       assert.match(bundleContent, /\[data-ajeito-id="\$\{id\}"\]:disabled/);
       assert.match(bundleContent, /aria-disabled="true"/);

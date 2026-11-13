@@ -1,15 +1,13 @@
 /**
  * Ajeito — Floating HUD (Inspector Visual estilo Figma UI3 / Linear Dark)
  * Exibe os controles contextuais ao lado do elemento selecionado:
- * 1. Abas de Modo: `Design` vs `Dev Mode`
- * 2. Trilha de Navegação Hierárquica (Breadcrumbs DOM: `ul > li > div.card > a`)
- * 3. Seletor de Escopo de Aplicação (`Só na Tela`, `Comp. Base`, `DS + Docs`)
- * 4. Seletor de Escopo de Lista (`Todos os itens` vs `Só este item`)
- * 5. CASCATA CSS: Estados e Comportamentos (`Padrão`, `Hover`, `Foco`, `Aberto`)
- *    + Ação explícita `+ Adicionar Foco (Borda / Ring)` para novos comportamentos
- * 6. Swatches de Cor Profissionais com Hex em fonte monoespaçada + EyeDropper + WCAG 2.1 ao vivo
- * 7. Scrubber Inputs Estilo Figma com Pointer Lock API (arraste infinito e aceleração com teclas modificadoras Shift/Alt/Ctrl)
- * 8. Edição de texto inline ao dar duplo clique
+ * 1. Header fixo: papel · nome · arquivo, abas `Design | Código` e trilha única (React ou DOM) + pai/filho
+ * 2. Contexto: `Aplicar em` (Esta tela / Componente / Design system), `Lista` e `Estado` da cascata
+ *    (pontos nos estados já existentes, chip de breakpoint, "Adicionar anel" no Foco vazio)
+ * 3. Seções Layout · Cor · Texto · Borda · Aparência · Transição com fields 24px em grade de 2 colunas,
+ *    scrubber no prefixo (Pointer Lock + Shift/Alt/Ctrl) e menu de presets por field
+ * 4. Cor: swatch + hex mono, conta-gotas, paleta Tailwind e contraste WCAG 2.1 ao vivo
+ * 5. Edição de texto inline ao dar duplo clique
  */
 
 import type {
@@ -23,6 +21,14 @@ import type {
   RichTextFormatTag,
   TargetScopeMode,
 } from '../types/schema';
+import {
+  applyStyleToTargets,
+  captureEditTargets,
+  isEditableTarget,
+  isValidHexColor,
+  selectionChanged,
+} from '../core/edit-target';
+import type { EditTargetSnapshot } from '../core/edit-target';
 import { EventShield } from '../core/event-shield';
 import {
   detectInterpolations,
@@ -508,6 +514,113 @@ export function generateJsxDiffSnippet(
   return { rawDiff, formattedHtml, hasChanges };
 }
 
+/** Variantes de toast aceitas pelo HUD (espelha `AjeitoToastVariant` do shadow host). */
+type HudToastVariant = 'info' | 'success' | 'warning' | 'error';
+
+/** Rótulos curtos (sentence case) dos papéis do Design Atômico. */
+const ROLE_LABELS: Record<string, string> = {
+  atom: 'Átomo',
+  molecule: 'Molécula',
+  organism: 'Organismo',
+  page: 'Página',
+};
+
+/** Rótulos de escopo (glossário da UI). */
+const SCOPE_LABELS: Record<string, string> = {
+  'instance-only': 'Esta tela',
+  'component-definition': 'Componente',
+  'design-system-and-docs': 'Design system',
+};
+
+const FONT_WEIGHT_LABELS: Record<string, string> = {
+  '100': 'Fino',
+  '200': 'Extraleve',
+  '300': 'Leve',
+  '400': 'Regular',
+  '500': 'Médio',
+  '600': 'Semibold',
+  '700': 'Negrito',
+  '800': 'Extranegrito',
+  '900': 'Black',
+};
+
+const CURSOR_LABELS: Record<string, string> = {
+  default: 'Padrão',
+  auto: 'Automático',
+  pointer: 'Mão',
+  'not-allowed': 'Bloqueado',
+  text: 'Texto',
+};
+
+const TRANSITION_PROP_LABELS: Record<string, string> = {
+  none: 'Nenhuma',
+  colors: 'Cores',
+  all: 'Tudo',
+  opacity: 'Opacidade',
+  transform: 'Transformação',
+};
+
+const TRANSITION_EASE_LABELS: Record<string, string> = {
+  linear: 'Linear',
+  'ease-in': 'Entrada',
+  'ease-out': 'Saída',
+  'ease-in-out': 'Entrada e saída',
+  ease: 'Suave',
+};
+
+/** Tooltip único do prefixo arrastável (scrubber) dos fields numéricos. */
+const SCRUBBER_HINT = 'Arraste para ajustar · Shift ×10 · Alt precisão';
+
+/** Normaliza `transition-property` computado para uma das chaves de preset. */
+function normalizeTransitionProp(value: string): string {
+  const v = String(value || '').trim().toLowerCase();
+  if (!v || v === 'none') return 'none';
+  if (v === 'all') return 'all';
+  if (v === 'opacity') return 'opacity';
+  if (v === 'transform') return 'transform';
+  if (v.includes('background-color') && v.includes('color')) return 'colors';
+  if (v === 'colors') return 'colors';
+  return v;
+}
+
+/** Converte uma duração CSS (`0.2s`, `200ms`) em milissegundos inteiros. */
+function durationToMs(value: string): number | null {
+  const v = String(value || '').split(',')[0].trim().toLowerCase();
+  const num = parseFloat(v);
+  if (Number.isNaN(num)) return null;
+  return Math.round(v.endsWith('ms') ? num : num * 1000);
+}
+
+/** Texto curto do badge de contraste: "AA 4.8" / "Falha 3.1". */
+function formatContrastBadgeText(contrast: { wcagLevel: string; contrastRatio: number }): string {
+  const level =
+    contrast.wcagLevel === 'FAIL' ? 'Falha' : contrast.wcagLevel === 'AA-Large' ? 'AA' : contrast.wcagLevel;
+  const ratio = Number(contrast.contrastRatio);
+  // Trunca (não arredonda): 4.47 reprovado não pode aparecer como "Falha 4.5"
+  return `${level} ${Number.isFinite(ratio) ? (Math.floor(ratio * 10) / 10).toFixed(1) : '—'}`;
+}
+
+/** Resume uma nota de impacto (fiber-inspector) numa linha curta; a nota completa vai para o tooltip. */
+function summarizeImpactNote(note: string): string {
+  const text = String(note || '');
+  if (/:hover/.test(text)) return 'Tem estilo :hover — revise o contraste.';
+  if (/foco|focus/i.test(text)) return 'Tem anel de foco — mantenha-o visível.';
+  if (/disabled|desabilitad/i.test(text)) return 'Tem estado desativado — mantenha a opacidade.';
+  if (/transi/i.test(text)) return 'Tem transição — a mudança será animada.';
+  if (/aberto|expandido/i.test(text)) return 'Tem estado aberto — revise as duas variantes.';
+  const first = text.split(/[.(]/)[0].trim();
+  if (!first) return 'Revise o impacto nos estados.';
+  return first.length > 60 ? `${first.slice(0, 57)}…` : `${first}.`;
+}
+
+/**
+ * Item do menu de presets. `attrs` carrega os mesmos `data-prop`/`data-transition-*`
+ * que os antigos chips usavam, para reaproveitar a mesma lógica de aplicação.
+ */
+function renderMenuItem(attrs: string, label: string, isCurrent: boolean, hint = ''): string {
+  return `<button type="button" class="ajeito-menu-item${isCurrent ? ' ajeito-menu-item--current' : ''}" role="menuitemradio" aria-checked="${isCurrent ? 'true' : 'false'}" tabindex="-1" ${attrs}><span class="ajeito-menu-item-check" aria-hidden="true">${AjeitoIcons.check(12)}</span><span class="ajeito-menu-item-label">${label}</span>${hint ? `<span class="ajeito-menu-item-hint">${hint}</span>` : ''}</button>`;
+}
+
 export class FloatingHUD {
   private uiLayer: HTMLElement;
   private store: SessionStore;
@@ -516,11 +629,34 @@ export class FloatingHUD {
   private onSelectElement?: (el: HTMLElement) => void;
   private onJumpParent?: () => void;
   private onJumpChild?: () => void;
-  private onToast?: (msg: string, variant?: 'info' | 'success' | 'warning') => void;
+  private onToast?: (msg: string, variant?: HudToastVariant) => void;
 
   private hudEl: HTMLElement;
+
+  // Menu de presets dos fields (um único elemento no ui-layer: nunca fica órfão em re-render)
+  private menuEl: HTMLElement | null = null;
+  private fieldMenus: Map<string, string> = new Map<string, string>();
+  private openMenu: {
+    key: string;
+    trigger: HTMLElement;
+    suppressedShield: boolean;
+    /** Alvo capturado quando o menu abriu: o preset escolhido grava nele, nunca na seleção do momento do clique. */
+    editCtx: EditTargetSnapshot | null;
+  } | null = null;
+  private boundMenuOutsidePointer: (e: Event) => void;
+  private boundMenuViewportChange: () => void;
   private activeElement: HTMLElement | null = null;
   private allSelectedElements: HTMLElement[] = [];
+  /**
+   * Geração do HUD: incrementa quando a seleção muda (showForElement). Controles criados numa geração
+   * anterior são "órfãos": seus eventos tardios (change do seletor de cor, promessa do EyeDropper...)
+   * terminam de gravar no alvo que CAPTURARAM, mas não mexem no painel nem na seleção atual.
+   */
+  private renderEpoch = 0;
+  /** Alvo capturado pelo último render (usado ao reabrir o menu de presets depois de um re-render). */
+  private renderEditCtx: EditTargetSnapshot | null = null;
+  /** Scrub (arraste com pointer lock) em andamento; showForElement o encerra se a seleção mudar. */
+  private activeScrub: { cancel: () => void } | null = null;
   private userDraggedPosition: { x: number; y: number } | null = null;
   private currentTab: 'design' | 'dev' = 'design';
   private devModeFormat: 'tailwind' | 'css-modules' = 'tailwind';
@@ -618,24 +754,22 @@ export class FloatingHUD {
   private renderAccordionSection(
     sectionId: string,
     title: string,
-    iconSvg: string,
     statusHtml: string,
     bodyHtml: string
   ): string {
     const isOpen = this.openSections.has(sectionId);
     return `
       <div class="ajeito-accordion-item ${isOpen ? 'ajeito-accordion-item--open' : ''}" data-accordion-id="${sectionId}">
-        <div class="ajeito-accordion-header" role="button" tabindex="0" aria-expanded="${isOpen ? 'true' : 'false'}" data-accordion-header="${sectionId}" title="${escapeHtml(title)} (Clique ou Enter/Espaço para alternar)">
+        <div class="ajeito-accordion-header" role="button" tabindex="0" aria-expanded="${isOpen ? 'true' : 'false'}" aria-controls="ajeito-accordion-body-${sectionId}" data-accordion-header="${sectionId}">
           <div class="ajeito-accordion-title">
-            <span class="ajeito-accordion-chevron">${AjeitoIcons.chevronRight(12)}</span>
-            <span class="ajeito-accordion-icon">${iconSvg}</span>
+            <span class="ajeito-accordion-chevron" aria-hidden="true">${AjeitoIcons.chevronRight(12)}</span>
             <span class="ajeito-accordion-heading">${title}</span>
           </div>
           <div class="ajeito-accordion-status">
             ${statusHtml}
           </div>
         </div>
-        <div class="ajeito-accordion-body" style="display:${isOpen ? 'flex' : 'none'};">
+        <div class="ajeito-accordion-body" id="ajeito-accordion-body-${sectionId}"${isOpen ? '' : ' hidden'}>
           ${bodyHtml}
         </div>
       </div>
@@ -650,7 +784,7 @@ export class FloatingHUD {
     onSelectElement?: (el: HTMLElement) => void,
     onJumpParent?: () => void,
     onJumpChild?: () => void,
-    onToast?: (msg: string, variant?: 'info' | 'success' | 'warning') => void
+    onToast?: (msg: string, variant?: HudToastVariant) => void
   ) {
     this.uiLayer = uiLayer;
     this.store = store;
@@ -666,6 +800,251 @@ export class FloatingHUD {
     this.hudEl.style.display = 'none';
     this.hudEl.style.flexDirection = 'column';
     this.uiLayer.appendChild(this.hudEl);
+
+    this.boundMenuOutsidePointer = (e: Event) => this.handleMenuOutsidePointer(e);
+    this.boundMenuViewportChange = () => this.closeFieldMenu();
+    this.createFieldMenu();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Menu de presets dos fields (position: fixed no ui-layer, teclado ↑↓/Enter/Esc)
+  // ---------------------------------------------------------------------------
+
+  private createFieldMenu(): void {
+    if (typeof document === 'undefined' || typeof document.createElement !== 'function') return;
+    const menu = document.createElement('div');
+    menu.className = 'ajeito-menu ajeito-hud-menu';
+    menu.setAttribute('role', 'menu');
+    menu.hidden = true;
+    this.uiLayer.appendChild(menu);
+    this.menuEl = menu;
+
+    // Rolar o corpo do HUD reposiciona o menu junto do field
+    this.hudEl.addEventListener('scroll', () => this.positionFieldMenu(), true);
+
+    menu.addEventListener('click', (e) => {
+      const item = (e.target as HTMLElement | null)?.closest('.ajeito-menu-item') as HTMLElement | null;
+      if (!item) return;
+      e.preventDefault();
+      const trigger = this.openMenu?.trigger || null;
+      // O alvo é o capturado ao ABRIR o menu. Sem menu aberto (clique tardio num item que sobrou de
+      // outra seleção) não há alvo: ignora em vez de adivinhar pela seleção atual.
+      const editCtx = this.openMenu?.editCtx || null;
+      this.closeFieldMenu();
+      if (!editCtx) return;
+      this.applyPresetFromItem(item, editCtx);
+      // Devolve o foco ao field equivalente após o re-render
+      const key = trigger?.dataset.fieldMenu;
+      if (key) {
+        (this.hudEl.querySelector(`[data-field-menu="${key}"]`) as HTMLElement | null)?.focus?.();
+      }
+    });
+
+    menu.addEventListener('keydown', (e: KeyboardEvent) => {
+      const items = Array.from(menu.querySelectorAll<HTMLElement>('.ajeito-menu-item'));
+      if (items.length === 0) return;
+      const root = menu.getRootNode() as Document | ShadowRoot;
+      const active = (root && (root as any).activeElement) as HTMLElement | null;
+      const idx = active ? items.indexOf(active) : -1;
+      const focusAt = (i: number) => {
+        const next = items[(i + items.length) % items.length];
+        items.forEach((it) => it.classList.remove('ajeito-menu-item--focused'));
+        next.classList.add('ajeito-menu-item--focused');
+        next.focus({ preventScroll: true });
+      };
+
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        focusAt(idx + 1);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        focusAt(idx <= 0 ? items.length - 1 : idx - 1);
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        focusAt(0);
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        focusAt(items.length - 1);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        const trigger = this.openMenu?.trigger;
+        this.closeFieldMenu();
+        trigger?.focus?.();
+      } else if (e.key === 'Tab') {
+        this.closeFieldMenu();
+      }
+    });
+  }
+
+  private toggleFieldMenu(key: string, trigger: HTMLElement, editCtx: EditTargetSnapshot): void {
+    if (this.openMenu && this.openMenu.key === key) {
+      this.closeFieldMenu();
+      return;
+    }
+    this.openFieldMenu(key, trigger, true, editCtx);
+  }
+
+  private openFieldMenu(
+    key: string,
+    trigger: HTMLElement,
+    focusItem = true,
+    editCtx: EditTargetSnapshot | null = this.renderEditCtx
+  ): void {
+    const menu = this.menuEl;
+    const html = this.fieldMenus.get(key);
+    if (!menu || !html) return;
+
+    if (this.openMenu && this.openMenu.trigger !== trigger) {
+      this.openMenu.trigger.setAttribute('aria-expanded', 'false');
+    }
+
+    // Enquanto o menu está aberto, o Esc pertence a ele (o EventShield não limpa a seleção)
+    let suppressedShield = this.openMenu?.suppressedShield || false;
+    if (!suppressedShield && !this.activeInlineEdit) {
+      this.shield.setInlineEditingText(true);
+      suppressedShield = true;
+    }
+
+    if (menu.innerHTML !== html) menu.innerHTML = html;
+    menu.hidden = false;
+    trigger.setAttribute('aria-expanded', 'true');
+    this.openMenu = { key, trigger, suppressedShield, editCtx };
+    this.positionFieldMenu();
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('pointerdown', this.boundMenuOutsidePointer, true);
+      window.addEventListener('resize', this.boundMenuViewportChange);
+    }
+
+    if (focusItem) {
+      const target =
+        (menu.querySelector('.ajeito-menu-item--current') as HTMLElement | null) ||
+        (menu.querySelector('.ajeito-menu-item') as HTMLElement | null);
+      if (target) {
+        target.classList.add('ajeito-menu-item--focused');
+        target.focus?.({ preventScroll: true });
+      }
+    }
+  }
+
+  private positionFieldMenu(): void {
+    const menu = this.menuEl;
+    if (!menu || !this.openMenu || menu.hidden) return;
+    const trigger = this.openMenu.trigger;
+    const anchor = (trigger.closest('.ajeito-field') as HTMLElement | null) || trigger;
+    if (typeof anchor.getBoundingClientRect !== 'function') return;
+    const rect = anchor.getBoundingClientRect();
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 1024;
+    const vh = typeof window !== 'undefined' ? window.innerHeight : 768;
+
+    menu.style.minWidth = `${Math.round(Math.max(120, rect.width))}px`;
+    const menuW = menu.offsetWidth || Math.max(120, rect.width);
+    const menuH = menu.offsetHeight || 160;
+
+    let left = rect.left;
+    left = Math.max(8, Math.min(vw - menuW - 8, left));
+    let top = rect.bottom + 4;
+    if (top + menuH > vh - 8) {
+      top = Math.max(8, rect.top - menuH - 4);
+    }
+    menu.style.left = `${Math.round(left)}px`;
+    menu.style.top = `${Math.round(top)}px`;
+  }
+
+  private handleMenuOutsidePointer(e: Event): void {
+    if (!this.openMenu || !this.menuEl) return;
+    const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
+    if (path.includes(this.menuEl)) return;
+    // Clique no próprio gatilho: o handler de click alterna (fecha)
+    if (path.includes(this.openMenu.trigger)) return;
+    this.closeFieldMenu();
+  }
+
+  private closeFieldMenu(): void {
+    const state = this.openMenu;
+    this.openMenu = null;
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('pointerdown', this.boundMenuOutsidePointer, true);
+      window.removeEventListener('resize', this.boundMenuViewportChange);
+    }
+    if (this.menuEl) {
+      this.menuEl.hidden = true;
+      this.menuEl.innerHTML = '';
+    }
+    if (state) {
+      state.trigger.setAttribute('aria-expanded', 'false');
+      if (state.suppressedShield && !this.activeInlineEdit) {
+        this.shield.setInlineEditingText(false);
+      }
+    }
+  }
+
+  /** Aplica o preset escolhido num item de menu (mesmos data-attrs dos antigos chips). */
+  private applyPresetFromItem(item: HTMLElement, ctx: EditTargetSnapshot): void {
+    const data = item.dataset;
+    if (data.prop) {
+      const prop = data.prop;
+      const val = data.val || '';
+      this.applyEdit(ctx, prop, val, {
+        exactValueRequested: false,
+      });
+      if (prop === 'borderWidth' && val !== '0px') {
+        this.applyEdit(ctx, 'borderStyle', 'solid');
+      }
+    } else if (data.transitionProp !== undefined) {
+      this.applyEdit(ctx, 'transitionProperty', data.transitionProp || 'none');
+    } else if (data.transitionDuration !== undefined) {
+      this.applyEdit(ctx, 'transitionDuration', data.transitionDuration || '200ms');
+    } else if (data.transitionEase !== undefined) {
+      this.applyEdit(ctx, 'transitionTimingFunction', data.transitionEase || 'ease-in-out');
+    } else {
+      return;
+    }
+    // Só redesenha o painel se ele ainda descreve o alvo do preset (senão pertence a outra seleção)
+    if (ctx.epoch === this.renderEpoch) this.renderContent();
+    this.onUpdateOverlay();
+  }
+
+  /** Field numérico 24px estilo Figma: [prefixo/scrubber][input mono][unidade][menu de presets]. */
+  private renderNumberField(opts: {
+    fieldId: string;
+    inputId: string;
+    label: string;
+    icon: string;
+    value: string | number;
+    unit: string;
+    menuKey?: string;
+    scrubbable?: boolean;
+  }): string {
+    const prefix = opts.scrubbable !== false
+      ? `<span class="ajeito-field-prefix ajeito-scrubber-label" title="${SCRUBBER_HINT}">${opts.icon}</span>`
+      : `<span class="ajeito-field-prefix ajeito-field-prefix--static" aria-hidden="true">${opts.icon}</span>`;
+    const menuBtn = opts.menuKey
+      ? `<button type="button" class="ajeito-field-menu-btn" data-field-menu="${opts.menuKey}" aria-haspopup="menu" aria-expanded="false" aria-label="Valores de ${opts.label.toLowerCase()}" title="Valores predefinidos">${AjeitoIcons.chevronDown(12)}</button>`
+      : '';
+    return `
+      <div class="ajeito-prop">
+        <label class="ajeito-prop-caption" for="${opts.inputId}">${opts.label}</label>
+        <div class="ajeito-field ajeito-scrubber-field" id="${opts.fieldId}">
+          ${prefix}
+          <input type="number" class="ajeito-field-input" id="${opts.inputId}" value="${opts.value}" inputmode="decimal" />
+          <span class="ajeito-field-suffix">${opts.unit}</span>
+          ${menuBtn}
+        </div>
+      </div>`;
+  }
+
+  /** Field-dropdown: o field inteiro abre o menu de opções. */
+  private renderSelectField(label: string, valueLabel: string, menuKey: string): string {
+    return `
+      <div class="ajeito-prop">
+        <span class="ajeito-prop-caption">${label}</span>
+        <button type="button" class="ajeito-field ajeito-field--select" data-field-menu="${menuKey}" aria-haspopup="menu" aria-expanded="false" aria-label="${label}: ${escapeHtml(valueLabel)}">
+          <span class="ajeito-field-value">${escapeHtml(valueLabel)}</span>
+          <span class="ajeito-field-chevron" aria-hidden="true">${AjeitoIcons.chevronDown(12)}</span>
+        </button>
+      </div>`;
   }
 
   public isInlineEditing(): boolean {
@@ -700,16 +1079,31 @@ export class FloatingHUD {
     if (this.activeInlineEdit && this.activeInlineEdit.element !== el) {
       this.finishCurrentInlineEdit();
     }
-    if (this.activeElement && this.activeElement !== el) {
-      if (typeof this.activeElement.removeAttribute === 'function') {
-        this.activeElement.removeAttribute('data-ajeito-editing-base');
-        this.activeElement.removeAttribute('data-ajeito-state-target');
+    const previousPrimary = this.activeElement;
+    const previouslyEdited = new Set<HTMLElement>(this.allSelectedElements);
+    if (previousPrimary) previouslyEdited.add(previousPrimary);
+    this.activeElement = el;
+    const previousSelection = this.allSelectedElements;
+    this.allSelectedElements = allSelected && allSelected.length > 0 ? [...allSelected] : (el ? [el] : []);
+    // Seleção trocada (outro primário, outro conjunto ou desseleção): invalida os controles do painel
+    // anterior. Eventos tardios deles ainda gravam no alvo que capturaram (idempotente), mas o menu
+    // de presets aberto fecha e um scrub em andamento termina sem aplicar mais nada.
+    if (selectionChanged(previousPrimary, previousSelection, el, this.allSelectedElements)) {
+      this.renderEpoch += 1;
+      this.activeScrub?.cancel();
+      this.closeFieldMenu();
+    }
+    // Quem deixou de ser editado (outro elemento ou desseleção) volta ao nível default: o inline do
+    // preview de Hover/Foco não pode ficar preso e o estado ativo não pode ficar dessincronizado.
+    for (const prev of previouslyEdited) {
+      if (prev === el) continue;
+      if (prev === previousPrimary || !this.allSelectedElements.includes(prev)) {
+        this.store.releaseStatePreview(prev);
       }
     }
-    this.activeElement = el;
-    this.allSelectedElements = allSelected && allSelected.length > 0 ? [...allSelected] : (el ? [el] : []);
     if (!el && this.allSelectedElements.length === 0) {
       this.hudEl.style.display = 'none';
+      this.closeFieldMenu();
       this.removeInlineToolbar();
       if (typeof document !== 'undefined') {
         document.querySelectorAll?.('[data-ajeito-editing-base]').forEach((node) => {
@@ -731,7 +1125,33 @@ export class FloatingHUD {
     this.positionNearElement(primary);
   }
 
-  private applyStyleToSelection(
+  /**
+   * Snapshot do alvo de edição do painel que está sendo desenhado. É o ÚNICO lugar que lê a seleção
+   * viva para fins de escrita e só é chamado no render (bindHUDListeners): todo handler de controle
+   * grava no snapshot, nunca no que estiver selecionado quando o evento disparar.
+   */
+  private captureEditContext(el: HTMLElement, record: ElementModificationRecord): EditTargetSnapshot {
+    return captureEditTargets(
+      el,
+      this.allSelectedElements,
+      this.renderEpoch,
+      record.behaviorContext?.activeStateTarget || 'default'
+    );
+  }
+
+  /**
+   * Aba de estado em que a edição deve cair: a que o painel exibia ao renderizar o controle (trocar de
+   * aba sempre re-renderiza, então equivale à aba atual do painel vigente). Em controle órfão é a
+   * única resposta correta: o elemento já voltou ao Padrão ao perder a seleção, e um `change` tardio
+   * da aba Hover não pode cair no default (nem no estado do novo elemento).
+   */
+  private resolveEditStateTarget(ctx: EditTargetSnapshot): InteractiveStateTarget {
+    return (ctx.stateTarget as InteractiveStateTarget) || 'default';
+  }
+
+  /** Grava `prop` APENAS nos elementos do snapshot (ignora removidos do DOM), na aba de estado do snapshot. */
+  private applyEdit(
+    ctx: EditTargetSnapshot,
     prop: string,
     val: string,
     options?: {
@@ -742,11 +1162,14 @@ export class FloatingHUD {
       stateTarget?: any;
     }
   ): void {
-    const targets =
-      this.allSelectedElements.length > 0 ? this.allSelectedElements : (this.activeElement ? [this.activeElement] : []);
-    for (const target of targets) {
-      this.store.recordStyleChange(target, prop, val, options);
-    }
+    const stateTarget = options?.stateTarget ?? this.resolveEditStateTarget(ctx);
+    applyStyleToTargets(
+      ctx.targets,
+      prop,
+      val,
+      { ...options, stateTarget },
+      (target, p, v, o) => this.store.recordStyleChange(target, p, v, o)
+    );
   }
 
   public refresh(): void {
@@ -902,24 +1325,26 @@ export class FloatingHUD {
       let badgesHtml = '';
       if (hasPreserved) {
         const count = preservedChildren.length;
-        const label = count === 1 ? '1 Ícone preservado' : `${count} Ícones preservados`;
-        badgesHtml += `<span class="ajeito-inline-badge ajeito-inline-badge--preserved" title="Nós filhos JSX e ícones protegidos contra deleção acidental">🛡️ ${label}</span>`;
+        const label = count === 1 ? '1 ícone preservado' : `${count} ícones preservados`;
+        badgesHtml += `<span class="ajeito-inline-badge ajeito-inline-badge--preserved" title="Ícones e filhos JSX ficam protegidos durante a edição">${AjeitoIcons.lock(10)}${label}</span>`;
       }
       if (hasInterp) {
-        badgesHtml += `<span class="ajeito-inline-badge ajeito-inline-badge--interp" title="Expressão dinâmica detectada — será mantida no código">⚡ Interpolação JSX</span>`;
+        badgesHtml += `<span class="ajeito-inline-badge ajeito-inline-badge--interp" title="Expressão dinâmica detectada — será mantida no código">${AjeitoIcons.code(10)}Expressão JSX</span>`;
       }
 
+      toolbar.setAttribute('role', 'toolbar');
+      toolbar.setAttribute('aria-label', 'Formatação do texto');
       toolbar.innerHTML = `
-        ${badgesHtml}
+        ${badgesHtml ? `${badgesHtml}<div class="ajeito-inline-divider" aria-hidden="true"></div>` : ''}
         <div class="ajeito-inline-group">
-          <button type="button" class="ajeito-inline-btn" data-cmd="bold" title="Negrito (Ctrl+B)"><b>B</b></button>
-          <button type="button" class="ajeito-inline-btn" data-cmd="italic" title="Itálico (Ctrl+I)"><i>I</i></button>
-          <button type="button" class="ajeito-inline-btn" data-cmd="underline" title="Sublinhado (Ctrl+U)"><u>U</u></button>
-          <button type="button" class="ajeito-inline-btn" data-cmd="code" title="Código Inline (&lt;/&gt;)">&lt;/&gt;</button>
+          <button type="button" class="ajeito-inline-btn" data-cmd="bold" aria-label="Negrito (Ctrl+B)" title="Negrito (Ctrl+B)">${AjeitoIcons.bold(14)}</button>
+          <button type="button" class="ajeito-inline-btn" data-cmd="italic" aria-label="Itálico (Ctrl+I)" title="Itálico (Ctrl+I)">${AjeitoIcons.italic(14)}</button>
+          <button type="button" class="ajeito-inline-btn" data-cmd="underline" aria-label="Sublinhado (Ctrl+U)" title="Sublinhado (Ctrl+U)">${AjeitoIcons.underline(14)}</button>
+          <button type="button" class="ajeito-inline-btn" data-cmd="code" aria-label="Código (Ctrl+E)" title="Código (Ctrl+E)">${AjeitoIcons.code(14)}</button>
         </div>
-        <div class="ajeito-inline-divider"></div>
-        <button type="button" class="ajeito-inline-action ajeito-inline-action--confirm" data-action="confirm" title="Confirmar edição (Enter)">✓</button>
-        <button type="button" class="ajeito-inline-action ajeito-inline-action--cancel" data-action="cancel" title="Cancelar edição e restaurar original (Esc)">✕</button>
+        <div class="ajeito-inline-divider" aria-hidden="true"></div>
+        <button type="button" class="ajeito-inline-action ajeito-inline-action--confirm" data-action="confirm" aria-label="Confirmar (Enter)" title="Confirmar (Enter)">${AjeitoIcons.check(14)}</button>
+        <button type="button" class="ajeito-inline-action ajeito-inline-action--cancel" data-action="cancel" aria-label="Cancelar (Esc)" title="Cancelar (Esc)">${AjeitoIcons.x(14)}</button>
       `;
 
       this.uiLayer.appendChild(toolbar);
@@ -946,9 +1371,14 @@ export class FloatingHUD {
         const isBold = document.queryCommandState('bold');
         const isItalic = document.queryCommandState('italic');
         const isUnderline = document.queryCommandState('underline');
-        toolbar.querySelector('[data-cmd="bold"]')?.classList.toggle('ajeito-inline-btn--active', Boolean(isBold));
-        toolbar.querySelector('[data-cmd="italic"]')?.classList.toggle('ajeito-inline-btn--active', Boolean(isItalic));
-        toolbar.querySelector('[data-cmd="underline"]')?.classList.toggle('ajeito-inline-btn--active', Boolean(isUnderline));
+        const setPressed = (cmd: string, on: boolean) => {
+          const btn = toolbar?.querySelector(`[data-cmd="${cmd}"]`);
+          btn?.classList.toggle('ajeito-inline-btn--active', on);
+          btn?.setAttribute('aria-pressed', on ? 'true' : 'false');
+        };
+        setPressed('bold', Boolean(isBold));
+        setPressed('italic', Boolean(isItalic));
+        setPressed('underline', Boolean(isUnderline));
       };
 
       toolbar.addEventListener('mousedown', (e) => {
@@ -1148,6 +1578,11 @@ export class FloatingHUD {
     // Eixo Vertical (Y): alinhar topo do HUD com topo do elemento e aplicar clamp rigoroso
     let top = rect.top;
     top = Math.max(64, Math.min(top, vh - hudHeight - 16));
+    // A toolbar fica no rodapé (bottom 12px + 44px): o HUD termina acima dela
+    const toolbarReserve = 64;
+    if (top + hudHeight > vh - toolbarReserve) {
+      top = Math.max(64, vh - toolbarReserve - hudHeight);
+    }
 
     this.hudEl.style.left = `${Math.round(left)}px`;
     this.hudEl.style.top = `${Math.round(top)}px`;
@@ -1188,14 +1623,23 @@ export class FloatingHUD {
     // devem usar o fundo efetivo herdado dos ancestrais, nunca um #FFFFFF fictício.
     const ownBgRgb = SessionStore.parseCssColorToRgb(bgStyle.value, true);
     const bgIsInherited = !ownBgRgb;
-    // Fundo próprio translúcido (ex.: bg-slate-800/60): exibe/avalia a cor composta sobre os ancestrais.
-    const ownBgIsTranslucent = Boolean(ownBgRgb) && /rgba?\([^)]*[,/]\s*0?\.\d+\s*\)/.test(String(bgStyle.value));
-    const compositedOwnBg = ownBgIsTranslucent ? SessionStore.compositeSolidBackground(el) : null;
+    // Fundo próprio translúcido (rgb(r g b / 50%), rgba(), hex8, oklch(... / .5); ex.: bg-slate-700/50).
+    const ownBgAlpha = SessionStore.parseCssColorToRgba(bgStyle.value)?.[3] ?? 1;
+    const ownBgIsTranslucent = Boolean(ownBgRgb) && ownBgAlpha < 1;
+    // O campo Fundo mostra o valor DA ABA (cor própria + alfa); a cor composta sobre os ancestrais
+    // (valor da aba sobre o fundo real) só alimenta o cálculo de contraste.
+    const compositedOwnBg = ownBgIsTranslucent ? SessionStore.compositeSolidBackground(el, bgStyle.value) : null;
     const bgHex = compositedOwnBg
       ? SessionStore.rgbToHex(...compositedOwnBg)
       : ownBgRgb
         ? SessionStore.rgbToHex(...ownBgRgb)
         : SessionStore.resolveBackgroundSampling(el).primaryHex;
+    const bgOwnHex = ownBgRgb ? SessionStore.rgbToHex(...ownBgRgb) : bgHex;
+    const bgAlphaPct = ownBgIsTranslucent ? String(Math.round(ownBgAlpha * 1000) / 10) : '';
+    const bgSwatchCss =
+      ownBgRgb && ownBgIsTranslucent
+        ? `rgba(${ownBgRgb[0]}, ${ownBgRgb[1]}, ${ownBgRgb[2]}, ${Math.round(ownBgAlpha * 1000) / 1000})`
+        : bgOwnHex;
     const fgHex = SessionStore.rgbToHex(
       ...(SessionStore.parseCssColorToRgb(fgStyle.value) || [15, 23, 42])
     );
@@ -1203,90 +1647,101 @@ export class FloatingHUD {
       ...(SessionStore.parseCssColorToRgb(borderColorStyle.value, true) || [203, 213, 225])
     );
 
+    // Menu de presets aberto antes do re-render: reabre no field equivalente (ou fecha se sumiu)
+    const reopenMenuKey = this.openMenu ? this.openMenu.key : null;
+    this.fieldMenus.clear();
+
     // Reconhecimento de Tokens Oficiais da Paleta Tailwind CSS (tailwind.config)
-    const bgToken = SessionStore.findTailwindToken(bgHex);
+    const bgToken = SessionStore.findTailwindToken(bgOwnHex);
     const fgToken = SessionStore.findTailwindToken(fgHex);
     const borderToken = SessionStore.findTailwindToken(borderHex);
 
     const palette = SessionStore.getTailwindPalette();
     const currentFamily = this.selectedPaletteFamily || 'blue';
     const shadesObj = palette[currentFamily] || palette['blue'] || {};
+    const activePaletteHex = (
+      this.activePaletteTarget === 'bg' ? bgOwnHex : this.activePaletteTarget === 'fg' ? fgHex : borderHex
+    ).toLowerCase();
 
     const paletteFamiliesHtml = Object.keys(palette)
       .map((family) => {
         const familyDotColor = palette[family]['500'] || '#3b82f6';
         const isActive = family === currentFamily;
-        return `<button class="ajeito-palette-family-btn ${isActive ? 'ajeito-palette-family-btn--active' : ''}" data-palette-family="${family}" title="Família ${family}">
-          <span class="ajeito-family-dot" style="background:${familyDotColor};"></span>${family}
-        </button>`;
+        return `<button type="button" class="ajeito-palette-family-btn ${isActive ? 'ajeito-palette-family-btn--active' : ''}" data-palette-family="${family}" aria-pressed="${isActive ? 'true' : 'false'}" aria-label="${family}" title="${family}"><span class="ajeito-family-dot" style="--swatch:${familyDotColor};"></span></button>`;
       })
       .join('');
 
-    const paletteShadesHtml = Object.entries(shadesObj)
-      .map(([shade, hex]) => {
-        const shadeNum = parseInt(shade, 10);
-        const textColor = !Number.isNaN(shadeNum) && shadeNum >= 500 ? '#ffffff' : '#0f172a';
-        const isCurrentVal =
-          (this.activePaletteTarget === 'bg' && bgHex.toLowerCase() === hex.toLowerCase()) ||
-          (this.activePaletteTarget === 'fg' && fgHex.toLowerCase() === hex.toLowerCase()) ||
-          (this.activePaletteTarget === 'border' && borderHex.toLowerCase() === hex.toLowerCase());
-        const tokenName = `${currentFamily}-${shade}`;
-        const activeClass = isCurrentVal ? 'ajeito-palette-swatch-btn--active' : '';
-
-        return `<button class="ajeito-palette-swatch-btn ${activeClass}" data-palette-hex="${hex}" data-palette-token="${tokenName}" style="background:${hex};color:${textColor};" title="${tokenName} (${hex.toUpperCase()})">
-          ${shade}
-        </button>`;
-      })
-      .join('') +
-      `<button class="ajeito-palette-swatch-btn ${(this.activePaletteTarget === 'bg' && bgHex.toLowerCase() === '#ffffff') || (this.activePaletteTarget === 'fg' && fgHex.toLowerCase() === '#ffffff') || (this.activePaletteTarget === 'border' && borderHex.toLowerCase() === '#ffffff') ? 'ajeito-palette-swatch-btn--active' : ''}" data-palette-hex="#ffffff" data-palette-token="white" style="background:#ffffff;color:#000000;" title="white (#FFFFFF)">Wht</button>` +
-      `<button class="ajeito-palette-swatch-btn ${(this.activePaletteTarget === 'bg' && bgHex.toLowerCase() === '#000000') || (this.activePaletteTarget === 'fg' && fgHex.toLowerCase() === '#000000') || (this.activePaletteTarget === 'border' && borderHex.toLowerCase() === '#000000') ? 'ajeito-palette-swatch-btn--active' : ''}" data-palette-hex="#000000" data-palette-token="black" style="background:#000000;color:#ffffff;" title="black (#000000)">Blk</button>`;
+    const renderPaletteShade = (tokenName: string, hex: string) => {
+      const isCurrentVal = activePaletteHex === hex.toLowerCase();
+      const activeClass = isCurrentVal ? 'ajeito-palette-swatch-btn--active' : '';
+      return `<button type="button" class="ajeito-palette-swatch-btn ${activeClass}" data-palette-hex="${hex}" data-palette-token="${tokenName}" style="--swatch:${hex};" aria-label="${tokenName}" title="${tokenName} · ${hex.toUpperCase()}"></button>`;
+    };
+    const paletteShadesHtml =
+      Object.entries(shadesObj)
+        .map(([shade, hex]) => renderPaletteShade(`${currentFamily}-${shade}`, String(hex)))
+        .join('') +
+      renderPaletteShade('white', '#ffffff') +
+      renderPaletteShade('black', '#000000');
 
     const contrast = SessionStore.computeElementContrast(el, fgHex, bgIsInherited ? undefined : bgHex);
     const wcagPass = contrast.wcagLevel !== 'FAIL';
     const wcagClass = wcagPass ? 'ajeito-wcag-badge--pass' : 'ajeito-wcag-badge--fail';
-    const wcagIcon = wcagPass ? AjeitoIcons.checkCircle2(11) : AjeitoIcons.alertTriangle(11);
+    const canAutoFix = Boolean(contrast.canAutoFix && contrast.autoFixHex);
+    const contrastTypeIcon =
+      contrast.backgroundType === 'gradient'
+        ? AjeitoIcons.palette(10)
+        : contrast.backgroundType === 'image'
+          ? AjeitoIcons.image(10)
+          : '';
     const contrastTooltip =
       contrast.backgroundType && contrast.backgroundType !== 'solid'
-        ? `Contraste WCAG 2.1 em ${contrast.backgroundType}: min ${contrast.minContrastRatio}:1 (${contrast.worstBackgroundHex}), máx ${contrast.maxContrastRatio}:1 em ${contrast.sampledBackgrounds?.length || 0} pontos amostrados`
-        : `Contraste WCAG 2.1 entre texto (${contrast.foregroundHex}) e fundo (${contrast.backgroundHex}) no estado ${activeTarget}`;
+        ? `Contraste WCAG 2.1 em ${contrast.backgroundType === 'gradient' ? 'gradiente' : 'imagem'}: mín. ${contrast.minContrastRatio}:1 (${contrast.worstBackgroundHex}), máx. ${contrast.maxContrastRatio}:1 em ${contrast.sampledBackgrounds?.length || 0} pontos`
+        : `Contraste WCAG 2.1: ${contrast.contrastRatio}:1 entre texto (${contrast.foregroundHex}) e fundo (${contrast.backgroundHex})${contrast.wcagLevel === 'AA-Large' ? ' · AA só para texto grande' : ''}`;
 
     const currentPadding = Math.round(parseFloat(paddingStyle.value || '0'));
     const currentRadius = Math.round(parseFloat(radiusStyle.value || '0'));
     const currentGap = Math.round(parseFloat(gapStyle.value || '0')) || 0;
     const currentFontSize = Math.round(parseFloat(sizeStyle.value || '16'));
-    const currentFontWeight = weightStyle.value ? weightStyle.value.toString().toLowerCase() : '400';
+    const rawFontWeight = weightStyle.value ? weightStyle.value.toString().toLowerCase() : '400';
+    const currentFontWeight = rawFontWeight === 'normal' ? '400' : rawFontWeight === 'bold' ? '700' : rawFontWeight;
     const currentBorderWidth = Math.round(parseFloat(borderWidthStyle.value || '0'));
     const currentOpacity = opacityStyle.value || '1';
+    const currentOpacityPct = Math.round((parseFloat(String(currentOpacity)) || 0) * 100);
     const currentCursor = cursorStyle.value || 'default';
-    const currentTransProp = transPropStyle.value || 'none';
-    const currentTransDur = transDurStyle.value || '200ms';
-    const currentTransEase = transEaseStyle.value || 'ease-in-out';
+    const currentTransProp = normalizeTransitionProp(transPropStyle.value || 'none');
+    const currentTransDurMs = durationToMs(transDurStyle.value || '200ms');
+    const currentTransEase = String(transEaseStyle.value || 'ease-in-out').split(',')[0].trim();
 
-    // Detecção de Breakpoint para responsividade na cascata
+    // Layout: direção/centralização reais lidas do estilo computado
+    const computedLayout =
+      typeof window !== 'undefined' && typeof window.getComputedStyle === 'function' ? window.getComputedStyle(el) : null;
+    const isFlexLayout = Boolean(computedLayout && /flex/.test(computedLayout.display || ''));
+    const flexDir = isFlexLayout ? String(computedLayout?.flexDirection || 'row') : '';
+    const isRowDir = isFlexLayout && flexDir.startsWith('row');
+    const isColumnDir = isFlexLayout && flexDir.startsWith('column');
+    const isCentered =
+      isFlexLayout && computedLayout?.alignItems === 'center' && computedLayout?.justifyContent === 'center';
+
+    // Breakpoint ativo (escala Tailwind) para a cascata responsiva
     const winW = window.innerWidth;
     const bpName =
-      winW < 640
-        ? 'Mobile (xs)'
-        : winW < 768
-          ? 'sm (<768px)'
-          : winW < 1024
-            ? 'md (Tablet)'
-            : winW < 1280
-              ? 'lg (Desktop)'
-              : 'xl (Wide)';
+      winW >= 1536 ? '2xl' : winW >= 1280 ? 'xl' : winW >= 1024 ? 'lg' : winW >= 768 ? 'md' : winW >= 640 ? 'sm' : 'xs';
 
-    // Helpers de status de herança vs sobrescrita para a cascata
+    // Status de herança vs sobrescrita no header das seções (só fora do estado Padrão)
     const renderInheritanceBadge = (isOverridden: boolean, revertKey: string) => {
       if (activeTarget === 'default') {
-        return '<span class="ajeito-inheritance-tag ajeito-inheritance-tag--inherited">Base</span>';
+        return '';
       }
       if (isOverridden) {
-        return `<span class="ajeito-inheritance-tag ajeito-inheritance-tag--overridden">Sobrescrito em :${activeTarget}</span> <button class="ajeito-revert-btn" data-revert="${revertKey}" title="Voltar a herdar o valor da base">↩ Herdar</button>`;
+        return `<span class="ajeito-badge ajeito-badge--accent" title="Alterado em :${activeTarget}">Alterado</span><button type="button" class="ajeito-icon-btn ajeito-revert-btn" data-revert="${revertKey}" aria-label="Voltar ao valor base" title="Voltar ao valor base">${AjeitoIcons.rotateCcw(12)}</button>`;
       }
-      return `<span class="ajeito-inheritance-tag ajeito-inheritance-tag--inherited" title="Herdado do estado padrão (Base)">Herdado da Base</span>`;
+      return '<span class="ajeito-section-inherited" title="Herdado do estado Padrão">Herdado</span>';
     };
 
-    const colorsStatusHtml = renderInheritanceBadge(!bgStyle.isInherited || !fgStyle.isInherited, 'colors');
+    const colorsStatusHtml =
+      renderInheritanceBadge(!bgStyle.isInherited || !fgStyle.isInherited, 'colors') +
+      // Seção recolhida: o problema de contraste continua visível no header (some quando aberta)
+      `<button type="button" class="ajeito-icon-btn ajeito-autofix-hint" id="ajeito-action-autofix-contrast" aria-label="Corrigir contraste" title="Corrigir contraste para 4.5:1 (${contrast.autoFixHex || ''})"${canAutoFix ? '' : ' hidden'}>${AjeitoIcons.alertTriangle(12)}</button>`;
     const typoStatusHtml = renderInheritanceBadge(!weightStyle.isInherited || !sizeStyle.isInherited, 'typography');
     const borderStatusHtml = renderInheritanceBadge(!borderWidthStyle.isInherited || !borderColorStyle.isInherited || !radiusStyle.isInherited, 'borders');
     const spacingStatusHtml = renderInheritanceBadge(!paddingStyle.isInherited || !gapStyle.isInherited, 'spacing');
@@ -1294,6 +1749,7 @@ export class FloatingHUD {
     const transitionStatusHtml = renderInheritanceBadge(!transPropStyle.isInherited || !transDurStyle.isInherited || !transEaseStyle.isInherited, 'transitions');
 
     // Trilha hierárquica (Breadcrumbs DOM)
+    const crumbSeparator = `<span class="ajeito-crumb-sep" aria-hidden="true">${AjeitoIcons.chevronRight(10)}</span>`;
     const hierarchy = SelectionEngine.getElementHierarchy(el, 5);
     const breadcrumbsHtml = hierarchy
       .slice()
@@ -1304,9 +1760,9 @@ export class FloatingHUD {
         const firstCls = ancestor.classList[0] ? `.${ancestor.classList[0]}` : '';
         const name = `${tag}${firstCls}`;
         const cls = isCurrent ? 'ajeito-crumb-pill ajeito-crumb-pill--current' : 'ajeito-crumb-pill';
-        return `<button class="${cls}" data-ancestor-idx="${hierarchy.indexOf(ancestor)}" title="Selecionar &lt;${tag}&gt;">${escapeHtml(name)}</button>`;
+        return `<button type="button" class="${cls}" data-ancestor-idx="${hierarchy.indexOf(ancestor)}" title="Selecionar &lt;${tag}&gt;"${isCurrent ? ' aria-current="true"' : ''}>${escapeHtml(name)}</button>`;
       })
-      .join('<span style="color:#64748b;font-size:10px;">›</span>');
+      .join(crumbSeparator);
 
     // Trilha de Componentes React (Salto entre componentes React)
     const reactHierarchy = SelectionEngine.getReactComponentHierarchy(el, 5);
@@ -1320,13 +1776,13 @@ export class FloatingHUD {
             const cls = isCurrent
               ? 'ajeito-crumb-pill ajeito-crumb-pill--react ajeito-crumb-pill--current'
               : 'ajeito-crumb-pill ajeito-crumb-pill--react';
-            const roleDot = `<span class="ajeito-role-dot ajeito-role-dot--${item.atomicRole}"></span>`;
+            const roleDot = `<span class="ajeito-role-dot ajeito-role-dot--${item.atomicRole}" aria-hidden="true"></span>`;
             const fileInfo = item.fileName
-              ? ` (${item.fileName.split('/').pop()}${item.lineNumber ? `:${item.lineNumber}` : ''})`
+              ? ` · ${item.fileName.split('/').pop()}${item.lineNumber ? `:${item.lineNumber}` : ''}`
               : '';
-            return `<button class="${cls}" data-react-comp-idx="${reactHierarchy.indexOf(item)}" title="Saltar para componente React &lt;${escapeHtml(item.componentName)}&gt;${escapeHtml(fileInfo)}">${roleDot}&lt;${escapeHtml(item.componentName)}&gt;</button>`;
+            return `<button type="button" class="${cls}" data-react-comp-idx="${reactHierarchy.indexOf(item)}" title="Selecionar &lt;${escapeHtml(item.componentName)}&gt;${escapeHtml(fileInfo)}"${isCurrent ? ' aria-current="true"' : ''}>${roleDot}&lt;${escapeHtml(item.componentName)}&gt;</button>`;
           })
-          .join('<span style="color:#64748b;font-size:10px;">›</span>')
+          .join(crumbSeparator)
       : '';
 
     // Verifica se elemento possui estado de foco
@@ -1334,6 +1790,34 @@ export class FloatingHUD {
       record.behaviorContext.detectedStates.includes('focus') ||
       record.behaviorContext.detectedStates.includes('focus-visible') ||
       (record.cascadeDiffs && record.cascadeDiffs.focus && Object.keys(record.cascadeDiffs.focus).length > 0);
+
+    // Estados que o elemento já possui (ponto no segmento correspondente)
+    const detectedStates = record.behaviorContext.detectedStates || [];
+    const behavioralClasses = record.behaviorContext.behavioralClasses || [];
+    const hasStateDiffs = (st: string) => {
+      const branch = record.cascadeDiffs ? (record.cascadeDiffs as Record<string, any>)[st] : null;
+      return Boolean(branch && Object.keys(branch).length > 0);
+    };
+    const stateExists: Record<string, boolean> = {
+      hover:
+        detectedStates.includes('hover') ||
+        behavioralClasses.some((c) => c.startsWith('hover:') || c.startsWith('group-hover:')) ||
+        hasStateDiffs('hover'),
+      focus: Boolean(hasFocusState),
+      disabled:
+        detectedStates.includes('disabled') ||
+        behavioralClasses.some((c) => c.startsWith('disabled:')) ||
+        hasStateDiffs('disabled'),
+      open:
+        detectedStates.some((s) => s === 'data-state=open' || s === 'data-open' || s === 'aria-expanded=true' || s === 'active') ||
+        behavioralClasses.some((c) => c.startsWith('active:') || c.startsWith('open:') || c.startsWith('data-[state=open]:')) ||
+        hasStateDiffs('open'),
+    };
+    const stateDot = (st: string) => (stateExists[st] ? '<span class="ajeito-state-dot" aria-hidden="true"></span>' : '');
+    const stateTitle = (base: string, st: string) => (stateExists[st] ? `${base} · já definido` : base);
+    const statePressed = (st: string) => (activeTarget === st ? 'true' : 'false');
+
+    const impactNotes = record.behaviorContext.cssImpactNotes || [];
 
     // Lista de classes do Tailwind compiladas para o Dev Mode
     const compiledTailwindClasses: string[] = [];
@@ -1375,60 +1859,168 @@ export class FloatingHUD {
       })
       .join('');
 
+    const propsCount = primaryFrame.props ? Object.keys(primaryFrame.props).length : 0;
+    const frameLine = 'lineNumber' in primaryFrame && primaryFrame.lineNumber ? `:${primaryFrame.lineNumber}` : '';
+    const fileTooltip = primaryFrame.fileName ? `${primaryFrame.fileName}${frameLine}` : `<${record.tagName}>`;
+    const roleKey = String(primaryFrame.atomicRole || 'atom');
+    const roleLabel = ROLE_LABELS[roleKey] || roleKey;
+
+    // ---------------------------------------------------------------------
+    // Menus de presets dos fields (mesmos data-attrs dos antigos chips)
+    // ---------------------------------------------------------------------
+    this.fieldMenus.set(
+      'gap',
+      [0, 4, 8, 12, 16, 24, 32]
+        .map((v) => renderMenuItem(`data-prop="gap" data-val="${v}px"`, `${v}`, currentGap === v, 'px'))
+        .join('')
+    );
+    this.fieldMenus.set(
+      'padding',
+      [0, 4, 8, 12, 16, 24, 32]
+        .map((v) => renderMenuItem(`data-prop="padding" data-val="${v}px"`, `${v}`, currentPadding === v, 'px'))
+        .join('')
+    );
+    this.fieldMenus.set(
+      'fontWeight',
+      [
+        { val: '400', label: 'Regular' },
+        { val: '500', label: 'Médio' },
+        { val: '600', label: 'Semibold' },
+        { val: '700', label: 'Negrito' },
+      ]
+        .map((w) => renderMenuItem(`data-prop="fontWeight" data-val="${w.val}"`, w.label, currentFontWeight === w.val, w.val))
+        .join('')
+    );
+    this.fieldMenus.set(
+      'fontSize',
+      [12, 14, 16, 18, 20, 24]
+        .map((s) => renderMenuItem(`data-prop="fontSize" data-val="${s}px"`, `${s}`, currentFontSize === s, 'px'))
+        .join('')
+    );
+    this.fieldMenus.set(
+      'borderWidth',
+      [0, 1, 2, 4]
+        .map((bw) => renderMenuItem(`data-prop="borderWidth" data-val="${bw}px"`, `${bw}`, currentBorderWidth === bw, 'px'))
+        .join('')
+    );
+    this.fieldMenus.set(
+      'borderRadius',
+      [0, 4, 8, 12, 16, 9999]
+        .map((v) =>
+          renderMenuItem(
+            `data-prop="borderRadius" data-val="${v}px"`,
+            v === 9999 ? 'Total' : `${v}`,
+            v === 9999 ? currentRadius >= 9999 : currentRadius === v,
+            v === 9999 ? '9999' : 'px'
+          )
+        )
+        .join('')
+    );
+    this.fieldMenus.set(
+      'opacity',
+      [
+        { val: '1', label: '100' },
+        { val: '0.75', label: '75' },
+        { val: '0.6', label: '60' },
+        { val: '0.5', label: '50' },
+        { val: '0.25', label: '25' },
+      ]
+        .map((op) => renderMenuItem(`data-prop="opacity" data-val="${op.val}"`, op.label, String(currentOpacity) === op.val, '%'))
+        .join('')
+    );
+    this.fieldMenus.set(
+      'cursor',
+      [
+        { val: 'default', label: 'Padrão' },
+        { val: 'pointer', label: 'Mão' },
+        { val: 'not-allowed', label: 'Bloqueado' },
+      ]
+        .map((c) => renderMenuItem(`data-prop="cursor" data-val="${c.val}"`, c.label, currentCursor === c.val, c.val))
+        .join('')
+    );
+    this.fieldMenus.set(
+      'transitionProperty',
+      [
+        { val: 'none', label: 'Nenhuma' },
+        { val: 'colors', label: 'Cores' },
+        { val: 'all', label: 'Tudo' },
+        { val: 'opacity', label: 'Opacidade' },
+        { val: 'transform', label: 'Transformação' },
+      ]
+        .map((p) => renderMenuItem(`data-transition-prop="${p.val}"`, p.label, currentTransProp === p.val))
+        .join('')
+    );
+    this.fieldMenus.set(
+      'transitionDuration',
+      [
+        { val: '150ms', ms: 150 },
+        { val: '200ms', ms: 200 },
+        { val: '300ms', ms: 300 },
+        { val: '500ms', ms: 500 },
+      ]
+        .map((d) => renderMenuItem(`data-transition-duration="${d.val}"`, `${d.ms}`, currentTransDurMs === d.ms, 'ms'))
+        .join('')
+    );
+    this.fieldMenus.set(
+      'transitionEase',
+      [
+        { val: 'linear', label: 'Linear' },
+        { val: 'ease-in', label: 'Entrada' },
+        { val: 'ease-out', label: 'Saída' },
+        { val: 'ease-in-out', label: 'Entrada e saída' },
+      ]
+        .map((e) => renderMenuItem(`data-transition-ease="${e.val}"`, e.label, currentTransEase === e.val))
+        .join('')
+    );
+
+    const fontWeightLabel = FONT_WEIGHT_LABELS[currentFontWeight] || currentFontWeight;
+    const cursorLabel = CURSOR_LABELS[currentCursor] || currentCursor;
+    const transPropLabel = TRANSITION_PROP_LABELS[currentTransProp] || currentTransProp;
+    const transDurLabel = currentTransDurMs === null ? '—' : `${currentTransDurMs} ms`;
+    const transEaseLabel = TRANSITION_EASE_LABELS[currentTransEase] || currentTransEase;
+
+    const scopeIcon =
+      record.targetScope === 'design-system-and-docs'
+        ? AjeitoIcons.bookOpen(10)
+        : record.targetScope === 'component-definition'
+          ? AjeitoIcons.component(10)
+          : AjeitoIcons.mapPin(10);
+
     this.hudEl.innerHTML = `
       <div class="ajeito-hud-sticky-header">
-        <!-- Cabeçalho Arrastável com Ícones SVG -->
+        <!-- Linha de título (arrastável) -->
         <div class="ajeito-hud-header" id="ajeito-hud-drag">
           <div class="ajeito-hud-title">
-            <span class="ajeito-role-pill ajeito-role-pill--${primaryFrame.atomicRole}">${primaryFrame.atomicRole}</span>
-            ${primaryFrame.isServerComponent ? `<span class="ajeito-rsc-pill ajeito-rsc-pill--server" title="${escapeHtml(primaryFrame.rscReason || 'React Server Component')}">RSC</span>` : ''}
-            <span style="font-weight:700;">${escapeHtml(primaryFrame.componentName)}</span>
-            <span style="color:#64748b;font-weight:400;font-size:11px;">${escapeHtml(primaryFrame.fileName ? primaryFrame.fileName.split('/').pop() || '' : `<${record.tagName}>`)}</span>
+            <span class="ajeito-badge ajeito-hud-role ajeito-hud-role--${roleKey}" title="Papel no Design Atômico">${escapeHtml(roleLabel)}</span>
+            ${primaryFrame.isServerComponent ? `<span class="ajeito-badge ajeito-badge--accent ajeito-rsc-pill--server" title="${escapeHtml(primaryFrame.rscReason || 'React Server Component')}">RSC</span>` : ''}
+            <span class="ajeito-hud-name" title="${escapeHtml(primaryFrame.componentName)}">${escapeHtml(primaryFrame.componentName)}</span>
+            <span class="ajeito-hud-file" title="${escapeHtml(fileTooltip)}">${escapeHtml(primaryFrame.fileName ? primaryFrame.fileName.split('/').pop() || '' : `<${record.tagName}>`)}</span>
           </div>
-          <button class="ajeito-chip-btn" id="ajeito-hud-close" title="Fechar (Esc)">${AjeitoIcons.x(13)}</button>
+          <button type="button" class="ajeito-icon-btn" id="ajeito-hud-close" aria-label="Fechar (Esc)" title="Fechar (Esc)">${AjeitoIcons.x(14)}</button>
         </div>
 
         ${
           this.allSelectedElements.length > 1
-            ? `<div class="ajeito-hud-multi-banner">${AjeitoIcons.layers(12)} Multi-seleção ativa: <strong>${this.allSelectedElements.length} itens</strong></div>`
+            ? `<div class="ajeito-hud-multi-banner">${AjeitoIcons.layers(12)}<span>${this.allSelectedElements.length} itens selecionados</span></div>`
             : ''
         }
 
-        <!-- Abas de Modo: Design vs Dev Mode -->
-        <div class="ajeito-hud-tabs">
-          <button class="ajeito-hud-tab ${this.currentTab === 'design' ? 'ajeito-hud-tab--active' : ''}" data-hud-tab="design">
-            ${AjeitoIcons.sliders(12)} Design
-          </button>
-          <button class="ajeito-hud-tab ${this.currentTab === 'dev' ? 'ajeito-hud-tab--active' : ''}" data-hud-tab="dev">
-            ${AjeitoIcons.code(12)} Dev Mode
-          </button>
+        <!-- Abas: Design | Código -->
+        <div class="ajeito-hud-tabs" role="tablist" aria-label="Painel">
+          <button type="button" role="tab" class="ajeito-hud-tab ${this.currentTab === 'design' ? 'ajeito-hud-tab--active' : ''}" aria-selected="${this.currentTab === 'design' ? 'true' : 'false'}" data-hud-tab="design">Design</button>
+          <button type="button" role="tab" class="ajeito-hud-tab ${this.currentTab === 'dev' ? 'ajeito-hud-tab--active' : ''}" aria-selected="${this.currentTab === 'dev' ? 'true' : 'false'}" data-hud-tab="dev">Código</button>
         </div>
 
-        <!-- Trilha de Navegação Hierárquica (Breadcrumbs & Salto React) -->
+        <!-- Trilha única (React quando existir; senão DOM) + saltos pai/filho -->
         <div class="ajeito-breadcrumbs-section">
           ${
             hasReactHierarchy
-              ? `
-          <div class="ajeito-breadcrumbs-trail ajeito-breadcrumbs-trail--react">
-            <span class="ajeito-breadcrumbs-label" title="Salto entre componentes React">${AjeitoIcons.component(11)} React:</span>
-            ${reactBreadcrumbsHtml}
-          </div>`
-              : ''
+              ? `<nav class="ajeito-breadcrumbs-trail ajeito-breadcrumbs-trail--react" aria-label="Componentes React" title="Componentes React">${reactBreadcrumbsHtml}</nav>`
+              : `<nav class="ajeito-breadcrumbs-trail" aria-label="Hierarquia DOM" title="Hierarquia DOM">${breadcrumbsHtml}</nav>`
           }
-          <div class="ajeito-breadcrumbs-trail">
-            <span class="ajeito-breadcrumbs-label" title="Hierarquia DOM nativa">${AjeitoIcons.code(10)} DOM:</span>
-            ${breadcrumbsHtml}
-          </div>
-          <div class="ajeito-breadcrumbs-toolbar">
-            <span class="ajeito-breadcrumbs-hint">Navegação Hierárquica:</span>
-            <div class="ajeito-breadcrumbs-actions">
-              <button class="ajeito-jump-btn" id="ajeito-jump-parent" title="Subir para Container / Componente Pai (Shift+Enter)">
-                ${AjeitoIcons.arrowUp(10)} <span>Subir</span> <kbd class="ajeito-mini-kbd">⇧↵</kbd>
-              </button>
-              <button class="ajeito-jump-btn" id="ajeito-jump-child" title="Descer para Filho / Componente Filho (Enter)">
-                ${AjeitoIcons.arrowDown(10)} <span>Descer</span> <kbd class="ajeito-mini-kbd">↵</kbd>
-              </button>
-            </div>
+          <div class="ajeito-breadcrumbs-actions">
+            <button type="button" class="ajeito-icon-btn" id="ajeito-jump-parent" aria-label="Selecionar pai (Shift+Enter)" title="Selecionar pai (Shift+Enter)">${AjeitoIcons.arrowUp(14)}</button>
+            <button type="button" class="ajeito-icon-btn" id="ajeito-jump-child" aria-label="Selecionar filho (Enter)" title="Selecionar filho (Enter)">${AjeitoIcons.arrowDown(14)}</button>
           </div>
         </div>
       </div>
@@ -1437,111 +2029,101 @@ export class FloatingHUD {
       ${
         this.currentTab === 'dev'
           ? `
-      <!-- ================= DEV MODE ================= -->
+      <!-- ================= ABA CÓDIGO ================= -->
       <div class="ajeito-devmode-container">
-        <!-- 1. Seletor de Formato: Tailwind CSS vs CSS Modules -->
-        <div class="ajeito-devmode-tabs">
-          <button class="ajeito-devmode-tab-btn ${this.devModeFormat === 'tailwind' ? 'ajeito-devmode-tab-btn--active' : ''}" data-dev-format="tailwind">
-            ${AjeitoIcons.code(12)} Tailwind CSS
-          </button>
-          <button class="ajeito-devmode-tab-btn ${this.devModeFormat === 'css-modules' ? 'ajeito-devmode-tab-btn--active' : ''}" data-dev-format="css-modules">
-            ${AjeitoIcons.layers(12)} CSS Modules
-          </button>
+        <div class="ajeito-devmode-tabs" role="group" aria-label="Formato">
+          <button type="button" class="ajeito-devmode-tab-btn ${this.devModeFormat === 'tailwind' ? 'ajeito-devmode-tab-btn--active' : ''}" aria-pressed="${this.devModeFormat === 'tailwind' ? 'true' : 'false'}" data-dev-format="tailwind">Tailwind</button>
+          <button type="button" class="ajeito-devmode-tab-btn ${this.devModeFormat === 'css-modules' ? 'ajeito-devmode-tab-btn--active' : ''}" aria-pressed="${this.devModeFormat === 'css-modules' ? 'true' : 'false'}" data-dev-format="css-modules">CSS Modules</button>
         </div>
 
-        <!-- 2. Snippet com Diff de Código JSX ao Vivo -->
-        <div class="ajeito-section-label">
-          <span style="display:flex;align-items:center;gap:5px;">
-            Diff JSX ao Vivo
-            <span class="ajeito-live-badge">LIVE</span>
-            <span class="ajeito-diff-badge ${jsxDiffResult.hasChanges ? 'ajeito-diff-badge--modified' : ''}">
-              ${jsxDiffResult.hasChanges ? 'Modificado' : 'Base'}
-            </span>
-          </span>
-          <button class="ajeito-chip-btn" id="ajeito-copy-jsx" title="Copiar Snippet JSX com Diff">${AjeitoIcons.copy(11)} Copiar JSX</button>
-        </div>
-        <div class="ajeito-code-snippet ajeito-diff-container" id="ajeito-jsx-diff-preview">
-          ${jsxDiffResult.formattedHtml}
+        <!-- Diff do JSX ao vivo -->
+        <div class="ajeito-code-block">
+          <div class="ajeito-code-block-header">
+            <span class="ajeito-code-block-title">Diff do JSX <span class="ajeito-live-badge" title="Atualiza a cada alteração"><span class="ajeito-live-dot" aria-hidden="true"></span>ao vivo</span></span>
+            <button type="button" class="ajeito-icon-btn ajeito-copy-btn" id="ajeito-copy-jsx" aria-label="Copiar JSX" title="Copiar JSX">${AjeitoIcons.copy(12)}</button>
+          </div>
+          <div class="ajeito-code-snippet ajeito-diff-container" id="ajeito-jsx-diff-preview">
+            ${jsxDiffResult.formattedHtml}
+          </div>
         </div>
 
-        <!-- 3. Snippet de Estilos (Tailwind ou CSS Module) -->
         ${
           this.devModeFormat === 'tailwind'
             ? `
-        <div class="ajeito-section-label" style="margin-top:6px;">
-          <span>Classes Tailwind Geradas</span>
-          <button class="ajeito-chip-btn" id="ajeito-copy-tw" title="Copiar classes">${AjeitoIcons.copy(11)} Copiar</button>
-        </div>
-        <div class="ajeito-code-snippet" id="ajeito-tw-classes-preview">
-          ${compiledTailwindClasses.length > 0 ? escapeHtml(compiledTailwindClasses.join(' ')) : '/* Nenhuma classe utilitária alterada ainda */'}
+        <div class="ajeito-code-block">
+          <div class="ajeito-code-block-header">
+            <span class="ajeito-code-block-title">Classes Tailwind</span>
+            <button type="button" class="ajeito-icon-btn ajeito-copy-btn" id="ajeito-copy-tw" aria-label="Copiar classes" title="Copiar classes">${AjeitoIcons.copy(12)}</button>
+          </div>
+          <div class="ajeito-code-snippet${compiledTailwindClasses.length > 0 ? '' : ' ajeito-code-snippet--empty'}" id="ajeito-tw-classes-preview">${compiledTailwindClasses.length > 0 ? escapeHtml(compiledTailwindClasses.join(' ')) : '/* Nenhuma classe alterada */'}</div>
         </div>
         `
             : `
-        <div class="ajeito-section-label" style="margin-top:6px;">
-          <span style="display:flex;flex-direction:column;gap:2px;min-width:0;">
-            <span>Regra CSS Module</span>
-            <code style="text-transform:none;letter-spacing:0;color:#a78bfa;font-size:9px;word-break:break-all;" title="${escapeHtml(cssModFileName)}">${escapeHtml(cssModFileName)}</code>
-          </span>
-          <button class="ajeito-chip-btn" id="ajeito-copy-cssmodule" title="Copiar regras CSS">${AjeitoIcons.copy(11)} Copiar CSS</button>
-        </div>
-        <div class="ajeito-code-snippet ajeito-diff-container" id="ajeito-cssmodule-preview">
-          ${cssModHtml}
+        <div class="ajeito-code-block">
+          <div class="ajeito-code-block-header">
+            <span class="ajeito-code-block-title">Regra CSS Module <code class="ajeito-code-block-sub" title="${escapeHtml(cssModFileName)}">${escapeHtml(cssModFileName)}</code></span>
+            <button type="button" class="ajeito-icon-btn ajeito-copy-btn" id="ajeito-copy-cssmodule" aria-label="Copiar CSS" title="Copiar CSS">${AjeitoIcons.copy(12)}</button>
+          </div>
+          <div class="ajeito-code-snippet ajeito-diff-container" id="ajeito-cssmodule-preview">
+            ${cssModHtml}
+          </div>
         </div>
         <!-- Compatibilidade com seletores Tailwind existentes -->
-        <div id="ajeito-tw-classes-preview" style="display:none;">${compiledTailwindClasses.join(' ')}</div>
-        <button id="ajeito-copy-tw" style="display:none;"></button>
+        <div id="ajeito-tw-classes-preview" hidden>${escapeHtml(compiledTailwindClasses.join(' '))}</div>
+        <button type="button" id="ajeito-copy-tw" hidden tabindex="-1" aria-hidden="true"></button>
         `
         }
 
-        <!-- 4. Arquivo de Origem -->
-        <div class="ajeito-section-label" style="margin-top:6px;">
-          <span>Arquivo de Origem</span>
-        </div>
-        <div class="ajeito-code-snippet" style="color:#a78bfa;">
-          ${
-            this.devModeFormat === 'css-modules'
-              ? `${escapeHtml(primaryFrame.fileName || 'Component.tsx')} ➔ ${escapeHtml(cssModFileName)}`
-              : (primaryFrame.fileName || 'Layout / HTML Estático')
-          }
-        </div>
-
-        <!-- 5. Seletor Determinístico -->
-        <div class="ajeito-section-label" style="margin-top:6px;">
-          <span>Seletor Determinístico</span>
-        </div>
-        <div class="ajeito-code-snippet" style="color:#94a3b8;font-size:9px;">
-          ${escapeHtml(record.selectorPath || '')}
+        <div class="ajeito-code-block">
+          <div class="ajeito-code-block-header">
+            <span class="ajeito-code-block-title">Arquivo</span>
+          </div>
+          <div class="ajeito-code-snippet">
+            ${
+              this.devModeFormat === 'css-modules'
+                ? `${escapeHtml(primaryFrame.fileName || 'Component.tsx')} <span class="ajeito-code-arrow" aria-hidden="true">${AjeitoIcons.arrowRight(10)}</span> ${escapeHtml(cssModFileName)}`
+                : escapeHtml(primaryFrame.fileName ? `${primaryFrame.fileName}${frameLine}` : 'Layout / HTML estático')
+            }
+          </div>
         </div>
 
-        <!-- 6. Ambiente & Renderização -->
-        <div class="ajeito-section-label" style="margin-top:6px;">
-          <span>Ambiente & Renderização</span>
-        </div>
-        <div class="ajeito-code-snippet" style="color:${primaryFrame.isServerComponent ? '#38bdf8' : '#c084fc'};">
-          <span style="display:inline-flex;align-items:center;gap:4px;">${primaryFrame.isServerComponent ? `${AjeitoIcons.zap(11)} Server Component (RSC)` : `${AjeitoIcons.mousePointer(11)} Client Component (RCC)`}</span>
-          ${primaryFrame.rscReason ? `<span style="display:block;font-size:10px;color:#94a3b8;margin-top:2px;">Origem: ${escapeHtml(primaryFrame.rscReason)}</span>` : ''}
+        <div class="ajeito-code-block">
+          <div class="ajeito-code-block-header">
+            <span class="ajeito-code-block-title">Seletor</span>
+          </div>
+          <div class="ajeito-code-snippet ajeito-code-snippet--muted">${escapeHtml(record.selectorPath || '')}</div>
         </div>
 
-        <!-- 7. Props do Componente -->
-        <div class="ajeito-section-label" style="margin-top:6px;">
-          <span>Props do Componente (${primaryFrame.props ? Object.keys(primaryFrame.props).length : 0})</span>
-          ${primaryFrame.props && Object.keys(primaryFrame.props).length > 0 ? `<button class="ajeito-chip-btn" id="ajeito-copy-props" title="Copiar props em JSON">${AjeitoIcons.copy(11)} Copiar Props</button>` : ''}
+        <div class="ajeito-code-block">
+          <div class="ajeito-code-block-header">
+            <span class="ajeito-code-block-title">Ambiente & Renderização</span>
+          </div>
+          <div class="ajeito-code-snippet ajeito-code-env">
+            <span class="ajeito-code-env-kind">${primaryFrame.isServerComponent ? `${AjeitoIcons.zap(12)} Server Component (RSC)` : `${AjeitoIcons.mousePointer(12)} Client Component`}</span>
+            ${primaryFrame.rscReason ? `<span class="ajeito-code-env-reason">Origem: ${escapeHtml(primaryFrame.rscReason)}</span>` : ''}
+          </div>
         </div>
-        <div class="ajeito-code-snippet" id="ajeito-props-snippet" style="color:#e2e8f0;font-size:10px;max-height:140px;overflow-y:auto;white-space:pre-wrap;">${primaryFrame.props && Object.keys(primaryFrame.props).length > 0 ? escapeHtml(JSON.stringify(primaryFrame.props, null, 2)) : '/* Nenhuma prop explícita capturada no Fiber */'}</div>
 
-        <!-- 8. Reordenação (se houver) -->
+        <div class="ajeito-code-block">
+          <div class="ajeito-code-block-header">
+            <span class="ajeito-code-block-title">Props do Componente <span class="ajeito-code-block-count">${propsCount}</span></span>
+            ${propsCount > 0 ? `<button type="button" class="ajeito-icon-btn ajeito-copy-btn" id="ajeito-copy-props" aria-label="Copiar props" title="Copiar props (JSON)">${AjeitoIcons.copy(12)}</button>` : ''}
+          </div>
+          <div class="ajeito-code-snippet ajeito-code-snippet--scroll${propsCount > 0 ? '' : ' ajeito-code-snippet--empty'}" id="ajeito-props-snippet">${propsCount > 0 ? escapeHtml(JSON.stringify(primaryFrame.props, null, 2)) : '/* Nenhuma prop capturada */'}</div>
+        </div>
+
         ${
           record.layoutAction
             ? `
-        <div class="ajeito-section-label" style="margin-top:6px;">
-          <span>Reordenação (${record.layoutAction.isMapList ? '.map() de Coleção' : 'Posição no Pai'})</span>
-        </div>
-        <div class="ajeito-code-snippet" style="color:#38bdf8;font-size:10px;">
-          ${
+        <div class="ajeito-code-block">
+          <div class="ajeito-code-block-header">
+            <span class="ajeito-code-block-title">Reordenação <span class="ajeito-code-block-count">${record.layoutAction.isMapList ? '.map()' : 'posição no pai'}</span></span>
+          </div>
+          <div class="ajeito-code-snippet">${
             record.layoutAction.isMapList
-              ? `// Item #${record.layoutAction.previousIndex + 1} ➔ #${record.layoutAction.newIndex + 1} no array de dados do .map()${record.layoutAction.itemKey ? ` (key: "${record.layoutAction.itemKey}")` : ''}`
-              : `// Nó JSX: posição #${record.layoutAction.previousIndex + 1} ➔ #${record.layoutAction.newIndex + 1}`
-          }
+              ? escapeHtml(`// Item #${record.layoutAction.previousIndex + 1} → #${record.layoutAction.newIndex + 1} no array do .map()${record.layoutAction.itemKey ? ` (key: "${record.layoutAction.itemKey}")` : ''}`)
+              : escapeHtml(`// Nó JSX: posição #${record.layoutAction.previousIndex + 1} → #${record.layoutAction.newIndex + 1}`)
+          }</div>
         </div>
         `
             : ''
@@ -1549,478 +2131,209 @@ export class FloatingHUD {
       </div>
       `
           : `
-      <!-- ================= DESIGN MODE ================= -->
+      <!-- ================= ABA DESIGN ================= -->
 
-      <!-- 1. Seletor de Escopo de Aplicação (Tela vs Componente Base vs DESIGN.md) -->
-      <div class="ajeito-section">
-        <div class="ajeito-section-label">
-          <span>Onde aplicar a mudança?</span>
-        </div>
-        <div class="ajeito-segmented">
-          <button class="ajeito-seg-btn ${record.targetScope === 'instance-only' ? 'ajeito-seg-btn--active' : ''}" data-scope="instance-only" title="Aplica override apenas nesta tela/página">
-            ${AjeitoIcons.mapPin(11)} Só na Tela
-          </button>
-          <button class="ajeito-seg-btn ${record.targetScope === 'component-definition' ? 'ajeito-seg-btn--active' : ''}" data-scope="component-definition" title="Edita o arquivo base do Átomo/Molécula para todo o app">
-            ${AjeitoIcons.component(11)} Comp. Base
-          </button>
-          <button class="ajeito-seg-btn ${record.targetScope === 'design-system-and-docs' ? 'ajeito-seg-btn--active' : ''}" data-scope="design-system-and-docs" title="Atualiza Componente, Tokens CSS e documenta no DESIGN.md">
-            ${AjeitoIcons.bookOpen(11)} DS + Docs
-          </button>
-        </div>
-      </div>
-
-      <!-- 2. Seletor de Lista (.map) se detectado -->
-      ${
-        record.listContext.isLikelyListItem
-          ? `
-      <div class="ajeito-section">
-        <div class="ajeito-section-label">
-          <span>Item de Lista (${record.listContext.siblingCount} irmãos)</span>
-        </div>
-        <div class="ajeito-segmented" style="grid-template-columns: 1fr 1fr;">
-          <button class="ajeito-seg-btn ${record.listContext.listScope === 'all-items' ? 'ajeito-seg-btn--active' : ''}" data-list-scope="all-items">
-            ${AjeitoIcons.layers(11)} Todos (${record.listContext.siblingCount})
-          </button>
-          <button class="ajeito-seg-btn ${record.listContext.listScope === 'single-item' ? 'ajeito-seg-btn--active' : ''}" data-list-scope="single-item">
-            1️⃣ Só item #${record.listContext.itemIndex + 1}
-          </button>
-        </div>
-      </div>
-      `
-          : ''
-      }
-
-      <!-- 3. CASCATA CSS: Comportamentos & Estados -->
-      <div class="ajeito-section ajeito-section--behaviors">
-        <div class="ajeito-section-label">
-          <div class="ajeito-cascade-breadcrumb">
-            <span>Cascata: ${activeTarget === 'default' ? 'Base (Padrão)' : `Base ➔ :${activeTarget}`}</span>
+      <!-- A. Contexto: onde aplicar, lista e estado da cascata -->
+      <div class="ajeito-section ajeito-section--behaviors ajeito-hud-context">
+        <div class="ajeito-context-group">
+          <span class="ajeito-context-label">Aplicar em</span>
+          <div class="ajeito-segmented ajeito-hud-scope" role="group" aria-label="Aplicar em">
+            <button type="button" class="ajeito-seg-btn ${record.targetScope === 'instance-only' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${record.targetScope === 'instance-only' ? 'true' : 'false'}" data-scope="instance-only" title="Só nesta página">Esta tela</button>
+            <button type="button" class="ajeito-seg-btn ${record.targetScope === 'component-definition' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${record.targetScope === 'component-definition' ? 'true' : 'false'}" data-scope="component-definition" title="Altera o componente em todo o app">Componente</button>
+            <button type="button" class="ajeito-seg-btn ${record.targetScope === 'design-system-and-docs' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${record.targetScope === 'design-system-and-docs' ? 'true' : 'false'}" data-scope="design-system-and-docs" title="Atualiza componente, tokens e DESIGN.md">Design system</button>
           </div>
-          <span class="ajeito-behavior-status-badge">
+        </div>
+
+        ${
+          record.listContext.isLikelyListItem
+            ? `
+        <div class="ajeito-context-group">
+          <span class="ajeito-context-label">Lista</span>
+          <div class="ajeito-segmented ajeito-segmented--2" role="group" aria-label="Lista">
+            <button type="button" class="ajeito-seg-btn ${record.listContext.listScope === 'all-items' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${record.listContext.listScope === 'all-items' ? 'true' : 'false'}" data-list-scope="all-items" title="Aplica nos ${record.listContext.siblingCount} itens da lista">Todos (${record.listContext.siblingCount})</button>
+            <button type="button" class="ajeito-seg-btn ${record.listContext.listScope === 'single-item' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${record.listContext.listScope === 'single-item' ? 'true' : 'false'}" data-list-scope="single-item" title="Só o item #${record.listContext.itemIndex + 1}">Só este</button>
+          </div>
+        </div>
+        `
+            : ''
+        }
+
+        <div class="ajeito-context-group" title="Cascata: ${activeTarget === 'default' ? 'Padrão' : `Padrão → :${activeTarget}`}">
+          <div class="ajeito-context-label-row">
+            <span class="ajeito-context-label">Estado</span>
+            <span class="ajeito-badge ajeito-badge--mono ajeito-bp-chip" title="Breakpoint ativo">${bpName} · ${winW}</span>
+          </div>
+          <div class="ajeito-segmented ajeito-segmented--states ajeito-behavior-chips" role="group" aria-label="Estado">
+            <button type="button" class="ajeito-seg-btn ${activeTarget === 'default' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${statePressed('default')}" data-state-target="default" title="Estilo base">Padrão</button>
+            <button type="button" class="ajeito-seg-btn ${activeTarget === 'hover' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${statePressed('hover')}" data-state-target="hover" title="${stateTitle('Variante hover:', 'hover')}">Hover${stateDot('hover')}</button>
+            <button type="button" class="ajeito-seg-btn ${activeTarget === 'focus' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${statePressed('focus')}" data-state-target="focus" title="${stateTitle('Variante focus: / focus-visible:', 'focus')}">Foco${stateDot('focus')}</button>
+            <button type="button" class="ajeito-seg-btn ${activeTarget === 'disabled' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${statePressed('disabled')}" data-state-target="disabled" title="${stateTitle('Variante disabled:', 'disabled')}">Desativado${stateDot('disabled')}</button>
+            <button type="button" class="ajeito-seg-btn ${activeTarget === 'open' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${statePressed('open')}" data-state-target="open" title="${stateTitle('Aberto / ativo (data-[state=open], active:)', 'open')}">Aberto${stateDot('open')}</button>
+          </div>
+        </div>
+
+        ${
+          activeTarget === 'focus' && !hasFocusState
+            ? `
+        <div class="ajeito-empty-row">
+          <span>Sem estilo de foco.</span>
+          <button type="button" class="ajeito-btn ajeito-btn--ghost" id="ajeito-action-add-focus" title="Adicionar Estado de Foco (anel acessível)">${AjeitoIcons.plus(12)}Adicionar anel</button>
+        </div>
+        `
+            : ''
+        }
+
+        ${
+          impactNotes.length > 0
+            ? `
+        <div class="ajeito-behavior-warning" title="${escapeHtml(impactNotes.join('\n'))}">
+          <span class="ajeito-behavior-warning-icon" aria-hidden="true">${AjeitoIcons.alertTriangle(12)}</span>
+          <span class="ajeito-behavior-warning-text">${escapeHtml(summarizeImpactNote(impactNotes[0]))}</span>
+          ${impactNotes.length > 1 ? `<span class="ajeito-behavior-warning-more">+${impactNotes.length - 1}</span>` : ''}
+        </div>
+        `
+            : ''
+        }
+      </div>
+
+      <!-- B. Propriedades subordinadas à cascata (accordions) -->
+      <div class="ajeito-accordion-group">
+        <!-- 1. Layout -->
+        ${this.renderAccordionSection(
+          'spacing',
+          'Layout',
+          spacingStatusHtml,
+          `
+          <div class="ajeito-prop">
+            <span class="ajeito-prop-caption">Direção</span>
+            <div class="ajeito-prop-row">
+              <div class="ajeito-segmented ajeito-segmented--icons" role="group" aria-label="Direção">
+                <button type="button" class="ajeito-seg-btn ${isRowDir ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${isRowDir ? 'true' : 'false'}" data-flex-dir="row" aria-label="Horizontal" title="Horizontal">${AjeitoIcons.arrowRight(14)}</button>
+                <button type="button" class="ajeito-seg-btn ${isColumnDir ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${isColumnDir ? 'true' : 'false'}" data-flex-dir="column" aria-label="Vertical" title="Vertical">${AjeitoIcons.arrowDown(14)}</button>
+              </div>
+              <button type="button" class="ajeito-icon-btn" data-flex-center="true" aria-pressed="${isCentered ? 'true' : 'false'}" aria-label="Centralizar" title="Centralizar">${AjeitoIcons.alignCenter(14)}</button>
+            </div>
+          </div>
+          <div class="ajeito-prop-grid">
+            ${this.renderNumberField({ fieldId: 'ajeito-scrubber-gap', inputId: 'ajeito-input-gap', label: 'Gap', icon: AjeitoIcons.gap(12), value: currentGap, unit: 'px', menuKey: 'gap' })}
+            ${this.renderNumberField({ fieldId: 'ajeito-scrubber-padding', inputId: 'ajeito-input-padding', label: 'Padding', icon: AjeitoIcons.padding(12), value: currentPadding, unit: 'px', menuKey: 'padding' })}
+          </div>
+          `
+        )}
+
+        <!-- 2. Cor -->
+        ${this.renderAccordionSection(
+          'colors',
+          'Cor',
+          colorsStatusHtml,
+          `
+          <div class="ajeito-color-row">
+            <span class="ajeito-prop-label">Fundo</span>
+            <div class="ajeito-color-chip${bgIsInherited ? ' ajeito-color-chip--inherited' : ''}${bgToken ? ' ajeito-color-chip--token' : ''}" id="ajeito-chip-bg" data-bg-inherited="${bgIsInherited ? 'true' : 'false'}" role="button" tabindex="0" aria-label="Cor de fundo ${bgOwnHex.toUpperCase()}${bgAlphaPct ? ` com ${bgAlphaPct}% de opacidade` : ''}${bgIsInherited ? ' (herdada)' : ''}" title="${bgIsInherited ? `Herdado do container · ${bgToken ? `${bgToken.token} ` : ''}${bgOwnHex.toUpperCase()}` : `Fundo · ${bgToken ? `${bgToken.token}${bgAlphaPct ? `/${bgAlphaPct}` : ''} ` : ''}${bgOwnHex.toUpperCase()}${bgAlphaPct ? ` · ${bgAlphaPct}%` : ''}`}">
+              <span class="ajeito-swatch-preview" style="--swatch:${bgSwatchCss};"></span>
+              <span class="ajeito-swatch-hex">${bgOwnHex.toUpperCase()}</span>
+              ${bgToken ? `<span class="ajeito-token-pill">${bgToken.token}${bgAlphaPct ? `/${bgAlphaPct}` : ''}</span>` : bgAlphaPct ? `<span class="ajeito-token-pill">${bgAlphaPct}%</span>` : ''}
+              <input type="color" class="ajeito-color-input" id="ajeito-color-bg" value="${bgOwnHex}" list="ajeito-tailwind-palette" tabindex="-1" aria-hidden="true" />
+            </div>
             ${
-              record.behaviorContext.detectedStates.length > 0
-                ? record.behaviorContext.detectedStates[0]
-                : record.behaviorContext.isInteractive
-                  ? 'Interativo'
-                  : 'CSS Cascade'
+              'EyeDropper' in window
+                ? `<button type="button" class="ajeito-icon-btn" id="ajeito-eyedropper" aria-label="Conta-gotas" title="Capturar cor da tela">${AjeitoIcons.pipette(14)}</button>`
+                : ''
             }
-          </span>
-        </div>
+            <button type="button" class="ajeito-icon-btn" id="ajeito-btn-toggle-palette" aria-pressed="${this.isPaletteOpen ? 'true' : 'false'}" aria-controls="ajeito-palette-panel" aria-label="Paleta Tailwind" title="Paleta Tailwind">${AjeitoIcons.palette(14)}</button>
+          </div>
+          <div class="ajeito-color-row">
+            <span class="ajeito-prop-label">Texto</span>
+            <div class="ajeito-color-chip${fgToken ? ' ajeito-color-chip--token' : ''}" id="ajeito-chip-fg" role="button" tabindex="0" aria-label="Cor do texto ${fgHex.toUpperCase()}" title="Texto · ${fgToken ? `${fgToken.token} ` : ''}${fgHex.toUpperCase()}">
+              <span class="ajeito-swatch-preview" style="--swatch:${fgHex};"></span>
+              <span class="ajeito-swatch-hex">${fgHex.toUpperCase()}</span>
+              ${fgToken ? `<span class="ajeito-token-pill">${fgToken.token}</span>` : ''}
+              <input type="color" class="ajeito-color-input" id="ajeito-color-fg" value="${fgHex}" list="ajeito-tailwind-palette" tabindex="-1" aria-hidden="true" />
+            </div>
+            <span class="ajeito-wcag-badge ${wcagClass}" title="${escapeHtml(contrastTooltip)}">${contrastTypeIcon}${formatContrastBadgeText(contrast)}</span>
+            <button type="button" class="ajeito-btn ajeito-btn--ghost ajeito-autofix-btn" id="ajeito-btn-autofix-color" title="Corrigir contraste para 4.5:1 (${contrast.autoFixHex || ''})"${canAutoFix ? '' : ' hidden'}>${AjeitoIcons.wand2(12)}Corrigir</button>
+          </div>
 
-        ${
-          record.behaviorContext.types.length > 0 ||
-          record.behaviorContext.eventHandlers.length > 0 ||
-          record.behaviorContext.isRSC
-            ? `
-        <div class="ajeito-behavior-chips">
-          ${
-            record.behaviorContext.isRSC
-              ? `<span class="ajeito-behavior-chip ajeito-behavior-chip--rsc" title="${escapeHtml(record.behaviorContext.rscReason || 'React Server Component')}">${AjeitoIcons.zap(10)} RSC</span>`
-              : ''
-          }
-          ${record.behaviorContext.types
-            .map((t) => {
-              const iconsMap: Record<string, string> = {
-                clickable: `${AjeitoIcons.mousePointer(10)} Click`,
-                hoverable: `${AjeitoIcons.sparkles(10)} Hover`,
-                focusable: `${AjeitoIcons.focus(10)} Foco`,
-                toggleable: `${AjeitoIcons.rotateCcw(10)} Toggle`,
-                collapsible: `${AjeitoIcons.layers(10)} Expansível`,
-                stateful: `${AjeitoIcons.activity(10)} State`,
-                'form-control': `${AjeitoIcons.sliders(10)} Form`,
-                animated: `${AjeitoIcons.zap(10)} Motion`,
-              };
-              return `<span class="ajeito-behavior-chip ajeito-behavior-chip--${t}">${iconsMap[t] || t}</span>`;
-            })
-            .join('')}
-          ${record.behaviorContext.eventHandlers
-            .slice(0, 3)
-            .map((h) => `<span class="ajeito-behavior-chip ajeito-behavior-chip--handler">${h}</span>`)
-            .join('')}
-        </div>
-        `
-            : ''
-        }
-
-        <!-- Seletor de Nível da Cascata (Modificar Estado Alvo) -->
-        <div class="ajeito-state-selector-label">
-          <span>Modificar Estado:</span>
-          ${
-            activeTarget !== 'default'
-              ? `<span style="color:#60a5fa;font-weight:700;">:${activeTarget.toUpperCase()}</span>`
-              : '<span style="color:#94a3b8;">BASE</span>'
-          }
-        </div>
-        <div class="ajeito-segmented ajeito-segmented--states">
-          <button class="ajeito-seg-btn ${activeTarget === 'default' ? 'ajeito-seg-btn--active' : ''}" data-state-target="default" title="Edita classes base/padrão">
-            Padrão
-          </button>
-          <button class="ajeito-seg-btn ${activeTarget === 'hover' ? 'ajeito-seg-btn--active' : ''}" data-state-target="hover" title="Edita variante hover:*">
-            Hover
-          </button>
-          <button class="ajeito-seg-btn ${activeTarget === 'focus' ? 'ajeito-seg-btn--active' : ''}" data-state-target="focus" title="Edita variante focus:* / focus-visible:*">
-            Foco
-          </button>
-          <button class="ajeito-seg-btn ${activeTarget === 'disabled' ? 'ajeito-seg-btn--active' : ''}" data-state-target="disabled" title="Edita variante disabled:* (desabilitado)">
-            Disabled
-          </button>
-          <button class="ajeito-seg-btn ${activeTarget === 'open' ? 'ajeito-seg-btn--active' : ''}" data-state-target="open" title="Edita variante de estado ativo/aberto (data-[state=open] / active:*)">
-            Aberto
-          </button>
-        </div>
-
-        <!-- Se o componente não possui foco configurado, oferece adicionar comportamento -->
-        ${
-          !hasFocusState
-            ? `
-        <button class="ajeito-btn-add-focus" id="ajeito-action-add-focus" title="Adiciona estado de foco acessível (:focus / :focus-visible) com anel/borda">
-          ${AjeitoIcons.plus(12)} Adicionar Estado de Foco (Borda / Ring)
-        </button>
-        `
-            : ''
-        }
-
-        <!-- Barra de Contexto: Responsividade & Usabilidade subordinadas ao estado -->
-        <div class="ajeito-cascade-context-bar">
-          <span title="Breakpoint de tela ativo na cascata">${bpName} (${winW}px)</span>
-          <span class="ajeito-wcag-badge ${wcagClass}" title="${contrastTooltip}">
-            ${contrast.wcagLevel} ${contrast.contrastRatio}:1 ${wcagIcon}
-          </span>
-          ${
-            contrast.backgroundType && contrast.backgroundType !== 'solid'
-              ? `
-          <span class="ajeito-wcag-type-tag" title="Fundo com ${contrast.backgroundType === 'gradient' ? 'Gradiente' : 'Imagem'}: amostragem de ${contrast.sampledBackgrounds?.length || 0} pontos">
-            ${contrast.backgroundType === 'gradient' ? AjeitoIcons.palette(10) : AjeitoIcons.image(10)} ${contrast.backgroundType === 'gradient' ? 'Gradiente' : 'Imagem'}
-          </span>
+          <!-- Painel da paleta oficial Tailwind -->
+          <div class="ajeito-tailwind-palette-panel" id="ajeito-palette-panel"${this.isPaletteOpen ? '' : ' hidden'}>
+            <div class="ajeito-palette-header">
+              <div class="ajeito-palette-targets" role="group" aria-label="Aplicar cor em">
+                <button type="button" class="ajeito-palette-target-btn ${this.activePaletteTarget === 'bg' ? 'ajeito-palette-target-btn--active' : ''}" aria-pressed="${this.activePaletteTarget === 'bg' ? 'true' : 'false'}" data-palette-target="bg">Fundo</button>
+                <button type="button" class="ajeito-palette-target-btn ${this.activePaletteTarget === 'fg' ? 'ajeito-palette-target-btn--active' : ''}" aria-pressed="${this.activePaletteTarget === 'fg' ? 'true' : 'false'}" data-palette-target="fg">Texto</button>
+                <button type="button" class="ajeito-palette-target-btn ${this.activePaletteTarget === 'border' ? 'ajeito-palette-target-btn--active' : ''}" aria-pressed="${this.activePaletteTarget === 'border' ? 'true' : 'false'}" data-palette-target="border">Borda</button>
+              </div>
+              <span class="ajeito-palette-scope-badge ${record.targetScope === 'design-system-and-docs' ? 'ajeito-palette-scope-badge--ds' : record.targetScope === 'instance-only' ? 'ajeito-palette-scope-badge--inst' : ''}" title="Escopo da cor: ${SCOPE_LABELS[record.targetScope] || record.targetScope}">${scopeIcon}${SCOPE_LABELS[record.targetScope] || record.targetScope}</span>
+            </div>
+            <div class="ajeito-palette-families-bar" role="group" aria-label="Família de cor">
+              ${paletteFamiliesHtml}
+            </div>
+            <div class="ajeito-palette-shades-grid" role="group" aria-label="Tons de ${currentFamily}">
+              ${paletteShadesHtml}
+            </div>
+          </div>
           `
-              : ''
-          }
-          ${
-            contrast.canAutoFix && contrast.autoFixHex
-              ? `
-          <button class="ajeito-btn-autofix" id="ajeito-action-autofix-contrast" title="Auto-corrigir texto para 4.5:1 WCAG AA (${contrast.autoFixHex})">
-            ${AjeitoIcons.wand2(11)} Auto 4.5:1
-          </button>
+        )}
+
+        <!-- 3. Texto -->
+        ${this.renderAccordionSection(
+          'typography',
+          'Texto',
+          typoStatusHtml,
           `
-              : ''
-          }
-        </div>
+          <div class="ajeito-prop-grid">
+            ${this.renderSelectField('Peso', fontWeightLabel, 'fontWeight')}
+            ${this.renderNumberField({ fieldId: 'ajeito-scrubber-font-size', inputId: 'ajeito-input-font-size', label: 'Tamanho', icon: AjeitoIcons.aLargeSmall(12), value: currentFontSize, unit: 'px', menuKey: 'fontSize' })}
+          </div>
+          `
+        )}
 
-        ${
-          record.behaviorContext.cssImpactNotes.length > 0
-            ? `
-        <div class="ajeito-behavior-warning" title="${record.behaviorContext.cssImpactNotes.join('\n')}">
-          💡 <strong>Impacto CSS:</strong> ${record.behaviorContext.cssImpactNotes[0]}
-        </div>
-        `
-            : ''
-        }
-
-        <!-- PROPRIEDADES SUBORDINADAS À CASCATA (ACCORDIONS FIGMA UI3) -->
-        <div class="ajeito-accordion-group">
-          <!-- 1. CORES & PALETA TAILWIND -->
-          ${this.renderAccordionSection(
-            'colors',
-            `Cores (${activeTarget === 'default' ? 'Base' : `:${activeTarget}`})`,
-            AjeitoIcons.palette(12),
-            colorsStatusHtml,
-            `
-            <div class="ajeito-row">
-              <div class="ajeito-color-chip" id="ajeito-chip-bg" data-bg-inherited="${bgIsInherited ? 'true' : 'false'}" title="${bgIsInherited ? `Fundo transparente — herdado do container (${bgHex})` : `Cor de Fundo (${bgToken ? `Token: ${bgToken.token}` : bgHex})`}">
-                <div class="ajeito-swatch-preview" style="background:${bgHex};"></div>
-                <span class="ajeito-swatch-hex">${bgHex.toUpperCase()}${bgToken ? `<span class="ajeito-token-pill">${bgToken.token}</span>` : ''}</span>
-                <span class="ajeito-swatch-label">${bgIsInherited ? 'Fundo (herdado)' : 'Fundo'}</span>
-                <input type="color" class="ajeito-color-input" id="ajeito-color-bg" value="${bgHex}" list="ajeito-tailwind-palette" />
-              </div>
-              <div class="ajeito-color-chip" id="ajeito-chip-fg" title="Cor do Texto (${fgToken ? `Token: ${fgToken.token}` : fgHex})">
-                <div class="ajeito-swatch-preview" style="background:${fgHex};"></div>
-                <span class="ajeito-swatch-hex">${fgHex.toUpperCase()}${fgToken ? `<span class="ajeito-token-pill">${fgToken.token}</span>` : ''}</span>
-                <span class="ajeito-swatch-label">Texto</span>
-                <input type="color" class="ajeito-color-input" id="ajeito-color-fg" value="${fgHex}" list="ajeito-tailwind-palette" />
-              </div>
-              ${
-                'EyeDropper' in window
-                  ? `<button class="ajeito-chip-btn" id="ajeito-eyedropper" title="Capturar cor da tela (EyeDropper)">${AjeitoIcons.pipette(13)}</button>`
-                  : ''
-              }
-              ${
-                contrast.canAutoFix && contrast.autoFixHex
-                  ? `<button class="ajeito-chip-btn ajeito-chip-btn--autofix" id="ajeito-btn-autofix-color" title="Auto-corrigir texto para 4.5:1 (${contrast.autoFixHex})">${AjeitoIcons.wand2(12)} Auto 4.5:1</button>`
-                  : ''
-              }
-              <button class="ajeito-chip-btn ${this.isPaletteOpen ? 'ajeito-chip-btn--active' : ''}" id="ajeito-btn-toggle-palette" title="Paleta Oficial Tailwind CSS (tailwind.config) & Tokens">
-                ${AjeitoIcons.palette(12)} Paleta
-              </button>
-            </div>
-
-            <!-- Painel Expansível da Paleta Oficial Tailwind CSS -->
-            <div class="ajeito-tailwind-palette-panel" id="ajeito-palette-panel" style="display:${this.isPaletteOpen ? 'flex' : 'none'};">
-              <div class="ajeito-palette-header">
-                <div class="ajeito-palette-targets">
-                  <button class="ajeito-palette-target-btn ${this.activePaletteTarget === 'bg' ? 'ajeito-palette-target-btn--active' : ''}" data-palette-target="bg" title="Aplicar cor ao Fundo">
-                    Fundo
-                  </button>
-                  <button class="ajeito-palette-target-btn ${this.activePaletteTarget === 'fg' ? 'ajeito-palette-target-btn--active' : ''}" data-palette-target="fg" title="Aplicar cor ao Texto">
-                    Texto
-                  </button>
-                  <button class="ajeito-palette-target-btn ${this.activePaletteTarget === 'border' ? 'ajeito-palette-target-btn--active' : ''}" data-palette-target="border" title="Aplicar cor à Borda">
-                    Borda
-                  </button>
-                </div>
-                <span class="ajeito-palette-scope-badge ${record.targetScope === 'design-system-and-docs' ? 'ajeito-palette-scope-badge--ds' : record.targetScope === 'instance-only' ? 'ajeito-palette-scope-badge--inst' : ''}" title="Escopo: ${record.targetScope}">
-                  ${record.targetScope === 'design-system-and-docs' ? '🎨 Tokens DS' : record.targetScope === 'component-definition' ? '🧩 Comp. Base' : '📍 Só na Tela'}
-                </span>
-              </div>
-
-              <div class="ajeito-palette-families-bar">
-                ${paletteFamiliesHtml}
-              </div>
-
-              <div class="ajeito-palette-shades-grid">
-                ${paletteShadesHtml}
+        <!-- 4. Borda -->
+        ${this.renderAccordionSection(
+          'borders',
+          'Borda',
+          borderStatusHtml,
+          `
+          <div class="ajeito-prop-grid">
+            ${this.renderNumberField({ fieldId: 'ajeito-scrubber-border-width', inputId: 'ajeito-input-border-width', label: 'Espessura', icon: AjeitoIcons.square(12), value: currentBorderWidth, unit: 'px', menuKey: 'borderWidth' })}
+            <div class="ajeito-prop">
+              <span class="ajeito-prop-caption">Cor</span>
+              <div class="ajeito-color-chip" id="ajeito-chip-border" role="button" tabindex="0" aria-label="Cor da borda ${borderHex.toUpperCase()}" title="Borda ${borderToken ? `· ${borderToken.token}` : borderHex.toUpperCase()}">
+                <span class="ajeito-swatch-preview" style="--swatch:${borderHex};"></span>
+                <span class="ajeito-swatch-hex">${borderHex.toUpperCase()}</span>
+                <input type="color" class="ajeito-color-input" id="ajeito-color-border" value="${borderHex}" list="ajeito-tailwind-palette" tabindex="-1" aria-hidden="true" />
               </div>
             </div>
-            `
-          )}
+            ${this.renderNumberField({ fieldId: 'ajeito-scrubber-radius', inputId: 'ajeito-input-radius', label: 'Raio', icon: AjeitoIcons.radius(12), value: currentRadius, unit: 'px', menuKey: 'borderRadius' })}
+          </div>
+          `
+        )}
 
-          <!-- 2. TIPOGRAFIA: PESO & TAMANHO -->
-          ${this.renderAccordionSection(
-            'typography',
-            'Tipografia',
-            AjeitoIcons.type(12),
-            typoStatusHtml,
-            `
-            <div class="ajeito-row" style="flex-direction:column;align-items:flex-start;gap:4px;">
-              <!-- Peso da Fonte -->
-              <div class="ajeito-row" style="justify-content:space-between;">
-                <span style="font-size:10px;color:#94a3b8;width:34px;">Peso:</span>
-                <div class="ajeito-preset-chips">
-                  ${[
-                    { val: '400', label: 'Regular' },
-                    { val: '500', label: 'Médio' },
-                    { val: '600', label: 'Semi' },
-                    { val: '700', label: 'Bold' },
-                  ]
-                    .map(
-                      (w) =>
-                        `<button class="ajeito-chip-btn ${currentFontWeight === w.val ? 'ajeito-chip-btn--active' : ''}" data-prop="fontWeight" data-val="${w.val}" title="Font Weight ${w.label}">${w.label}</button>`
-                    )
-                    .join('')}
-                </div>
-              </div>
-              <!-- Tamanho da Fonte com Scrubber -->
-              <div class="ajeito-row" style="justify-content:space-between;">
-                <span style="font-size:10px;color:#94a3b8;width:34px;">Tam:</span>
-                <div class="ajeito-preset-chips">
-                  ${[12, 14, 16, 18, 20, 24]
-                    .map(
-                      (s) =>
-                        `<button class="ajeito-chip-btn ${currentFontSize === s ? 'ajeito-chip-btn--active' : ''}" data-prop="fontSize" data-val="${s}px" title="${s}px">${s}</button>`
-                    )
-                    .join('')}
-                </div>
-                <div class="ajeito-scrubber-field" id="ajeito-scrubber-font-size">
-                  <span class="ajeito-scrubber-label" title="Arraste horizontal infinito (Shift: 10x turbo, Alt: precisão)">S</span>
-                  <input type="number" class="ajeito-num-input" id="ajeito-input-font-size" value="${currentFontSize}" title="Tamanho da fonte em px" />
-                  <span class="ajeito-scrubber-unit">px</span>
-                </div>
-              </div>
-            </div>
-            `
-          )}
+        <!-- 5. Aparência -->
+        ${this.renderAccordionSection(
+          'disabled',
+          'Aparência',
+          opacityStatusHtml,
+          `
+          <div class="ajeito-prop-grid">
+            ${this.renderNumberField({ fieldId: 'ajeito-field-opacity', inputId: 'ajeito-input-opacity', label: 'Opacidade', icon: AjeitoIcons.droplet(12), value: currentOpacityPct, unit: '%', menuKey: 'opacity', scrubbable: false })}
+            ${this.renderSelectField('Cursor', cursorLabel, 'cursor')}
+          </div>
+          `
+        )}
 
-          <!-- 3. BORDAS & RAIO DE ARREDONDAMENTO -->
-          ${this.renderAccordionSection(
-            'borders',
-            'Bordas & Raio',
-            AjeitoIcons.box(12),
-            borderStatusHtml,
-            `
-            <div class="ajeito-row" style="flex-direction:column;align-items:flex-start;gap:4px;">
-              <!-- Espessura da Borda e Cor -->
-              <div class="ajeito-row" style="justify-content:space-between;">
-                <span style="font-size:10px;color:#94a3b8;width:34px;">Borda:</span>
-                <div class="ajeito-preset-chips">
-                  ${[0, 1, 2, 4]
-                    .map(
-                      (bw) =>
-                        `<button class="ajeito-chip-btn ${currentBorderWidth === bw ? 'ajeito-chip-btn--active' : ''}" data-prop="borderWidth" data-val="${bw}px" title="Borda ${bw}px">${bw === 0 ? '0' : bw + 'px'}</button>`
-                    )
-                    .join('')}
-                </div>
-                <div class="ajeito-color-chip" id="ajeito-chip-border" style="flex:0 0 auto;padding:2px 6px;" title="Cor da Borda (${borderToken ? `Token: ${borderToken.token}` : borderHex})">
-                  <div class="ajeito-swatch-preview" style="background:${borderHex};width:14px;height:14px;"></div>
-                  <input type="color" class="ajeito-color-input" id="ajeito-color-border" value="${borderHex}" list="ajeito-tailwind-palette" />
-                </div>
-              </div>
-              <!-- Raio (Border Radius) com Scrubber -->
-              <div class="ajeito-row" style="justify-content:space-between;">
-                <span style="font-size:10px;color:#94a3b8;width:34px;">Raio:</span>
-                <div class="ajeito-preset-chips">
-                  ${[0, 4, 8, 12, 16, 9999]
-                    .map(
-                      (v) =>
-                        `<button class="ajeito-chip-btn ${currentRadius === (v === 9999 ? 9999 : v) ? 'ajeito-chip-btn--active' : ''}" data-prop="borderRadius" data-val="${v}px">${v === 9999 ? 'Full' : v}</button>`
-                    )
-                    .join('')}
-                </div>
-                <div class="ajeito-scrubber-field" id="ajeito-scrubber-radius">
-                  <span class="ajeito-scrubber-label" title="Arraste horizontal infinito (Shift: 10x turbo, Alt: precisão)">R</span>
-                  <input type="number" class="ajeito-num-input" id="ajeito-input-radius" value="${currentRadius}" title="Raio em px" />
-                  <span class="ajeito-scrubber-unit">px</span>
-                </div>
-              </div>
-            </div>
-            `
-          )}
-
-          <!-- 4. ESPAÇAMENTO & LAYOUT (Padding, Gap, Flexbox) -->
-          ${this.renderAccordionSection(
-            'spacing',
-            'Espaçamento & Layout',
-            AjeitoIcons.grid(12),
-            spacingStatusHtml,
-            `
-            <div class="ajeito-row" style="flex-direction:column;align-items:flex-start;gap:4px;">
-              <!-- Padding com Scrubber -->
-              <div class="ajeito-row" style="justify-content:space-between;">
-                <span style="font-size:10px;color:#94a3b8;width:34px;">Pad:</span>
-                <div class="ajeito-preset-chips">
-                  ${[0, 8, 12, 16, 24, 32]
-                    .map(
-                      (v) =>
-                        `<button class="ajeito-chip-btn ${currentPadding === v ? 'ajeito-chip-btn--active' : ''}" data-prop="padding" data-val="${v}px">${v}</button>`
-                    )
-                    .join('')}
-                </div>
-                <div class="ajeito-scrubber-field" id="ajeito-scrubber-padding">
-                  <span class="ajeito-scrubber-label" title="Arraste horizontal infinito (Shift: 10x turbo, Alt: precisão)">P</span>
-                  <input type="number" class="ajeito-num-input" id="ajeito-input-padding" value="${currentPadding}" title="Padding em px" />
-                  <span class="ajeito-scrubber-unit">px</span>
-                </div>
-              </div>
-              <!-- Flex & Gap com Scrubber -->
-              <div class="ajeito-row" style="justify-content:space-between;">
-                <div class="ajeito-preset-chips">
-                  <button class="ajeito-chip-btn" data-flex-dir="row" title="Flex Row">${AjeitoIcons.arrowRight(11)} Row</button>
-                  <button class="ajeito-chip-btn" data-flex-dir="column" title="Flex Column">${AjeitoIcons.arrowDown(11)} Col</button>
-                  <button class="ajeito-chip-btn" data-flex-center="true" title="Centralizar itens">${AjeitoIcons.alignCenter(11)} Center</button>
-                </div>
-                <div class="ajeito-scrubber-field" id="ajeito-scrubber-gap">
-                  <span class="ajeito-scrubber-label" title="Arraste horizontal infinito (Shift: 10x turbo, Alt: precisão)">G</span>
-                  <input type="number" class="ajeito-num-input" id="ajeito-input-gap" value="${currentGap}" placeholder="Gap" title="Espaçamento entre filhos (gap em px)" />
-                  <span class="ajeito-scrubber-unit">px</span>
-                </div>
-              </div>
-            </div>
-            `
-          )}
-
-          <!-- 5. ESTADO DISABLED (Opacidade & Cursor) -->
-          ${this.renderAccordionSection(
-            'disabled',
-            `Estado Disabled (Opacidade & Cursor)`,
-            AjeitoIcons.eyeOff(12),
-            opacityStatusHtml,
-            `
-            <div class="ajeito-row" style="flex-direction:column;align-items:flex-start;gap:4px;">
-              <div class="ajeito-row" style="justify-content:space-between;">
-                <span style="font-size:10px;color:#94a3b8;width:34px;">Opac:</span>
-                <div class="ajeito-preset-chips">
-                  ${[
-                    { val: '1', label: '100%' },
-                    { val: '0.75', label: '75%' },
-                    { val: '0.6', label: '60%' },
-                    { val: '0.5', label: '50%' },
-                    { val: '0.25', label: '25%' },
-                  ]
-                    .map(
-                      (op) =>
-                        `<button class="ajeito-chip-btn ${currentOpacity === op.val ? 'ajeito-chip-btn--active' : ''}" data-prop="opacity" data-val="${op.val}" title="Opacidade ${op.label}">${op.label}</button>`
-                    )
-                    .join('')}
-                </div>
-              </div>
-              <div class="ajeito-row" style="justify-content:space-between;">
-                <span style="font-size:10px;color:#94a3b8;width:34px;">Cursor:</span>
-                <div class="ajeito-preset-chips">
-                  ${[
-                    { val: 'default', label: 'Default' },
-                    { val: 'pointer', label: 'Pointer' },
-                    { val: 'not-allowed', label: 'Disabled' },
-                  ]
-                    .map(
-                      (c) =>
-                        `<button class="ajeito-chip-btn ${currentCursor === c.val ? 'ajeito-chip-btn--active' : ''}" data-prop="cursor" data-val="${c.val}" title="Cursor ${c.label}">${c.label}</button>`
-                    )
-                    .join('')}
-                </div>
-              </div>
-            </div>
-            `
-          )}
-
-          <!-- 6. TRANSIÇÕES & MOVIMENTO (Cascata CSS) -->
-          ${this.renderAccordionSection(
-            'motion',
-            'Transições & Movimento',
-            AjeitoIcons.zap(12),
-            transitionStatusHtml,
-            `
-            <div class="ajeito-row" style="flex-direction:column;align-items:flex-start;gap:4px;">
-              <div class="ajeito-row" style="justify-content:space-between;">
-                <span style="font-size:10px;color:#94a3b8;width:34px;">Alvo:</span>
-                <div class="ajeito-preset-chips">
-                  ${[
-                    { val: 'none', label: 'None' },
-                    { val: 'colors', label: 'Cores' },
-                    { val: 'all', label: 'Tudo' },
-                    { val: 'opacity', label: 'Opac' },
-                    { val: 'transform', label: 'Transf' },
-                  ]
-                    .map(
-                      (p) =>
-                        `<button class="ajeito-chip-btn ${currentTransProp === p.val ? 'ajeito-chip-btn--active' : ''}" data-transition-prop="${p.val}" title="Transição em ${p.label}">${p.label}</button>`
-                    )
-                    .join('')}
-                </div>
-              </div>
-              <div class="ajeito-row" style="justify-content:space-between;">
-                <span style="font-size:10px;color:#94a3b8;width:34px;">Tempo:</span>
-                <div class="ajeito-preset-chips">
-                  ${[
-                    { val: '150ms', label: '150ms' },
-                    { val: '200ms', label: '200ms' },
-                    { val: '300ms', label: '300ms' },
-                    { val: '500ms', label: '500ms' },
-                  ]
-                    .map(
-                      (d) =>
-                        `<button class="ajeito-chip-btn ${currentTransDur === d.val ? 'ajeito-chip-btn--active' : ''}" data-transition-duration="${d.val}" title="Duração ${d.label}">${d.label}</button>`
-                    )
-                    .join('')}
-                </div>
-              </div>
-              <div class="ajeito-row" style="justify-content:space-between;">
-                <span style="font-size:10px;color:#94a3b8;width:34px;">Ease:</span>
-                <div class="ajeito-preset-chips">
-                  ${[
-                    { val: 'linear', label: 'Linear' },
-                    { val: 'ease-in', label: 'In' },
-                    { val: 'ease-out', label: 'Out' },
-                    { val: 'ease-in-out', label: 'In-Out' },
-                  ]
-                    .map(
-                      (e) =>
-                        `<button class="ajeito-chip-btn ${currentTransEase === e.val ? 'ajeito-chip-btn--active' : ''}" data-transition-ease="${e.val}" title="Curva ${e.label}">${e.label}</button>`
-                    )
-                    .join('')}
-                </div>
-              </div>
-            </div>
-            `
-          )}
-        </div>
+        <!-- 6. Transição -->
+        ${this.renderAccordionSection(
+          'motion',
+          'Transição',
+          transitionStatusHtml,
+          `
+          <div class="ajeito-prop-grid">
+            ${this.renderSelectField('Propriedade', transPropLabel, 'transitionProperty')}
+            ${this.renderSelectField('Duração', transDurLabel, 'transitionDuration')}
+            ${this.renderSelectField('Curva', transEaseLabel, 'transitionEase')}
+          </div>
+          `
+        )}
       </div>
       `
       }
@@ -2029,10 +2342,31 @@ export class FloatingHUD {
     `;
 
     this.bindHUDListeners(el);
+
+    // Mantém o menu de presets aberto sobre o field equivalente; fecha se o field sumiu
+    if (reopenMenuKey) {
+      const nextTrigger = this.hudEl.querySelector(`[data-field-menu="${reopenMenuKey}"]`) as HTMLElement | null;
+      if (nextTrigger && this.fieldMenus.has(reopenMenuKey)) {
+        this.openFieldMenu(reopenMenuKey, nextTrigger, false);
+      } else {
+        this.closeFieldMenu();
+      }
+    }
   }
 
   private bindHUDListeners(el: HTMLElement): void {
     const record = this.store.ensureRecord(el);
+
+    // ALVO DAS EDIÇÕES: capturado AQUI, no render. Cada handler abaixo grava em `ctx` (snapshot), nunca
+    // na seleção do momento do evento: `input`/`change` tardios do seletor de cor, scrub arrastado,
+    // promessa do EyeDropper etc. continuam pertencendo ao elemento cujo painel os criou.
+    const ctx = this.captureEditContext(el, record);
+    this.renderEditCtx = ctx;
+    // Painel ainda vigente? Falso = controle órfão: grava no alvo capturado, mas não toca no painel atual.
+    const isLive = () => ctx.epoch === this.renderEpoch;
+    const edit = (prop: string, val: string, options?: Record<string, any>) =>
+      this.applyEdit(ctx, prop, val, options);
+    const stateTargetNow = () => this.resolveEditStateTarget(ctx);
 
     // Fechar HUD
     this.hudEl.querySelector('#ajeito-hud-close')?.addEventListener('click', () => {
@@ -2053,19 +2387,26 @@ export class FloatingHUD {
           this.openSections.add(sectionId);
           item?.classList.add('ajeito-accordion-item--open');
           header.setAttribute('aria-expanded', 'true');
-          if (body) body.style.display = 'flex';
+          if (body) body.hidden = false;
         } else {
           this.openSections.delete(sectionId);
           item?.classList.remove('ajeito-accordion-item--open');
           header.setAttribute('aria-expanded', 'false');
-          if (body) body.style.display = 'none';
+          if (body) body.hidden = true;
+          if (this.openMenu && body && body.contains(this.openMenu.trigger)) {
+            this.closeFieldMenu();
+          }
         }
 
         this.recordUserSectionOverride(el, sectionId, willBeOpen);
       };
 
+      // Ações no header (reverter, corrigir contraste) não alternam a seção
+      const isHeaderAction = (target: EventTarget | null) =>
+        Boolean((target as HTMLElement | null)?.closest?.('.ajeito-revert-btn, button'));
+
       header.addEventListener('click', (e) => {
-        if ((e.target as HTMLElement).closest('.ajeito-revert-btn')) {
+        if (isHeaderAction(e.target)) {
           return;
         }
         toggle();
@@ -2073,7 +2414,7 @@ export class FloatingHUD {
 
       header.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' || e.key === ' ') {
-          if ((e.target as HTMLElement).closest('.ajeito-revert-btn')) {
+          if (isHeaderAction(e.target)) {
             return;
           }
           e.preventDefault();
@@ -2104,63 +2445,77 @@ export class FloatingHUD {
       fileName: null,
     };
 
-    // Copiar Diff JSX ao Vivo no Dev Mode
-    this.hudEl.querySelector('#ajeito-copy-jsx')?.addEventListener('click', async () => {
-      const jsxDiff = generateJsxDiffSnippet(record, primaryFrame, this.devModeFormat, el);
-      const btn = this.hudEl.querySelector('#ajeito-copy-jsx') as HTMLButtonElement | null;
+    // Copiar (aba Código): ícone vira "Copiado" por 1,5 s e volta ao estado original
+    const flashCopied = (btn: HTMLElement | null) => {
+      if (!btn) return;
+      const idleHtml = btn.innerHTML;
+      const idleLabel = btn.getAttribute('aria-label') || '';
+      btn.classList.add('ajeito-copy-btn--done');
+      btn.innerHTML = `${AjeitoIcons.check(12)}<span>Copiado</span>`;
+      btn.setAttribute('aria-label', 'Copiado');
+      setTimeout(() => {
+        btn.classList.remove('ajeito-copy-btn--done');
+        btn.innerHTML = idleHtml;
+        btn.setAttribute('aria-label', idleLabel);
+      }, 1500);
+    };
+    const copyToClipboard = async (text: string, btnSelector: string) => {
+      const btn = this.hudEl.querySelector(btnSelector) as HTMLElement | null;
       try {
-        if (navigator.clipboard) {
-          await navigator.clipboard.writeText(jsxDiff.rawDiff);
-          if (btn) btn.innerHTML = `${AjeitoIcons.check(11)} Copiado!`;
-          setTimeout(() => {
-            if (btn) btn.innerHTML = `${AjeitoIcons.copy(11)} Copiar JSX`;
-          }, 1500);
-        }
-      } catch {}
+        if (!navigator.clipboard) throw new Error('clipboard indisponível');
+        await navigator.clipboard.writeText(text);
+        flashCopied(btn);
+      } catch {
+        this.onToast?.('Não foi possível copiar. Selecione o texto e copie manualmente.', 'error');
+      }
+    };
+
+    // Copiar Diff JSX ao Vivo no Dev Mode
+    this.hudEl.querySelector('#ajeito-copy-jsx')?.addEventListener('click', () => {
+      const jsxDiff = generateJsxDiffSnippet(record, primaryFrame, this.devModeFormat, el);
+      void copyToClipboard(jsxDiff.rawDiff, '#ajeito-copy-jsx');
     });
 
     // Copiar Regra CSS Module no Dev Mode
-    this.hudEl.querySelector('#ajeito-copy-cssmodule')?.addEventListener('click', async () => {
+    this.hudEl.querySelector('#ajeito-copy-cssmodule')?.addEventListener('click', () => {
       const cssMod = detectCssModuleClass(record.originalClasses, primaryFrame.componentName, record.tagName);
       const rule = generateCssModuleRule(record, cssMod.className);
-      const btn = this.hudEl.querySelector('#ajeito-copy-cssmodule') as HTMLButtonElement | null;
-      try {
-        if (navigator.clipboard) {
-          await navigator.clipboard.writeText(rule.cleanCss);
-          if (btn) btn.innerHTML = `${AjeitoIcons.check(11)} Copiado!`;
-          setTimeout(() => {
-            if (btn) btn.innerHTML = `${AjeitoIcons.copy(11)} Copiar CSS`;
-          }, 1500);
-        }
-      } catch {}
+      void copyToClipboard(rule.cleanCss, '#ajeito-copy-cssmodule');
     });
 
     // Copiar classes Tailwind no Dev Mode
-    this.hudEl.querySelector('#ajeito-copy-tw')?.addEventListener('click', async () => {
+    this.hudEl.querySelector('#ajeito-copy-tw')?.addEventListener('click', () => {
       const snippet = this.hudEl.querySelector('#ajeito-tw-classes-preview')?.textContent?.trim() || '';
-      const btn = this.hudEl.querySelector('#ajeito-copy-tw') as HTMLButtonElement | null;
-      try {
-        if (navigator.clipboard) {
-          await navigator.clipboard.writeText(snippet);
-          if (btn) btn.innerHTML = `${AjeitoIcons.check(11)} Copiado!`;
-          setTimeout(() => {
-            if (btn) btn.innerHTML = `${AjeitoIcons.copy(11)} Copiar`;
-          }, 1500);
-        }
-      } catch {}
+      void copyToClipboard(snippet, '#ajeito-copy-tw');
     });
 
     // Copiar Props do Componente no Dev Mode
-    this.hudEl.querySelector('#ajeito-copy-props')?.addEventListener('click', async () => {
+    this.hudEl.querySelector('#ajeito-copy-props')?.addEventListener('click', () => {
       const snippet = this.hudEl.querySelector('#ajeito-props-snippet')?.textContent?.trim() || '';
-      try {
-        if (navigator.clipboard) {
-          await navigator.clipboard.writeText(snippet);
-          const btn = this.hudEl.querySelector('#ajeito-copy-props');
-          if (btn) btn.innerHTML = `${AjeitoIcons.check(11)} Copiado!`;
-        }
-      } catch {}
+      void copyToClipboard(snippet, '#ajeito-copy-props');
     });
+
+    // Menus de presets: gatilhos (botão de chevron do field ou field-dropdown inteiro)
+    this.hudEl.querySelectorAll<HTMLElement>('[data-field-menu]').forEach((trigger) => {
+      const key = trigger.dataset.fieldMenu || '';
+      trigger.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.toggleFieldMenu(key, trigger, ctx);
+      });
+      trigger.addEventListener('keydown', (e: KeyboardEvent) => {
+        if (e.key === 'ArrowDown' && !(this.openMenu && this.openMenu.key === key)) {
+          e.preventDefault();
+          this.openFieldMenu(key, trigger, true, ctx);
+        }
+      });
+    });
+
+    // Trilha de uma linha: mantém o item atual visível (rolagem horizontal escondida)
+    const trail = this.hudEl.querySelector('.ajeito-breadcrumbs-trail') as HTMLElement | null;
+    if (trail) {
+      trail.scrollLeft = trail.scrollWidth;
+    }
 
     // Cliques nos Breadcrumbs DOM
     const hierarchy = SelectionEngine.getElementHierarchy(el, 5);
@@ -2198,9 +2553,9 @@ export class FloatingHUD {
     // Ação: Adicionar Estado de Foco (Borda / Ring)
     this.hudEl.querySelector('#ajeito-action-add-focus')?.addEventListener('click', () => {
       this.store.setElementStateTarget(el, 'focus');
-      this.applyStyleToSelection('borderWidth', '2px', { stateTarget: 'focus' });
-      this.applyStyleToSelection('borderColor', '#38bdf8', { stateTarget: 'focus' });
-      this.applyStyleToSelection('borderStyle', 'solid', { stateTarget: 'focus' });
+      edit('borderWidth', '2px', { stateTarget: 'focus' });
+      edit('borderColor', '#38bdf8', { stateTarget: 'focus' });
+      edit('borderStyle', 'solid', { stateTarget: 'focus' });
       this.renderContent();
       this.onUpdateOverlay();
     });
@@ -2275,33 +2630,46 @@ export class FloatingHUD {
       if (badge) {
         const wcagPass = contrast.wcagLevel !== 'FAIL';
         const wcagClass = wcagPass ? 'ajeito-wcag-badge--pass' : 'ajeito-wcag-badge--fail';
-        const wcagIcon = wcagPass ? AjeitoIcons.checkCircle2(11) : AjeitoIcons.alertTriangle(11);
+        const typeIcon =
+          contrast.backgroundType === 'gradient'
+            ? AjeitoIcons.palette(10)
+            : contrast.backgroundType === 'image'
+              ? AjeitoIcons.image(10)
+              : '';
         badge.className = `ajeito-wcag-badge ${wcagClass}`;
-        let tooltip = `Contraste WCAG 2.1 entre texto (${contrast.foregroundHex}) e fundo (${contrast.backgroundHex})`;
+        let tooltip = `Contraste WCAG 2.1: ${contrast.contrastRatio}:1 entre texto (${contrast.foregroundHex}) e fundo (${contrast.backgroundHex})`;
         if (contrast.backgroundType && contrast.backgroundType !== 'solid') {
-          tooltip += ` [Fundo ${contrast.backgroundType}: min ${contrast.minContrastRatio}:1 (${contrast.worstBackgroundHex}), máx ${contrast.maxContrastRatio}:1 em ${contrast.sampledBackgrounds?.length || 0} pontos amostrados]`;
+          tooltip += ` · fundo ${contrast.backgroundType === 'gradient' ? 'gradiente' : 'imagem'}: mín. ${contrast.minContrastRatio}:1 (${contrast.worstBackgroundHex}), máx. ${contrast.maxContrastRatio}:1 em ${contrast.sampledBackgrounds?.length || 0} pontos`;
         }
         badge.title = tooltip;
-        badge.innerHTML = `${contrast.wcagLevel} ${contrast.contrastRatio}:1 ${wcagIcon}`;
+        badge.innerHTML = `${typeIcon}${formatContrastBadgeText(contrast)}`;
       }
 
-      // Atualiza botões de auto-correção
+      // Atualiza botões de auto-correção (o do header só aparece com a seção recolhida, via CSS)
       const autofixBtn1 = this.hudEl.querySelector('#ajeito-action-autofix-contrast') as HTMLButtonElement | null;
       const autofixBtn2 = this.hudEl.querySelector('#ajeito-btn-autofix-color') as HTMLButtonElement | null;
       const shouldShow = Boolean(contrast.canAutoFix && contrast.autoFixHex);
 
-      if (autofixBtn1) {
-        autofixBtn1.style.display = shouldShow ? 'inline-flex' : 'none';
+      for (const btn of [autofixBtn1, autofixBtn2]) {
+        if (!btn) continue;
+        btn.hidden = !shouldShow;
         if (contrast.autoFixHex) {
-          autofixBtn1.title = `Auto-corrigir texto para 4.5:1 WCAG AA (${contrast.autoFixHex})`;
+          btn.title = `Corrigir contraste para 4.5:1 (${contrast.autoFixHex})`;
         }
       }
-      if (autofixBtn2) {
-        autofixBtn2.style.display = shouldShow ? 'inline-flex' : 'none';
-        if (contrast.autoFixHex) {
-          autofixBtn2.title = `Auto-corrigir texto para 4.5:1 (${contrast.autoFixHex})`;
-        }
-      }
+    };
+
+    // Atualiza swatch/hex de um chip de cor no lugar (sem re-render: o input nativo continua aberto)
+    const updateColorChip = (chip: Element | null, hex: string) => {
+      if (!chip) return;
+      const preview = chip.querySelector('.ajeito-swatch-preview') as HTMLElement | null;
+      const hexSpan = chip.querySelector('.ajeito-swatch-hex');
+      if (preview) preview.style.setProperty('--swatch', hex);
+      if (hexSpan) hexSpan.textContent = hex.toUpperCase();
+      // Valor escolhido manualmente: deixa de ser token/herdado
+      chip.querySelector('.ajeito-token-pill')?.remove();
+      chip.querySelector('.ajeito-swatch-label')?.remove();
+      chip.classList.remove('ajeito-color-chip--inherited', 'ajeito-color-chip--token');
     };
 
     // Handler do Botão de Auto-correção para 4.5:1 (WCAG AA)
@@ -2316,15 +2684,11 @@ export class FloatingHUD {
       });
 
       if (fgInput) fgInput.value = targetHex;
-      const fgChip = this.hudEl.querySelector('#ajeito-chip-fg');
-      const preview = fgChip?.querySelector('.ajeito-swatch-preview') as HTMLElement | null;
-      const hexSpan = fgChip?.querySelector('.ajeito-swatch-hex');
-      if (preview) preview.style.background = targetHex;
-      if (hexSpan) hexSpan.textContent = targetHex.toUpperCase();
+      updateColorChip(this.hudEl.querySelector('#ajeito-chip-fg'), targetHex);
 
       updateWCAGBadge();
       this.onUpdateOverlay();
-      this.onToast?.(`Contraste auto-corrigido para 4.5:1 (${targetHex.toUpperCase()}) com sucesso!`, 'success');
+      this.onToast?.(`Contraste corrigido · texto ${targetHex.toUpperCase()}`, 'success');
     };
 
     this.hudEl.querySelector('#ajeito-action-autofix-contrast')?.addEventListener('click', handleAutoFix);
@@ -2338,18 +2702,28 @@ export class FloatingHUD {
       if (e.target !== bgInput) bgInput?.click();
     });
 
+    // Chips de cor são role="button": Enter/Espaço abrem o seletor nativo
+    this.hudEl.querySelectorAll<HTMLElement>('.ajeito-color-chip[role="button"]').forEach((chip) => {
+      chip.addEventListener('keydown', (e: KeyboardEvent) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          (chip.querySelector('.ajeito-color-input') as HTMLInputElement | null)?.click();
+        }
+      });
+    });
+
     const handleBgColorChange = () => {
       if (!bgInput) return;
+      // O seletor nativo entrega sempre #rrggbb; qualquer outra coisa (vazio, "transparent", "#GGG") é ruído.
+      if (!isValidHexColor(bgInput.value)) return;
       bgPicked = true;
-      const record = this.activeElement ? (this.store.getRecordForElement(this.activeElement) || this.store.ensureRecord(this.activeElement)) : null;
-      const activeTarget = record?.behaviorContext?.activeStateTarget || 'default';
-      this.applyStyleToSelection('backgroundColor', bgInput.value, { stateTarget: activeTarget });
-      this.applyStyleToSelection('backgroundImage', 'none', { stateTarget: activeTarget });
-      const preview = bgChip?.querySelector('.ajeito-swatch-preview') as HTMLElement | null;
-      const hexSpan = bgChip?.querySelector('.ajeito-swatch-hex');
-      if (preview) preview.style.background = bgInput.value;
-      if (hexSpan) hexSpan.textContent = bgInput.value.toUpperCase();
-      updateWCAGBadge();
+      const activeTarget = stateTargetNow();
+      edit('backgroundColor', bgInput.value, { stateTarget: activeTarget });
+      edit('backgroundImage', 'none', { stateTarget: activeTarget });
+      updateColorChip(bgChip, bgInput.value);
+      bgChip?.setAttribute('data-bg-inherited', 'false');
+      // Órfão: o badge/botões de contraste que existem agora pertencem a OUTRO elemento
+      if (isLive()) updateWCAGBadge();
       this.onUpdateOverlay();
     };
     bgInput?.addEventListener('input', handleBgColorChange);
@@ -2364,14 +2738,10 @@ export class FloatingHUD {
 
     const handleFgColorChange = () => {
       if (!fgInput) return;
-      const record = this.activeElement ? (this.store.getRecordForElement(this.activeElement) || this.store.ensureRecord(this.activeElement)) : null;
-      const activeTarget = record?.behaviorContext?.activeStateTarget || 'default';
-      this.applyStyleToSelection('color', fgInput.value, { stateTarget: activeTarget });
-      const preview = fgChip?.querySelector('.ajeito-swatch-preview') as HTMLElement | null;
-      const hexSpan = fgChip?.querySelector('.ajeito-swatch-hex');
-      if (preview) preview.style.background = fgInput.value;
-      if (hexSpan) hexSpan.textContent = fgInput.value.toUpperCase();
-      updateWCAGBadge();
+      if (!isValidHexColor(fgInput.value)) return;
+      edit('color', fgInput.value, { stateTarget: stateTargetNow() });
+      updateColorChip(fgChip, fgInput.value);
+      if (isLive()) updateWCAGBadge();
       this.onUpdateOverlay();
     };
     fgInput?.addEventListener('input', handleFgColorChange);
@@ -2387,12 +2757,11 @@ export class FloatingHUD {
 
     const handleBorderColorChange = () => {
       if (!borderInput) return;
-      const record = this.activeElement ? (this.store.getRecordForElement(this.activeElement) || this.store.ensureRecord(this.activeElement)) : null;
-      const activeTarget = record?.behaviorContext?.activeStateTarget || 'default';
-      this.applyStyleToSelection('borderColor', borderInput.value, { stateTarget: activeTarget });
-      this.applyStyleToSelection('borderStyle', 'solid', { stateTarget: activeTarget });
-      const preview = borderChip?.querySelector('.ajeito-swatch-preview') as HTMLElement | null;
-      if (preview) preview.style.background = borderInput.value;
+      if (!isValidHexColor(borderInput.value)) return;
+      const activeTarget = stateTargetNow();
+      edit('borderColor', borderInput.value, { stateTarget: activeTarget });
+      edit('borderStyle', 'solid', { stateTarget: activeTarget });
+      updateColorChip(borderChip, borderInput.value);
       this.onUpdateOverlay();
     };
     borderInput?.addEventListener('input', handleBorderColorChange);
@@ -2426,12 +2795,11 @@ export class FloatingHUD {
         const prop = target === 'bg' ? 'backgroundColor' : target === 'fg' ? 'color' : 'borderColor';
         const twPrefix = target === 'bg' ? 'bg' : target === 'fg' ? 'text' : 'border';
 
-        const record = this.activeElement ? (this.store.getRecordForElement(this.activeElement) || this.store.ensureRecord(this.activeElement)) : null;
-        const activeTarget = record?.behaviorContext?.activeStateTarget || 'default';
+        const activeTarget = stateTargetNow();
         const statePrefix = activeTarget !== 'default' ? `${activeTarget}:` : '';
         const fullTwClass = `${statePrefix}${twPrefix}-${token}`;
 
-        this.applyStyleToSelection(prop, hex, {
+        edit(prop, hex, {
           tailwindIntent: fullTwClass,
           tokenName: token,
           exactValueRequested: false,
@@ -2440,22 +2808,22 @@ export class FloatingHUD {
 
         if (target === 'bg') {
           // Garante que gradiente/background-image não cubra a cor sólida selecionada
-          this.applyStyleToSelection('backgroundImage', 'none', {
+          edit('backgroundImage', 'none', {
             stateTarget: activeTarget,
           });
         }
 
         if (target === 'border') {
-          this.applyStyleToSelection('borderStyle', 'solid', { stateTarget: activeTarget });
+          edit('borderStyle', 'solid', { stateTarget: activeTarget });
         }
 
         if (target === 'bg' && bgInput) bgInput.value = hex;
         if (target === 'fg' && fgInput) fgInput.value = hex;
         if (target === 'border' && borderInput) borderInput.value = hex;
 
-        this.renderContent();
+        // Sem toast: o swatch e o token atualizados no HUD já mostram o resultado
+        if (isLive()) this.renderContent();
         this.onUpdateOverlay();
-        this.onToast?.(`Token Tailwind aplicado: ${fullTwClass} (${hex.toUpperCase()})`, 'success');
       });
     });
 
@@ -2464,20 +2832,18 @@ export class FloatingHUD {
       try {
         const dropper = new (window as any).EyeDropper();
         const result = await dropper.open();
-        if (result?.sRGBHex) {
-          const record = this.activeElement ? (this.store.getRecordForElement(this.activeElement) || this.store.ensureRecord(this.activeElement)) : null;
-          const activeTarget = record?.behaviorContext?.activeStateTarget || 'default';
-          this.applyStyleToSelection('backgroundColor', result.sRGBHex, {
+        // A promessa resolve DEPOIS de o usuário clicar na tela (e a seleção pode ter mudado): o alvo é o
+        // capturado ao renderizar o botão (`ctx`), nunca a seleção lida agora.
+        if (result?.sRGBHex && isValidHexColor(result.sRGBHex)) {
+          edit('backgroundColor', result.sRGBHex, {
             exactValueRequested: true,
-            stateTarget: activeTarget,
+            stateTarget: stateTargetNow(),
           });
           bgPicked = true;
           if (bgInput) bgInput.value = result.sRGBHex;
-          const preview = bgChip?.querySelector('.ajeito-swatch-preview') as HTMLElement | null;
-          const hexSpan = bgChip?.querySelector('.ajeito-swatch-hex');
-          if (preview) preview.style.background = result.sRGBHex;
-          if (hexSpan) hexSpan.textContent = result.sRGBHex.toUpperCase();
-          updateWCAGBadge();
+          updateColorChip(bgChip, result.sRGBHex);
+          bgChip?.setAttribute('data-bg-inherited', 'false');
+          if (isLive()) updateWCAGBadge();
           this.onUpdateOverlay();
         }
       } catch {
@@ -2521,46 +2887,31 @@ export class FloatingHUD {
       });
     });
 
-    // Botões de Transição (Propriedade, Duração, Ease)
-    this.hudEl.querySelectorAll<HTMLButtonElement>('[data-transition-prop]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        this.store.recordStyleChange(el, 'transitionProperty', btn.dataset.transitionProp || 'none');
-        this.renderContent();
-        this.onUpdateOverlay();
-      });
-    });
+    // Transições e presets (Grid 4pt/8pt -> exactValueRequested: false) vêm dos menus dos fields:
+    // ver applyPresetFromItem(), que grava no alvo capturado ao abrir o menu (multi-seleção).
 
-    this.hudEl.querySelectorAll<HTMLButtonElement>('[data-transition-duration]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        this.store.recordStyleChange(el, 'transitionDuration', btn.dataset.transitionDuration || '200ms');
-        this.renderContent();
-        this.onUpdateOverlay();
-      });
-    });
-
-    this.hudEl.querySelectorAll<HTMLButtonElement>('[data-transition-ease]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        this.store.recordStyleChange(el, 'transitionTimingFunction', btn.dataset.transitionEase || 'ease-in-out');
-        this.renderContent();
-        this.onUpdateOverlay();
-      });
-    });
-
-    // Botões de Preset (Grid 4pt/8pt -> exactValueRequested: false)
-    this.hudEl.querySelectorAll<HTMLButtonElement>('[data-prop]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const prop = btn.dataset.prop!;
-        const val = btn.dataset.val!;
-        this.applyStyleToSelection(prop, val, {
-          exactValueRequested: false,
-        });
-        if (prop === 'borderWidth' && val !== '0px') {
-          this.applyStyleToSelection('borderStyle', 'solid');
+    // Opacidade digitada em % (0–100) -> opacity 0–1
+    const opacityInput = this.hudEl.querySelector('#ajeito-input-opacity') as HTMLInputElement | null;
+    if (opacityInput) {
+      opacityInput.min = '0';
+      opacityInput.max = '100';
+      const handleOpacityInput = (evt: Event) => {
+        const pct = parseFloat(opacityInput.value);
+        if (!Number.isFinite(pct) || pct < 0 || pct > 100) {
+          if (evt.type === 'change' && isEditableTarget(ctx.primary)) {
+            const current = parseFloat(window.getComputedStyle(ctx.primary).opacity);
+            opacityInput.value = String(Math.round((Number.isNaN(current) ? 1 : current) * 100));
+          }
+          return;
         }
-        this.renderContent();
+        edit('opacity', String(Math.round(pct) / 100), {
+          exactValueRequested: true,
+        });
         this.onUpdateOverlay();
-      });
-    });
+      };
+      opacityInput.addEventListener('input', handleOpacityInput);
+      opacityInput.addEventListener('change', handleOpacityInput);
+    }
 
     // Helper: Scrubber Inputs Estilo Figma com Pointer Lock API (arraste infinito) e Aceleração por Teclas Modificadoras
     const bindScrubberField = (
@@ -2579,20 +2930,33 @@ export class FloatingHUD {
       const minValue = getScrubberMinValue(cssProp);
       input.min = String(minValue);
 
+      // Espessura de borda sem border-style não aparece: garante 'solid' uma vez por field
+      let borderStyleEnsured = false;
+      const ensureBorderStyle = (num: number) => {
+        if (cssProp !== 'borderWidth' || num <= 0 || borderStyleEnsured) return;
+        borderStyleEnsured = true;
+        const currentStyle = isEditableTarget(ctx.primary) ? window.getComputedStyle(ctx.primary).borderTopStyle : 'solid';
+        if (!currentStyle || currentStyle === 'none' || currentStyle === 'hidden') {
+          edit('borderStyle', 'solid');
+        }
+      };
+
       // Evento de digitação direta (atualiza instantaneamente em 'input' e em 'change')
       const handleInputOrChange = (evt: Event) => {
         const num = parseFloat(input.value);
-        if (Number.isNaN(num) || num < minValue) {
-          // Valor intermediário/inválido: não grava. No blur/Enter ('change'), restaura o valor real.
-          if (evt.type === 'change' && this.activeElement) {
-            const current = parseFloat(window.getComputedStyle(this.activeElement)[cssProp as any] as string);
+        if (!Number.isFinite(num) || num < minValue) {
+          // Valor intermediário/inválido: não grava. No blur/Enter ('change'), restaura o valor real
+          // do elemento DONO deste campo (capturado), não do que estiver selecionado agora.
+          if (evt.type === 'change' && isEditableTarget(ctx.primary)) {
+            const current = parseFloat(window.getComputedStyle(ctx.primary)[cssProp as any] as string);
             input.value = String(Number.isNaN(current) ? minValue : Math.max(minValue, current));
           }
           return;
         }
-        this.applyStyleToSelection(cssProp, `${num}px`, {
+        edit(cssProp, `${num}px`, {
           exactValueRequested: true,
         });
+        ensureBorderStyle(num);
         this.onUpdateOverlay();
       };
       input.addEventListener('input', handleInputOrChange);
@@ -2643,6 +3007,11 @@ export class FloatingHUD {
 
         const onMove = (moveEvt: MouseEvent) => {
           if (!isDragging) return;
+          // Rede de segurança: se a seleção mudou sem passar pelo cancelamento, encerra sem aplicar nada
+          if (!isLive()) {
+            cleanupDrag(false);
+            return;
+          }
 
           // Arraste Infinito: prioriza movementX nativo do Pointer Lock API; fallback para clientX delta
           let dx = 0;
@@ -2702,16 +3071,18 @@ export class FloatingHUD {
           if (nextVal !== lastApplied) {
             lastApplied = nextVal;
             input.value = String(nextVal);
-            this.applyStyleToSelection(cssProp, `${nextVal}px`, {
+            edit(cssProp, `${nextVal}px`, {
               exactValueRequested: isExact,
             });
+            ensureBorderStyle(nextVal);
             this.onUpdateOverlay();
           }
         };
 
-        const cleanupDrag = () => {
+        const cleanupDrag = (rerender = true) => {
           if (!isDragging) return;
           isDragging = false;
+          if (this.activeScrub === scrubHandle) this.activeScrub = null;
 
           window.removeEventListener('mousemove', onMove, true);
           window.removeEventListener('mouseup', onUp, true);
@@ -2741,8 +3112,14 @@ export class FloatingHUD {
           container?.classList.remove('is-dragging', 'ajeito-scrubber-field--dragging');
           document.body.style.cursor = prevBodyCursor;
 
-          this.renderContent();
+          // Seleção trocada durante o arraste: quem chamou (showForElement) já redesenha o painel novo
+          if (rerender && isLive()) this.renderContent();
         };
+
+        // Handle do scrub em andamento: showForElement o cancela se a seleção mudar no meio do arraste
+        const scrubHandle = { cancel: () => cleanupDrag(false) };
+        this.activeScrub?.cancel();
+        this.activeScrub = scrubHandle;
 
         const onUp = () => {
           cleanupDrag();
@@ -2774,21 +3151,33 @@ export class FloatingHUD {
     bindScrubberField('#ajeito-scrubber-radius', '#ajeito-input-radius', 'borderRadius', 2);
     bindScrubberField('#ajeito-scrubber-gap', '#ajeito-input-gap', 'gap', 4);
     bindScrubberField('#ajeito-scrubber-font-size', '#ajeito-input-font-size', 'fontSize', 2);
+    bindScrubberField('#ajeito-scrubber-border-width', '#ajeito-input-border-width', 'borderWidth', 1);
 
-    // Botões rápidos de Flexbox
+    // Direção do flex (segmented com estado ativo real, lido do estilo computado no render)
     this.hudEl.querySelectorAll<HTMLButtonElement>('[data-flex-dir]').forEach((btn) => {
       btn.addEventListener('click', () => {
+        if (btn.getAttribute('aria-pressed') === 'true') return;
         const dir = btn.dataset.flexDir!;
-        this.applyStyleToSelection('display', 'flex');
-        this.applyStyleToSelection('flexDirection', dir);
+        edit('display', 'flex');
+        edit('flexDirection', dir);
+        if (isLive()) this.renderContent();
         this.onUpdateOverlay();
       });
     });
 
-    this.hudEl.querySelector('[data-flex-center]')?.addEventListener('click', () => {
-      this.applyStyleToSelection('display', 'flex');
-      this.applyStyleToSelection('alignItems', 'center');
-      this.applyStyleToSelection('justifyContent', 'center');
+    // Centralizar (toggle): liga centraliza nos dois eixos; desliga volta ao alinhamento padrão
+    const centerBtn = this.hudEl.querySelector('[data-flex-center]') as HTMLButtonElement | null;
+    centerBtn?.addEventListener('click', () => {
+      const isOn = centerBtn.getAttribute('aria-pressed') === 'true';
+      if (isOn) {
+        edit('alignItems', 'normal');
+        edit('justifyContent', 'normal');
+      } else {
+        edit('display', 'flex');
+        edit('alignItems', 'center');
+        edit('justifyContent', 'center');
+      }
+      if (isLive()) this.renderContent();
       this.onUpdateOverlay();
     });
   }

@@ -34,11 +34,18 @@ export class SelectionOverlay {
 
   // Estado de arraste de redimensionamento
   private isResizing = false;
+  /** Elemento que está sendo redimensionado: capturado no início do arraste (a seleção pode mudar no meio). */
+  private resizeTarget: HTMLElement | null = null;
   private resizeDir: ResizeDirection | null = null;
   private startX = 0;
   private startY = 0;
   private startWidth = 0;
   private startHeight = 0;
+  // padding + borda (px) a descontar para gravar width/height CSS quando box-sizing é content-box
+  private contentBoxExtraW = 0;
+  private contentBoxExtraH = 0;
+  // Último estado de "proporção travada" gravado no store durante o arraste atual
+  private lastRecordedRatioLock = false;
 
   // Trava de proporção (Aspect Ratio Lock)
   private isAspectRatioLocked = false;
@@ -230,31 +237,32 @@ export class SelectionOverlay {
       this.selectBox.classList.toggle('ajeito-select-box--component', isComponentScope);
       this.selectBox.classList.toggle('ajeito-select-box--instance', !isComponentScope);
 
-      const scopeIcon =
+      // Escopo e papel não aparecem no badge (vivem no HUD); ficam no tooltip
+      const scopeLabel =
         rec?.targetScope === 'component-definition'
-          ? `${AjeitoIcons.component(12)} Global`
+          ? 'Componente'
           : rec?.targetScope === 'design-system-and-docs'
-            ? `${AjeitoIcons.bookOpen(12)} DS+Docs`
-            : `${AjeitoIcons.mapPin(12)} Tela`;
+            ? 'Design system'
+            : 'Esta tela';
+      this.selectBadge.title = `${roleText} · ${scopeLabel}`;
+      this.dimPill.classList.toggle('ajeito-dim-pill--component', isComponentScope);
 
+      // Comportamento interativo vira só o ícone zap (detalhes no tooltip)
       const behaviorInfo = rec?.behaviorContext;
       const behaviorPill = behaviorInfo?.hasBehaviors
-        ? `<span class="ajeito-behavior-pill" title="Comportamentos detectados: ${behaviorInfo.types.join(', ')}${
-            behaviorInfo.detectedStates.length > 0 ? ` (${behaviorInfo.detectedStates.join(', ')})` : ''
-          }">${AjeitoIcons.zap(10)} ${
-            behaviorInfo.activeStateTarget !== 'default'
-              ? behaviorInfo.activeStateTarget.toUpperCase()
-              : behaviorInfo.types.includes('clickable')
-                ? 'Interativo'
-                : 'Comportamento'
-          }</span>`
+        ? `<span class="ajeito-behavior-pill" title="${escapeHtmlLabel(
+            `${behaviorInfo.types.includes('clickable') ? 'Interativo' : 'Comportamento'}: ${behaviorInfo.types.join(', ')}${
+              behaviorInfo.detectedStates.length > 0 ? ` (${behaviorInfo.detectedStates.join(', ')})` : ''
+            }${behaviorInfo.activeStateTarget !== 'default' ? ` · editando ${behaviorInfo.activeStateTarget}` : ''}`
+          )}">${AjeitoIcons.zap(10)}</span>`
         : '';
 
       // Botão rápido para subir para o Pai direto na Badge
       const parentEl = this.currentSelected.parentElement;
+      const parentTag = parentEl ? parentEl.tagName.toLowerCase() : '';
       const parentBtnHtml =
         parentEl && parentEl !== document.body && parentEl !== document.documentElement
-          ? `<button class="ajeito-crumb-pill" id="ajeito-badge-parent" title="Subir para container Pai (${parentEl.tagName.toLowerCase()})">${AjeitoIcons.cornerLeftUp(11)} ${parentEl.tagName.toLowerCase()}</button>`
+          ? `<button type="button" class="ajeito-select-badge-btn" id="ajeito-badge-parent" aria-label="Selecionar pai (${parentTag})" title="Selecionar pai (${parentTag})">${AjeitoIcons.cornerLeftUp(12)}</button>`
           : '';
 
       const rscPill = primary.isServerComponent
@@ -262,11 +270,9 @@ export class SelectionOverlay {
         : '';
 
       this.selectBadge.innerHTML = `
-        <span class="ajeito-role-pill ajeito-role-pill--${primary.atomicRole}">${roleText}</span>
+        <span class="ajeito-select-badge-name">${escapeHtmlLabel(primary.componentName)}</span>
         ${rscPill}
-        <span style="font-weight:700;">${escapeHtmlLabel(primary.componentName)}</span>
         ${behaviorPill}
-        <span style="opacity:0.75;font-weight:500;display:inline-flex;align-items:center;gap:3px;">${scopeIcon}</span>
         ${parentBtnHtml}
       `;
 
@@ -282,7 +288,7 @@ export class SelectionOverlay {
       }
 
       // Ajusta badge se o elemento estiver colado no topo da viewport
-      this.selectBadge.style.top = rect.top < 32 ? '4px' : '-26px';
+      this.selectBadge.style.top = rect.top < 28 ? '4px' : '-24px';
 
       const widthPx = Math.round(rect.width);
       const heightPx = Math.round(rect.height);
@@ -295,9 +301,9 @@ export class SelectionOverlay {
 
       let guardBadge = '';
       if (this.activeResponsiveWarning) {
-        guardBadge = `<span class="ajeito-dim-badge" style="color:#fde047;" title="Guard Responsivo: largura > 340px adaptada">${this.activeResponsiveWarning}</span>`;
+        guardBadge = `<span class="ajeito-dim-badge" data-tone="warning" title="Guarda responsiva: largura acima de 340px adaptada">${this.activeResponsiveWarning}</span>`;
       } else if (primary.atomicRole !== 'atom' && (this.isResizing || rec?.geometryDiff?.height?.responsiveGuard)) {
-        guardBadge = `<span class="ajeito-dim-badge" title="Guard de Altura: min-height seguro">min-h</span>`;
+        guardBadge = `<span class="ajeito-dim-badge" title="Guarda de altura: usa min-height">min-h</span>`;
       }
 
       let anchorBadge = '';
@@ -308,31 +314,29 @@ export class SelectionOverlay {
             : this.activeAnchorCompX !== 0
               ? 'O'
               : 'N';
-        anchorBadge = `<span class="ajeito-dim-badge" style="color:#93c5fd;" title="Compensação de âncora ativa">⚓ ${axes}</span>`;
+        anchorBadge = `<span class="ajeito-dim-badge" data-tone="muted" title="Âncora compensada (O = oeste, N = norte)">${AjeitoIcons.anchor(10)} ${axes}</span>`;
       }
 
       let nudgeBadge = '';
       const nudge = rec?.geometryDiff?.nudgeOffset;
       if (nudge) {
         if (nudge.layoutTranslation === 'auto-margin') {
-          nudgeBadge = `<span class="ajeito-dim-badge" style="color:#c084fc;" title="Nudge traduzido para Auto-Margin: ${nudge.suggestedCss}">${nudge.suggestedCss}</span>`;
+          nudgeBadge = `<span class="ajeito-dim-badge" data-tone="component" title="Nudge vira margem automática: ${nudge.suggestedCss}">${nudge.suggestedCss}</span>`;
         } else if (nudge.layoutTranslation === 'gap') {
-          nudgeBadge = `<span class="ajeito-dim-badge" style="color:#38bdf8;" title="Nudge traduzido para Gap no container pai: ${nudge.suggestedCss}">${nudge.suggestedCss}</span>`;
+          nudgeBadge = `<span class="ajeito-dim-badge" data-tone="accent" title="Nudge vira gap no container pai: ${nudge.suggestedCss}">${nudge.suggestedCss}</span>`;
         } else if (nudge.suggestedCss) {
           nudgeBadge = `<span class="ajeito-dim-badge" title="Nudge de margem: ${nudge.suggestedCss}">${nudge.suggestedCss}</span>`;
         }
       }
 
       const lockIcon = this.isAspectRatioLocked ? AjeitoIcons.lock(10) : AjeitoIcons.unlock(10);
-      const lockTitle = this.isAspectRatioLocked
-        ? 'Trava de proporção ativa (Clique para destravar)'
-        : 'Travar proporção de redimensionamento';
+      const lockTitle = this.isAspectRatioLocked ? 'Destravar proporção' : 'Travar proporção (Shift)';
       const lockBtnClass = `ajeito-ratio-lock-btn ${
         this.isAspectRatioLocked ? 'ajeito-ratio-lock-btn--active' : ''
       }`;
-      const lockButtonHtml = `<button class="${lockBtnClass}" id="ajeito-btn-ratio-lock" title="${lockTitle}">${lockIcon}</button>`;
+      const lockButtonHtml = `<button type="button" class="${lockBtnClass}" id="ajeito-btn-ratio-lock" aria-label="${lockTitle}" aria-pressed="${this.isAspectRatioLocked}" title="${lockTitle}">${lockIcon}</button>`;
 
-      this.dimPill.innerHTML = `<span>${widthPx} × ${heightPx} px</span> ${lockButtonHtml} ${gridBadge} ${guardBadge} ${anchorBadge} ${nudgeBadge}`;
+      this.dimPill.innerHTML = `<span class="ajeito-dim-value"><span>${widthPx} × ${heightPx}</span>${lockButtonHtml}</span>${gridBadge}${guardBadge}${anchorBadge}${nudgeBadge}`;
 
       this.dimPill.querySelector('#ajeito-btn-ratio-lock')?.addEventListener('click', (ev) => {
         ev.stopPropagation();
@@ -419,6 +423,7 @@ export class SelectionOverlay {
     this.startY = e.clientY;
 
     const el = this.currentSelected;
+    this.resizeTarget = el;
     const rect = el.getBoundingClientRect();
     this.startWidth = rect.width;
     this.startHeight = rect.height;
@@ -427,7 +432,20 @@ export class SelectionOverlay {
 
     // 1. Inspeciona CSS Computed para compensação de âncora nos eixos O/N
     const computed = window.getComputedStyle(el);
-    this.startMarginLeft = parseFloat(computed.marginLeft || '0') || 0;
+    // getBoundingClientRect() é a caixa de borda; com content-box o `width`/`height` CSS é só o
+    // conteúdo. Todo o cálculo do arraste segue em tamanho visual e o extra é descontado ao gravar.
+    const px = (v: string | undefined) => parseFloat(v || '0') || 0;
+    if (computed.boxSizing === 'content-box') {
+      this.contentBoxExtraW =
+        px(computed.paddingLeft) + px(computed.paddingRight) + px(computed.borderLeftWidth) + px(computed.borderRightWidth);
+      this.contentBoxExtraH =
+        px(computed.paddingTop) + px(computed.paddingBottom) + px(computed.borderTopWidth) + px(computed.borderBottomWidth);
+    } else {
+      this.contentBoxExtraW = 0;
+      this.contentBoxExtraH = 0;
+    }
+    this.lastRecordedRatioLock = false;
+    this.startMarginLeft =parseFloat(computed.marginLeft || '0') || 0;
     this.startMarginTop = parseFloat(computed.marginTop || '0') || 0;
     this.startLeft = parseFloat(computed.left || '0') || 0;
     this.startTop = parseFloat(computed.top || '0') || 0;
@@ -470,25 +488,38 @@ export class SelectionOverlay {
       this.gridRowCount = 1;
     }
 
-    const onMove = (moveEvt: MouseEvent) => this.handleResizeMove(moveEvt);
+    const onMove = (moveEvt: MouseEvent) => {
+      // Soltou o botão fora da janela/aba (mouseup perdido): encerra o arraste em vez de seguir o cursor.
+      if (moveEvt.buttons === 0) {
+        onUp();
+        return;
+      }
+      this.handleResizeMove(moveEvt);
+    };
     const onUp = () => {
+      const resized = this.resizeTarget;
       this.isResizing = false;
       this.resizeDir = null;
+      this.resizeTarget = null;
       window.removeEventListener('mousemove', onMove, true);
       window.removeEventListener('mouseup', onUp, true);
-      if (this.currentSelected && this.onAfterResize) {
-        this.onAfterResize(this.currentSelected);
+      window.removeEventListener('blur', onUp);
+      if (resized && this.onAfterResize) {
+        this.onAfterResize(resized);
       }
     };
 
     window.addEventListener('mousemove', onMove, true);
     window.addEventListener('mouseup', onUp, true);
+    // Perda de foco (Alt+Tab, menu de contexto, DevTools) não entrega mouseup: sem isto isResizing ficaria preso
+    window.addEventListener('blur', onUp);
   }
 
   private handleResizeMove(e: MouseEvent): void {
-    if (!this.isResizing || !this.currentSelected || !this.resizeDir) return;
-
-    const el = this.currentSelected;
+    const el = this.resizeTarget;
+    // O alvo é o elemento capturado no início do arraste, nunca a seleção atual: trocar a seleção no
+    // meio do gesto não pode redimensionar o outro elemento. Elemento removido do DOM encerra a escrita.
+    if (!this.isResizing || !el || !this.resizeDir || el.isConnected === false) return;
     const dx = e.clientX - this.startX;
     const dy = e.clientY - this.startY;
 
@@ -518,8 +549,13 @@ export class SelectionOverlay {
     let targetH = this.startHeight;
 
     // 1. CÁLCULO BASE DAS DIMENSÕES (COM TRAVA DE PROPORÇÃO)
+    // Grava a trava só quando ela muda durante o arraste (Shift segurado/solto) e reflete o estado
+    // do último movimento: Shift temporário não deixa "proporção travada" persistente no store.
+    if (isProportional !== this.lastRecordedRatioLock) {
+      this.store.recordAspectRatioLocked(el, isProportional);
+      this.lastRecordedRatioLock = isProportional;
+    }
     if (isProportional) {
-      this.store.recordAspectRatioLocked(el, true);
       if (isCorner) {
         const rawDeltaX = dx * signX;
         const rawDeltaY = dy * signY;
@@ -548,7 +584,11 @@ export class SelectionOverlay {
 
     // 2. GUARDS RESPONSIVOS (Anti-Overflow, Viewport Clamping & Papel Atômico)
     const maxSafeViewportW = Math.max(200, window.innerWidth - 16);
-    targetW = Math.min(targetW, maxSafeViewportW);
+    if (targetW > maxSafeViewportW) {
+      targetW = maxSafeViewportW;
+      // Com proporção travada a altura é re-derivada da largura já limitada (senão a proporção quebra)
+      if (isProportional) targetH = snapValue(targetW / this.initialAspectRatio);
+    }
     targetH = Math.max(16, targetH);
 
     const stack = extractComponentStack(el, 1);
@@ -559,8 +599,18 @@ export class SelectionOverlay {
       this.activeResponsiveWarning = 'max-w guard';
     }
 
+    // Valores CSS a gravar: com content-box, tamanho visual (borda) menos padding+borda
+    const cssWidth = Math.max(0, targetW - this.contentBoxExtraW);
+    const cssHeight = Math.max(0, targetH - this.contentBoxExtraH);
+
+    // Dimensões resolvidas pela malha do Grid (col-span/row-span) não usam a largura/altura
+    // arrastada; a compensação de âncora O/N não pode usar targetW/targetH nesses eixos.
+    let widthHandledByGrid = false;
+    let heightHandledByGrid = false;
+
     // 3. SUPORTE A CSS GRID (col-span-* e row-span-*)
     if (this.isGridParent && this.gridColCount > 1 && !isExactMode && affectsWidth) {
+      widthHandledByGrid = true;
       const effectiveTrack = Math.max(20, this.gridColTrackWidth + this.gridColGap);
       const spanCols = Math.min(
         this.gridColCount,
@@ -588,10 +638,11 @@ export class SelectionOverlay {
             exactValueRequested: false,
           });
           el.style.height = '';
+          heightHandledByGrid = true;
         } else {
           // Altura convencional com minHeight guard em moléculas/organismos
           const heightProp = primaryRole === 'atom' ? 'height' : 'minHeight';
-          this.store.recordStyleChange(el, heightProp, `${targetH}px`, {
+          this.store.recordStyleChange(el, heightProp, `${cssHeight}px`, {
             actionType: 'resized',
             exactValueRequested: isExactMode,
           });
@@ -600,7 +651,7 @@ export class SelectionOverlay {
     } else {
       // Redimensionamento convencional (Flexbox, Block, ou Grid com fidelidade exata)
       if (affectsWidth || isProportional) {
-        this.store.recordStyleChange(el, 'width', `${targetW}px`, {
+        this.store.recordStyleChange(el, 'width', `${cssWidth}px`, {
           actionType: 'resized',
           exactValueRequested: isExactMode,
         });
@@ -609,7 +660,7 @@ export class SelectionOverlay {
       if (affectsHeight || isProportional) {
         // Regra de Ouro: Moléculas, Organismos e Páginas usam minHeight para prevenir corte de conteúdo
         const heightProp = primaryRole === 'atom' ? 'height' : 'minHeight';
-        this.store.recordStyleChange(el, heightProp, `${targetH}px`, {
+        this.store.recordStyleChange(el, heightProp, `${cssHeight}px`, {
           actionType: 'resized',
           exactValueRequested: isExactMode,
         });
@@ -623,8 +674,10 @@ export class SelectionOverlay {
     let deltaXCompensation = 0;
     let deltaYCompensation = 0;
 
-    // Eixo Oeste (W): o lado Leste (East) deve permanecer ancorado
-    if (this.resizeDir.includes('w')) {
+    // Eixo Oeste (W): o lado Leste (East) deve permanecer ancorado.
+    // Em Grid, a largura vira col-span (o item continua preso à trilha): compensar com margem
+    // negativa gerava "margin-left: -164px", que só ESTICAVA o card por cima do vizinho.
+    if (this.resizeDir.includes('w') && !widthHandledByGrid) {
       const deltaW = targetW - this.startWidth;
       deltaXCompensation = -deltaW;
       compensatedAxes.push('west');
@@ -647,7 +700,7 @@ export class SelectionOverlay {
     }
 
     // Eixo Norte (N): o lado Sul (South) deve permanecer ancorado
-    if (this.resizeDir.includes('n')) {
+    if (this.resizeDir.includes('n') && !heightHandledByGrid) {
       const deltaH = targetH - this.startHeight;
       deltaYCompensation = -deltaH;
       compensatedAxes.push('north');

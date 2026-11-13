@@ -11,6 +11,7 @@ import { SessionStore } from '../core/session-store';
 import { EventShield } from '../core/event-shield';
 import { SelectionEngine } from '../core/selection-engine';
 import { findReactFiberOnElement } from '../core/fiber-inspector';
+import { shouldStartDrag } from '../core/pointer-gesture';
 
 export interface DistanceGuideMeasurement {
   distTop: number;
@@ -27,13 +28,18 @@ export interface DistanceGuideMeasurement {
   rightSibling?: HTMLElement;
 }
 
+export interface DragStartMods {
+  shiftKey?: boolean;
+  altKey?: boolean;
+}
+
 export class DragEngine {
   public static animateFlip = SessionStore.animateFlip;
 
   private overlayLayer: HTMLElement;
   private store: SessionStore;
   private onUpdateUI: () => void;
-  private onToast?: (msg: string, type: 'info' | 'success' | 'warn') => void;
+  private onToast?: (msg: string, type: 'info' | 'success' | 'warning' | 'warn' | 'error') => void;
 
   private dropIndicatorEl: HTMLElement;
   private dropBadgeEl: HTMLElement;
@@ -56,6 +62,14 @@ export class DragEngine {
   private selectedElement: HTMLElement | null = null;
   private enabled = false;
   private isDragging = false;
+  /** Remove os listeners do arraste em andamento (window); null quando não há arraste. */
+  private dragCleanup: (() => void) | null = null;
+  /** Elemento que está sendo arrastado (para restaurar opacity ao cancelar). */
+  private draggedEl: HTMLElement | null = null;
+  /** Opacity inline original (valor + prioridade), guardada só quando o reorder a sobrescreve. */
+  private opacityBackup: { el: HTMLElement; value: string; priority: string } | null = null;
+  /** Consulta externa: o HUD está em edição inline de texto? */
+  private isInlineEditingProbe: (() => boolean) | null = null;
 
   private boundMouseDown: (e: MouseEvent) => void;
   private boundKeyDown: (e: KeyboardEvent) => void;
@@ -65,7 +79,7 @@ export class DragEngine {
     overlayLayer: HTMLElement,
     store: SessionStore,
     onUpdateUI: () => void,
-    onToast?: (msg: string, type: 'info' | 'success' | 'warn') => void
+    onToast?: (msg: string, type: 'info' | 'success' | 'warning' | 'warn' | 'error') => void
   ) {
     this.overlayLayer = overlayLayer;
     this.store = store;
@@ -128,7 +142,12 @@ export class DragEngine {
   public enable(): void {
     if (this.enabled) return;
     this.enabled = true;
-    window.addEventListener('mousedown', this.boundMouseDown, true);
+    // Com Pointer Events o arraste nasce do callback `onPointerDownOnSelection` do SelectionEngine
+    // (via startDrag): ele cancela o pointerdown, e isso suprime o mousedown de compatibilidade.
+    // O caminho mousedown só existe para navegadores sem PointerEvent (sem duplicar o gesto).
+    if (typeof PointerEvent === 'undefined') {
+      window.addEventListener('mousedown', this.boundMouseDown, true);
+    }
     window.addEventListener('keydown', this.boundKeyDown, true);
     window.addEventListener('keyup', this.boundKeyUp, true);
   }
@@ -136,13 +155,20 @@ export class DragEngine {
   public disable(): void {
     if (!this.enabled) return;
     this.enabled = false;
+    this.cancelDrag();
     window.removeEventListener('mousedown', this.boundMouseDown, true);
     window.removeEventListener('keydown', this.boundKeyDown, true);
     window.removeEventListener('keyup', this.boundKeyUp, true);
     this.hideGuides();
   }
 
+  public setInlineEditingProbe(probe: (() => boolean) | null): void {
+    this.isInlineEditingProbe = probe;
+  }
+
   public setSelectedElement(el: HTMLElement | null): void {
+    // Trocar a seleção no meio do arraste invalida o gesto (o alvo deixou de ser o selecionado).
+    if (this.draggedEl && el !== this.draggedEl) this.cancelDrag();
     this.selectedElement = el;
     if (!el) this.hideGuides();
   }
@@ -164,6 +190,10 @@ export class DragEngine {
   }
 
   private handleKeyDown(e: KeyboardEvent): void {
+    if (e.key === 'Escape' && this.dragCleanup) {
+      this.cancelDrag();
+      return;
+    }
     if (!this.enabled || !this.selectedElement || e.repeat) return;
     if (e.key === 'Alt') {
       const parent = this.selectedElement.parentElement;
@@ -180,21 +210,50 @@ export class DragEngine {
     }
   }
 
+  /** Caminho legado (navegador sem PointerEvent): o mousedown chega normalmente. */
   private handleMouseDown(e: MouseEvent): void {
-    if (!this.enabled || e.button !== 0 || !this.selectedElement) return;
+    if (!this.enabled || e.button !== 0) return;
     if (EventShield.isEventInsideAjeitoUI(e)) return;
 
-    const target = document.elementFromPoint(e.clientX, e.clientY);
-    if (!target || (!this.selectedElement.contains(target) && target !== this.selectedElement)) {
+    this.startDrag(e.clientX, e.clientY, { shiftKey: e.shiftKey, altKey: e.altKey });
+    // Evita seleção nativa de texto / drag nativo enquanto o arraste do Ajeito está ativo.
+    if (this.dragCleanup) e.preventDefault();
+  }
+
+  /**
+   * Inicia o gesto de arraste do elemento selecionado a partir de um press em (startX, startY).
+   * Não faz hit-test (`elementFromPoint`): quem chama já resolveu a seleção, e algo da página
+   * cobrindo o elemento não pode abortar o arraste. O movimento só vira arraste após 6px.
+   */
+  public startDrag(startX: number, startY: number, mods: DragStartMods = {}): void {
+    const el = this.selectedElement;
+    if (!this.enabled || !el) return;
+    if (el === document.body || el === document.documentElement) return;
+
+    const parent = el.parentElement;
+    const editable = Boolean(
+      el.isContentEditable ||
+        (typeof el.closest === 'function' && el.closest('[contenteditable="true"]')) ||
+        (this.isInlineEditingProbe && this.isInlineEditingProbe())
+    );
+    if (
+      !parent ||
+      !shouldStartDrag({
+        button: 0,
+        hasSelected: true,
+        insideUI: false,
+        editable,
+        shift: Boolean(mods.shiftKey),
+        multi: false,
+        hasParent: parent !== document.body,
+      })
+    ) {
       return;
     }
 
-    const el = this.selectedElement;
-    const parent = el.parentElement;
-    if (!parent || parent === document.body) return;
+    // Um press novo sem soltar o anterior (pointerup perdido) nunca empilha listeners.
+    this.cancelDrag();
 
-    const startX = e.clientX;
-    const startY = e.clientY;
     const computed = window.getComputedStyle(el);
     const startMarginTop = parseFloat(computed.marginTop || '0') || 0;
     const startMarginLeft = parseFloat(computed.marginLeft || '0') || 0;
@@ -223,6 +282,9 @@ export class DragEngine {
       // Modo A: Se o usuário segurar Alt (ou não tiver irmãos para reordenar), faz Nudge de espaçamento com réguas vermelhas estilo Figma
       if (moveEvt.altKey || siblings.length < 2) {
         this.dropIndicatorEl.style.display = 'none';
+        // Em nudge não há reorder: descarta o candidato calculado antes do Alt e devolve o opacity.
+        candidateTargetIndex = initialIndex;
+        this.restoreDragOpacity();
         const isExact = moveEvt.shiftKey || this.store.getDesignFidelity() === 'exact-pixel';
         const snap = (v: number) => (isExact ? Math.round(v) : Math.round(v / 4) * 4);
 
@@ -290,7 +352,7 @@ export class DragEngine {
 
       // Modo B: Smart Reorder entre irmãos em Flex/Grid/Stack
       this.hideGuides();
-      el.style.opacity = '0.55';
+      this.applyDragOpacity(el);
 
       const parentComputed = window.getComputedStyle(parent);
       const isColumn =
@@ -319,7 +381,10 @@ export class DragEngine {
           }
         });
 
-        const targetSlot = placeAfter ? closestIdx + 1 : closestIdx;
+        // column-reverse: "abaixo" na tela é ANTES no DOM.
+        const reversedDom = parentComputed.flexDirection === 'column-reverse';
+        const domAfter = reversedDom ? !placeAfter : placeAfter;
+        const targetSlot = domAfter ? closestIdx + 1 : closestIdx;
         candidateTargetIndex = targetSlot > initialIndex ? targetSlot - 1 : targetSlot;
         candidateTargetIndex = Math.max(0, Math.min(siblings.length - 1, candidateTargetIndex));
 
@@ -398,7 +463,12 @@ export class DragEngine {
 
           const centerX = closestItem.rect.left + closestItem.rect.width / 2;
           placeAfter = moveEvt.clientX > centerX;
-          targetSlot = placeAfter ? closestItem.index + 1 : closestItem.index;
+          // row-reverse e direction: rtl (um dos dois, não ambos) invertem a ordem visual em
+          // relação ao DOM: "à direita" na tela é ANTES no DOM.
+          const reversedDom =
+            (parentComputed.flexDirection === 'row-reverse') !== (parentComputed.direction === 'rtl');
+          const domAfter = reversedDom ? !placeAfter : placeAfter;
+          targetSlot = domAfter ? closestItem.index + 1 : closestItem.index;
           indicatorRect = closestItem.rect;
         }
 
@@ -429,29 +499,81 @@ export class DragEngine {
     };
 
     const onUp = () => {
-      window.removeEventListener('mousemove', onMove, true);
-      window.removeEventListener('mouseup', onUp, true);
+      const wasDragging = this.isDragging;
+      // Remove listeners, restaura opacity, esconde guias e zera isDragging antes de confirmar.
+      this.cancelDrag();
 
-      if (this.isDragging) {
-        el.style.opacity = '';
-        this.hideGuides();
-
-        if (candidateTargetIndex !== initialIndex && candidateTargetIndex >= 0) {
-          this.store.recordReorderInParent(el, parent, initialIndex, candidateTargetIndex);
-          if (this.onToast) {
-            const msg = isMapList
-              ? `📋 Reordenado no .map() (#${initialIndex + 1} ➔ #${candidateTargetIndex + 1})`
-              : `↕️ Reordenado (#${initialIndex + 1} ➔ #${candidateTargetIndex + 1})`;
-            this.onToast(msg, 'success');
-          }
-          this.onUpdateUI();
+      if (wasDragging && candidateTargetIndex !== initialIndex && candidateTargetIndex >= 0) {
+        this.store.recordReorderInParent(el, parent, initialIndex, candidateTargetIndex);
+        if (this.onToast) {
+          const msg = isMapList
+            ? `Reordenado no .map() · #${initialIndex + 1} → #${candidateTargetIndex + 1}`
+            : `Reordenado · #${initialIndex + 1} → #${candidateTargetIndex + 1}`;
+          this.onToast(msg, 'success');
         }
-        this.isDragging = false;
+        this.onUpdateUI();
       }
     };
 
-    window.addEventListener('mousemove', onMove, true);
-    window.addEventListener('mouseup', onUp, true);
+    const usePointerEvents = typeof PointerEvent !== 'undefined';
+    const moveType = usePointerEvents ? 'pointermove' : 'mousemove';
+    const upType = usePointerEvents ? 'pointerup' : 'mouseup';
+    const onAbort = () => this.cancelDrag();
+    const blockNativeSelection = (ev: Event) => ev.preventDefault();
+
+    window.addEventListener(moveType, onMove, true);
+    window.addEventListener(upType, onUp, true);
+    if (usePointerEvents) window.addEventListener('pointercancel', onAbort, true);
+    window.addEventListener('blur', onAbort, true);
+    window.addEventListener('selectstart', blockNativeSelection, true);
+    window.addEventListener('dragstart', blockNativeSelection, true);
+
+    this.draggedEl = el;
+    this.dragCleanup = () => {
+      window.removeEventListener(moveType, onMove, true);
+      window.removeEventListener(upType, onUp, true);
+      if (usePointerEvents) window.removeEventListener('pointercancel', onAbort, true);
+      window.removeEventListener('blur', onAbort, true);
+      window.removeEventListener('selectstart', blockNativeSelection, true);
+      window.removeEventListener('dragstart', blockNativeSelection, true);
+    };
+  }
+
+  /**
+   * Encerra o arraste em andamento (Esc, pointercancel, blur, disable(), troca de seleção ou
+   * soltar): remove os listeners, restaura opacity e zera isDragging. Edições de nudge já
+   * gravadas no store durante o movimento não são revertidas; o reorder só é confirmado em onUp.
+   */
+  private applyDragOpacity(el: HTMLElement): void {
+    if (!this.opacityBackup) {
+      const priority =
+        typeof el.style.getPropertyPriority === 'function' ? el.style.getPropertyPriority('opacity') : '';
+      this.opacityBackup = { el, value: el.style.opacity || '', priority };
+    }
+    el.style.opacity = '0.55';
+  }
+
+  /** Restaura o opacity inline original; sem reorder aplicado não toca no estilo. */
+  private restoreDragOpacity(): void {
+    const b = this.opacityBackup;
+    this.opacityBackup = null;
+    if (!b) return;
+    if (b.priority && typeof b.el.style.setProperty === 'function') {
+      b.el.style.setProperty('opacity', b.value, b.priority);
+    } else {
+      b.el.style.opacity = b.value;
+    }
+  }
+
+  private cancelDrag(): void {
+    const cleanup = this.dragCleanup;
+    const el = this.draggedEl;
+    this.dragCleanup = null;
+    this.draggedEl = null;
+    if (cleanup) cleanup();
+    this.restoreDragOpacity();
+    if (cleanup || this.isDragging) this.hideGuides();
+    this.isDragging = false;
   }
 
   /**
@@ -483,6 +605,7 @@ export class DragEngine {
         c instanceof HTMLElement && c !== el && c.id !== 'ajeito-root' && c.offsetParent !== null
     );
 
+    // Só vale como "irmão" quem se sobrepõe na projeção do outro eixo; senão a medida é a do pai.
     // 1. Irmão superior mais próximo
     let minTopDist = Infinity;
     for (const sib of siblings) {
@@ -490,9 +613,8 @@ export class DragEngine {
       if (sibRect.bottom <= elRect.top + 2) {
         const overlapX = Math.min(elRect.right, sibRect.right) - Math.max(elRect.left, sibRect.left);
         const d = Math.max(0, Math.round(elRect.top - sibRect.bottom));
-        const effectiveD = overlapX > 0 ? d : d + 10000;
-        if (effectiveD < minTopDist) {
-          minTopDist = effectiveD;
+        if (overlapX > 0 && d < minTopDist) {
+          minTopDist = d;
           distTop = d;
           topTarget = 'sibling';
           topSibling = sib;
@@ -507,9 +629,8 @@ export class DragEngine {
       if (sibRect.top >= elRect.bottom - 2) {
         const overlapX = Math.min(elRect.right, sibRect.right) - Math.max(elRect.left, sibRect.left);
         const d = Math.max(0, Math.round(sibRect.top - elRect.bottom));
-        const effectiveD = overlapX > 0 ? d : d + 10000;
-        if (effectiveD < minBottomDist) {
-          minBottomDist = effectiveD;
+        if (overlapX > 0 && d < minBottomDist) {
+          minBottomDist = d;
           distBottom = d;
           bottomTarget = 'sibling';
           bottomSibling = sib;
@@ -524,9 +645,8 @@ export class DragEngine {
       if (sibRect.right <= elRect.left + 2) {
         const overlapY = Math.min(elRect.bottom, sibRect.bottom) - Math.max(elRect.top, sibRect.top);
         const d = Math.max(0, Math.round(elRect.left - sibRect.right));
-        const effectiveD = overlapY > 0 ? d : d + 10000;
-        if (effectiveD < minLeftDist) {
-          minLeftDist = effectiveD;
+        if (overlapY > 0 && d < minLeftDist) {
+          minLeftDist = d;
           distLeft = d;
           leftTarget = 'sibling';
           leftSibling = sib;
@@ -541,9 +661,8 @@ export class DragEngine {
       if (sibRect.left >= elRect.right - 2) {
         const overlapY = Math.min(elRect.bottom, sibRect.bottom) - Math.max(elRect.top, sibRect.top);
         const d = Math.max(0, Math.round(sibRect.left - elRect.right));
-        const effectiveD = overlapY > 0 ? d : d + 10000;
-        if (effectiveD < minRightDist) {
-          minRightDist = effectiveD;
+        if (overlapY > 0 && d < minRightDist) {
+          minRightDist = d;
           distRight = d;
           rightTarget = 'sibling';
           rightSibling = sib;

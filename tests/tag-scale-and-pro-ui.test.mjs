@@ -13,6 +13,8 @@ const floatingHudTs = fs.readFileSync('src-canvas/ui/floating-hud.ts', 'utf8');
 const selectionOverlayTs = fs.readFileSync('src-canvas/ui/selection-overlay.ts', 'utf8');
 const selectionEngineTs = fs.readFileSync('src-canvas/core/selection-engine.ts', 'utf8');
 const sessionStoreTs = fs.readFileSync('src-canvas/core/session-store.ts', 'utf8');
+// As regras da folha de preview vivem no módulo puro tailwind-colors.ts (buildPreviewCss)
+const tailwindColorsTs = fs.readFileSync('src-canvas/core/tailwind-colors.ts', 'utf8');
 const iconsTs = fs.readFileSync('src-canvas/ui/icons.ts', 'utf8');
 const indexTs = fs.readFileSync('src-canvas/index.ts', 'utf8');
 
@@ -70,9 +72,9 @@ describe('Isolamento de Estados CSS & Prevenção de Perda de Comportamento', ()
   it('SessionStore injeta folha de estilo dinâmica (<style id="ajeito-preview-sheet">) para isolar :hover e :focus', () => {
     assert.match(sessionStoreTs, /['"]ajeito-preview-sheet['"]/);
     assert.match(bundleContent, /['"]ajeito-preview-sheet['"]/);
-    assert.match(sessionStoreTs, /\[data-ajeito-id=.*:hover/);
+    assert.match(tailwindColorsTs, /\[data-ajeito-id=.*:hover/);
     assert.match(bundleContent, /\[data-ajeito-id=.*:hover/);
-    assert.match(sessionStoreTs, /\[data-ajeito-id=.*:focus/);
+    assert.match(tailwindColorsTs, /\[data-ajeito-id=.*:focus/);
     assert.match(bundleContent, /\[data-ajeito-id=.*:focus/);
   });
 

@@ -32,116 +32,14 @@ import {
   findReactFiberOnElement,
 } from './fiber-inspector';
 import { SelectionEngine } from './selection-engine';
-
-export const TAILWIND_PALETTE: Record<string, Record<string, string>> = {
-  slate: {
-    '50': '#f8fafc', '100': '#f1f5f9', '200': '#e2e8f0', '300': '#cbd5e1', '400': '#94a3b8',
-    '500': '#64748b', '600': '#475569', '700': '#334155', '800': '#1e293b', '900': '#0f172a', '950': '#020617',
-  },
-  gray: {
-    '50': '#f9fafb', '100': '#f3f4f6', '200': '#e5e7eb', '300': '#d1d5db', '400': '#9ca3af',
-    '500': '#6b7280', '600': '#4b5563', '700': '#374151', '800': '#1f2937', '900': '#111827', '950': '#030712',
-  },
-  zinc: {
-    '50': '#fafafa', '100': '#f4f4f5', '200': '#e4e4e7', '300': '#d4d4d8', '400': '#a1a1aa',
-    '500': '#71717a', '600': '#52525b', '700': '#3f3f46', '800': '#27272a', '900': '#18181b', '950': '#09090b',
-  },
-  neutral: {
-    '50': '#fafafa', '100': '#f5f5f5', '200': '#e5e5e5', '300': '#d4d4d4', '400': '#a3a3a3',
-    '500': '#737373', '600': '#525252', '700': '#404040', '800': '#262626', '900': '#171717', '950': '#0a0a0a',
-  },
-  stone: {
-    '50': '#fafaf9', '100': '#f5f5f4', '200': '#e7e5e4', '300': '#d6d3d1', '400': '#a8a29e',
-    '500': '#78716c', '600': '#57534e', '700': '#44403c', '800': '#292524', '900': '#1c1917', '950': '#0c0a09',
-  },
-  red: {
-    '50': '#fef2f2', '100': '#fee2e2', '200': '#fecaca', '300': '#fca5a5', '400': '#f87171',
-    '500': '#ef4444', '600': '#dc2626', '700': '#b91c1c', '800': '#991b1b', '900': '#7f1d1d', '950': '#450a0a',
-  },
-  orange: {
-    '50': '#fff7ed', '100': '#ffedd5', '200': '#fed7aa', '300': '#fdba74', '400': '#fb923c',
-    '500': '#f97316', '600': '#ea580c', '700': '#c2410c', '800': '#9a3412', '900': '#7c2d12', '950': '#431407',
-  },
-  amber: {
-    '50': '#fffbeb', '100': '#fef3c7', '200': '#fde68a', '300': '#fcd34d', '400': '#fbbf24',
-    '500': '#f59e0b', '600': '#d97706', '700': '#b45309', '800': '#92400e', '900': '#78350f', '950': '#451a03',
-  },
-  yellow: {
-    '50': '#fefce8', '100': '#fef9c3', '200': '#fef08a', '300': '#fde047', '400': '#facc15',
-    '500': '#eab308', '600': '#ca8a04', '700': '#a16207', '800': '#854d0e', '900': '#713f12', '950': '#422006',
-  },
-  lime: {
-    '50': '#f7fee7', '100': '#ecfccb', '200': '#d9f99d', '300': '#bef264', '400': '#a3e635',
-    '500': '#84cc16', '600': '#65a30d', '700': '#4d7c0f', '800': '#3f6212', '900': '#365314', '950': '#1a2e05',
-  },
-  green: {
-    '50': '#f0fdf4', '100': '#dcfce7', '200': '#bbf7d0', '300': '#86efac', '400': '#4ade80',
-    '500': '#22c55e', '600': '#16a34a', '700': '#15803d', '800': '#166534', '900': '#14532d', '950': '#052e16',
-  },
-  emerald: {
-    '50': '#ecfdf5', '100': '#d1fae5', '200': '#a7f3d0', '300': '#6ee7b7', '400': '#34d399',
-    '500': '#10b981', '600': '#059669', '700': '#047857', '800': '#065f46', '900': '#064e3b', '950': '#022c22',
-  },
-  teal: {
-    '50': '#f0fdfa', '100': '#ccfbf1', '200': '#99f6e4', '300': '#5eead4', '400': '#2dd4bf',
-    '500': '#14b8a6', '600': '#0d9488', '700': '#0f766e', '800': '#115e59', '900': '#134e4a', '950': '#042f2e',
-  },
-  cyan: {
-    '50': '#ecfeff', '100': '#cffafe', '200': '#a5f3fc', '300': '#67e8f9', '400': '#22d3ee',
-    '500': '#06b6d4', '600': '#0891b2', '700': '#0e7490', '800': '#155e75', '900': '#164e63', '950': '#083344',
-  },
-  sky: {
-    '50': '#f0f9ff', '100': '#e0f2fe', '200': '#bae6fd', '300': '#7dd3fc', '400': '#38bdf8',
-    '500': '#0ea5e9', '600': '#0284c7', '700': '#0369a1', '800': '#075985', '900': '#0c4a6e', '950': '#082f49',
-  },
-  blue: {
-    '50': '#eff6ff', '100': '#dbeafe', '200': '#bfdbfe', '300': '#93c5fd', '400': '#60a5fa',
-    '500': '#3b82f6', '600': '#2563eb', '700': '#1d4ed8', '800': '#1e40af', '900': '#1e3a8a', '950': '#172554',
-  },
-  indigo: {
-    '50': '#eef2ff', '100': '#e0e7ff', '200': '#c7d2fe', '300': '#a5b4fc', '400': '#818cf8',
-    '500': '#6366f1', '600': '#4f46e5', '700': '#4338ca', '800': '#3730a3', '900': '#312e81', '950': '#1e1b4b',
-  },
-  violet: {
-    '50': '#f5f3ff', '100': '#ede9fe', '200': '#ddd6fe', '300': '#c4b5fd', '400': '#a78bfa',
-    '500': '#8b5cf6', '600': '#7c3aed', '700': '#6d28d9', '800': '#5b21b6', '900': '#4c1d95', '950': '#2e1065',
-  },
-  purple: {
-    '50': '#faf5ff', '100': '#f3e8ff', '200': '#e9d5ff', '300': '#d8b4fe', '400': '#c084fc',
-    '500': '#a855f7', '600': '#9333ea', '700': '#7e22ce', '800': '#6b21a8', '900': '#581c87', '950': '#3b0764',
-  },
-  fuchsia: {
-    '50': '#fdf4ff', '100': '#fae8ff', '200': '#f5d0fe', '300': '#f0abfc', '400': '#e879f9',
-    '500': '#d946ef', '600': '#c026d3', '700': '#a21caf', '800': '#86198f', '900': '#701a75', '950': '#4a044e',
-  },
-  pink: {
-    '50': '#fdf2f8', '100': '#fce7f3', '200': '#fbcfe8', '300': '#f9a8d4', '400': '#f472b6',
-    '500': '#ec4899', '600': '#db2777', '700': '#be185d', '800': '#9d174d', '900': '#831843', '950': '#500724',
-  },
-  rose: {
-    '50': '#fff1f2', '100': '#ffe4e6', '200': '#fecdd3', '300': '#fda4af', '400': '#fb7185',
-    '500': '#f43f5e', '600': '#e11d48', '700': '#be123c', '800': '#9f1239', '900': '#881337', '950': '#4c0519',
-  },
-};
-
-function resolveTailwindColor(name: string): string | null {
-  if (name === 'white') return '#ffffff';
-  if (name === 'black') return '#000000';
-  if (name === 'transparent') return 'transparent';
-  if (name.startsWith('[') && name.endsWith(']')) {
-    const raw = name.slice(1, -1);
-    return raw.startsWith('#') ? raw : `#${raw}`;
-  }
-  const parts = name.split('-');
-  if (parts.length >= 2) {
-    const col = parts[0];
-    const shade = parts[1];
-    if (TAILWIND_PALETTE[col]?.[shade]) {
-      return TAILWIND_PALETTE[col][shade];
-    }
-  }
-  return null;
-}
+import {
+  TAILWIND_PALETTE,
+  buildPreviewCss,
+  compositeLayers,
+  parseCssColorToRgb,
+  parseCssColorToRgba,
+  resolveTailwindColor,
+} from './tailwind-colors';
 
 export interface UndoEntry {
   element: HTMLElement;
@@ -170,6 +68,24 @@ export interface UndoEntry {
   targetSibling?: Node | null;
   previousIndex?: number;
   newIndex?: number;
+  /**
+   * Posição (entre os filhos HTMLElement do pai, EXCLUINDO o próprio elemento) do irmão que vinha
+   * logo depois dele antes do reorder; -1 = era o último. Serializável: `previousSibling` (nó DOM)
+   * não sobrevive ao reload, e sem isto o undo restaurado jogava o elemento ao fim do pai.
+   */
+  previousSiblingIndex?: number;
+  /** Flags de canvasActions que ESTA ação adicionou/removeu (o undo/redo os inverte). */
+  addedFlags?: CanvasActionType[];
+  removedFlags?: CanvasActionType[];
+  /** Estilo: chave de geometryDiff ('width' | 'height') tocada e o valor que ela tinha antes. */
+  geometryKey?: 'width' | 'height';
+  previousGeometryEntry?: any;
+  /** Estilo: efeitos colaterais automáticos (display/borderStyle/overflow) -> inline anterior. */
+  autoInline?: Record<string, string>;
+  /** Estilo: chaves de styleDiff criadas automaticamente (ex.: 'overflow'). */
+  autoStyleDiffKeys?: string[];
+  /** Texto: textDiff do registro ANTES desta edição (o undo da 2ª edição não pode apagar a 1ª). */
+  previousTextDiff?: TextContentDiff;
 }
 
 export interface SerializedSessionRecord {
@@ -200,6 +116,14 @@ export interface SerializedUndoEntry {
   parentSelector?: string;
   previousIndex?: number;
   newIndex?: number;
+  previousSiblingIndex?: number;
+  addedFlags?: CanvasActionType[];
+  removedFlags?: CanvasActionType[];
+  geometryKey?: 'width' | 'height';
+  previousGeometryEntry?: any;
+  autoInline?: Record<string, string>;
+  autoStyleDiffKeys?: string[];
+  previousTextDiff?: TextContentDiff;
 }
 
 export interface SerializedSessionState {
@@ -230,6 +154,10 @@ export class SessionStore {
   private customStorageKey?: string;
   private customStorageProvider?: Storage;
   private editModeEnabled = true;
+  /** Computed do elemento SEM estado (clone limpo), por elemento/propriedade. */
+  private baseComputedCache = new WeakMap<HTMLElement, { key: string; values: Record<string, string> }>();
+  /** <div> descartável com o style inline ORIGINAL do elemento (leitura do valor autoral). */
+  private authorialInlineProbes = new WeakMap<HTMLElement, HTMLElement>();
 
   constructor() {
     this.sessionId = `ajeito-${Date.now().toString(36)}`;
@@ -333,8 +261,26 @@ export class SessionStore {
     return null;
   }
 
+  /**
+   * Quantos elementos têm modificação REAL. Registros vazios (ensureRecord de seleção, aba de
+   * estado, valor no-op) continuam existindo para o HUD, mas não contam: o payload já os filtra,
+   * e o contador habilita o botão "Ajeitar".
+   */
   public getModificationCount(): number {
-    return this.records.size;
+    let n = 0;
+    for (const rec of this.records.values()) {
+      if (SessionStore.hasModifications(rec)) n++;
+    }
+    return n;
+  }
+
+  private static hasModifications(rec: ElementModificationRecord): boolean {
+    return (
+      Object.keys(rec.styleDiff).length > 0 ||
+      Boolean(rec.textDiff?.changed) ||
+      Boolean(rec.geometryDiff && Object.keys(rec.geometryDiff).length > 0) ||
+      Boolean(rec.layoutAction)
+    );
   }
 
   public getRecordForElement(el: HTMLElement): ElementModificationRecord | undefined {
@@ -398,6 +344,19 @@ export class SessionStore {
 
     this.records.set(el, record);
     return record;
+  }
+
+  /** Flags que uma ação adicionou/removeu (para o undo/redo inverter exatamente isso). */
+  private static flagDelta(
+    before: CanvasActionType[],
+    after: CanvasActionType[]
+  ): { addedFlags?: CanvasActionType[]; removedFlags?: CanvasActionType[] } {
+    const added = after.filter((f) => !before.includes(f));
+    const removed = before.filter((f) => !after.includes(f));
+    return {
+      addedFlags: added.length > 0 ? added : undefined,
+      removedFlags: removed.length > 0 ? removed : undefined,
+    };
   }
 
   private addActionFlag(record: ElementModificationRecord, action: CanvasActionType): void {
@@ -478,14 +437,19 @@ export class SessionStore {
       }
     }
 
-    // 1. Aplica o nível base (default)
+    // 1. Aplica o nível base (default). Sem diff no base, a propriedade volta ao valor INLINE
+    // AUTORAL (ex.: style="color:red" do próprio HTML), nunca a '' (isso apagava o style autoral).
     for (const prop of propsToApply) {
       const baseDiff = record.cascadeDiffs?.default?.[prop];
       if (baseDiff) {
         (el.style as any)[prop] = SessionStore.toInlinePreviewValue(prop, baseDiff);
       } else {
-        (el.style as any)[prop] = '';
+        (el.style as any)[prop] = this.getAuthorialInline(el, prop);
       }
+    }
+    // O background-image:none que o preview de um estado escreve não pode vazar ao voltar ao base
+    if (propsToApply.has('backgroundColor') && !propsToApply.has('backgroundImage')) {
+      (el.style as any).backgroundImage = this.getAuthorialInline(el, 'backgroundImage');
     }
 
     // 2. Se o estado selecionado for uma pseudo-classe (hover, focus, active, open, disabled), aplica seus overrides subordinados
@@ -493,13 +457,50 @@ export class SessionStore {
       for (const [prop, diff] of Object.entries(record.cascadeDiffs[target])) {
         (el.style as any)[prop] = SessionStore.toInlinePreviewValue(prop, diff);
       }
-      if (record.cascadeDiffs[target]['backgroundColor']) {
+      if (record.cascadeDiffs[target]['backgroundColor'] && !record.cascadeDiffs[target]['backgroundImage']) {
         (el.style as any).backgroundImage = 'none';
       }
     }
 
     // 3. Sincroniza a folha de estilo de simulação dinâmica para preservar :hover e :focus reais
-    this.syncDynamicPreviewStylesheet(el, record);
+    this.syncDynamicPreviewStylesheet(el, record, target);
+  }
+
+  /**
+   * Valor inline AUTORAL (style="..." original do HTML/JSX, anterior a qualquer preview do Ajeito)
+   * de uma propriedade. '' quando o elemento não tinha essa propriedade inline.
+   */
+  private getAuthorialInline(el: HTMLElement, prop: string): string {
+    if (typeof document === 'undefined') return '';
+    const original = this.originalStyleAttrs.get(el);
+    if (!original) return '';
+    let probe = this.authorialInlineProbes.get(el);
+    if (!probe) {
+      probe = document.createElement('div');
+      probe.setAttribute('style', original);
+      this.authorialInlineProbes.set(el, probe);
+    }
+    return String((probe.style as any)[prop] || '');
+  }
+
+  /**
+   * Solta o preview de estado de um elemento que deixou de ser editado (outro elemento selecionado
+   * ou desseleção): reaplica só o nível default, remove os atributos de edição, zera o estado
+   * ativo e devolve à folha de preview TODAS as regras de estado (hover/focus reais voltam a
+   * funcionar). Sem isso o inline do Hover ficava preso no elemento anterior.
+   */
+  public releaseStatePreview(el: HTMLElement): void {
+    if (!el) return;
+    const record = this.records.get(el);
+    if (record) {
+      if (record.behaviorContext) record.behaviorContext.activeStateTarget = 'default';
+      this.applyStatePreview(el, 'default');
+    }
+    if (typeof el.removeAttribute === 'function') {
+      el.removeAttribute('data-ajeito-state-target');
+      el.removeAttribute('data-ajeito-editing-base');
+    }
+    if (record) this.syncDynamicPreviewStylesheet(el, record, 'default');
   }
 
   /**
@@ -534,7 +535,11 @@ export class SessionStore {
     return props.map((p) => `${p} ${duration} ${easing}`).join(', ');
   }
 
-  private syncDynamicPreviewStylesheet(el: HTMLElement, record: ElementModificationRecord): void {
+  private syncDynamicPreviewStylesheet(
+    el: HTMLElement,
+    record: ElementModificationRecord,
+    activeTarget: InteractiveStateTarget = record.behaviorContext?.activeStateTarget || 'default'
+  ): void {
     if (typeof document === 'undefined') return;
     let sheet = document.getElementById('ajeito-preview-sheet') as HTMLStyleElement | null;
     if (!sheet) {
@@ -544,40 +549,14 @@ export class SessionStore {
     }
 
     const id = el.getAttribute ? el.getAttribute('data-ajeito-id') || record.id : record.id;
-    const cssRules: string[] = [];
-
-    if (record.cascadeDiffs?.hover && Object.keys(record.cascadeDiffs.hover).length > 0) {
-      const hasBg = Boolean(record.cascadeDiffs.hover.backgroundColor);
-      const bgImageRule = hasBg ? ' background-image: none !important;' : '';
-      const hoverProps = Object.entries(record.cascadeDiffs.hover)
-        .map(([p, d]) => `${p.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}: ${SessionStore.toInlinePreviewValue(p, d)} !important;`)
-        .join(' ');
-      cssRules.push(`[data-ajeito-id="${id}"]:not([data-ajeito-editing-base="true"]):hover { ${hoverProps}${bgImageRule} }`);
-    }
-
-    if (record.cascadeDiffs?.focus && Object.keys(record.cascadeDiffs.focus).length > 0) {
-      const focusProps = Object.entries(record.cascadeDiffs.focus)
-        .map(([p, d]) => `${p.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}: ${SessionStore.toInlinePreviewValue(p, d)} !important;`)
-        .join(' ');
-      cssRules.push(`[data-ajeito-id="${id}"]:focus, [data-ajeito-id="${id}"]:focus-visible { ${focusProps} }`);
-    }
-
-    if (record.cascadeDiffs?.active && Object.keys(record.cascadeDiffs.active).length > 0) {
-      const activeProps = Object.entries(record.cascadeDiffs.active)
-        .map(([p, d]) => `${p.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}: ${SessionStore.toInlinePreviewValue(p, d)} !important;`)
-        .join(' ');
-      cssRules.push(`[data-ajeito-id="${id}"]:active { ${activeProps} }`);
-    }
-
-    if (record.cascadeDiffs?.disabled && Object.keys(record.cascadeDiffs.disabled).length > 0) {
-      const disabledProps = Object.entries(record.cascadeDiffs.disabled)
-        .map(([p, d]) => `${p.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}: ${SessionStore.toInlinePreviewValue(p, d)} !important;`)
-        .join(' ');
-      cssRules.push(`[data-ajeito-id="${id}"]:disabled, [data-ajeito-id="${id}"][disabled], [data-ajeito-id="${id}"][aria-disabled="true"], [data-ajeito-id="${id}"][data-disabled] { ${disabledProps} }`);
-    }
+    // Em edição (atributos de estado presentes) só as regras da aba ativa; solto, todas.
+    const isEditing =
+      typeof el.getAttribute === 'function' &&
+      Boolean(el.getAttribute('data-ajeito-state-target') || el.getAttribute('data-ajeito-editing-base'));
+    const css = buildPreviewCss(record as any, id, activeTarget, isEditing, SessionStore.toInlinePreviewValue);
 
     (this as any)._previewCssMap = (this as any)._previewCssMap || new Map<string, string>();
-    (this as any)._previewCssMap.set(id, cssRules.join('\n'));
+    (this as any)._previewCssMap.set(id, css);
 
     let fullCss = '';
     for (const r of (this as any)._previewCssMap.values()) {
@@ -601,8 +580,28 @@ export class SessionStore {
     delete record.cascadeDiffs[target][cssProperty];
     delete record.styleDiff[`${target}:${cssProperty}`];
 
+    this.resetInlineIfUnused(el, record, cssProperty);
     this.applyStatePreview(el, record.behaviorContext.activeStateTarget);
     this.emitChange();
+  }
+
+  /**
+   * applyStatePreview só itera propriedades que ainda existem na cascata; quando a última
+   * ocorrência de `prop` some (override removido ou valor revertido ao original), o inline que o
+   * preview escreveu ficava preso. Devolve a propriedade ao valor inline AUTORAL.
+   */
+  private resetInlineIfUnused(el: HTMLElement, record: ElementModificationRecord, prop: string): void {
+    for (const branch of Object.values(record.cascadeDiffs || {})) {
+      if (branch && branch[prop]) return;
+    }
+    (el.style as any)[prop] = this.getAuthorialInline(el, prop);
+    if (prop === 'backgroundColor') {
+      let hasImage = false;
+      for (const branch of Object.values(record.cascadeDiffs || {})) {
+        if (branch && branch['backgroundImage']) hasImage = true;
+      }
+      if (!hasImage) (el.style as any).backgroundImage = this.getAuthorialInline(el, 'backgroundImage');
+    }
   }
 
   /**
@@ -639,13 +638,93 @@ export class SessionStore {
       };
     }
 
-    // 3. Fallback do ComputedStyle original do navegador
-    const computed = window.getComputedStyle(el);
-    const val = (computed as any)[cssProperty] || (el.style as any)[cssProperty] || '';
+    // 3. Sem diff em nenhum nível: valor do base SEM estado. O computed do próprio elemento
+    // refletiria :hover/:focus/:disabled REAIS (cursor sobre o botão) e o preview do Ajeito.
+    const val = this.readBaseComputed(el, cssProperty) || (el.style as any)[cssProperty] || '';
     return {
       value: val,
       isInherited: activeTarget !== 'default',
     };
+  }
+
+  /**
+   * Computed style de uma propriedade no elemento SEM nenhum estado (hover/focus/active/disabled)
+   * e sem o preview do Ajeito: lê um clone raso (sem data-ajeito-*, sem disabled, com o style
+   * inline autoral), invisível (visibility:hidden; position:fixed; pointer-events:none;
+   * transition:none), inserido logo após o elemento e removido em seguida. Cacheado por
+   * elemento/propriedade (invalida ao mudar class, style original ou largura da janela).
+   * Elementos customizados (tag com hífen) não são clonados (o construtor teria efeitos
+   * colaterais): nesse caso cai no getComputedStyle do próprio elemento, sem cache.
+   * Público para poder ser stubado nos testes.
+   */
+  public readBaseComputed(el: HTMLElement, cssProperty: string): string {
+    const cls = typeof el.className === 'string' ? el.className : '';
+    const original = this.originalStyleAttrs.get(el) ?? '';
+    const width = typeof window !== 'undefined' ? window.innerWidth : 0;
+    const key = cls + '|' + original + '|' + width;
+    let entry = this.baseComputedCache.get(el);
+    if (!entry || entry.key !== key) {
+      entry = { key, values: {} };
+      this.baseComputedCache.set(el, entry);
+    }
+    if (Object.prototype.hasOwnProperty.call(entry.values, cssProperty)) {
+      return entry.values[cssProperty];
+    }
+    const fromClone = this.readComputedOnCleanClone(el, cssProperty);
+    if (fromClone !== null) {
+      entry.values[cssProperty] = fromClone;
+      return fromClone;
+    }
+    return typeof window !== 'undefined' && typeof window.getComputedStyle === 'function'
+      ? String((window.getComputedStyle(el) as any)[cssProperty] || '')
+      : '';
+  }
+
+  private readComputedOnCleanClone(el: HTMLElement, cssProperty: string): string | null {
+    if (
+      typeof document === 'undefined' ||
+      typeof window === 'undefined' ||
+      typeof window.getComputedStyle !== 'function' ||
+      typeof el.cloneNode !== 'function' ||
+      !el.parentNode ||
+      el.isConnected === false ||
+      String(el.tagName || '').includes('-')
+    ) {
+      return null;
+    }
+    let clone: HTMLElement | null = null;
+    try {
+      clone = el.cloneNode(false) as HTMLElement;
+      for (const attr of [
+        'data-ajeito-id',
+        'data-ajeito-state-target',
+        'data-ajeito-editing-base',
+        'disabled',
+        'aria-disabled',
+        'data-disabled',
+      ]) {
+        clone.removeAttribute(attr);
+      }
+      const authorial = this.originalStyleAttrs.has(el)
+        ? this.originalStyleAttrs.get(el) || ''
+        : (typeof el.getAttribute === 'function' && el.getAttribute('style')) || '';
+      const separator = authorial.trim() && !authorial.trim().endsWith(';') ? ';' : '';
+      clone.setAttribute(
+        'style',
+        authorial +
+          separator +
+          'visibility:hidden !important;position:fixed !important;pointer-events:none !important;transition:none !important;animation:none !important;'
+      );
+      el.parentNode.insertBefore(clone, el.nextSibling);
+      return String((window.getComputedStyle(clone) as any)[cssProperty] || '');
+    } catch {
+      return null;
+    } finally {
+      if (clone) {
+        if (typeof clone.remove === 'function') clone.remove();
+        else clone.parentNode?.removeChild(clone);
+      }
+    }
   }
 
   /**
@@ -1250,16 +1329,27 @@ export class SessionStore {
       responsiveGuard?: ResponsiveGuardInfo;
     } = {}
   ): void {
-    const computedBefore = window.getComputedStyle(el).getPropertyValue(
-      cssProperty.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)
-    );
+    // Alvo ausente ou removido do DOM (evento tardio de um controle cujo elemento já saiu da tela):
+    // não há o que pintar, e gravar criaria um record fantasma (e undo) para um nó morto.
+    if (!el || !el.style || (el as any).isConnected === false) return;
+
     const previousInline = (el.style as any)[cssProperty] || '';
 
     const record = this.ensureRecord(el);
+    // Snapshots para o undo reverter TUDO que esta mutação causa (flags, geometria, efeitos auto).
+    const flagsBefore = [...record.canvasActions];
+    const geometryKey: 'width' | 'height' | undefined =
+      cssProperty === 'width' ? 'width' : cssProperty === 'height' || cssProperty === 'minHeight' ? 'height' : undefined;
+    const previousGeometryEntry = geometryKey ? (record.geometryDiff as any)?.[geometryKey] : undefined;
+    const autoInline: Record<string, string> = {};
+    const autoStyleDiffKeys: string[] = [];
+    // Valor do base SEM estado (clone limpo): o computed real refletiria :hover/:focus sob o cursor
+    const computedBefore = this.readBaseComputed(el, cssProperty);
     const stateTarget = options.stateTarget || record.behaviorContext?.activeStateTarget || 'default';
+    // No estado base o diff pode ser o PRÉ-CARREGADO das classes (só em cascadeDiffs.default)
     const existingDiff =
       stateTarget === 'default'
-        ? record.styleDiff[cssProperty]
+        ? record.styleDiff[cssProperty] || record.cascadeDiffs?.default?.[cssProperty]
         : record.cascadeDiffs?.[stateTarget]?.[cssProperty];
     // No-op: mesmo valor já registrado (ex.: 'input' + 'change' do mesmo campo numérico).
     // Sem esta guarda, cada edição digitada empilhava 2 entradas iguais e exigia 2× Ctrl+Z.
@@ -1272,8 +1362,35 @@ export class SessionStore {
     ) {
       return;
     }
+    // No-op sem diff anterior: valor pedido idêntico ao computado atual (ex.: backgroundImage
+    // "none → none" ao escolher cor sólida). Só no estado base, para não perder overrides de estado.
+    if (
+      !this.isPerformingRedo &&
+      !existingDiff &&
+      stateTarget === 'default' &&
+      typeof newValue === 'string' &&
+      newValue.trim() !== '' &&
+      newValue.trim() === String(computedBefore || '').trim()
+    ) {
+      return;
+    }
 
-    const originalBefore = existingDiff ? existingDiff.before : computedBefore || previousInline;
+    // No-op: valor pedido idêntico ao que a classe do base já define (diff pré-carregado).
+    if (
+      !this.isPerformingRedo &&
+      stateTarget === 'default' &&
+      existingDiff?.isPreloaded &&
+      typeof newValue === 'string' &&
+      newValue.trim() === String(existingDiff.after ?? '').trim()
+    ) {
+      return;
+    }
+
+    // Em estado subordinado sem diff próprio, o "antes" é o valor efetivo do base (diff default).
+    const baseDiffForBefore = stateTarget !== 'default' ? record.cascadeDiffs?.default?.[cssProperty] : undefined;
+    const originalBefore = existingDiff
+      ? existingDiff.before
+      : baseDiffForBefore?.after || computedBefore || previousInline;
 
     record.cascadeDiffs = record.cascadeDiffs || {};
     record.cascadeDiffs[stateTarget] = record.cascadeDiffs[stateTarget] || {};
@@ -1290,8 +1407,16 @@ export class SessionStore {
       (this.designFidelity === 'exact-pixel' || (detectedToken ? false : SessionStore.isNonGridPixelValue(newValue)));
 
     const primaryRole = record.componentStack[0]?.atomicRole || 'atom';
+    // Cor que corresponde a um token oficial da paleta: a intenção é a classe do token
+    // (ex.: bg-violet-950), não o valor arbitrário bg-[#2e1065].
+    const TOKEN_PREFIX: Record<string, string> = { backgroundColor: 'bg', color: 'text', borderColor: 'border' };
+    const tokenIntent =
+      !options.tailwindIntent && detectedToken && TOKEN_PREFIX[cssProperty]
+        ? `${TOKEN_PREFIX[cssProperty]}-${detectedToken}`
+        : undefined;
     let twIntent =
       options.tailwindIntent ||
+      tokenIntent ||
       SessionStore.inferTailwindIntent(cssProperty, newValue, stateTarget, { atomicRole: primaryRole });
 
     if (twIntent && stateTarget !== 'default' && !twIntent.startsWith(`${stateTarget}:`)) {
@@ -1309,14 +1434,27 @@ export class SessionStore {
       isPreloaded: false,
     };
 
-    // Salva no ramo correspondente da cascata CSS
-    record.cascadeDiffs[stateTarget]![cssProperty] = diffEntry;
+    // Voltou manualmente ao valor ORIGINAL (16px→20px→16px): não há mudança a reportar. A entrada
+    // before===after ia ao payload; remove o diff (o undo continua podendo restaurar o anterior).
+    const isRevert =
+      Boolean(existingDiff) &&
+      !existingDiff!.isPreloaded &&
+      String(newValue ?? '').trim() === String(existingDiff!.before ?? '').trim();
 
-    // Preserva compatibilidade e acessibilidade direta em styleDiff
-    if (stateTarget === 'default') {
-      record.styleDiff[cssProperty] = diffEntry;
+    if (isRevert) {
+      delete record.cascadeDiffs[stateTarget]![cssProperty];
+      delete record.styleDiff[stateTarget === 'default' ? cssProperty : `${stateTarget}:${cssProperty}`];
+      this.resetInlineIfUnused(el, record, cssProperty);
     } else {
-      record.styleDiff[`${stateTarget}:${cssProperty}`] = diffEntry;
+      // Salva no ramo correspondente da cascata CSS
+      record.cascadeDiffs[stateTarget]![cssProperty] = diffEntry;
+
+      // Preserva compatibilidade e acessibilidade direta em styleDiff
+      if (stateTarget === 'default') {
+        record.styleDiff[cssProperty] = diffEntry;
+      } else {
+        record.styleDiff[`${stateTarget}:${cssProperty}`] = diffEntry;
+      }
     }
 
     // Coordena transições no inline style para pré-visualização ao vivo
@@ -1333,6 +1471,7 @@ export class SessionStore {
     // Se o elemento for display: inline e estiver recebendo padding/margin/width/height/minHeight,
     // converte para inline-block para que a edição manual tenha impacto visual real imediato
     if (
+      !isRevert &&
       ['padding', 'paddingTop', 'paddingBottom', 'margin', 'marginTop', 'marginBottom', 'width', 'height', 'minHeight'].includes(cssProperty) &&
       typeof window !== 'undefined' &&
       typeof window.getComputedStyle === 'function'
@@ -1340,14 +1479,16 @@ export class SessionStore {
       try {
         const compDisplay = window.getComputedStyle(el).display;
         if (compDisplay === 'inline') {
+          autoInline.display = (el.style as any).display || '';
           (el.style as any).display = 'inline-block';
         }
       } catch {}
     }
 
     // Se estiver definindo borderWidth > 0, garante borderStyle: solid caso não haja
-    if (cssProperty === 'borderWidth' && newValue !== '0px' && newValue !== '0') {
+    if (!isRevert && cssProperty === 'borderWidth' && newValue !== '0px' && newValue !== '0') {
       if (!record.cascadeDiffs[stateTarget]?.borderStyle && !(el.style as any).borderStyle) {
+        autoInline.borderStyle = '';
         (el.style as any).borderStyle = 'solid';
       }
     }
@@ -1363,6 +1504,7 @@ export class SessionStore {
     ].includes(cssProperty);
 
     if (
+      !isRevert &&
       isRadiusProperty &&
       newValue !== '0px' &&
       newValue !== '0' &&
@@ -1374,6 +1516,7 @@ export class SessionStore {
       try {
         const comp = window.getComputedStyle(el);
         if (comp.overflow === 'visible' && !(el.style as any).overflow) {
+          autoInline.overflow = '';
           (el.style as any).overflow = 'hidden';
           if (!record.styleDiff.overflow) {
             record.styleDiff.overflow = {
@@ -1382,6 +1525,7 @@ export class SessionStore {
               tailwindIntent: 'overflow-hidden',
               stateTarget,
             };
+            autoStyleDiffKeys.push('overflow');
           }
         }
       } catch {}
@@ -1390,10 +1534,29 @@ export class SessionStore {
     // Aplica o preview no DOM de acordo com o estado ativo
     this.applyStatePreview(el, record.behaviorContext.activeStateTarget);
 
-    this.addActionFlag(record, options.actionType || 'style-changed');
+    if (!isRevert) this.addActionFlag(record, options.actionType || 'style-changed');
 
-    // Se mudou largura ou altura/minHeight, sincroniza também em geometryDiff
-    if (cssProperty === 'width' || cssProperty === 'height' || cssProperty === 'minHeight') {
+    if (isRevert) {
+      // Reverteu ao original: a geometria derivada e as flags acompanham o diff removido
+      const siblingProp = cssProperty === 'height' ? 'minHeight' : cssProperty === 'minHeight' ? 'height' : null;
+      if (geometryKey && record.geometryDiff && !(siblingProp && record.styleDiff[siblingProp])) {
+        delete (record.geometryDiff as any)[geometryKey];
+        if (Object.keys(record.geometryDiff).length === 0) delete record.geometryDiff;
+      }
+      if (Object.keys(record.styleDiff).length === 0) {
+        record.canvasActions = record.canvasActions.filter((a) => a !== 'style-changed');
+      }
+      const g: any = record.geometryDiff;
+      if (
+        geometryKey &&
+        (!g || (!g.width && !g.height && !g.anchorCompensation)) &&
+        !record.styleDiff.gridColumn &&
+        !record.styleDiff.gridRow
+      ) {
+        record.canvasActions = record.canvasActions.filter((a) => a !== 'resized');
+      }
+    } else if (cssProperty === 'width' || cssProperty === 'height' || cssProperty === 'minHeight') {
+      // Se mudou largura ou altura/minHeight, sincroniza também em geometryDiff
       record.geometryDiff = record.geometryDiff || {};
       const numMatch = newValue.match(/^(\d+(?:\.\d+)?)px$/);
       const px = numMatch ? parseFloat(numMatch[1]) : 0;
@@ -1447,6 +1610,11 @@ export class SessionStore {
       newValue,
       previousDiffEntry: existingDiff ? { ...existingDiff } : undefined,
       styleOptions: { ...options, stateTarget },
+      ...SessionStore.flagDelta(flagsBefore, record.canvasActions),
+      geometryKey,
+      previousGeometryEntry,
+      autoInline: Object.keys(autoInline).length > 0 ? autoInline : undefined,
+      autoStyleDiffKeys: autoStyleDiffKeys.length > 0 ? autoStyleDiffKeys : undefined,
     });
 
     if (!this.isPerformingRedo) {
@@ -1490,6 +1658,17 @@ export class SessionStore {
     totalTracks: number,
     options: { exactValueRequested?: boolean } = {}
   ): void {
+    const cssPropName = type === 'column' ? 'gridColumn' : 'gridRow';
+    // Span inalterado (1 coluna em item "auto", sem diff anterior): não é mudança.
+    // Antes gravava "gridColumn auto → auto" / "col-auto" no payload.
+    {
+      const existing = this.records.get(el)?.styleDiff?.[cssPropName];
+      const computedVal =
+        typeof window !== 'undefined' ? String((window.getComputedStyle(el) as any)[cssPropName] || '') : '';
+      if (!existing && span === 1 && /^auto(\s*\/\s*auto)?$/.test(computedVal.trim())) {
+        return;
+      }
+    }
     const record = this.ensureRecord(el);
     record.geometryDiff = record.geometryDiff || {};
     const tailwindIntent =
@@ -1554,6 +1733,7 @@ export class SessionStore {
     }
     const record = this.ensureRecord(el);
     const existing = record.textDiff;
+    const flagsBefore = [...record.canvasActions];
     const hasPreserved = Boolean(details?.preservedChildren && details.preservedChildren.length > 0);
     const hasInterp = Boolean(details?.hasInterpolations);
 
@@ -1568,6 +1748,19 @@ export class SessionStore {
       } else {
         suggested = `Substitua o texto '${originalText.trim()}' por '${newText.trim()}'.`;
       }
+    }
+
+    // Voltou ao texto ORIGINAL (a→b→a): nada a reportar. O undo ainda restaura o textDiff anterior.
+    const revertsToOriginal =
+      Boolean(existing?.changed) &&
+      existing!.original === newText &&
+      (!existing!.originalHtml || !details?.currentHtml || existing!.originalHtml === details.currentHtml);
+
+    if (revertsToOriginal) {
+      delete record.textDiff;
+      record.canvasActions = record.canvasActions.filter((a) => a !== 'text-edited');
+      this.pushTextUndo(el, record, existing, flagsBefore, originalText, newText, details);
+      return;
     }
 
     record.textDiff = {
@@ -1590,6 +1783,18 @@ export class SessionStore {
     }
     this.addActionFlag(record, 'text-edited');
 
+    this.pushTextUndo(el, record, existing, flagsBefore, originalText, newText, details);
+  }
+
+  private pushTextUndo(
+    el: HTMLElement,
+    record: ElementModificationRecord,
+    previousTextDiff: TextContentDiff | undefined,
+    flagsBefore: CanvasActionType[],
+    originalText: string,
+    newText: string,
+    details: any
+  ): void {
     this.undoStack.push({
       element: el,
       selectorPath: buildDeterministicSelector(el),
@@ -1599,6 +1804,8 @@ export class SessionStore {
       previousHtml: details?.originalHtml,
       newHtml: details?.currentHtml,
       textDetails: details,
+      previousTextDiff,
+      ...SessionStore.flagDelta(flagsBefore, record.canvasActions),
     });
 
     if (!this.isPerformingRedo) {
@@ -1881,6 +2088,9 @@ export class SessionStore {
     );
     const targetSibling = siblings[newIndex];
     if (!targetSibling) return;
+    // Posição serializável do irmão seguinte (entre os filhos, sem o próprio el); -1 = era o último
+    const elPos = siblings.indexOf(el);
+    const previousSiblingIndex = elPos >= 0 ? (elPos < siblings.length - 1 ? elPos : -1) : undefined;
 
     // Detecção de lista (.map() / v-for / React Fiber)
     const listCtx = SelectionEngine.detectListContext(el);
@@ -1903,6 +2113,7 @@ export class SessionStore {
     });
 
     const record = this.ensureRecord(el);
+    const flagsBefore = [...record.canvasActions];
     record.layoutAction = {
       type: 'reorder-in-parent',
       previousIndex,
@@ -1934,7 +2145,9 @@ export class SessionStore {
       previousIndex,
       newIndex,
       previousSibling,
+      previousSiblingIndex,
       targetSibling: newIndex > previousIndex ? targetSibling.nextSibling : targetSibling,
+      ...SessionStore.flagDelta(flagsBefore, record.canvasActions),
     });
 
     if (!this.isPerformingRedo) {
@@ -1952,11 +2165,39 @@ export class SessionStore {
     const last = this.undoStack.pop();
     if (!last) return null;
 
+    // Inverte flags de canvasActions e a chave de geometryDiff (width/height) tocadas pela ação desfeita.
+    // (Local de propósito: os testes extraem este método isolado do bundle.)
+    const restoreFlagsAndGeometry = (rec: ElementModificationRecord): void => {
+      if (last.geometryKey) {
+        if (last.previousGeometryEntry) {
+          rec.geometryDiff = rec.geometryDiff || {};
+          (rec.geometryDiff as any)[last.geometryKey] = last.previousGeometryEntry;
+        } else if (rec.geometryDiff) {
+          delete (rec.geometryDiff as any)[last.geometryKey];
+          if (Object.keys(rec.geometryDiff).length === 0) delete rec.geometryDiff;
+        }
+      }
+      if (last.addedFlags && last.addedFlags.length > 0) {
+        rec.canvasActions = rec.canvasActions.filter((f) => !last.addedFlags!.includes(f));
+      }
+      for (const f of last.removedFlags || []) {
+        if (!rec.canvasActions.includes(f)) rec.canvasActions.push(f);
+      }
+    };
+
     if (last.type === 'style' && last.cssProperty) {
       const prop = last.cssProperty;
       (last.element.style as any)[prop] = last.previousInlineValue || '';
-      const rec = this.records.get(last.element);
+      // Efeitos colaterais automáticos da mutação (display:inline-block, borderStyle:solid, overflow:hidden)
+      for (const [p, v] of Object.entries(last.autoInline || {})) {
+        (last.element.style as any)[p] = v || '';
+      }
+      // Um "voltar ao original" removeu o registro/diff: o undo precisa recriá-lo
+      const rec =
+        this.records.get(last.element) || (last.previousDiffEntry ? this.ensureRecord(last.element) : undefined);
       if (rec) {
+        for (const k of last.autoStyleDiffKeys || []) delete rec.styleDiff[k];
+        restoreFlagsAndGeometry(rec);
         // Restaura o ramo correto da cascata (default → styleDiff[prop]; estados → styleDiff["hover:prop"]).
         // Antes, o diff anterior era gravado sempre em styleDiff[prop] e cascadeDiffs mantinha o valor novo.
         const stateTarget = last.styleOptions?.stateTarget || 'default';
@@ -2001,21 +2242,33 @@ export class SessionStore {
       } else if (typeof last.previousText === 'string') {
         last.element.textContent = last.previousText;
       }
-      const rec = this.records.get(last.element);
+      const rec =
+        this.records.get(last.element) || (last.previousTextDiff ? this.ensureRecord(last.element) : undefined);
       if (rec) {
-        delete rec.textDiff;
+        // Restaura o textDiff ANTERIOR (2ª edição desfeita mantém a 1ª), não apaga tudo
+        if (last.previousTextDiff) rec.textDiff = last.previousTextDiff;
+        else delete rec.textDiff;
+        restoreFlagsAndGeometry(rec);
         this.cleanupEmptyRecord(last.element);
       }
     } else if (last.type === 'reorder' && last.parent) {
       const parent = last.parent;
       const element = last.element;
-      const prevSibling = last.previousSibling || null;
+      let prevSibling: Node | null = last.previousSibling || null;
+      if (!prevSibling && last.previousSiblingIndex !== undefined && last.previousSiblingIndex >= 0) {
+        // Entrada restaurada do localStorage: reconstrói o irmão pela posição serializada
+        const others = Array.from(parent.children).filter(
+          (c): c is HTMLElement => c !== element && c instanceof HTMLElement && c.id !== 'ajeito-root'
+        );
+        prevSibling = others[last.previousSiblingIndex] || null;
+      }
       SessionStore.animateFlip(parent, () => {
         parent.insertBefore(element, prevSibling);
       });
       const rec = this.records.get(element);
       if (rec) {
         delete rec.layoutAction;
+        restoreFlagsAndGeometry(rec);
         this.cleanupEmptyRecord(element);
       }
     }
@@ -2147,17 +2400,23 @@ export class SessionStore {
         }
       }
 
+      // Preferências (fidelidade, modo Interagindo) NÃO são lixo de sessão: se diferirem do padrão,
+      // vivem na MESMA chave, num estado "vazio" (sem registros/pilhas), e sobrevivem ao reload.
+      // clearSession remove a sessão e re-persiste só as preferências (ver clearSession).
+      const hasNonDefaultPrefs = this.designFidelity !== 'snap-to-system' || !this.editModeEnabled;
       if (
         activeRecords.length === 0 &&
         this.undoStack.length === 0 &&
         this.redoStack.length === 0 &&
-        !this.userNotes
+        !this.userNotes &&
+        !hasNonDefaultPrefs
       ) {
         storage.removeItem(key);
         return true;
       }
 
-      const serializedUndo: SerializedUndoEntry[] = this.undoStack.map((entry) => ({
+      // Local de propósito: os testes extraem este método isolado do bundle (sem helpers/estáticos).
+      const serializeEntry = (entry: UndoEntry): SerializedUndoEntry => ({
         selectorPath: entry.selectorPath || (entry.element ? buildDeterministicSelector(entry.element) : ''),
         type: entry.type,
         cssProperty: entry.cssProperty,
@@ -2172,24 +2431,17 @@ export class SessionStore {
         parentSelector: entry.parent ? (entry.parentSelector || buildDeterministicSelector(entry.parent)) : undefined,
         previousIndex: entry.previousIndex,
         newIndex: entry.newIndex,
-      }));
-
-      const serializedRedo: SerializedUndoEntry[] = this.redoStack.map((entry) => ({
-        selectorPath: entry.selectorPath || (entry.element ? buildDeterministicSelector(entry.element) : ''),
-        type: entry.type,
-        cssProperty: entry.cssProperty,
-        previousInlineValue: entry.previousInlineValue,
-        newValue: entry.newValue,
-        styleOptions: entry.styleOptions,
-        previousText: entry.previousText,
-        newText: entry.newText,
-        previousHtml: entry.previousHtml,
-        newHtml: entry.newHtml,
-        previousDiffEntry: entry.previousDiffEntry,
-        parentSelector: entry.parent ? (entry.parentSelector || buildDeterministicSelector(entry.parent)) : undefined,
-        previousIndex: entry.previousIndex,
-        newIndex: entry.newIndex,
-      }));
+        previousSiblingIndex: entry.previousSiblingIndex,
+        addedFlags: entry.addedFlags,
+        removedFlags: entry.removedFlags,
+        geometryKey: entry.geometryKey,
+        previousGeometryEntry: entry.previousGeometryEntry,
+        autoInline: entry.autoInline,
+        autoStyleDiffKeys: entry.autoStyleDiffKeys,
+        previousTextDiff: entry.previousTextDiff,
+      });
+      const serializedUndo: SerializedUndoEntry[] = this.undoStack.map(serializeEntry);
+      const serializedRedo: SerializedUndoEntry[] = this.redoStack.map(serializeEntry);
 
       const state: SerializedSessionState = {
         version: 1,
@@ -2204,7 +2456,13 @@ export class SessionStore {
         redoStack: serializedRedo,
       };
 
-      storage.setItem(key, JSON.stringify(state));
+      try {
+        storage.setItem(key, JSON.stringify(state));
+      } catch {
+        // Quota excedida (as pilhas, com HTML/diffs, são a parte pesada): regrava ao menos os
+        // registros e as preferências, sem undo/redo, em vez de deixar o estado salvo desatualizado.
+        storage.setItem(key, JSON.stringify({ ...state, undoStack: [], redoStack: [] }));
+      }
       return true;
     } catch {
       return false;
@@ -2236,7 +2494,8 @@ export class SessionStore {
 
       if (Array.isArray(state.records) && typeof document !== 'undefined') {
         for (const item of state.records) {
-          if (!item.selectorPath) continue;
+          // Item nulo/malformado não pode abortar a restauração dos válidos seguintes
+          if (!item || typeof item !== 'object' || !item.selectorPath) continue;
           let el: HTMLElement | null = null;
           try {
             el = document.querySelector(item.selectorPath) as HTMLElement | null;
@@ -2281,81 +2540,69 @@ export class SessionStore {
         }
       }
 
+      // Reconecta uma entrada serializada ao DOM real; null (nula/malformada/elemento sumiu) é pulada.
+      // Local de propósito: os testes extraem este método isolado do bundle (sem helpers/estáticos).
+      const deserializeEntry = (item: SerializedUndoEntry | null | undefined): UndoEntry | null => {
+        if (!item || typeof item !== 'object' || !item.selectorPath) return null;
+        let el: HTMLElement | null = null;
+        try {
+          el = document.querySelector(item.selectorPath) as HTMLElement | null;
+        } catch {}
+        if (!el) return null;
+        let parent: HTMLElement | undefined;
+        if (item.parentSelector) {
+          try {
+            parent = (document.querySelector(item.parentSelector) as HTMLElement) || undefined;
+          } catch {}
+        }
+        return {
+          element: el,
+          selectorPath: item.selectorPath,
+          type: item.type,
+          cssProperty: item.cssProperty,
+          previousInlineValue: item.previousInlineValue,
+          newValue: item.newValue,
+          styleOptions: item.styleOptions,
+          previousText: item.previousText,
+          newText: item.newText,
+          previousHtml: item.previousHtml,
+          newHtml: item.newHtml,
+          previousDiffEntry: item.previousDiffEntry,
+          parent,
+          parentSelector: item.parentSelector,
+          previousIndex: item.previousIndex,
+          newIndex: item.newIndex,
+          previousSiblingIndex: item.previousSiblingIndex,
+          addedFlags: item.addedFlags,
+          removedFlags: item.removedFlags,
+          geometryKey: item.geometryKey,
+          previousGeometryEntry: item.previousGeometryEntry,
+          autoInline: item.autoInline,
+          autoStyleDiffKeys: item.autoStyleDiffKeys,
+          previousTextDiff: item.previousTextDiff,
+        };
+      };
+
       // Restaura pilhas de Undo e Redo conectando aos elementos reais
       if (Array.isArray(state.undoStack) && typeof document !== 'undefined') {
         this.undoStack = [];
         for (const item of state.undoStack) {
-          let el: HTMLElement | null = null;
-          try {
-            el = document.querySelector(item.selectorPath) as HTMLElement | null;
-          } catch {}
-          if (!el) continue;
-          let parent: HTMLElement | undefined;
-          if (item.parentSelector) {
-            try {
-              parent = (document.querySelector(item.parentSelector) as HTMLElement) || undefined;
-            } catch {}
-          }
-
-          this.undoStack.push({
-            element: el,
-            selectorPath: item.selectorPath,
-            type: item.type,
-            cssProperty: item.cssProperty,
-            previousInlineValue: item.previousInlineValue,
-            newValue: item.newValue,
-            styleOptions: item.styleOptions,
-            previousText: item.previousText,
-            newText: item.newText,
-            previousHtml: item.previousHtml,
-            newHtml: item.newHtml,
-            previousDiffEntry: item.previousDiffEntry,
-            parent,
-            parentSelector: item.parentSelector,
-            previousIndex: item.previousIndex,
-            newIndex: item.newIndex,
-          });
+          const entry = deserializeEntry(item);
+          if (entry) this.undoStack.push(entry);
         }
       }
 
       if (Array.isArray(state.redoStack) && typeof document !== 'undefined') {
         this.redoStack = [];
         for (const item of state.redoStack) {
-          let el: HTMLElement | null = null;
-          try {
-            el = document.querySelector(item.selectorPath) as HTMLElement | null;
-          } catch {}
-          if (!el) continue;
-          let parent: HTMLElement | undefined;
-          if (item.parentSelector) {
-            try {
-              parent = (document.querySelector(item.parentSelector) as HTMLElement) || undefined;
-            } catch {}
-          }
-
-          this.redoStack.push({
-            element: el,
-            selectorPath: item.selectorPath,
-            type: item.type,
-            cssProperty: item.cssProperty,
-            previousInlineValue: item.previousInlineValue,
-            newValue: item.newValue,
-            styleOptions: item.styleOptions,
-            previousText: item.previousText,
-            newText: item.newText,
-            previousHtml: item.previousHtml,
-            newHtml: item.newHtml,
-            previousDiffEntry: item.previousDiffEntry,
-            parent,
-            parentSelector: item.parentSelector,
-            previousIndex: item.previousIndex,
-            newIndex: item.newIndex,
-          });
+          const entry = deserializeEntry(item);
+          if (entry) this.redoStack.push(entry);
         }
       }
 
       this.emitChange();
-      return restoredCount > 0 || this.undoStack.length > 0;
+      // Só sobrou redo (desfez tudo): também é uma sessão restaurada
+      return restoredCount > 0 || this.undoStack.length > 0 || this.redoStack.length > 0;
     } catch {
       return false;
     }
@@ -2367,8 +2614,26 @@ export class SessionStore {
   public clearLocalStorage(customKey?: string): void {
     const storage = this.getStorage();
     if (!storage) return;
+    const key = customKey || this.getStorageKey();
     try {
-      storage.removeItem(customKey || this.getStorageKey());
+      storage.removeItem(key);
+      // Preferências (fidelidade/modo Interagindo) não são sessão: se diferirem do padrão, regrava só
+      // elas num estado vazio (sem registros, pilhas nem notas) para sobreviverem ao reload.
+      if (this.autoPersistenceEnabled && (this.designFidelity !== 'snap-to-system' || !this.editModeEnabled)) {
+        const prefsOnly: SerializedSessionState = {
+          version: 1,
+          sessionId: this.sessionId,
+          url: typeof window !== 'undefined' && window.location ? window.location.href : '',
+          timestamp: Date.now(),
+          designFidelity: this.designFidelity,
+          userNotes: '',
+          editModeEnabled: this.editModeEnabled,
+          records: [],
+          undoStack: [],
+          redoStack: [],
+        };
+        storage.setItem(key, JSON.stringify(prefsOnly));
+      }
     } catch {}
   }
 
@@ -2404,6 +2669,27 @@ export class SessionStore {
    * de contraste (WCAG SC 1.4.3) e oferecendo sugestão matemática de auto-correção para 4.5:1.
    */
   public static computeElementContrast(
+    el: HTMLElement,
+    customFgHex?: string,
+    customBgHex?: string
+  ): AccessibilityContrastCheck {
+    // Elementos com `transition-all`/`transition-colors`: logo após trocar a cor, o computed style
+    // devolve o valor NO MEIO da animação (ex.: #e9d5ff em vez de #2e1065) e o payload ia com um
+    // FAIL falso. Desliga a transição só durante a leitura e restaura o style inline intacto.
+    const style = (el as any)?.style;
+    if (!style || typeof style.setProperty !== 'function' || typeof style.cssText !== 'string') {
+      return SessionStore.computeElementContrastNow(el, customFgHex, customBgHex);
+    }
+    const savedCssText = style.cssText;
+    try {
+      style.setProperty('transition', 'none', 'important');
+      return SessionStore.computeElementContrastNow(el, customFgHex, customBgHex);
+    } finally {
+      style.cssText = savedCssText;
+    }
+  }
+
+  private static computeElementContrastNow(
     el: HTMLElement,
     customFgHex?: string,
     customBgHex?: string
@@ -2617,43 +2903,27 @@ export class SessionStore {
    * e de seus ancestrais até encontrar uma camada opaca (ou o branco do canvas do navegador).
    * Retorna null se nenhuma camada tiver cor visível.
    */
-  public static compositeSolidBackground(el: HTMLElement): [number, number, number] | null {
+  public static compositeSolidBackground(
+    el: HTMLElement,
+    ownColor?: string | null
+  ): [number, number, number] | null {
     if (typeof window === 'undefined' || !window.getComputedStyle) return null;
     const layers: Array<[number, number, number, number]> = [];
     let curr: HTMLElement | null = el;
+    // `ownColor`: valor de background-color da ABA ativa do HUD (ex.: pré-carregado
+    // rgba(51, 65, 85, 0.5)); sem ele, usa o computed real do elemento.
+    let useOwnColor = Boolean(ownColor);
     while (curr) {
-      const bg = window.getComputedStyle(curr).backgroundColor || '';
-      const m = bg
-        .trim()
-        .toLowerCase()
-        .match(/rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)(?:[,/\s]+([\d.]+%?))?\s*\)/);
-      if (m) {
-        let a = 1;
-        if (m[4] !== undefined) a = m[4].endsWith('%') ? parseFloat(m[4]) / 100 : parseFloat(m[4]);
-        if (a > 0) {
-          layers.push([parseInt(m[1], 10), parseInt(m[2], 10), parseInt(m[3], 10), Math.min(1, a)]);
-          if (a >= 1) break;
-        }
-      } else if (bg && bg !== 'transparent') {
-        const rgb = SessionStore.parseCssColorToRgb(bg, true);
-        if (rgb) {
-          layers.push([rgb[0], rgb[1], rgb[2], 1]);
-          break;
-        }
+      const bg = useOwnColor ? String(ownColor) : window.getComputedStyle(curr).backgroundColor || '';
+      useOwnColor = false;
+      const c = parseCssColorToRgba(bg);
+      if (c && c[3] > 0) {
+        layers.push([c[0], c[1], c[2], Math.min(1, c[3])]);
+        if (c[3] >= 1) break;
       }
       curr = curr.parentElement;
     }
-    if (layers.length === 0) return null;
-    let out: [number, number, number] = [255, 255, 255];
-    for (let i = layers.length - 1; i >= 0; i--) {
-      const [r, g, b, a] = layers[i];
-      out = [
-        Math.round(r * a + out[0] * (1 - a)),
-        Math.round(g * a + out[1] * (1 - a)),
-        Math.round(b * a + out[2] * (1 - a)),
-      ];
-    }
-    return out;
+    return compositeLayers(layers);
   }
 
   /**
@@ -2965,82 +3235,16 @@ export class SessionStore {
     cssColor: string | null | undefined,
     ignoreTransparent = false
   ): [number, number, number] | null {
-    if (!cssColor) return null;
-    const trimmed = cssColor.trim().toLowerCase();
-    if (trimmed === 'transparent') return ignoreTransparent ? null : [255, 255, 255];
+    return parseCssColorToRgb(cssColor, ignoreTransparent);
+  }
 
-    const NAMED_COLORS: Record<string, [number, number, number]> = {
-      black: [0, 0, 0],
-      white: [255, 255, 255],
-      red: [239, 68, 68],
-      blue: [59, 130, 246],
-      green: [34, 197, 94],
-      yellow: [234, 179, 8],
-      gray: [100, 116, 139],
-      slate: [15, 23, 42],
-    };
-    if (NAMED_COLORS[trimmed]) {
-      return NAMED_COLORS[trimmed];
-    }
-
-    const rgbaMatch = trimmed.match(/rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)(?:[,/\s]+([\d.]+%?))?\s*\)/);
-    if (rgbaMatch) {
-      let alpha = 1;
-      if (rgbaMatch[4] !== undefined) {
-        alpha = rgbaMatch[4].endsWith('%')
-          ? parseFloat(rgbaMatch[4]) / 100
-          : parseFloat(rgbaMatch[4]);
-      }
-      if (ignoreTransparent && alpha < 0.1) return null;
-      const r = parseInt(rgbaMatch[1], 10);
-      const g = parseInt(rgbaMatch[2], 10);
-      const b = parseInt(rgbaMatch[3], 10);
-      if (alpha < 1 && !ignoreTransparent) {
-        return [
-          Math.round(r * alpha + 255 * (1 - alpha)),
-          Math.round(g * alpha + 255 * (1 - alpha)),
-          Math.round(b * alpha + 255 * (1 - alpha)),
-        ];
-      }
-      return [r, g, b];
-    }
-
-    const hexMatch = trimmed.match(/^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i);
-    if (hexMatch) {
-      const hex = hexMatch[1];
-      if (hex.length === 3) {
-        return [
-          parseInt(hex[0] + hex[0], 16),
-          parseInt(hex[1] + hex[1], 16),
-          parseInt(hex[2] + hex[2], 16),
-        ];
-      }
-      if (hex.length === 4) {
-        return [
-          parseInt(hex[0] + hex[0], 16),
-          parseInt(hex[1] + hex[1], 16),
-          parseInt(hex[2] + hex[2], 16),
-        ];
-      }
-      if (hex.length === 6 || hex.length === 8) {
-        return [
-          parseInt(hex.slice(0, 2), 16),
-          parseInt(hex.slice(2, 4), 16),
-          parseInt(hex.slice(4, 6), 16),
-        ];
-      }
-    }
-
-    const hslMatch = trimmed.match(/^hsla?\(\s*([\d.]+)(?:deg)?[\s,]+([\d.]+)%?[\s,]+([\d.]+)%?(?:[\s,/]+[\d.]+%?)?\s*\)$/i);
-    if (hslMatch) {
-      return SessionStore.hslToRgb(
-        parseFloat(hslMatch[1]),
-        parseFloat(hslMatch[2]),
-        parseFloat(hslMatch[3])
-      );
-    }
-
-    return null;
+  /**
+   * Cor CSS com alfa (`[r, g, b, a]`): rgb/hsl/hex/nomes e oklab/oklch/lab/lch/color()/color-mix().
+   */
+  public static parseCssColorToRgba(
+    cssColor: string | null | undefined
+  ): [number, number, number, number] | null {
+    return parseCssColorToRgba(cssColor);
   }
 
   public static rgbToHex(r: number, g: number, b: number): string {
@@ -3060,12 +3264,8 @@ export class SessionStore {
    * Exporta o payload completo da sessão para enviar via `POST /apply` ao servidor do Ajeito.
    */
   public buildPayload(): AjeitoPayload {
-    const activeModifications = Array.from(this.records.values()).filter(
-      (rec) =>
-        Object.keys(rec.styleDiff).length > 0 ||
-        Boolean(rec.textDiff?.changed) ||
-        Boolean(rec.geometryDiff) ||
-        Boolean(rec.layoutAction)
+    const activeModifications = Array.from(this.records.values()).filter((rec) =>
+      SessionStore.hasModifications(rec)
     );
 
     return {

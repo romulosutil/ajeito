@@ -70,10 +70,10 @@ describe('Redimensionamento Horizontal e Vertical Pro (Âncora O/N, Trava Propor
       assert.match(bundleContent, /nextTop = Math\.round\(this\.startTop - deltaH\)/);
     });
 
-    it('exibe badge âncora ⚓ O / ⚓ N / ⚓ ON na pílula de dimensão do canvas', () => {
+    it('exibe badge de âncora (ícone + O / N / ON) na pílula de dimensão do canvas', () => {
       assert.match(selectionOverlayTs, /anchorBadge = `<span class="ajeito-dim-badge"/);
-      assert.match(selectionOverlayTs, /⚓ \${axes}/);
-      assert.match(bundleContent, /⚓ \${axes}/);
+      assert.match(selectionOverlayTs, /AjeitoIcons\.anchor\(10\)\} \${axes}/);
+      assert.match(bundleContent, /AjeitoIcons\.anchor\(10\)\} \${axes}/);
     });
   });
 

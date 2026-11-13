@@ -112,6 +112,9 @@ export function validateJsxAst(code, filePath = 'snippet.tsx') {
   const tagStack = [];
   const delimiterStack = [];
 
+  // Em .ts/.mts/.cts não existe JSX: '<' é sempre operador, generic ou type assertion.
+  const allowJsx = !/\.[mc]?ts$/i.test(filePath);
+
   let i = 0;
   let line = 1;
   let col = 1;
@@ -135,8 +138,50 @@ export function validateJsxAst(code, filePath = 'snippet.tsx') {
     return code.slice(j + 1, end + 1);
   }
 
+  // Se code[start] === '<', devolve o índice logo após o '>' correspondente (listas de
+  // parâmetros/argumentos de tipo, com '<' aninhados e '=>' ignorado) ou -1 se não fechar.
+  function skipAngleBrackets(start) {
+    let depth = 0;
+    for (let k = start; k < len; k++) {
+      const c = code[k];
+      if (c === '=' && code[k + 1] === '>') {
+        k++;
+        continue;
+      }
+      if (c === '<') depth++;
+      else if (c === '>') {
+        depth--;
+        if (depth === 0) return k + 1;
+      } else if (c === ';' || c === '`') {
+        return -1;
+      }
+    }
+    return -1;
+  }
+
+  // Em .tsx, `<T,>(...)`, `<T extends X>(...)` e `<T = X>(...)` só podem ser a lista de
+  // parâmetros de tipo de uma arrow function genérica (em JSX `<T,>` / `extends` não existem).
+  function genericArrowEnd(start) {
+    const head = /^<\s*[A-Za-z_$][\w$]*\s*(,|extends\b|=(?!>))/.exec(code.slice(start, start + 200));
+    if (!head) return -1;
+    const end = skipAngleBrackets(start);
+    if (end === -1) return -1;
+    let k = end;
+    while (k < len && /\s/.test(code[k])) k++;
+    return code[k] === '(' ? end : -1;
+  }
+
   while (i < len) {
     const ch = code[i];
+
+    // 0. Texto JSX: entre as tags (fora de `{}`), aspas, crases, parênteses, `//` e `/` são
+    // texto literal (ex.: <p>Don't</p>, <a>http://x</a>). Só `<`, `{` e `}` são significativos.
+    const topTag = tagStack[tagStack.length - 1];
+    const inJsxText = allowJsx && topTag !== undefined && delimiterStack.length === topTag.delimDepth;
+    if (inJsxText && ch !== '<' && ch !== '{' && ch !== '}') {
+      advance();
+      continue;
+    }
 
     // 1. Comentários de linha: // ... \n
     if (ch === '/' && code[i + 1] === '/') {
@@ -410,7 +455,7 @@ export function validateJsxAst(code, filePath = 'snippet.tsx') {
     }
 
     // 9. Detecção e balanceamento de Tags JSX
-    if (ch === '<') {
+    if (ch === '<' && allowJsx) {
       // 9a. Fragmento de Fechamento: </>
       if (code.slice(i, i + 3) === '</>') {
         const closeLine = line;
@@ -494,7 +539,7 @@ export function validateJsxAst(code, filePath = 'snippet.tsx') {
         const openLine = line;
         const openCol = col;
         advance(); advance(); // <>
-        tagStack.push({ tag: '<>', line: openLine, column: openCol });
+        tagStack.push({ tag: '<>', line: openLine, column: openCol, delimDepth: delimiterStack.length });
         continue;
       }
 
@@ -506,6 +551,15 @@ export function validateJsxAst(code, filePath = 'snippet.tsx') {
 
       // 9e. Tag JSX de Abertura ou Auto-fechável: <TagName ... > ou <TagName ... />
       if (/[a-zA-Z_$]/.test(code[i + 1])) {
+        // 9e-0. Arrow function genérica em .tsx: <T,>(x) => x, <T extends object>(x) => x
+        if (!inJsxText) {
+          const arrowEnd = genericArrowEnd(i);
+          if (arrowEnd !== -1) {
+            while (i < arrowEnd) advance();
+            continue;
+          }
+        }
+
         const prevWord = getPrevWord(i);
         const isPrecededByIdentifier =
           i > 0 &&
@@ -522,7 +576,7 @@ export function validateJsxAst(code, filePath = 'snippet.tsx') {
         const isKnownHtmlTag = HTML_TAG_NAMES.has(peekName.toLowerCase());
 
         // Diferencia tipos genéricos em TypeScript (ex: Array<string>, useState<boolean>(), WeakSet<object>(), interface Foo<T = any>)
-        if (isPrecededByIdentifier) {
+        if (isPrecededByIdentifier && !inJsxText) {
           let scanGeneric = peekIdx;
           let isTsGeneric = false;
           let angleBracketDepth = 1;
@@ -574,6 +628,15 @@ export function validateJsxAst(code, filePath = 'snippet.tsx') {
 
         while (i < len && inTag) {
           const tc = code[i];
+
+          // Argumentos de tipo no nome do elemento: <Item<number> key={1} />
+          if (tc === '<' && /[\w$.]/.test(code[i - 1])) {
+            const typeArgsEnd = skipAngleBrackets(i);
+            if (typeArgsEnd !== -1) {
+              while (i < typeArgsEnd) advance();
+              continue;
+            }
+          }
 
           // Aspas em valores de atributos (variant="primary")
           if (tc === '"' || tc === "'") {
@@ -691,7 +754,7 @@ export function validateJsxAst(code, filePath = 'snippet.tsx') {
         }
 
         if (!isSelfClosing) {
-          tagStack.push({ tag: tagName, line: openLine, column: openCol });
+          tagStack.push({ tag: tagName, line: openLine, column: openCol, delimDepth: delimiterStack.length });
         }
         continue;
       }
@@ -920,6 +983,50 @@ export function validateCssAst(code, filePath = 'styles.css') {
 }
 
 /**
+ * Elementos HTML de texto bruto/RCDATA: o conteúdo não é marcação até o fechamento correspondente.
+ */
+const HTML_RAW_TEXT_TAGS = new Set(['script', 'style', 'textarea', 'title', 'xmp']);
+
+/**
+ * Elementos cuja tag de fechamento pode ser omitida no HTML5 (fechamento implícito).
+ */
+const HTML_OPTIONAL_END_TAGS = new Set([
+  'html', 'head', 'body', 'p', 'li', 'dt', 'dd', 'option', 'optgroup', 'rt', 'rp',
+  'colgroup', 'caption', 'thead', 'tbody', 'tfoot', 'tr', 'td', 'th',
+]);
+
+/** Abertura de <chave> fecha implicitamente os elementos abertos listados no valor. */
+const HTML_IMPLIED_CLOSE_ON_OPEN = (() => {
+  const map = {
+    li: ['li'],
+    dt: ['dt', 'dd'],
+    dd: ['dt', 'dd'],
+    option: ['option'],
+    optgroup: ['option', 'optgroup'],
+    rt: ['rt', 'rp'],
+    rp: ['rt', 'rp'],
+    tr: ['td', 'th', 'tr'],
+    td: ['td', 'th'],
+    th: ['td', 'th'],
+    thead: ['td', 'th', 'tr', 'thead', 'tbody', 'tfoot', 'caption', 'colgroup'],
+    tbody: ['td', 'th', 'tr', 'thead', 'tbody', 'tfoot', 'caption', 'colgroup'],
+    tfoot: ['td', 'th', 'tr', 'thead', 'tbody', 'tfoot', 'caption', 'colgroup'],
+    body: ['head'],
+  };
+  for (const tag of [
+    'address', 'article', 'aside', 'blockquote', 'details', 'div', 'dl', 'fieldset', 'figcaption',
+    'figure', 'footer', 'form', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'hgroup', 'hr', 'main',
+    'menu', 'nav', 'ol', 'p', 'pre', 'section', 'table', 'ul',
+  ]) {
+    map[tag] = ['p'];
+  }
+  return map;
+})();
+
+/** Tags que podem ficar dentro de <head> (qualquer outra encerra o head implicitamente). */
+const HTML_HEAD_CONTENT_TAGS = new Set(['title', 'meta', 'link', 'style', 'script', 'base', 'noscript', 'template']);
+
+/**
  * Validador de Sintaxe para documentos HTML.
  * Considera tags void padrão do HTML5 (input, img, br, hr, meta, link).
  *
@@ -930,6 +1037,8 @@ export function validateCssAst(code, filePath = 'styles.css') {
 export function validateHtmlAst(code, filePath = 'index.html') {
   const errors = [];
   const tagStack = [];
+  // Elementos de fechamento opcional encerrados implicitamente por </pai> (para detectar um </tag> tardio).
+  const implicitlyClosed = new Map();
 
   let i = 0;
   let line = 1;
@@ -997,9 +1106,36 @@ export function validateHtmlAst(code, filePath = 'index.html') {
       if (code[i] === '>') advance();
 
       const normalizedClose = closeTagName.toLowerCase();
+      // Fechamento implícito: </ul> encerra <li> aberto, </div> encerra <p> aberto, etc.
+      let foundOpen = false;
+      for (let k = tagStack.length - 1; k >= 0; k--) {
+        const candidate = tagStack[k].tag.toLowerCase();
+        if (candidate === normalizedClose) {
+          for (const dropped of tagStack.slice(k + 1)) {
+            implicitlyClosed.set(dropped.tag.toLowerCase(), { ...dropped, closeName: closeTagName, closeLine, closeCol });
+          }
+          tagStack.length = k + 1;
+          foundOpen = true;
+          break;
+        }
+        if (!HTML_OPTIONAL_END_TAGS.has(candidate)) break;
+      }
       const top = tagStack[tagStack.length - 1];
+      const staleImplicit = !foundOpen ? implicitlyClosed.get(normalizedClose) : undefined;
+      if (foundOpen) implicitlyClosed.delete(normalizedClose);
 
-      if (!top) {
+      if (staleImplicit) {
+        // O elemento foi encerrado implicitamente pelo fechamento do pai, mas depois chegou o </tag> explícito:
+        // ele estava aberto atravessando a tag de fechamento do pai (aninhamento incorreto).
+        implicitlyClosed.delete(normalizedClose);
+        errors.push({
+          rule: 'ast/html-tag-mismatch',
+          message: `Tag HTML incompatível: esperado </${staleImplicit.tag}> (aberto na linha ${staleImplicit.line}:${staleImplicit.column}), mas encontrou </${staleImplicit.closeName}>.`,
+          line: staleImplicit.closeLine,
+          column: staleImplicit.closeCol,
+          snippet: formatCodeFrame(code, staleImplicit.closeLine, staleImplicit.closeCol),
+        });
+      } else if (!top) {
         errors.push({
           rule: 'ast/html-tag-unexpected',
           message: `Tag HTML de fechamento </${closeTagName}> inesperada sem tag de abertura.`,
@@ -1066,14 +1202,47 @@ export function validateHtmlAst(code, filePath = 'index.html') {
         advance();
       }
 
-      const isVoid = HTML_VOID_TAGS.has(tagName.toLowerCase());
+      const lowerName = tagName.toLowerCase();
+      const isVoid = HTML_VOID_TAGS.has(lowerName);
+      implicitlyClosed.delete(lowerName);
+
+      // Fechamento implícito (HTML5): <li> fecha <li> aberto, <p> fecha com <div>, <body> fecha <head>...
+      const topTag = tagStack[tagStack.length - 1];
+      if (topTag && topTag.tag.toLowerCase() === 'head' && !HTML_HEAD_CONTENT_TAGS.has(lowerName)) {
+        tagStack.pop();
+      }
+      const closes = HTML_IMPLIED_CLOSE_ON_OPEN[lowerName];
+      if (closes) {
+        for (let k = tagStack.length - 1; k >= 0; k--) {
+          const candidate = tagStack[k].tag.toLowerCase();
+          if (closes.includes(candidate)) {
+            tagStack.length = k;
+            break;
+          }
+          if (!HTML_OPTIONAL_END_TAGS.has(candidate)) break;
+        }
+      }
+
       if (!isSelfClosing && !isVoid) {
         tagStack.push({ tag: tagName, line: openLine, column: openCol });
+
+        // Texto bruto: <script>, <style>, <textarea>, <title> só terminam no fechamento correspondente.
+        if (HTML_RAW_TEXT_TAGS.has(lowerName)) {
+          const rest = code.slice(i);
+          const endMatch = new RegExp('</' + lowerName + '(?=[\\s/>])', 'i').exec(rest);
+          const stopAt = endMatch ? i + endMatch.index : len;
+          while (i < stopAt) advance();
+        }
       }
       continue;
     }
 
     advance();
+  }
+
+  // No fim do documento, elementos com fechamento opcional (li, p, td, body, html...) estão implicitamente fechados.
+  while (tagStack.length > 0 && HTML_OPTIONAL_END_TAGS.has(tagStack[tagStack.length - 1].tag.toLowerCase())) {
+    tagStack.pop();
   }
 
   if (tagStack.length > 0) {
@@ -1171,6 +1340,37 @@ export function validateVueAst(code, filePath = 'App.vue') {
 }
 
 /**
+ * Descobre o sistema de módulos de um arquivo JS pela extensão e, para `.js`,
+ * pelo campo "type" do package.json mais próximo.
+ *
+ * @param {string} filePath
+ * @returns {'module'|'commonjs'|'ambiguous'}
+ */
+function detectJsModuleMode(filePath) {
+  const ext = path.extname(filePath).toLowerCase();
+  if (ext === '.mjs') return 'module';
+  if (ext === '.cjs') return 'commonjs';
+
+  let dir = path.dirname(path.resolve(process.cwd(), filePath));
+  for (;;) {
+    const pkgPath = path.join(dir, 'package.json');
+    try {
+      if (fs.existsSync(pkgPath)) {
+        const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+        if (pkg && pkg.type === 'module') return 'module';
+        if (pkg && pkg.type === 'commonjs') return 'commonjs';
+        return 'ambiguous';
+      }
+    } catch {
+      return 'ambiguous';
+    }
+    const parent = path.dirname(dir);
+    if (parent === dir) return 'ambiguous';
+    dir = parent;
+  }
+}
+
+/**
  * Validador nativo de JavaScript puro via V8 engine (`node --check`).
  *
  * @param {string} code
@@ -1184,13 +1384,27 @@ export function validateJsWithNodeCheck(code, filePath = 'script.js') {
     return baseRes;
   }
 
-  // Em seguida, valida via node --check com stdin
+  // Em seguida, valida via node --check com stdin, no modo de módulo correto para a extensão
+  // (.mjs = ESM, .cjs = CommonJS, .js = conforme "type" do package.json mais próximo).
   try {
-    const res = spawnSync(process.execPath, ['--input-type=module', '--check'], {
-      input: code,
-      encoding: 'utf8',
-      timeout: 2000,
-    });
+    const checkAs = (inputType) =>
+      spawnSync(process.execPath, [`--input-type=${inputType}`, '--check'], {
+        input: code,
+        encoding: 'utf8',
+        timeout: 2000,
+      });
+
+    const mode = detectJsModuleMode(filePath);
+    let res;
+    if (mode === 'ambiguous') {
+      // .js sem "type" explícito: o Node/bundlers aceitam ESM ou CommonJS; é válido se qualquer um passar.
+      res = checkAs('module');
+      if (res.status !== 0 && res.stderr && checkAs('commonjs').status === 0) {
+        res = { status: 0 };
+      }
+    } else {
+      res = checkAs(mode);
+    }
 
     if (res.status !== 0 && res.stderr) {
       const stderr = res.stderr;
@@ -1234,8 +1448,24 @@ export function validateJsWithNodeCheck(code, filePath = 'script.js') {
  * @returns {object}
  */
 export function validateSyntax(code, optionsOrPath = 'snippet.tsx') {
-  const filePath = typeof optionsOrPath === 'string' ? optionsOrPath : optionsOrPath.filePath || 'snippet.tsx';
+  const filePath =
+    typeof optionsOrPath === 'string' ? optionsOrPath : (optionsOrPath && optionsOrPath.filePath) || 'snippet.tsx';
   const ext = path.extname(filePath).toLowerCase();
+
+  if (typeof code !== 'string') {
+    return {
+      valid: false,
+      language: 'unknown',
+      errors: [
+        {
+          rule: 'input/invalid-content',
+          message: `Conteúdo inválido para validação: esperado string, recebido ${code === null ? 'null' : typeof code}.`,
+          line: 1,
+          column: 1,
+        },
+      ],
+    };
+  }
 
   switch (ext) {
     case '.tsx':
@@ -1243,7 +1473,12 @@ export function validateSyntax(code, optionsOrPath = 'snippet.tsx') {
       return validateJsxAst(code, filePath);
 
     case '.ts':
+    case '.mts':
+    case '.cts':
       return validateJsxAst(code, filePath);
+
+    case '.json':
+      return validateJsonSyntax(code, filePath);
 
     case '.js':
     case '.mjs':
@@ -1266,8 +1501,63 @@ export function validateSyntax(code, optionsOrPath = 'snippet.tsx') {
       return validateJsxAst(code, filePath);
 
     default:
-      // Se não tiver extensão reconhecida, valida como JSX/TSX por ser o caso mais restritivo
-      return validateJsxAst(code, filePath);
+      // Extensão desconhecida (.md, .txt, .yaml, .env, sem extensão...): não é código que
+      // possamos validar; aceita sem checagem de sintaxe em vez de tratar como JSX.
+      return { valid: true, language: 'text', errors: [] };
+  }
+}
+
+/**
+ * Valida JSON estrito com JSON.parse. Arquivos que por convenção são JSONC
+ * (tsconfig/jsconfig, .eslintrc.json, .vscode/*) aceitam comentários e vírgulas
+ * finais, então não são validados aqui.
+ *
+ * @param {string} code
+ * @param {string} filePath
+ * @returns {object}
+ */
+function validateJsonSyntax(code, filePath) {
+  const normalized = filePath.replace(/\\/g, '/');
+  const base = path.posix.basename(normalized).toLowerCase();
+  if (
+    /^(tsconfig|jsconfig)([.-].*)?\.json$/.test(base) ||
+    base === '.eslintrc.json' ||
+    normalized.split('/').includes('.vscode')
+  ) {
+    return { valid: true, language: 'jsonc', errors: [] };
+  }
+
+  const text = code.charCodeAt(0) === 0xfeff ? code.slice(1) : code;
+  try {
+    JSON.parse(text);
+    return { valid: true, language: 'json', errors: [] };
+  } catch (err) {
+    const message = String(err && err.message ? err.message : err);
+    let errLine = 1;
+    let errCol = 1;
+    const lc = message.match(/line (\d+) column (\d+)/);
+    const pos = message.match(/position (\d+)/);
+    if (lc) {
+      errLine = Number(lc[1]);
+      errCol = Number(lc[2]);
+    } else if (pos) {
+      const before = text.slice(0, Number(pos[1]));
+      errLine = before.split('\n').length;
+      errCol = Number(pos[1]) - before.lastIndexOf('\n');
+    }
+    return {
+      valid: false,
+      language: 'json',
+      errors: [
+        {
+          rule: 'ast/json-syntax-error',
+          message: `JSON inválido: ${message}`,
+          line: errLine,
+          column: errCol,
+          snippet: formatCodeFrame(text, errLine, errCol),
+        },
+      ],
+    };
   }
 }
 

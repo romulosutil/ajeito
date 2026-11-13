@@ -1,0 +1,682 @@
+/**
+ * Caça a bugs em src-canvas/core/session-store.ts (SessionStore). Cada teste afirma o
+ * comportamento CORRETO; testes que falham expõem bugs reais (ver relatório do worker).
+ */
+import { describe, it, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { loadSessionStoreClass } from '../helpers/ts-modules.mjs';
+
+const kebab = (p) => p.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+const camel = (p) => p.trim().replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+
+class HTMLElementBase {}
+
+class FakeEl extends HTMLElementBase {
+  constructor({ id = '', className = '', style, tag = 'DIV' } = {}) {
+    super();
+    this.id = id;
+    this.tagName = tag;
+    this.className = className;
+    this.attrs = {};
+    this.hasStyleAttr = false;
+    this.styleData = {};
+    this.parentElement = null;
+    this.parentNode = null;
+    this.nextSibling = null;
+    this.isConnected = true;
+    this.children = [];
+    this.textContent = '';
+    this.innerHTML = '';
+    const owner = this;
+    this.style = new Proxy(this.styleData, {
+      get: (t, k) => (k in t ? t[k] : ''),
+      set: (t, k, v) => {
+        owner.hasStyleAttr = true;
+        if (v === '' || v == null) delete t[k];
+        else t[k] = String(v);
+        return true;
+      },
+    });
+    if (style !== undefined) this.setAttribute('style', style);
+  }
+  setAttribute(name, value) {
+    if (name === 'style') {
+      for (const k of Object.keys(this.styleData)) delete this.styleData[k];
+      this.hasStyleAttr = true;
+      for (const decl of String(value).split(';')) {
+        const i = decl.indexOf(':');
+        if (i > 0) this.styleData[camel(decl.slice(0, i))] = decl.slice(i + 1).trim();
+      }
+    } else {
+      this.attrs[name] = String(value);
+    }
+  }
+  getAttribute(name) {
+    if (name === 'style') {
+      if (!this.hasStyleAttr) return null;
+      return Object.entries(this.styleData)
+        .map(([k, v]) => `${kebab(k)}: ${v};`)
+        .join(' ');
+    }
+    return name in this.attrs ? this.attrs[name] : null;
+  }
+  hasAttribute(name) {
+    return this.getAttribute(name) !== null;
+  }
+  removeAttribute(name) {
+    if (name === 'style') {
+      this.hasStyleAttr = false;
+      for (const k of Object.keys(this.styleData)) delete this.styleData[k];
+    } else {
+      delete this.attrs[name];
+    }
+  }
+  getBoundingClientRect() {
+    return { width: 100, height: 20, left: 0, top: 0, right: 100, bottom: 20 };
+  }
+  appendChild(c) {
+    c.parentElement = this;
+    c.parentNode = this;
+    this.children.push(c);
+    this._relink();
+    return c;
+  }
+  insertBefore(c, ref) {
+    const old = this.children.indexOf(c);
+    if (old >= 0) this.children.splice(old, 1);
+    const idx = ref ? this.children.indexOf(ref) : this.children.length;
+    this.children.splice(idx < 0 ? this.children.length : idx, 0, c);
+    c.parentElement = this;
+    c.parentNode = this;
+    this._relink();
+    return c;
+  }
+  _relink() {
+    this.children.forEach((c, i) => {
+      c.nextSibling = this.children[i + 1] || null;
+    });
+  }
+}
+
+class FakeStorage {
+  constructor() {
+    this.map = new Map();
+    this.failSetItem = null; // (key, value) => boolean (true = lançar QuotaExceeded)
+  }
+  getItem(k) {
+    return this.map.has(k) ? this.map.get(k) : null;
+  }
+  setItem(k, v) {
+    if (this.failSetItem && this.failSetItem(k, v)) {
+      const e = new Error('QuotaExceededError');
+      e.name = 'QuotaExceededError';
+      throw e;
+    }
+    this.map.set(k, String(v));
+  }
+  removeItem(k) {
+    this.map.delete(k);
+  }
+}
+
+let SessionStore;
+let store;
+let storage;
+let registry; // id -> FakeEl (para document.querySelector)
+let env;
+
+function setup({ base = {}, computed = {}, persist = false } = {}) {
+  registry = new Map();
+  env = { computed: { display: 'block', overflow: 'visible', ...computed } };
+  const sheet = { textContent: '' };
+  const document = {
+    head: { appendChild() {} },
+    getElementById: (id) => (id === 'ajeito-preview-sheet' ? sheet : null),
+    createElement: (tag) => (tag === 'style' ? sheet : new FakeEl({ tag: String(tag).toUpperCase() })),
+    querySelector: (sel) => {
+      if (!sel.startsWith('#')) throw new Error(`seletor inválido: ${sel}`);
+      return registry.get(sel.slice(1)) || null;
+    },
+  };
+  const window = {
+    innerWidth: 1280,
+    innerHeight: 800,
+    location: { href: 'http://localhost/page', pathname: '/page' },
+    getComputedStyle: () => ({ ...env.computed }),
+  };
+  SessionStore = loadSessionStoreClass({
+    window,
+    document,
+    extra: {
+      HTMLElement: HTMLElementBase,
+      buildDeterministicSelector: (el) => (el.id ? `#${el.id}` : '#fake'),
+      SelectionEngine: {
+        detectListContext: () => ({ isLikelyListItem: false, listScope: 'single-item' }),
+      },
+    },
+  });
+  SessionStore.computeElementContrast = () => ({ contrastRatio: 21, wcagLevel: 'AAA' });
+  storage = new FakeStorage();
+  store = new SessionStore();
+  store.enableAutoPersistence(persist);
+  store.setStorageProvider(storage);
+  store.readBaseComputed = (_el, prop) => (prop in base ? base[prop] : '');
+}
+
+function mk(id, opts = {}) {
+  const el = new FakeEl({ id, ...opts });
+  registry.set(id, el);
+  return el;
+}
+
+const payloadMods = () => store.buildPayload().modifications;
+
+// ------------------------------------------------------------------------------------------
+describe('Undo/Redo: sequências mistas', () => {
+  beforeEach(() => setup({ base: { color: 'rgb(0, 0, 0)', backgroundColor: 'rgb(255, 255, 255)' } }));
+
+  it('várias props + elementos: undo x3 e redo x3 restauram exatamente o estado final', () => {
+    const a = mk('a');
+    const b = mk('b');
+    store.recordStyleChange(a, 'color', '#ff0000');
+    store.recordStyleChange(a, 'backgroundColor', '#00ff00');
+    store.recordStyleChange(b, 'color', '#0000ff');
+    assert.equal(store.getUndoCount(), 3);
+
+    assert.equal(store.undoLastAction(), b);
+    assert.equal(store.undoLastAction(), a);
+    assert.equal(store.undoLastAction(), a);
+    assert.equal(store.canUndo(), false);
+    assert.equal(store.getRedoCount(), 3);
+    assert.equal(a.style.color, '');
+    assert.equal(a.style.backgroundColor, '');
+    assert.equal(b.style.color, '');
+    assert.equal(payloadMods().length, 0);
+
+    store.redoLastAction();
+    store.redoLastAction();
+    store.redoLastAction();
+    assert.equal(store.canRedo(), false);
+    assert.equal(store.getUndoCount(), 3);
+    assert.equal(a.style.color, '#ff0000');
+    assert.equal(a.style.backgroundColor, '#00ff00');
+    assert.equal(b.style.color, '#0000ff');
+    assert.equal(payloadMods().length, 2);
+  });
+
+  it('mutação depois de undo limpa o redo (canRedo=false) e mantém contagens coerentes', () => {
+    const a = mk('a');
+    store.recordStyleChange(a, 'color', '#ff0000');
+    store.recordStyleChange(a, 'color', '#00ff00');
+    store.undoLastAction();
+    assert.equal(store.canRedo(), true);
+    store.recordStyleChange(a, 'color', '#0000ff');
+    assert.equal(store.canRedo(), false);
+    assert.equal(store.getUndoCount(), 2);
+    store.undoLastAction();
+    assert.equal(a.style.color, '#ff0000');
+  });
+
+  it('undo/redo sem pilhas devolvem null e não lançam', () => {
+    assert.equal(store.undoLastAction(), null);
+    assert.equal(store.redoLastAction(), null);
+  });
+
+  it('clearSession zera redo: não dá para refazer após limpar', () => {
+    const a = mk('a');
+    store.recordStyleChange(a, 'color', '#ff0000');
+    store.undoLastAction();
+    store.clearSession(true);
+    assert.equal(store.canRedo(), false);
+    assert.equal(store.redoLastAction(), null);
+    assert.equal(a.style.color, '');
+  });
+
+  it('valor igual ao já registrado é no-op (não empilha undo)', () => {
+    const a = mk('a');
+    store.recordStyleChange(a, 'color', '#ff0000');
+    store.recordStyleChange(a, 'color', '#ff0000');
+    assert.equal(store.getUndoCount(), 1);
+  });
+
+  it('undo devolve o style autoral e remove o registro quando nada sobra', () => {
+    const a = mk('a', { style: 'color: red;' });
+    store.recordStyleChange(a, 'color', '#0000ff');
+    assert.equal(a.style.color, '#0000ff');
+    store.undoLastAction();
+    assert.equal(a.style.color, 'red');
+    assert.equal(store.getRecord(a), undefined);
+    assert.equal(a.getAttribute('style'), 'color: red;');
+  });
+
+  it('undo total remove o atributo style se o elemento não tinha nenhum', () => {
+    const a = mk('a');
+    store.recordStyleChange(a, 'color', '#ff0000');
+    store.undoLastAction();
+    assert.equal(a.getAttribute('style'), null);
+  });
+});
+
+// ------------------------------------------------------------------------------------------
+describe('Undo deve reverter TODOS os efeitos colaterais da mutação', () => {
+  it('undo de width remove geometryDiff/flag resized e o registro some do payload', () => {
+    setup({ base: { width: '300px' } });
+    const a = mk('a');
+    store.recordStyleChange(a, 'width', '200px');
+    store.undoLastAction();
+    assert.equal(a.style.width, '');
+    assert.equal(payloadMods().length, 0, 'payload ainda contém a modificação de largura desfeita');
+    assert.equal(store.getRecord(a), undefined);
+  });
+
+  it('undo de width num elemento inline remove também o display:inline-block auto-aplicado', () => {
+    setup({ base: { width: '300px' }, computed: { display: 'inline' } });
+    const a = mk('a');
+    store.recordStyleChange(a, 'width', '200px');
+    assert.equal(a.style.display, 'inline-block');
+    store.undoLastAction();
+    assert.equal(a.style.display, '', 'display:inline-block ficou residual no elemento após o undo');
+  });
+
+  it('undo de borderWidth remove o borderStyle:solid auto-aplicado', () => {
+    setup({ base: { borderWidth: '0px' } });
+    const a = mk('a');
+    store.recordStyleChange(a, 'borderWidth', '2px');
+    assert.equal(a.style.borderStyle, 'solid');
+    store.undoLastAction();
+    assert.equal(a.style.borderStyle, '', 'borderStyle:solid ficou residual após o undo');
+  });
+
+  it('undo de borderRadius em container remove o overflow:hidden auto-aplicado e o diff de overflow', () => {
+    setup({ base: { borderRadius: '0px' } });
+    const a = mk('a');
+    a.appendChild(mk('child'));
+    store.recordStyleChange(a, 'borderRadius', '12px');
+    assert.equal(a.style.overflow, 'hidden');
+    store.undoLastAction();
+    assert.equal(a.style.overflow, '', 'overflow:hidden ficou residual após o undo');
+    assert.equal(payloadMods().length, 0, 'diff de overflow fantasma permanece no payload após undo total');
+    assert.equal(store.getModificationCount(), 0);
+  });
+
+  it('undo de estilo não deixa a flag style-changed quando só o texto sobrou', () => {
+    setup({ base: { color: 'rgb(0, 0, 0)' } });
+    const a = mk('a');
+    store.recordTextChange(a, 'x', 'y');
+    store.recordStyleChange(a, 'color', '#ff0000');
+    store.undoLastAction(); // desfaz o estilo
+    const rec = store.getRecord(a);
+    assert.ok(rec, 'registro de texto deve permanecer');
+    assert.ok(!rec.canvasActions.includes('style-changed'), `flags obsoletas: ${rec.canvasActions}`);
+  });
+
+  it('undo de texto remove a flag text-edited quando só o estilo sobrou', () => {
+    setup({ base: { color: 'rgb(0, 0, 0)' } });
+    const a = mk('a');
+    store.recordStyleChange(a, 'color', '#ff0000');
+    store.recordTextChange(a, 'x', 'y');
+    store.undoLastAction(); // desfaz o texto
+    const rec = store.getRecord(a);
+    assert.ok(rec);
+    assert.ok(!rec.canvasActions.includes('text-edited'), `flags obsoletas: ${rec.canvasActions}`);
+  });
+});
+
+// ------------------------------------------------------------------------------------------
+describe('Edição de texto: encadeamento e undo', () => {
+  beforeEach(() => setup());
+
+  it('duas edições de texto: undo da segunda mantém a primeira no payload', () => {
+    const a = mk('a');
+    a.textContent = 'a';
+    a.textContent = 'b';
+    store.recordTextChange(a, 'a', 'b');
+    a.textContent = 'c';
+    store.recordTextChange(a, 'b', 'c');
+    assert.equal(store.getRecord(a).textDiff.original, 'a');
+
+    store.undoLastAction();
+    assert.equal(a.textContent, 'b');
+    const mods = payloadMods();
+    assert.equal(mods.length, 1, 'DOM mostra "b" mas a edição a→b sumiu do payload');
+    assert.equal(mods[0].textDiff.original, 'a');
+    assert.equal(mods[0].textDiff.current, 'b');
+  });
+
+  it('redo após undo de texto reaplica o texto e o textDiff', () => {
+    const a = mk('a');
+    a.textContent = 'novo';
+    store.recordTextChange(a, 'velho', 'novo');
+    store.undoLastAction();
+    assert.equal(a.textContent, 'velho');
+    store.redoLastAction();
+    assert.equal(a.textContent, 'novo');
+    assert.equal(store.getRecord(a).textDiff.current, 'novo');
+  });
+
+  it('editar o texto de volta ao original remove a modificação', () => {
+    const a = mk('a');
+    store.recordTextChange(a, 'a', 'b');
+    store.recordTextChange(a, 'b', 'a');
+    assert.equal(payloadMods().length, 0, 'texto igual ao original não deveria gerar modificação');
+  });
+});
+
+// ------------------------------------------------------------------------------------------
+describe('Valores originais/no-op e contagem de modificações', () => {
+  it('reverter manualmente ao valor original remove a modificação do payload', () => {
+    setup({ base: { fontSize: '16px' } });
+    const a = mk('a');
+    store.recordStyleChange(a, 'fontSize', '20px');
+    store.recordStyleChange(a, 'fontSize', '16px');
+    const mods = payloadMods();
+    const diff = mods[0]?.styleDiff?.fontSize;
+    assert.ok(!diff || diff.before !== diff.after, 'payload contém fontSize 16px → 16px (sem mudança real)');
+  });
+
+  it('registrar valor igual ao computado (no-op) não conta como modificação', () => {
+    setup({ base: { fontSize: '16px' } });
+    const a = mk('a');
+    store.recordStyleChange(a, 'fontSize', '16px');
+    assert.equal(payloadMods().length, 0);
+    assert.equal(store.getModificationCount(), 0, 'registro vazio inflou o contador (botão Ajeitar fica habilitado)');
+  });
+
+  it('apenas selecionar/trocar aba de estado não conta como modificação', () => {
+    setup();
+    const a = mk('a');
+    store.setElementStateTarget(a, 'hover');
+    assert.equal(payloadMods().length, 0);
+    assert.equal(store.getModificationCount(), 0, 'registro vazio inflou o contador');
+  });
+
+  it('getModificationCount == tamanho do payload após mutações e undos', () => {
+    setup({ base: { color: 'rgb(0, 0, 0)' } });
+    const a = mk('a');
+    const b = mk('b');
+    store.recordStyleChange(a, 'color', '#ff0000');
+    store.recordStyleChange(b, 'color', '#00ff00');
+    store.undoLastAction();
+    assert.equal(store.getModificationCount(), payloadMods().length);
+  });
+
+  it('payload mantém a ordem de inserção e não duplica entradas do mesmo elemento', () => {
+    setup({ base: { color: 'rgb(0, 0, 0)', backgroundColor: 'rgb(255, 255, 255)' } });
+    const a = mk('a');
+    const b = mk('b');
+    store.recordStyleChange(b, 'color', '#111111');
+    store.recordStyleChange(a, 'color', '#222222');
+    store.recordStyleChange(b, 'backgroundColor', '#333333');
+    const mods = payloadMods();
+    assert.equal(mods.length, 2);
+    assert.equal(mods[0].selectorPath, '#b');
+    assert.equal(mods[1].selectorPath, '#a');
+    assert.deepEqual(Object.keys(mods[0].styleDiff).sort(), ['backgroundColor', 'color']);
+  });
+
+  it('buildPayload não muta o registro (componentStack mantém memoizedProps)', () => {
+    setup({ base: { color: 'rgb(0, 0, 0)' } });
+    const a = mk('a');
+    store.recordStyleChange(a, 'color', '#ff0000');
+    store.getRecord(a).componentStack = [{ name: 'X', memoizedProps: { a: 1 }, props: { a: 1 } }];
+    const mods = payloadMods();
+    assert.equal('memoizedProps' in mods[0].componentStack[0], false);
+    assert.equal('memoizedProps' in store.getRecord(a).componentStack[0], true);
+  });
+
+  it('userNotes só com espaços não vai no payload', () => {
+    setup();
+    store.enableAutoPersistence(false);
+    store.setUserNotes('   ');
+    assert.equal(store.buildPayload().userNotes, undefined);
+  });
+
+});
+
+// ------------------------------------------------------------------------------------------
+describe('Estados (hover/focus) não vazam entre elementos nem para o base', () => {
+  beforeEach(() => setup({ base: { color: 'rgb(0, 0, 0)' } }));
+
+  it('override de hover de A não aparece no style de B nem no payload de B', () => {
+    const a = mk('a');
+    const b = mk('b');
+    store.setElementStateTarget(a, 'hover');
+    store.recordStyleChange(a, 'color', '#ff0000');
+    store.recordStyleChange(b, 'color', '#00ff00');
+    assert.equal(b.style.color, '#00ff00');
+    const mods = payloadMods();
+    const modB = mods.find((m) => m.selectorPath === '#b');
+    assert.deepEqual(Object.keys(modB.cascadeDiffs.hover), []);
+    assert.equal(store.getEffectiveStyle(b, 'color', 'hover').isInherited, true);
+  });
+
+  it('undo de mudança em hover remove só o hover e mantém o base', () => {
+    const a = mk('a');
+    store.recordStyleChange(a, 'color', '#111111');
+    store.setElementStateTarget(a, 'hover');
+    store.recordStyleChange(a, 'color', '#ff0000');
+    store.undoLastAction();
+    const rec = store.getRecord(a);
+    assert.ok(rec);
+    assert.equal(rec.cascadeDiffs.hover.color, undefined);
+    assert.equal(rec.styleDiff['hover:color'], undefined);
+    assert.equal(rec.styleDiff.color.after, '#111111');
+    // aba ativa continua hover: preview mostra o base herdado (nada vazando do hover desfeito)
+    assert.equal(a.style.color, '#111111');
+  });
+
+  it('releaseStatePreview devolve o inline ao base e zera aba ativa', () => {
+    const a = mk('a');
+    store.recordStyleChange(a, 'color', '#111111');
+    store.setElementStateTarget(a, 'hover');
+    store.recordStyleChange(a, 'color', '#ff0000');
+    assert.equal(a.style.color, '#ff0000');
+    store.releaseStatePreview(a);
+    assert.equal(a.style.color, '#111111');
+    assert.equal(store.getRecord(a).behaviorContext.activeStateTarget, 'default');
+    assert.equal(a.getAttribute('data-ajeito-state-target'), null);
+  });
+
+  it('removeStateStyleOverride restaura o valor do base no inline quando a aba é hover', () => {
+    const a = mk('a');
+    store.recordStyleChange(a, 'color', '#111111');
+    store.setElementStateTarget(a, 'hover');
+    store.recordStyleChange(a, 'color', '#ff0000');
+    store.removeStateStyleOverride(a, 'color', 'hover');
+    assert.equal(a.style.color, '#111111');
+  });
+
+  it('remover o último override de hover (sem base) devolve o registro vazio a "não modificado"', () => {
+    const a = mk('a');
+    store.setElementStateTarget(a, 'hover');
+    store.recordStyleChange(a, 'color', '#ff0000');
+    store.removeStateStyleOverride(a, 'color', 'hover');
+    assert.equal(payloadMods().length, 0);
+    assert.equal(a.style.color, '', 'inline do hover removido ficou residual');
+  });
+});
+
+// ------------------------------------------------------------------------------------------
+describe('Persistência (localStorage)', () => {
+  beforeEach(() => setup({ base: { color: 'rgb(0, 0, 0)' }, persist: true }));
+
+  const freshStore = () => {
+    const s = new SessionStore();
+    s.setStorageProvider(storage);
+    s.readBaseComputed = (_el, prop) => (prop === 'color' ? 'rgb(0, 0, 0)' : '');
+    return s;
+  };
+
+  it('roundtrip: persiste e restaura estilo + undo, e o undo restaurado funciona', () => {
+    const a = mk('a');
+    store.recordStyleChange(a, 'color', '#ff0000');
+    store.recordStyleChange(a, 'color', '#00ff00');
+    // simula reload: novo elemento no DOM com o mesmo seletor
+    const a2 = mk('a');
+    const s2 = freshStore();
+    assert.equal(s2.restoreFromLocalStorage(), true);
+    assert.equal(a2.style.color, '#00ff00');
+    assert.equal(s2.getUndoCount(), 2);
+    s2.undoLastAction();
+    assert.equal(a2.style.color, '#ff0000');
+    s2.undoLastAction();
+    assert.equal(a2.style.color, '');
+    assert.equal(s2.buildPayload().modifications.length, 0);
+  });
+
+  it('JSON corrompido: retorna false sem lançar e sem alterar o store', () => {
+    storage.setItem(store.getStorageKey(), '{not json');
+    const s2 = freshStore();
+    assert.equal(s2.restoreFromLocalStorage(), false);
+    assert.equal(s2.getUndoCount(), 0);
+  });
+
+  it('versão desconhecida é ignorada', () => {
+    storage.setItem(store.getStorageKey(), JSON.stringify({ version: 0, records: [], undoStack: [] }));
+    const s2 = freshStore();
+    assert.equal(s2.restoreFromLocalStorage(), false);
+  });
+
+  it('elemento sumiu do DOM: pula o registro e as entradas de undo órfãs', () => {
+    const a = mk('a');
+    store.recordStyleChange(a, 'color', '#ff0000');
+    registry.delete('a');
+    const s2 = freshStore();
+    assert.equal(s2.restoreFromLocalStorage(), false);
+    assert.equal(s2.canUndo(), false);
+    assert.equal(s2.buildPayload().modifications.length, 0);
+  });
+
+  it('seletor inválido (querySelector lança) não derruba a restauração dos demais', () => {
+    const a = mk('a');
+    const b = mk('b');
+    store.recordStyleChange(a, 'color', '#ff0000');
+    store.recordStyleChange(b, 'color', '#00ff00');
+    const key = store.getStorageKey();
+    const st = JSON.parse(storage.getItem(key));
+    st.records[0].selectorPath = 'div[[[';
+    st.undoStack[0].selectorPath = 'div[[[';
+    storage.setItem(key, JSON.stringify(st));
+    const b2 = mk('b');
+    mk('a');
+    const s2 = freshStore();
+    assert.equal(s2.restoreFromLocalStorage(), true);
+    assert.equal(b2.style.color, '#00ff00');
+    assert.equal(s2.buildPayload().modifications.length, 1);
+  });
+
+  it('item nulo/malformado em records não aborta a restauração dos itens válidos seguintes', () => {
+    const a = mk('a');
+    store.recordStyleChange(a, 'color', '#ff0000');
+    const key = store.getStorageKey();
+    const st = JSON.parse(storage.getItem(key));
+    st.records.unshift(null);
+    st.undoStack.unshift(null);
+    storage.setItem(key, JSON.stringify(st));
+    const a2 = mk('a');
+    const s2 = freshStore();
+    assert.equal(s2.restoreFromLocalStorage(), true);
+    assert.equal(a2.style.color, '#ff0000');
+  });
+
+  it('restaurar duas vezes não duplica as entradas de undo nem os registros', () => {
+    const a = mk('a');
+    store.recordStyleChange(a, 'color', '#ff0000');
+    const a2 = mk('a');
+    const s2 = freshStore();
+    s2.restoreFromLocalStorage();
+    s2.restoreFromLocalStorage();
+    assert.equal(s2.getUndoCount(), 1);
+    assert.equal(s2.getModificationCount(), 1);
+    assert.ok(a2);
+  });
+
+  it('quota excedida em setItem: não lança e persiste ao menos os registros (sem pilhas)', () => {
+    const a = mk('a');
+    store.recordStyleChange(a, 'color', '#ff0000');
+    // a partir de agora a gravação "completa" estoura a quota
+    storage.failSetItem = (_k, v) => v.includes('undoStack":[{');
+    let ok;
+    assert.doesNotThrow(() => {
+      ok = store.recordStyleChange(a, 'backgroundColor', '#00ff00');
+    });
+    void ok;
+    const saved = JSON.parse(storage.getItem(store.getStorageKey()));
+    const keys = saved.records[0] ? Object.keys(saved.records[0].styleDiff) : [];
+    assert.ok(keys.includes('backgroundColor'), 'após quota excedida o estado salvo ficou desatualizado (perdeu a última edição)');
+  });
+
+  it('setDesignFidelity persiste mesmo sem modificações (sobrevive ao reload)', () => {
+    store.setDesignFidelity('exact-pixel');
+    const s2 = freshStore();
+    s2.restoreFromLocalStorage();
+    assert.equal(s2.getDesignFidelity(), 'exact-pixel', 'fidelidade não foi gravada (removeItem em estado "vazio")');
+  });
+
+  it('setEditMode(false) persiste mesmo sem modificações', () => {
+    store.setEditMode(false);
+    const s2 = freshStore();
+    s2.restoreFromLocalStorage();
+    assert.equal(s2.isEditMode(), false, 'modo Interagindo não foi gravado');
+  });
+
+  it('desfazer tudo mantém o redo persistido e restoreFromLocalStorage reporta sucesso', () => {
+    const a = mk('a');
+    store.recordStyleChange(a, 'color', '#ff0000');
+    store.undoLastAction();
+    const a2 = mk('a');
+    const s2 = freshStore();
+    const res = s2.restoreFromLocalStorage();
+    assert.equal(s2.canRedo(), true);
+    assert.equal(res, true, 'redo foi restaurado mas a função retornou false');
+    s2.redoLastAction();
+    assert.equal(a2.style.color, '#ff0000');
+  });
+
+  it('clearSession remove a chave persistida', () => {
+    const a = mk('a');
+    store.recordStyleChange(a, 'color', '#ff0000');
+    assert.ok(storage.getItem(store.getStorageKey()));
+    store.clearSession(true);
+    assert.equal(storage.getItem(store.getStorageKey()), null);
+  });
+
+  it('undo de reorder restaurado do localStorage devolve o elemento à posição original', () => {
+    const parent = mk('p');
+    const [x, y, z] = ['x', 'y', 'z'].map((id) => parent.appendChild(mk(id)));
+    store.recordReorderInParent(x, parent, 0, 2);
+    assert.deepEqual(parent.children.map((c) => c.id), ['y', 'z', 'x']);
+
+    // reload: DOM volta ao original, store novo restaura do storage
+    const parent2 = mk('p');
+    const [x2, y2, z2] = ['x', 'y', 'z'].map((id) => parent2.appendChild(mk(id)));
+    // o DOM reaplicado após reload ainda tem a reordem aplicada (restore não mexe em layoutAction)
+    parent2.insertBefore(x2, null);
+    assert.deepEqual(parent2.children.map((c) => c.id), ['y', 'z', 'x']);
+    const s2 = freshStore();
+    s2.restoreFromLocalStorage();
+    s2.undoLastAction();
+    assert.deepEqual(
+      parent2.children.map((c) => c.id),
+      ['x', 'y', 'z'],
+      'undo restaurado insere o elemento no fim (previousSibling não é reconstruído)'
+    );
+    void y2;
+    void z2;
+    void y;
+    void z;
+  });
+});
+
+// ------------------------------------------------------------------------------------------
+describe('Entradas inválidas', () => {
+  beforeEach(() => setup({ base: { opacity: '1' } }));
+
+  it('valor numérico sem unidade (opacity: 0.5) é registrado e desfeito sem erro', () => {
+    const a = mk('a');
+    store.recordStyleChange(a, 'opacity', '0.5');
+    assert.equal(a.style.opacity, '0.5');
+    store.undoLastAction();
+    assert.equal(a.style.opacity, '');
+  });
+});

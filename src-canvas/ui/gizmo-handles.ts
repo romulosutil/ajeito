@@ -24,10 +24,18 @@ export interface CornerConfig {
 }
 
 export const CORNER_CONFIGS: Record<CornerPos, CornerConfig> = {
-  nw: { cssProp: 'borderTopLeftRadius', twPrefix: 'rounded-tl', label: 'Top-Left' },
-  ne: { cssProp: 'borderTopRightRadius', twPrefix: 'rounded-tr', label: 'Top-Right' },
-  se: { cssProp: 'borderBottomRightRadius', twPrefix: 'rounded-br', label: 'Bottom-Right' },
-  sw: { cssProp: 'borderBottomLeftRadius', twPrefix: 'rounded-bl', label: 'Bottom-Left' },
+  nw: { cssProp: 'borderTopLeftRadius', twPrefix: 'rounded-tl', label: 'sup. esq.' },
+  ne: { cssProp: 'borderTopRightRadius', twPrefix: 'rounded-tr', label: 'sup. dir.' },
+  se: { cssProp: 'borderBottomRightRadius', twPrefix: 'rounded-br', label: 'inf. dir.' },
+  sw: { cssProp: 'borderBottomLeftRadius', twPrefix: 'rounded-bl', label: 'inf. esq.' },
+};
+
+/** Rótulos pt-BR dos lados de padding (tooltips e pílula de valor). */
+const PADDING_SIDE_LABELS: Record<'top' | 'right' | 'bottom' | 'left', string> = {
+  top: 'superior',
+  right: 'direita',
+  bottom: 'inferior',
+  left: 'esquerda',
 };
 
 export const TAILWIND_RADIUS_MAP: Record<number, string> = {
@@ -56,6 +64,30 @@ export function getCornerTailwindIntent(twPrefix: string, px: number): string {
   if (px >= 48 || px >= 9990) return `${twPrefix}-full`;
   if (map[px]) return map[px];
   return `${twPrefix}-[${px}px]`;
+}
+
+/**
+ * Lê um border-radius computado em px. O computed preserva porcentagem (`50%` em avatares/pílulas):
+ * `parseFloat('50%')` daria 50px mesmo num elemento de 200px (raio real = 100px). Porcentagem é
+ * resolvida contra o menor lado da caixa (o raio efetivo é limitado a metade dele de qualquer forma).
+ */
+function parseRadiusPx(raw: string | null | undefined, rect: { width: number; height: number }): number {
+  const token = String(raw || '0').trim().split(/\s+/)[0];
+  const n = parseFloat(token) || 0;
+  if (token.endsWith('%')) return (n / 100) * Math.min(rect.width, rect.height);
+  return n;
+}
+
+/** Degraus clássicos de radius do modo "Encaixar no grid" (acima de 32px, múltiplos de 8). */
+const RADIUS_SNAP_STEPS = [0, 2, 4, 6, 8, 12, 16, 24, 32];
+
+function snapRadiusToScale(px: number): number {
+  if (px > 32) return Math.round(px / 8) * 8;
+  let best = RADIUS_SNAP_STEPS[0];
+  for (const step of RADIUS_SNAP_STEPS) {
+    if (Math.abs(step - px) < Math.abs(best - px)) best = step;
+  }
+  return best;
 }
 
 export class GizmoHandles {
@@ -153,7 +185,7 @@ export class GizmoHandles {
     const maxRadius = Math.floor(Math.min(rect.width, rect.height) / 2);
     const getCornerRadius = (corner: CornerPos) => {
       const cfg = CORNER_CONFIGS[corner];
-      const val = parseFloat((computed as any)[cfg.cssProp] || computed.borderRadius || '0') || 0;
+      const val = parseRadiusPx((computed as any)[cfg.cssProp] || computed.borderRadius, rect);
       return Math.min(Math.round(val), maxRadius);
     };
 
@@ -262,7 +294,7 @@ export class GizmoHandles {
     const dot = document.createElement('div');
     dot.className = `ajeito-radius-dot ajeito-radius-dot--${corner}`;
     dot.dataset.corner = corner;
-    dot.title = `Arraste para ajustar Border Radius (Alt = canto individual ${CORNER_CONFIGS[corner].label}, Shift = livre)`;
+    dot.title = `Raio · arraste para ajustar (Alt: só o canto ${CORNER_CONFIGS[corner].label} · Shift: livre)`;
     dot.addEventListener('mousedown', (e) => this.startRadiusDrag(e, corner));
     this.containerEl.appendChild(dot);
     return dot;
@@ -272,7 +304,7 @@ export class GizmoHandles {
     const bar = document.createElement('div');
     const isHorizontal = side === 'top' || side === 'bottom';
     bar.className = `ajeito-padding-bar ajeito-padding-bar--${isHorizontal ? 'h' : 'v'}`;
-    bar.title = `Arraste para ajustar padding-${side} (Alt = simétrico, Alt+Shift = 4 lados uniforme, Shift = livre)`;
+    bar.title = `Padding ${PADDING_SIDE_LABELS[side]} · arraste para ajustar (Alt: simétrico · Alt+Shift: 4 lados · Shift: livre)`;
     bar.addEventListener('mousedown', (e) => this.startPaddingDrag(e, side));
     this.containerEl.appendChild(bar);
     return bar;
@@ -292,22 +324,24 @@ export class GizmoHandles {
 
     // Guarda de overflow-hidden: ao aplicar border-radius em container com filhos,
     // se overflow for visible, ativa overflow: hidden para evitar vazamento nos cantos
+    // O overflow:hidden só é aplicado/registrado no primeiro movimento que de fato muda o raio:
+    // um clique solto na alça não pode gravar modificação nenhuma (nem recortar sombras/dropdowns).
+    const needsOverflowGuard =
+      !!el.children && el.children.length > 0 && computed.overflow === 'visible';
     let overflowGuarded = false;
-    if (el.children && el.children.length > 0 && computed.overflow === 'visible') {
-      (el.style as any).overflow = 'hidden';
-      this.store.recordStyleChange(el, 'overflow', 'hidden', {
-        actionType: 'style-changed',
-        tailwindIntent: 'overflow-hidden',
-      });
-      overflowGuarded = true;
-    }
 
-    const startCornerRadius = parseFloat((computed as any)[cornerCfg.cssProp] || '0') || 0;
-    const startGlobalRadius = parseFloat(computed.borderRadius || '0') || 0;
+    const startRect = el.getBoundingClientRect();
+    const startCornerRadius = parseRadiusPx((computed as any)[cornerCfg.cssProp], startRect);
+    const startGlobalRadius = parseRadiusPx(computed.borderRadius, startRect);
 
     this.tooltipPill.style.display = 'block';
 
     const onMove = (moveEvt: MouseEvent) => {
+      // Soltou o botão fora da janela/aba (mouseup perdido): encerra o arraste em vez de seguir o cursor.
+      if (moveEvt.buttons === 0) {
+        onUp();
+        return;
+      }
       const isAlt = moveEvt.altKey || e.altKey;
       const startRadius = isAlt
         ? (startCornerRadius || startGlobalRadius)
@@ -321,7 +355,17 @@ export class GizmoHandles {
       let nextRadius = Math.max(0, Math.round(startRadius + delta));
       if (!isExact) {
         // Snap nos degraus clássicos de radius (0, 2, 4, 6, 8, 12, 16, 24, 32)
-        nextRadius = Math.round(nextRadius / 2) * 2;
+        nextRadius = snapRadiusToScale(nextRadius);
+      }
+
+      // Guarda de overflow-hidden: só ao haver mudança efetiva de raio
+      if (needsOverflowGuard && !overflowGuarded && nextRadius !== Math.round(startRadius)) {
+        (el.style as any).overflow = 'hidden';
+        this.store.recordStyleChange(el, 'overflow', 'hidden', {
+          actionType: 'style-changed',
+          tailwindIntent: 'overflow-hidden',
+        });
+        overflowGuarded = true;
       }
 
       const guardBadge = overflowGuarded ? ' [overflow-hidden]' : '';
@@ -336,7 +380,7 @@ export class GizmoHandles {
           tailwindIntent: twIntent,
         });
 
-        this.tooltipPill.textContent = `Radius (${cornerCfg.label}): ${nextRadius}px (${twIntent})${guardBadge}`;
+        this.tooltipPill.textContent = `Raio (${cornerCfg.label}): ${nextRadius}px (${twIntent})${guardBadge}`;
       } else {
         const twIntent =
           TAILWIND_RADIUS_MAP[nextRadius] ||
@@ -348,7 +392,7 @@ export class GizmoHandles {
           tailwindIntent: twIntent,
         });
 
-        this.tooltipPill.textContent = `Radius: ${nextRadius}px (${twIntent})${guardBadge}`;
+        this.tooltipPill.textContent = `Raio: ${nextRadius}px (${twIntent})${guardBadge}`;
       }
 
       this.syncPositions();
@@ -360,10 +404,13 @@ export class GizmoHandles {
       this.tooltipPill.style.display = 'none';
       window.removeEventListener('mousemove', onMove, true);
       window.removeEventListener('mouseup', onUp, true);
+      window.removeEventListener('blur', onUp);
     };
 
     window.addEventListener('mousemove', onMove, true);
     window.addEventListener('mouseup', onUp, true);
+    // Perda de foco (Alt+Tab, menu de contexto, DevTools) não entrega mouseup: sem isto o gizmo ficaria "preso"
+    window.addEventListener('blur', onUp);
   }
 
   private startPaddingDrag(e: MouseEvent, side: PaddingSide): void {
@@ -384,11 +431,24 @@ export class GizmoHandles {
       left: 'paddingLeft',
     };
     const startVal = parseFloat((initialComputed as any)[propMap[side]] || '0') || 0;
+    // Valores iniciais de cada lado e lados já gravados no arraste: se o Alt/Shift mudar no meio do
+    // gesto, os lados que saíram do escopo voltam ao valor inicial (intenção e CSS ficam coerentes).
+    const startPads = {} as Record<PaddingSide, number>;
+    for (const s of ['top', 'right', 'bottom', 'left'] as PaddingSide[]) {
+      startPads[s] = parseFloat((initialComputed as any)[propMap[s]] || '0') || 0;
+    }
+    const touched = new Set<PaddingSide>();
+    const SIDE_PREFIX: Record<PaddingSide, string> = { top: 'pt', right: 'pr', bottom: 'pb', left: 'pl' };
 
     this.paddingShadeEl.style.display = 'block';
     this.tooltipPill.style.display = 'block';
 
     const onMove = (moveEvt: MouseEvent) => {
+      // Soltou o botão fora da janela/aba (mouseup perdido): encerra o arraste em vez de seguir o cursor.
+      if (moveEvt.buttons === 0) {
+        onUp();
+        return;
+      }
       let delta = 0;
       if (side === 'top') delta = moveEvt.clientY - startY;
       else if (side === 'bottom') delta = startY - moveEvt.clientY;
@@ -400,8 +460,11 @@ export class GizmoHandles {
       // - Alt (sem Shift): Ajuste simétrico nos lados opostos (py-* ou px-*)
       // - Shift (sem Alt): Fidelidade exata de pixel no lado individual
       // - Padrão: Ajuste no lado individual com snap no grid de 4px
-      const isAlt = moveEvt.altKey || e.altKey;
-      const isShift = moveEvt.shiftKey || e.shiftKey;
+      //
+      // Os modificadores valem pelo estado ATUAL a cada movimento (como no Figma), nunca pelo do
+      // mousedown: assim modo, prefixo da intenção (py-*/pt-*) e lados realmente gravados coincidem.
+      const isAlt = moveEvt.altKey;
+      const isShift = moveEvt.shiftKey;
       const isUniform = isAlt && isShift;
       const isSymmetric = isAlt && !isShift;
       const isExact = this.store.getDesignFidelity() === 'exact-pixel' || (isShift && !isAlt);
@@ -491,10 +554,21 @@ export class GizmoHandles {
         ? `${prefix}-${scaleUnit}`
         : `${prefix}-[${nextPad}px]`;
 
+      const opposite: Record<PaddingSide, PaddingSide> = {
+        top: 'bottom',
+        bottom: 'top',
+        left: 'right',
+        right: 'left',
+      };
+      const scope: PaddingSide[] = isUniform
+        ? ['top', 'right', 'bottom', 'left']
+        : isSymmetric
+        ? [side, opposite[side]]
+        : [side];
+
       if (isUniform) {
         // Aplica e grava alteração nos 4 lados simultâneos (p-*)
-        const allSides: PaddingSide[] = ['top', 'right', 'bottom', 'left'];
-        for (const s of allSides) {
+        for (const s of scope) {
           this.store.recordStyleChange(el, propMap[s], `${nextPad}px`, {
             actionType: 'padding-dragged',
             exactValueRequested: isExact,
@@ -508,14 +582,9 @@ export class GizmoHandles {
           tailwindIntent: twIntent,
         });
 
-        // Se segurar Alt, aplica simetricamente no lado oposto (ex: py-* ou px-*)
+        // Se segurar Alt (estado atual, já sem Shift: ver isSymmetric), aplica simetricamente
+        // no lado oposto (ex: py-* ou px-*)
         if (moveEvt.altKey) {
-          const opposite: Record<PaddingSide, PaddingSide> = {
-            top: 'bottom',
-            bottom: 'top',
-            left: 'right',
-            right: 'left',
-          };
           this.store.recordStyleChange(el, propMap[opposite[side]], `${nextPad}px`, {
             actionType: 'padding-dragged',
             exactValueRequested: isExact,
@@ -524,13 +593,32 @@ export class GizmoHandles {
         }
       }
 
+      // Alt/Shift mudaram no meio do arraste: lados gravados antes que saíram do escopo voltam ao inicial
+      for (const s of [...touched]) {
+        if (scope.includes(s)) continue;
+        const startPx = startPads[s];
+        this.store.recordStyleChange(el, propMap[s], `${startPx}px`, {
+          actionType: 'padding-dragged',
+          exactValueRequested: isExact,
+          tailwindIntent: Number.isInteger(startPx / 4)
+            ? `${SIDE_PREFIX[s]}-${startPx / 4}`
+            : `${SIDE_PREFIX[s]}-[${startPx}px]`,
+        });
+        touched.delete(s);
+      }
+      for (const s of scope) touched.add(s);
+
       const updatedComputed = window.getComputedStyle(el);
       this.paddingShadeEl.style.borderTopWidth = updatedComputed.paddingTop;
       this.paddingShadeEl.style.borderRightWidth = updatedComputed.paddingRight;
       this.paddingShadeEl.style.borderBottomWidth = updatedComputed.paddingBottom;
       this.paddingShadeEl.style.borderLeftWidth = updatedComputed.paddingLeft;
 
-      const sideLabel = isUniform ? '4 lados' : isSymmetric ? (side === 'top' || side === 'bottom' ? 'py' : 'px') : side;
+      const sideLabel = isUniform
+        ? '4 lados'
+        : isSymmetric
+          ? (side === 'top' || side === 'bottom' ? 'vertical' : 'horizontal')
+          : PADDING_SIDE_LABELS[side];
       const guardBadge = isGuarded ? ' [guarda contra colapso]' : '';
       this.tooltipPill.textContent = `Padding (${sideLabel}): ${nextPad}px (${twIntent})${guardBadge}`;
       this.tooltipPill.classList.toggle('ajeito-gizmo-pill--guarded', isGuarded);
@@ -546,9 +634,12 @@ export class GizmoHandles {
       this.tooltipPill.classList.remove('ajeito-gizmo-pill--guarded');
       window.removeEventListener('mousemove', onMove, true);
       window.removeEventListener('mouseup', onUp, true);
+      window.removeEventListener('blur', onUp);
     };
 
     window.addEventListener('mousemove', onMove, true);
     window.addEventListener('mouseup', onUp, true);
+    // Perda de foco não entrega mouseup (ver startRadiusDrag)
+    window.addEventListener('blur', onUp);
   }
 }

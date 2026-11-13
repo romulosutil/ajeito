@@ -145,6 +145,23 @@
       return Boolean(target && target.closest && target.closest('#ajeito-root'));
     }
 
+    /**
+     * Alvo do teclado é um campo editável da PÁGINA (input/textarea/select/contenteditable)?
+     * Usa o primeiro nó de composedPath() para enxergar dentro de Shadow DOM aberto.
+     */
+    static isEditableKeyTarget(e) {
+      let node = e.target;
+      if (typeof e.composedPath === 'function') {
+        const path = e.composedPath();
+        if (path && path.length > 0) node = path[0];
+      }
+      const el = node;
+      if (!el) return false;
+      if (el.isContentEditable) return true;
+      const tag = typeof el.tagName === 'string' ? el.tagName.toUpperCase() : '';
+      return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+    }
+
     enable() {
       if (this.active) return;
       this.active = true;
@@ -209,6 +226,19 @@
         return;
       }
 
+      // Campo editável da página: Enter, setas e Ctrl+Z pertencem ao campo (só Esc segue global).
+      if (EventShield.isEditableKeyTarget(e)) {
+        if (e.key === 'Escape' && this.callbacks.onEscapePressed) {
+          e.preventDefault();
+          e.stopPropagation();
+          this.callbacks.onEscapePressed();
+        }
+        return;
+      }
+
+      // IME (composição): Enter confirma o candidato, nunca é "selecionar filho/pai".
+      if (e.isComposing && e.key === 'Enter') return;
+
       // Atalho Global: Shift+Enter para subir na hierarquia para o container/componente Pai (estilo Figma)
       if (e.key === 'Enter' && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && this.callbacks.onSelectParentShortcut) {
         e.preventDefault();
@@ -226,7 +256,8 @@
       }
 
       // Atalho Global: Alt+L para alternar gaveta de árvore de camadas (Layers)
-      if (e.altKey && e.key.toLowerCase() === 'l' && this.callbacks.onToggleLayersShortcut) {
+      // e.code cobre macOS, onde Option+L gera key "¬"
+      if ((e.altKey && e.key.toLowerCase() === 'l' || e.altKey && e.code === 'KeyL') && this.callbacks.onToggleLayersShortcut) {
         e.preventDefault();
         e.stopPropagation();
         this.callbacks.onToggleLayersShortcut();
@@ -272,6 +303,81 @@
         }
       }
     }
+  }
+
+  // ============================================================================
+  // MÓDULO: src-canvas/core/pointer-gesture.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Gesto de ponteiro (press / arraste / clique), lógica PURA sem DOM.
+   *
+   * Regras (estilo Figma):
+   * - Pressionar sobre o elemento selecionado (ou um filho dele) e mover >= 6px => ARRASTAR o
+   *   selecionado, sem perder a seleção.
+   * - Pressionar e soltar sem mover (< 6px) => CLIQUE: promove a seleção ao container pai.
+   * - 2º pointerdown em até 450ms no mesmo alvo => início de duplo clique: seleciona o alvo,
+   *   nunca promove (senão a edição inline abriria no container).
+   * - Shift / multi-seleção => só seleção, nunca arraste.
+   * - contenteditable => ignorado (a seleção de texto pertence ao navegador).
+   *
+   * Este módulo é importado pelos testes via `module.stripTypeScriptTypes`: sem enums e sem
+   * parameter properties; só funções e constantes.
+   */
+
+  /** Distância mínima (px, hipotenusa) para um press virar arraste. */
+  const PRESS_DRAG_THRESHOLD_PX = 6;
+
+  /** Janela (ms) entre dois pointerdown no mesmo alvo para contar como duplo clique. */
+  const DOUBLE_PRESS_WINDOW_MS = 450;
+
+
+
+  /**
+   * - 'ignore': não é conosco (botão secundário, UI do Ajeito, contenteditable).
+   * - 'select': seleciona o alvo; não há promoção ao pai.
+   * - 'press-selected': press sobre o selecionado/filho; promoção ao pai e arraste ficam pendentes
+   *   até saber se o usuário moveu o ponteiro.
+   */
+
+
+  function classifyPressDown(input) {
+    if (input.button !== 0 || input.insideUI || input.editable) return 'ignore';
+    if (input.shift || input.multi) return 'select';
+    if (input.doubleSequence) return 'select';
+    if (input.hasSelected && input.targetInsideSelected) return 'press-selected';
+    return 'select';
+  }
+
+
+
+  /** Resultado de um press ao soltar: 'drag' (moveu >= limiar) ou 'promote' (clique simples). */
+
+
+  function resolvePressOutcome(points) {
+    const threshold = points.threshold === undefined ? PRESS_DRAG_THRESHOLD_PX : points.threshold;
+    const moved = Math.hypot(points.endX - points.startX, points.endY - points.startY);
+    // moved > 0: com limiar 0 (ou negativo), um press sem movimento algum continua sendo clique.
+    return moved > 0 && moved >= threshold ? 'drag' : 'promote';
+  }
+
+
+
+  /** 2º pointerdown rápido (0 <= diff <= 450ms) no mesmo alvo = início de duplo clique. Relógio retrocedendo não conta. */
+  function isDoublePress(previous, now, target) {
+    if (!previous || previous.target !== target) return false;
+    const diff = now - previous.time;
+    return diff >= 0 && diff <= DOUBLE_PRESS_WINDOW_MS;
+  }
+
+
+
+  /** O arraste só começa com botão primário, fora da UI, sem edição, sem Shift/multi e com pai. */
+  function shouldStartDrag(input) {
+    if (input.button !== 0 || input.insideUI || input.editable) return false;
+    if (input.shift || input.multi) return false;
+    if (!input.hasSelected) return false;
+    return input.hasParent !== false;
   }
 
   // ============================================================================
@@ -2142,6 +2248,9 @@
 
 
 
+             
+
+  /** Press sobre o selecionado (ou filho) cuja promoção ao pai só é decidida ao soltar. */
 
 
   const IGNORED_TAGS = new Set([
@@ -2164,6 +2273,7 @@
     lastHandledPointerTime = 0;
     lastPointerDownTime = 0;
     lastPointerDownTarget = null;
+    pendingPromote = null;
     callbacks;
 
     boundMouseMove;
@@ -2199,6 +2309,7 @@
       window.removeEventListener('mousedown', this.boundMouseDown, true);
       window.removeEventListener('dblclick', this.boundDoubleClick, true);
       window.removeEventListener('wheel', this.boundWheelDrilldown, true);
+      this.cancelPendingPromote();
       this.setHoveredElement(null);
     }
 
@@ -2443,6 +2554,30 @@
      * Detecta se um elemento faz parte de uma lista renderizada via `.map()` / `v-for`
      * analisando os elementos irmãos dentro do mesmo container pai.
      */
+    static GENERIC_CLASSES = new Set([
+      // utilitárias de layout/display genéricas (Tailwind): não identificam "o tipo" do item
+      'flex', 'grid', 'block', 'inline', 'inline-block', 'inline-flex', 'inline-grid', 'hidden', 'contents',
+      'flow-root', 'table', 'relative', 'absolute', 'fixed', 'sticky', 'static', 'container',
+      // classes de estado: variam entre itens da mesma lista
+      'active', 'selected', 'current', 'open', 'opened', 'disabled', 'checked', 'expanded', 'collapsed',
+      'show', 'shown', 'visible', 'hover', 'focus', 'focused', 'highlight', 'highlighted',
+    ]);
+
+    static meaningfulClasses(el) {
+      return Array.from(el.classList).filter(
+        (c) =>
+          !SelectionEngine.GENERIC_CLASSES.has(c) &&
+          !c.includes(':') &&
+          !c.startsWith('is-') &&
+          !c.startsWith('has-')
+      );
+    }
+
+    static sameClassSet(a, b) {
+      const ac = Array.from(a.classList);
+      return ac.length === b.classList.length && ac.every((c) => b.classList.contains(c));
+    }
+
     static detectListContext(el) {
       const defaultCtx = {
         isLikelyListItem: false,
@@ -2463,12 +2598,17 @@
 
         if (validChildren.length >= 2) {
           const targetTag = candidate.tagName;
-          const targetFirstClass = candidate.classList[0] || '';
+          const targetClasses = SelectionEngine.meaningfulClasses(candidate);
 
           const matchingSiblings = validChildren.filter((sib) => {
             if (sib.tagName !== targetTag) return false;
-            if (targetFirstClass && sib.classList.contains(targetFirstClass)) return true;
-            return candidate.classList.length === 0 && sib.classList.length === 0;
+            if (sib === candidate) return true;
+            if (targetClasses.length > 0) {
+              // Simétrico: basta compartilhar alguma classe significativa (ignora estado/utilitárias genéricas)
+              return targetClasses.some((c) => sib.classList.contains(c));
+            }
+            // Sem classe significativa: só casa com irmão de conjunto de classes idêntico (inclui "sem classe")
+            return SelectionEngine.sameClassSet(candidate, sib);
           });
 
           if (matchingSiblings.length >= 2 && matchingSiblings.length >= validChildren.length * 0.6) {
@@ -2489,6 +2629,10 @@
     resolveTargetElementAtPoint(clientX, clientY) {
       const rawEl = document.elementFromPoint(clientX, clientY);
       if (!rawEl) return null;
+
+      // Camada travada no painel de camadas (e UI interna) usa data-ajeito-ignore: nem hover nem seleção
+      // pelo canvas, para o elemento e todos os seus descendentes.
+      if (typeof rawEl.closest === 'function' && rawEl.closest('[data-ajeito-ignore]')) return null;
 
       // Se for um elemento interno de um <svg> (<path>, <circle>, <rect>, <svg>), localiza o elemento clicável ou container HTML
       if (rawEl instanceof SVGElement) {
@@ -2525,7 +2669,7 @@
             Math.abs(aRect.height - pRect.height) <= 8;
 
           if (isStretchedOverlay && this.selectedElement !== parent) {
-            return parent;
+            return parent.closest('[data-ajeito-ignore]') ? null : parent;
           }
         }
       }
@@ -2558,6 +2702,9 @@
       if (!this.enabled || e.button !== 0) return;
       if (EventShield.isEventInsideAjeitoUI(e)) return;
 
+      // Um novo press descarta qualquer promoção pendente de um press anterior que nunca foi solto.
+      this.cancelPendingPromote();
+
       const target = this.resolveTargetElementAtPoint(e.clientX, e.clientY);
       if (target) {
         if (target.isContentEditable || (typeof target.closest === 'function' && target.closest('[contenteditable="true"]'))) {
@@ -2569,13 +2716,16 @@
         const now = Date.now();
         // Segundo pointerdown rápido no mesmo alvo = início de duplo clique: não sobe para o pai,
         // senão a edição inline (dblclick) abriria no container em vez do texto clicado.
-        const isDoubleClickSequence =
-          now - this.lastPointerDownTime < 450 && this.lastPointerDownTarget === target;
+        const isDoubleClickSequence = isDoublePress(
+          { time: this.lastPointerDownTime, target: this.lastPointerDownTarget },
+          now,
+          target
+        );
         this.lastPointerDownTime = now;
         this.lastPointerDownTarget = target;
         this.lastHandledPointerTime = now;
 
-        // Multi-seleção com Shift+Click
+        // Multi-seleção com Shift+Click (sem arraste)
         if (e.shiftKey) {
           this.selectElementProgrammatically(target, true);
           return;
@@ -2587,18 +2737,95 @@
           return;
         }
 
-        // Clique no elemento já selecionado: sobe para o container pai (Card / List / Div)
+        const mods = { shiftKey: e.shiftKey, altKey: e.altKey };
+
+        // Press no elemento já selecionado (ou num filho): NÃO sobe para o pai agora. Se o usuário
+        // arrastar (>= 6px) o selecionado é movido sem perder a seleção; só um clique (soltar sem
+        // mover) promove ao container pai (Card / List / Div), resolvido em resolvePendingPromote.
         if (
           !isDoubleClickSequence &&
           this.selectedElement &&
           (target === this.selectedElement || this.selectedElement.contains(target))
         ) {
-          const parent = this.selectParentElement();
-          if (parent) return;
+          this.beginPendingPromote(e.clientX, e.clientY, target, this.selectedElement);
+          this.callbacks.onPointerDownOnSelection?.(e.clientX, e.clientY, mods);
+          return;
         }
 
         this.selectElementProgrammatically(target, false);
+        this.callbacks.onPointerDownOnSelection?.(e.clientX, e.clientY, mods);
       }
+    }
+
+    /**
+     * Registra a promoção pendente e os ouvintes (window, captura) que a resolvem:
+     * pointermove marca "arrastou" ao passar do limiar; pointerup decide; pointercancel descarta.
+     */
+    beginPendingPromote(x, y, target, selected) {
+      this.cancelPendingPromote();
+
+      const onMove = (ev) => {
+        const pending = this.pendingPromote;
+        if (!pending || pending.dragged) return;
+        if (
+          resolvePressOutcome({
+            startX: pending.x,
+            startY: pending.y,
+            endX: ev.clientX,
+            endY: ev.clientY,
+            threshold: PRESS_DRAG_THRESHOLD_PX,
+          }) === 'drag'
+        ) {
+          pending.dragged = true;
+        }
+      };
+      const onUp = (ev) => this.resolvePendingPromote(ev.clientX, ev.clientY);
+      const onCancel = () => this.cancelPendingPromote();
+
+      window.addEventListener('pointermove', onMove, true);
+      window.addEventListener('pointerup', onUp, true);
+      window.addEventListener('pointercancel', onCancel, true);
+
+      this.pendingPromote = {
+        x,
+        y,
+        target,
+        selected,
+        dragged: false,
+        cleanup: () => {
+          window.removeEventListener('pointermove', onMove, true);
+          window.removeEventListener('pointerup', onUp, true);
+          window.removeEventListener('pointercancel', onCancel, true);
+        },
+      };
+    }
+
+    resolvePendingPromote(endX, endY) {
+      const pending = this.pendingPromote;
+      if (!pending) return;
+      this.cancelPendingPromote();
+      if (!this.enabled) return;
+
+      const outcome = resolvePressOutcome({
+        startX: pending.x,
+        startY: pending.y,
+        endX,
+        endY,
+      });
+      // Arraste (mesmo que o ponteiro tenha voltado ao ponto inicial) nunca promove.
+      if (pending.dragged || outcome === 'drag') return;
+      // A seleção mudou no meio do gesto (Esc, camadas, atalho): nada a promover.
+      if (this.selectedElement !== pending.selected) return;
+
+      if (!this.selectParentElement()) {
+        this.selectElementProgrammatically(pending.target, false);
+      }
+    }
+
+    cancelPendingPromote() {
+      const pending = this.pendingPromote;
+      this.pendingPromote = null;
+      if (pending) pending.cleanup();
     }
 
     handleMouseDown(e) {
@@ -2643,7 +2870,7 @@
         target &&
         !isVoidOrExcluded &&
         hasText &&
-        (target.children.length <= 6 || Array.from(target.children).every((c) => ['SVG', 'I', 'SPAN', 'STRONG', 'B', 'EM', 'U', 'CODE', 'SMALL', 'A'].includes(c.tagName)));
+        (target.children.length <= 6 || Array.from(target.children).every((c) => ['SVG', 'I', 'SPAN', 'STRONG', 'B', 'EM', 'U', 'CODE', 'SMALL', 'A'].includes(c.tagName.toUpperCase())));
 
       if (target && isAcceptableTextContainer) {
         e.preventDefault();
@@ -2676,17 +2903,19 @@
   }
 
   // ============================================================================
-  // MÓDULO: src-canvas/core/session-store.ts
+  // MÓDULO: src-canvas/core/tailwind-colors.ts
   // ============================================================================
 
   /**
-   * Ajeito — Session Store (Estado Before/After, TargetScope, DesignFidelity, WCAG 2.1 e Undo)
-   * Guarda todas as mutações feitas pelo usuário na sessão atual, calcula o contraste WCAG
-   * em tempo real e constrói o `AjeitoPayload` pronto para enviar ao Claude Code.
+   * Ajeito — Cores Tailwind/CSS (módulo PURO)
+   * Paleta oficial do Tailwind, resolução de tokens (`slate-700/50`), parser de cores CSS com alfa
+   * (rgb/hsl/hex/oklab/oklch/lab/lch/color()/color-mix()), composição de camadas translúcidas e
+   * montagem das regras da folha de preview dos estados.
+   *
+   * Sem imports, sem enums e sem parameter properties: os testes transpilam este arquivo com o
+   * `stripTypes` do bundler e o executam isolado (tests/tailwind-colors.test.mjs).
    */
-  
-  
-  
+
   const TAILWIND_PALETTE = {
     slate: {
       '50': '#f8fafc', '100': '#f1f5f9', '200': '#e2e8f0', '300': '#cbd5e1', '400': '#94a3b8',
@@ -2777,27 +3006,652 @@
       '500': '#f43f5e', '600': '#e11d48', '700': '#be123c', '800': '#9f1239', '900': '#881337', '950': '#4c0519',
     },
   };
-  
+
+  /**
+   * Resolve um token de cor do Tailwind para um valor CSS:
+   *   "slate-700"      -> "#334155"
+   *   "slate-700/50"   -> "rgba(51, 65, 85, 0.5)"   (sufixo de opacidade /NN, /[.3], /[30%])
+   *   "white/10"       -> "rgba(255, 255, 255, 0.1)"
+   *   "[#ff0000]"      -> "#ff0000"                 (valor arbitrário: só cores)
+   *   "[url(/x.png)]"  -> null                      ([var(--x)], [1.2em] etc. NÃO são cores)
+   * Autocontida de propósito: os testes extraem esta função do bundle isoladamente.
+   */
   function resolveTailwindColor(name) {
-    if (name === 'white') return '#ffffff';
-    if (name === 'black') return '#000000';
-    if (name === 'transparent') return 'transparent';
-    if (name.startsWith('[') && name.endsWith(']')) {
-      const raw = name.slice(1, -1);
-      return raw.startsWith('#') ? raw : `#${raw}`;
+    let base = String(name || '').trim();
+    if (!base) return null;
+
+    // Sufixo de opacidade fora dos colchetes
+    let alpha = null;
+    const suffix = base.match(/^(.*?)\/(\d+(?:\.\d+)?|\[[^\]]*\])$/);
+    if (suffix) {
+      base = suffix[1];
+      const rawAlpha = suffix[2];
+      if (rawAlpha.startsWith('[')) {
+        const inner = rawAlpha.slice(1, -1).trim();
+        const n = parseFloat(inner);
+        if (!/^\d*\.?\d+%?$/.test(inner) || Number.isNaN(n)) return null;
+        alpha = inner.endsWith('%') ? n / 100 : n;
+      } else {
+        alpha = parseFloat(rawAlpha) / 100;
+      }
+      alpha = Math.max(0, Math.min(1, alpha));
     }
-    const parts = name.split('-');
-    if (parts.length >= 2) {
-      const col = parts[0];
-      const shade = parts[1];
-      if (TAILWIND_PALETTE[col]?.[shade]) {
-        return TAILWIND_PALETTE[col][shade];
+    if (!base) return null;
+
+    if (base === 'transparent') return 'transparent';
+
+    let hex = null; // cor sólida em hex (permite montar rgba com o alfa do sufixo)
+    let literal = null; // valor literal quando não dá para montar rgba direto
+    if (base === 'white') {
+      hex = '#ffffff';
+    } else if (base === 'black') {
+      hex = '#000000';
+    } else if (base.startsWith('[') && base.endsWith(']')) {
+      const raw = base
+        .slice(1, -1)
+        .trim()
+        .replace(/^color:/i, '')
+        .trim()
+        .replace(/_/g, ' ');
+      if (/^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(raw)) {
+        hex = raw;
+      } else if (/^(?:rgba?|hsla?|oklch|oklab|lab|lch)\([^()]*\)$/i.test(raw)) {
+        literal = raw;
+      } else if (
+        // `bg-[red]` é válido no Tailwind. A tabela é opcional (typeof) porque os testes extraem esta função
+        // do bundle isoladamente; sem ela cai em null como antes. `currentcolor`/`inherit` seguem fora (não são cor resolvível).
+        typeof CSS_NAMED_COLOR_HEX !== 'undefined' &&
+        /^[a-z]+$/i.test(raw) &&
+        Object.prototype.hasOwnProperty.call(CSS_NAMED_COLOR_HEX, raw.toLowerCase())
+      ) {
+        literal = raw.toLowerCase();
+      } else if (raw.toLowerCase() === 'transparent') {
+        literal = 'transparent';
+      } else {
+        return null;
+      }
+    } else {
+      const m = base.match(/^([a-z]+)-(\d{2,3})$/);
+      if (!m || !Object.prototype.hasOwnProperty.call(TAILWIND_PALETTE, m[1])) return null;
+      hex = TAILWIND_PALETTE[m[1]][m[2]] || null;
+      if (!hex) return null;
+    }
+
+    if (alpha === null || alpha >= 1) return hex || literal;
+
+    const roundedAlpha = Math.round(alpha * 1000) / 1000;
+    if (hex) {
+      const digits = hex.slice(1);
+      const full = digits.length <= 4 ? digits.split('').map((c) => c + c).join('') : digits;
+      const r = parseInt(full.slice(0, 2), 16);
+      const g = parseInt(full.slice(2, 4), 16);
+      const b = parseInt(full.slice(4, 6), 16);
+      return `rgba(${r}, ${g}, ${b}, ${roundedAlpha})`;
+    }
+    return `color-mix(in srgb, ${literal} ${Math.round(alpha * 10000) / 100}%, transparent)`;
+  }
+
+  // ------------------------------------------------------------------------------------------
+  // Parser de cores CSS (com alfa) — rgb/hsl/hex/nomes e espaços modernos (oklab/oklch/lab/lch/
+  // color()/color-mix()), usados pelos computed styles do Tailwind v4.
+  // ------------------------------------------------------------------------------------------
+
+  const CSS_NAMED_COLOR_HEX = {
+    aliceblue: 'f0f8ff', antiquewhite: 'faebd7', aqua: '00ffff', aquamarine: '7fffd4', azure: 'f0ffff',
+    beige: 'f5f5dc', bisque: 'ffe4c4', black: '000000', blanchedalmond: 'ffebcd', blue: '0000ff',
+    blueviolet: '8a2be2', brown: 'a52a2a', burlywood: 'deb887', cadetblue: '5f9ea0', chartreuse: '7fff00',
+    chocolate: 'd2691e', coral: 'ff7f50', cornflowerblue: '6495ed', cornsilk: 'fff8dc', crimson: 'dc143c',
+    cyan: '00ffff', darkblue: '00008b', darkcyan: '008b8b', darkgoldenrod: 'b8860b', darkgray: 'a9a9a9',
+    darkgreen: '006400', darkgrey: 'a9a9a9', darkkhaki: 'bdb76b', darkmagenta: '8b008b', darkolivegreen: '556b2f',
+    darkorange: 'ff8c00', darkorchid: '9932cc', darkred: '8b0000', darksalmon: 'e9967a', darkseagreen: '8fbc8f',
+    darkslateblue: '483d8b', darkslategray: '2f4f4f', darkslategrey: '2f4f4f', darkturquoise: '00ced1',
+    darkviolet: '9400d3', deeppink: 'ff1493', deepskyblue: '00bfff', dimgray: '696969', dimgrey: '696969',
+    dodgerblue: '1e90ff', firebrick: 'b22222', floralwhite: 'fffaf0', forestgreen: '228b22', fuchsia: 'ff00ff',
+    gainsboro: 'dcdcdc', ghostwhite: 'f8f8ff', gold: 'ffd700', goldenrod: 'daa520', gray: '808080',
+    green: '008000', greenyellow: 'adff2f', grey: '808080', honeydew: 'f0fff0', hotpink: 'ff69b4',
+    indianred: 'cd5c5c', indigo: '4b0082', ivory: 'fffff0', khaki: 'f0e68c', lavender: 'e6e6fa',
+    lavenderblush: 'fff0f5', lawngreen: '7cfc00', lemonchiffon: 'fffacd', lightblue: 'add8e6',
+    lightcoral: 'f08080', lightcyan: 'e0ffff', lightgoldenrodyellow: 'fafad2', lightgray: 'd3d3d3',
+    lightgreen: '90ee90', lightgrey: 'd3d3d3', lightpink: 'ffb6c1', lightsalmon: 'ffa07a',
+    lightseagreen: '20b2aa', lightskyblue: '87cefa', lightslategray: '778899', lightslategrey: '778899',
+    lightsteelblue: 'b0c4de', lightyellow: 'ffffe0', lime: '00ff00', limegreen: '32cd32', linen: 'faf0e6',
+    magenta: 'ff00ff', maroon: '800000', mediumaquamarine: '66cdaa', mediumblue: '0000cd',
+    mediumorchid: 'ba55d3', mediumpurple: '9370db', mediumseagreen: '3cb371', mediumslateblue: '7b68ee',
+    mediumspringgreen: '00fa9a', mediumturquoise: '48d1cc', mediumvioletred: 'c71585', midnightblue: '191970',
+    mintcream: 'f5fffa', mistyrose: 'ffe4e1', moccasin: 'ffe4b5', navajowhite: 'ffdead', navy: '000080',
+    oldlace: 'fdf5e6', olive: '808000', olivedrab: '6b8e23', orange: 'ffa500', orangered: 'ff4500',
+    orchid: 'da70d6', palegoldenrod: 'eee8aa', palegreen: '98fb98', paleturquoise: 'afeeee',
+    palevioletred: 'db7093', papayawhip: 'ffefd5', peachpuff: 'ffdab9', peru: 'cd853f', pink: 'ffc0cb',
+    plum: 'dda0dd', powderblue: 'b0e0e6', purple: '800080', rebeccapurple: '663399', red: 'ff0000',
+    rosybrown: 'bc8f8f', royalblue: '4169e1', saddlebrown: '8b4513', salmon: 'fa8072', sandybrown: 'f4a460',
+    seagreen: '2e8b57', seashell: 'fff5ee', sienna: 'a0522d', silver: 'c0c0c0', skyblue: '87ceeb',
+    slateblue: '6a5acd', slategray: '708090', slategrey: '708090', snow: 'fffafa', springgreen: '00ff7f',
+    steelblue: '4682b4', tan: 'd2b48c', teal: '008080', thistle: 'd8bfd8', tomato: 'ff6347',
+    turquoise: '40e0d0', violet: 'ee82ee', wheat: 'f5deb3', white: 'ffffff', whitesmoke: 'f5f5f5',
+    yellow: 'ffff00', yellowgreen: '9acd32',
+  };
+
+
+
+  function cssColorToByte(v) {
+    return Math.max(0, Math.min(255, Math.round(v)));
+  }
+
+  function cssColorClampUnit(v) {
+    return Math.max(0, Math.min(1, v));
+  }
+
+  function cssColorHexToRgba(hex) {
+    const m = hex.trim().match(/^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i);
+    if (!m) return null;
+    const digits = m[1];
+    const full = digits.length <= 4 ? digits.split('').map((c) => c + c).join('') : digits;
+    const r = parseInt(full.slice(0, 2), 16);
+    const g = parseInt(full.slice(2, 4), 16);
+    const b = parseInt(full.slice(4, 6), 16);
+    const a = full.length === 8 ? parseInt(full.slice(6, 8), 16) / 255 : 1;
+    return [r, g, b, a];
+  }
+
+  function cssColorSrgbToLinear(c) {
+    return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  }
+
+  function cssColorLinearToSrgb(c) {
+    const v = Math.max(0, Math.min(1, c));
+    return v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055;
+  }
+
+  function cssColorLinearToByteTuple(r, g, b) {
+    return [
+      cssColorToByte(cssColorLinearToSrgb(r) * 255),
+      cssColorToByte(cssColorLinearToSrgb(g) * 255),
+      cssColorToByte(cssColorLinearToSrgb(b) * 255),
+    ];
+  }
+
+  function cssColorOklabToLinear(L, a, b) {
+    const l = Math.pow(L + 0.3963377774 * a + 0.2158037573 * b, 3);
+    const m = Math.pow(L - 0.1055613458 * a - 0.0638541728 * b, 3);
+    const s = Math.pow(L - 0.0894841775 * a - 1.291485548 * b, 3);
+    return [
+      4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+      -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+      -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
+    ];
+  }
+
+  function cssColorLinearToOklab(r, g, b) {
+    const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+    const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+    const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+    return [
+      0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+      1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+      0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
+    ];
+  }
+
+  function cssColorLabToLinear(L, a, b) {
+    // CIE Lab (D50) -> XYZ D50 -> sRGB linear (matriz Bradford)
+    const fy = (L + 16) / 116;
+    const fx = fy + a / 500;
+    const fz = fy - b / 200;
+    const eps = 216 / 24389;
+    const kappa = 24389 / 27;
+    const inv = (t) => (t * t * t > eps ? t * t * t : (116 * t - 16) / kappa);
+    const x = inv(fx) * 0.96422;
+    const y = L > kappa * eps ? Math.pow(fy, 3) : L / kappa;
+    const z = inv(fz) * 0.82521;
+    return [
+      3.1338561 * x - 1.6168667 * y - 0.4906146 * z,
+      -0.9787684 * x + 1.9161415 * y + 0.033454 * z,
+      0.0719453 * x - 0.2289914 * y + 1.4052427 * z,
+    ];
+  }
+
+  function cssColorHslToRgb(h, s, l) {
+    const hn = (((h % 360) + 360) % 360) / 360;
+    const hue = (p, q, t) => {
+      const tc = t < 0 ? t + 1 : t > 1 ? t - 1 : t;
+      if (tc < 1 / 6) return p + (q - p) * 6 * tc;
+      if (tc < 1 / 2) return q;
+      if (tc < 2 / 3) return p + (q - p) * (2 / 3 - tc) * 6;
+      return p;
+    };
+    const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+    const p = 2 * l - q;
+    return [
+      cssColorToByte(hue(p, q, hn + 1 / 3) * 255),
+      cssColorToByte(hue(p, q, hn) * 255),
+      cssColorToByte(hue(p, q, hn - 1 / 3) * 255),
+    ];
+  }
+
+  /** Número CSS com porcentagem opcional (`pctScale` = valor de 100%). `none` = 0. */
+  function cssColorNumber(token, pctScale) {
+    if (token === undefined) return null;
+    const t = token.trim().toLowerCase();
+    if (t === 'none') return 0;
+    // Token estrito: número CSS com % opcional. Sufixo lixo ("10px", "10abc", "0.5xyz") invalida.
+    if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?%?$/.test(t)) return null;
+    const n = parseFloat(t);
+    if (Number.isNaN(n)) return null;
+    return t.endsWith('%') ? (n / 100) * pctScale : n;
+  }
+
+  function cssColorHue(token) {
+    if (token === undefined) return null;
+    const t = token.trim().toLowerCase();
+    if (t === 'none') return 0;
+    // Número CSS + unidade de ângulo opcional (deg/grad/rad/turn); qualquer outro sufixo invalida.
+    if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?(?:deg|grad|rad|turn)?$/.test(t)) return null;
+    const n = parseFloat(t);
+    if (Number.isNaN(n)) return null;
+    if (t.endsWith('turn')) return n * 360;
+    if (t.endsWith('grad')) return n * 0.9;
+    if (t.endsWith('rad')) return (n * 180) / Math.PI;
+    return n;
+  }
+
+  function cssColorAlpha(token) {
+    if (token === undefined) return 1;
+    const n = cssColorNumber(token, 1);
+    return n === null ? null : cssColorClampUnit(n);
+  }
+
+  /** Divide os argumentos de uma função de cor: `a b c / d`, `a, b, c, d` ou `a b c`. */
+  function cssColorSplitArgs(body) {
+    const slash = body.lastIndexOf('/');
+    if (slash >= 0) {
+      // Alfa vazio após "/" fica como '' (inválido em cssColorAlpha), não vira "sem alfa".
+      return {
+        parts: body.slice(0, slash).split(/[\s,]+/).filter(Boolean),
+        alpha: body.slice(slash + 1).trim(),
+      };
+    }
+    const parts = body.split(/[\s,]+/).filter(Boolean);
+    // 4º token sem "/" só é alfa na sintaxe legada (separada por vírgulas): `rgb(1 2 3 4)` é inválido.
+    if (parts.length === 4 && body.includes(',')) return { parts: parts.slice(0, 3), alpha: parts[3] };
+    return { parts, alpha: undefined };
+  }
+
+  /** Quebra por vírgulas no nível superior (ignora vírgulas dentro de parênteses). */
+  function cssColorSplitTopLevel(body) {
+    const out = [];
+    let depth = 0;
+    let current = '';
+    for (const ch of body) {
+      if (ch === '(') depth++;
+      if (ch === ')') depth--;
+      if (ch === ',' && depth === 0) {
+        out.push(current.trim());
+        current = '';
+      } else {
+        current += ch;
       }
     }
+    if (current.trim()) out.push(current.trim());
+    return out;
+  }
+
+  function cssColorMix(body) {
+    const args = cssColorSplitTopLevel(body);
+    if (args.length !== 3) return null;
+    const spaceMatch = args[0].toLowerCase().match(/^in\s+([a-z0-9-]+)/);
+    if (!spaceMatch) return null;
+    const space = spaceMatch[1];
+    if (space !== 'srgb' && space !== 'srgb-linear' && space !== 'oklab') return null;
+
+    const parsed = [];
+    for (const arg of [args[1], args[2]]) {
+      let colorText = arg.trim();
+      let pct = null;
+      const tail = colorText.match(/\s+(\d+(?:\.\d+)?)%$/);
+      const head = colorText.match(/^(\d+(?:\.\d+)?)%\s+/);
+      if (tail) {
+        pct = parseFloat(tail[1]);
+        colorText = colorText.slice(0, tail.index).trim();
+      } else if (head) {
+        pct = parseFloat(head[1]);
+        colorText = colorText.slice(head[0].length).trim();
+      }
+      const color = parseCssColorToRgba(colorText);
+      if (!color) return null;
+      parsed.push({ color, pct });
+    }
+
+    let p1 = parsed[0].pct;
+    let p2 = parsed[1].pct;
+    if (p1 === null && p2 === null) {
+      p1 = 50;
+      p2 = 50;
+    } else if (p1 === null) {
+      p1 = 100 - (p2);
+    } else if (p2 === null) {
+      p2 = 100 - p1;
+    }
+    const sum = p1 + (p2);
+    if (sum <= 0) return null;
+    const w1 = p1 / sum;
+    const w2 = (p2) / sum;
+    const alphaScale = Math.min(1, sum / 100);
+
+    const toSpace = (c) => {
+      const lin = [
+        cssColorSrgbToLinear(c[0] / 255),
+        cssColorSrgbToLinear(c[1] / 255),
+        cssColorSrgbToLinear(c[2] / 255),
+      ];
+      if (space === 'srgb') return [c[0] / 255, c[1] / 255, c[2] / 255];
+      if (space === 'srgb-linear') return lin;
+      return cssColorLinearToOklab(lin[0], lin[1], lin[2]);
+    };
+    const c1 = toSpace(parsed[0].color);
+    const c2 = toSpace(parsed[1].color);
+    const a1 = parsed[0].color[3] * w1;
+    const a2 = parsed[1].color[3] * w2;
+    const alpha = a1 + a2;
+    if (alpha <= 0) return [0, 0, 0, 0];
+    const mix = [0, 1, 2].map((i) => (c1[i] * a1 + c2[i] * a2) / alpha);
+
+    let rgb;
+    if (space === 'srgb') {
+      rgb = [cssColorToByte(mix[0] * 255), cssColorToByte(mix[1] * 255), cssColorToByte(mix[2] * 255)];
+    } else if (space === 'srgb-linear') {
+      rgb = cssColorLinearToByteTuple(mix[0], mix[1], mix[2]);
+    } else {
+      const lin = cssColorOklabToLinear(mix[0], mix[1], mix[2]);
+      rgb = cssColorLinearToByteTuple(lin[0], lin[1], lin[2]);
+    }
+    return [rgb[0], rgb[1], rgb[2], cssColorClampUnit(alpha * alphaScale)];
+  }
+
+  /**
+   * Lê uma cor CSS e devolve `[r, g, b, a]` (r/g/b 0-255 inteiros, a 0-1), ou null se não for uma
+   * cor suportada. Suporta: nomes CSS, #hex 3/4/6/8, rgb()/rgba(), hsl()/hsla(), oklab(), oklch(),
+   * lab(), lch(), color(srgb|srgb-linear|display-p3) e color-mix(in srgb|srgb-linear|oklab, ...).
+   */
+  function parseCssColorToRgba(cssColor) {
+    if (!cssColor) return null;
+    const s = String(cssColor).trim().toLowerCase();
+    if (!s) return null;
+    if (s === 'transparent') return [0, 0, 0, 0];
+    if (s.startsWith('#')) return cssColorHexToRgba(s);
+    if (Object.prototype.hasOwnProperty.call(CSS_NAMED_COLOR_HEX, s)) {
+      return cssColorHexToRgba(`#${CSS_NAMED_COLOR_HEX[s]}`);
+    }
+
+    const fn = s.match(/^([a-z-]+)\(([\s\S]*)\)$/);
+    if (!fn) return null;
+    const name = fn[1];
+    const body = fn[2].trim();
+    if (name === 'color-mix') return cssColorMix(body);
+    if (body.includes('(')) return null;
+
+    // color(<espaço> c1 c2 c3 [/ a]) tem 4 tokens antes do alfa: não pode usar a forma legada com vírgulas
+    const { parts, alpha: alphaToken } =
+      name === 'color'
+        ? {
+            parts: (body.split('/')[0] || '').split(/\s+/).filter(Boolean),
+            alpha: body.includes('/') ? body.slice(body.lastIndexOf('/') + 1).trim() : undefined,
+          }
+        : cssColorSplitArgs(body);
+    const a = cssColorAlpha(alphaToken);
+    if (a === null) return null;
+
+    if (name === 'rgb' || name === 'rgba') {
+      if (parts.length !== 3) return null;
+      const ch = parts.map((p) => cssColorNumber(p, 255));
+      if (ch.some((v) => v === null)) return null;
+      return [cssColorToByte(ch[0]), cssColorToByte(ch[1]), cssColorToByte(ch[2]), a];
+    }
+
+    if (name === 'hsl' || name === 'hsla') {
+      if (parts.length !== 3) return null;
+      const h = cssColorHue(parts[0]);
+      const sat = cssColorNumber(parts[1], 100);
+      const light = cssColorNumber(parts[2], 100);
+      if (h === null || sat === null || light === null) return null;
+      const [r, g, b] = cssColorHslToRgb(h, cssColorClampUnit(sat / 100), cssColorClampUnit(light / 100));
+      return [r, g, b, a];
+    }
+
+    if (name === 'oklab' || name === 'oklch') {
+      if (parts.length !== 3) return null;
+      const L = cssColorNumber(parts[0], 1);
+      if (L === null) return null;
+      let A;
+      let B;
+      if (name === 'oklab') {
+        A = cssColorNumber(parts[1], 0.4);
+        B = cssColorNumber(parts[2], 0.4);
+      } else {
+        const C = cssColorNumber(parts[1], 0.4);
+        const H = cssColorHue(parts[2]);
+        if (C === null || H === null) return null;
+        A = C * Math.cos((H * Math.PI) / 180);
+        B = C * Math.sin((H * Math.PI) / 180);
+      }
+      if (A === null || B === null) return null;
+      const lin = cssColorOklabToLinear(L, A, B);
+      const [r, g, b] = cssColorLinearToByteTuple(lin[0], lin[1], lin[2]);
+      return [r, g, b, a];
+    }
+
+    if (name === 'lab' || name === 'lch') {
+      if (parts.length !== 3) return null;
+      const L = cssColorNumber(parts[0], 100);
+      if (L === null) return null;
+      let A;
+      let B;
+      if (name === 'lab') {
+        A = cssColorNumber(parts[1], 125);
+        B = cssColorNumber(parts[2], 125);
+      } else {
+        const C = cssColorNumber(parts[1], 150);
+        const H = cssColorHue(parts[2]);
+        if (C === null || H === null) return null;
+        A = C * Math.cos((H * Math.PI) / 180);
+        B = C * Math.sin((H * Math.PI) / 180);
+      }
+      if (A === null || B === null) return null;
+      const lin = cssColorLabToLinear(L, A, B);
+      const [r, g, b] = cssColorLinearToByteTuple(lin[0], lin[1], lin[2]);
+      return [r, g, b, a];
+    }
+
+    if (name === 'color') {
+      const space = parts[0];
+      if (parts.length !== 4) return null;
+      const c = [1, 2, 3].map((i) => cssColorNumber(parts[i], 1));
+      if (c.some((v) => v === null)) return null;
+      const [c0, c1, c2] = c;
+      if (space === 'srgb') {
+        return [
+          cssColorToByte(c0 * 255),
+          cssColorToByte(c1 * 255),
+          cssColorToByte(c2 * 255),
+          a,
+        ];
+      }
+      if (space === 'srgb-linear') {
+        const [r, g, b] = cssColorLinearToByteTuple(c0, c1, c2);
+        return [r, g, b, a];
+      }
+      if (space === 'display-p3') {
+        const lr = cssColorSrgbToLinear(c0);
+        const lg = cssColorSrgbToLinear(c1);
+        const lb = cssColorSrgbToLinear(c2);
+        const [r, g, b] = cssColorLinearToByteTuple(
+          1.2249401 * lr - 0.2249404 * lg,
+          -0.0420569 * lr + 1.0420571 * lg,
+          -0.0196376 * lr - 0.0786361 * lg + 1.0982735 * lb
+        );
+        return [r, g, b, a];
+      }
+      return null;
+    }
+
     return null;
   }
+
+  /**
+   * Contrato legado: `[r, g, b]` ou null. Com `ignoreTransparent`, cores quase transparentes
+   * (alfa < 0.1) viram null e as demais voltam SEM compor; sem a flag, cores translúcidas são
+   * compostas sobre o branco do canvas do navegador.
+   */
+  function parseCssColorToRgb(cssColor, ignoreTransparent = false) {
+    const c = parseCssColorToRgba(cssColor);
+    if (!c) return null;
+    const [r, g, b, a] = c;
+    if (ignoreTransparent) {
+      return a < 0.1 ? null : [r, g, b];
+    }
+    if (a >= 1) return [r, g, b];
+    return [
+      Math.round(r * a + 255 * (1 - a)),
+      Math.round(g * a + 255 * (1 - a)),
+      Math.round(b * a + 255 * (1 - a)),
+    ];
+  }
+
+  /**
+   * Alpha blending "source-over" de camadas de cor, da MAIS PRÓXIMA (topo) para a mais distante,
+   * sobre o branco do canvas do navegador. Lista vazia => null (nenhuma cor visível).
+   */
+  function compositeLayers(layers) {
+    if (!layers || layers.length === 0) return null;
+    let out = [255, 255, 255];
+    for (let i = layers.length - 1; i >= 0; i--) {
+      const [r, g, b, alpha] = layers[i];
+      // Alfa NaN/ausente => camada ignorada (a=0); senão NaN contaminaria todos os canais.
+      const numeric = Number(alpha);
+      const a = Number.isNaN(numeric) ? 0 : Math.max(0, Math.min(1, numeric));
+      out = [
+        Math.round(r * a + out[0] * (1 - a)),
+        Math.round(g * a + out[1] * (1 - a)),
+        Math.round(b * a + out[2] * (1 - a)),
+      ];
+    }
+    return out;
+  }
+
+
+
+  /**
+   * Monta as regras CSS (folha `#ajeito-preview-sheet`) que simulam :hover/:focus/:active/:disabled
+   * do elemento `id`.
+   * - Fora da edição (`isEditing` falso): TODAS as regras, para os estados reais continuarem
+   *   funcionando na página.
+   * - Em edição (elemento tem data-ajeito-state-target / data-ajeito-editing-base): só as regras do
+   *   estado da aba ativa. As demais, com `!important`, venceriam o inline do preview e mostrariam
+   *   o valor de outro estado.
+   * `toValue` converte tokens internos em CSS válido (ex.: transitionProperty "colors").
+   */
+  function buildPreviewCss(
+    record,
+    id,
+    activeTarget,
+    isEditing,
+    toValue = (_prop, diff) => (diff && diff.after) || ''
+  ) {
+    const diffs = record && record.cascadeDiffs ? record.cascadeDiffs : {};
+    // Valor seguro para uma declaração: ';', '{' e '}' só valem DENTRO de aspas/parênteses (ex.: url(data:...;base64,...));
+    // aspas/parênteses desbalanceados são rejeitados. Evita `red; } body { display: none` escapar da regra.
+    const safeValue = (value) => {
+      let depth = 0;
+      let quote = '';
+      for (let i = 0; i < value.length; i++) {
+        const ch = value[i];
+        if (ch === '\\') {
+          i++;
+          continue;
+        }
+        if (quote) {
+          if (ch === quote) quote = '';
+          continue;
+        }
+        if (ch === '"' || ch === "'") quote = ch;
+        else if (ch === '(') depth++;
+        else if (ch === ')') {
+          depth--;
+          if (depth < 0) return false;
+        } else if (ch === '{' || ch === '}') return false;
+        else if (ch === ';' && depth === 0) return false;
+      }
+      return depth === 0 && !quote;
+    };
+    /** Declarações válidas do ramo (valor vazio/inseguro é pulado) + as props realmente emitidas. */
+    const declarations = (branch) => {
+      const emitted = {};
+      const out = [];
+      for (const [p, d] of Object.entries(branch)) {
+        const prop = p.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`);
+        if (!/^-{0,2}[a-z][a-z0-9-]*$/.test(prop)) continue;
+        const value = String(toValue(p, d) ?? '').trim();
+        if (!value || !safeValue(value)) continue;
+        emitted[p] = true;
+        out.push(`${prop}: ${value} !important;`);
+      }
+      return { css: out.join(' '), emitted };
+    };
+    // A cor de fundo de um estado precisa cobrir o gradiente/imagem da classe base (vale para todos os estados)
+    const withBgImageReset = (branch) => {
+      const { css, emitted } = declarations(branch);
+      if (!css) return null;
+      const reset = emitted.backgroundColor && !emitted.backgroundImage ? ' background-image: none !important;' : '';
+      return `${css}${reset}`;
+    };
+    const wanted = (state) => !isEditing || activeTarget === state;
+    const present = (state) => {
+      const branch = diffs[state];
+      return branch && Object.keys(branch).length > 0 ? branch : null;
+    };
+    const rules = [];
+
+    const hover = present('hover');
+    const hoverBody = hover && wanted('hover') ? withBgImageReset(hover) : null;
+    if (hoverBody) {
+      rules.push(`[data-ajeito-id="${id}"]:not([data-ajeito-editing-base="true"]):hover { ${hoverBody} }`);
+    }
+
+    const focus = present('focus');
+    const focusBody = focus && wanted('focus') ? withBgImageReset(focus) : null;
+    if (focusBody) {
+      rules.push(`[data-ajeito-id="${id}"]:focus, [data-ajeito-id="${id}"]:focus-visible { ${focusBody} }`);
+    }
+
+    const active = present('active');
+    const activeBody = active && wanted('active') ? withBgImageReset(active) : null;
+    if (activeBody) {
+      rules.push(`[data-ajeito-id="${id}"]:active { ${activeBody} }`);
+    }
+
+    const disabled = present('disabled');
+    const disabledBody = disabled && wanted('disabled') ? withBgImageReset(disabled) : null;
+    if (disabledBody) {
+      rules.push(
+        `[data-ajeito-id="${id}"]:disabled, [data-ajeito-id="${id}"][disabled], [data-ajeito-id="${id}"][aria-disabled="true"], [data-ajeito-id="${id}"][data-disabled] { ${disabledBody} }`
+      );
+    }
+
+    return rules.join('\n');
+  }
+
+  // ============================================================================
+  // MÓDULO: src-canvas/core/session-store.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Session Store (Estado Before/After, TargetScope, DesignFidelity, WCAG 2.1 e Undo)
+   * Guarda todas as mutações feitas pelo usuário na sessão atual, calcula o contraste WCAG
+   * em tempo real e constrói o `AjeitoPayload` pronto para enviar ao Claude Code.
+   */
   
   
+  
+                       
   
   class SessionStore {
     sessionId;
@@ -2814,6 +3668,10 @@
     customStorageKey;
     customStorageProvider;
     editModeEnabled = true;
+    /** Computed do elemento SEM estado (clone limpo), por elemento/propriedade. */
+    baseComputedCache = new WeakMap();
+    /** <div> descartável com o style inline ORIGINAL do elemento (leitura do valor autoral). */
+    authorialInlineProbes = new WeakMap();
   
     constructor() {
       this.sessionId = `ajeito-${Date.now().toString(36)}`;
@@ -2917,8 +3775,26 @@
       return null;
     }
   
+    /**
+     * Quantos elementos têm modificação REAL. Registros vazios (ensureRecord de seleção, aba de
+     * estado, valor no-op) continuam existindo para o HUD, mas não contam: o payload já os filtra,
+     * e o contador habilita o botão "Ajeitar".
+     */
     getModificationCount() {
-      return this.records.size;
+      let n = 0;
+      for (const rec of this.records.values()) {
+        if (SessionStore.hasModifications(rec)) n++;
+      }
+      return n;
+    }
+  
+    static hasModifications(rec) {
+      return (
+        Object.keys(rec.styleDiff).length > 0 ||
+        Boolean(rec.textDiff?.changed) ||
+        Boolean(rec.geometryDiff && Object.keys(rec.geometryDiff).length > 0) ||
+        Boolean(rec.layoutAction)
+      );
     }
   
     getRecordForElement(el) {
@@ -2982,6 +3858,16 @@
   
       this.records.set(el, record);
       return record;
+    }
+  
+    /** Flags que uma ação adicionou/removeu (para o undo/redo inverter exatamente isso). */
+    static flagDelta(before, after) {
+      const added = after.filter((f) => !before.includes(f));
+      const removed = before.filter((f) => !after.includes(f));
+      return {
+        addedFlags: added.length > 0 ? added : undefined,
+        removedFlags: removed.length > 0 ? removed : undefined,
+      };
     }
   
     addActionFlag(record, action) {
@@ -3062,14 +3948,19 @@
         }
       }
   
-      // 1. Aplica o nível base (default)
+      // 1. Aplica o nível base (default). Sem diff no base, a propriedade volta ao valor INLINE
+      // AUTORAL (ex.: style="color:red" do próprio HTML), nunca a '' (isso apagava o style autoral).
       for (const prop of propsToApply) {
         const baseDiff = record.cascadeDiffs?.default?.[prop];
         if (baseDiff) {
           el.style[prop] = SessionStore.toInlinePreviewValue(prop, baseDiff);
         } else {
-          el.style[prop] = '';
+          el.style[prop] = this.getAuthorialInline(el, prop);
         }
+      }
+      // O background-image:none que o preview de um estado escreve não pode vazar ao voltar ao base
+      if (propsToApply.has('backgroundColor') && !propsToApply.has('backgroundImage')) {
+        el.style.backgroundImage = this.getAuthorialInline(el, 'backgroundImage');
       }
   
       // 2. Se o estado selecionado for uma pseudo-classe (hover, focus, active, open, disabled), aplica seus overrides subordinados
@@ -3077,13 +3968,50 @@
         for (const [prop, diff] of Object.entries(record.cascadeDiffs[target])) {
           el.style[prop] = SessionStore.toInlinePreviewValue(prop, diff);
         }
-        if (record.cascadeDiffs[target]['backgroundColor']) {
+        if (record.cascadeDiffs[target]['backgroundColor'] && !record.cascadeDiffs[target]['backgroundImage']) {
           el.style.backgroundImage = 'none';
         }
       }
   
       // 3. Sincroniza a folha de estilo de simulação dinâmica para preservar :hover e :focus reais
-      this.syncDynamicPreviewStylesheet(el, record);
+      this.syncDynamicPreviewStylesheet(el, record, target);
+    }
+  
+    /**
+     * Valor inline AUTORAL (style="..." original do HTML/JSX, anterior a qualquer preview do Ajeito)
+     * de uma propriedade. '' quando o elemento não tinha essa propriedade inline.
+     */
+    getAuthorialInline(el, prop) {
+      if (typeof document === 'undefined') return '';
+      const original = this.originalStyleAttrs.get(el);
+      if (!original) return '';
+      let probe = this.authorialInlineProbes.get(el);
+      if (!probe) {
+        probe = document.createElement('div');
+        probe.setAttribute('style', original);
+        this.authorialInlineProbes.set(el, probe);
+      }
+      return String((probe.style)[prop] || '');
+    }
+  
+    /**
+     * Solta o preview de estado de um elemento que deixou de ser editado (outro elemento selecionado
+     * ou desseleção): reaplica só o nível default, remove os atributos de edição, zera o estado
+     * ativo e devolve à folha de preview TODAS as regras de estado (hover/focus reais voltam a
+     * funcionar). Sem isso o inline do Hover ficava preso no elemento anterior.
+     */
+    releaseStatePreview(el) {
+      if (!el) return;
+      const record = this.records.get(el);
+      if (record) {
+        if (record.behaviorContext) record.behaviorContext.activeStateTarget = 'default';
+        this.applyStatePreview(el, 'default');
+      }
+      if (typeof el.removeAttribute === 'function') {
+        el.removeAttribute('data-ajeito-state-target');
+        el.removeAttribute('data-ajeito-editing-base');
+      }
+      if (record) this.syncDynamicPreviewStylesheet(el, record, 'default');
     }
   
     /**
@@ -3118,7 +4046,7 @@
       return props.map((p) => `${p} ${duration} ${easing}`).join(', ');
     }
   
-    syncDynamicPreviewStylesheet(el, record) {
+    syncDynamicPreviewStylesheet(el, record, activeTarget = record.behaviorContext?.activeStateTarget || 'default') {
       if (typeof document === 'undefined') return;
       let sheet = document.getElementById('ajeito-preview-sheet');
       if (!sheet) {
@@ -3128,40 +4056,14 @@
       }
   
       const id = el.getAttribute ? el.getAttribute('data-ajeito-id') || record.id : record.id;
-      const cssRules = [];
-  
-      if (record.cascadeDiffs?.hover && Object.keys(record.cascadeDiffs.hover).length > 0) {
-        const hasBg = Boolean(record.cascadeDiffs.hover.backgroundColor);
-        const bgImageRule = hasBg ? ' background-image: none !important;' : '';
-        const hoverProps = Object.entries(record.cascadeDiffs.hover)
-          .map(([p, d]) => `${p.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}: ${SessionStore.toInlinePreviewValue(p, d)} !important;`)
-          .join(' ');
-        cssRules.push(`[data-ajeito-id="${id}"]:not([data-ajeito-editing-base="true"]):hover { ${hoverProps}${bgImageRule} }`);
-      }
-  
-      if (record.cascadeDiffs?.focus && Object.keys(record.cascadeDiffs.focus).length > 0) {
-        const focusProps = Object.entries(record.cascadeDiffs.focus)
-          .map(([p, d]) => `${p.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}: ${SessionStore.toInlinePreviewValue(p, d)} !important;`)
-          .join(' ');
-        cssRules.push(`[data-ajeito-id="${id}"]:focus, [data-ajeito-id="${id}"]:focus-visible { ${focusProps} }`);
-      }
-  
-      if (record.cascadeDiffs?.active && Object.keys(record.cascadeDiffs.active).length > 0) {
-        const activeProps = Object.entries(record.cascadeDiffs.active)
-          .map(([p, d]) => `${p.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}: ${SessionStore.toInlinePreviewValue(p, d)} !important;`)
-          .join(' ');
-        cssRules.push(`[data-ajeito-id="${id}"]:active { ${activeProps} }`);
-      }
-  
-      if (record.cascadeDiffs?.disabled && Object.keys(record.cascadeDiffs.disabled).length > 0) {
-        const disabledProps = Object.entries(record.cascadeDiffs.disabled)
-          .map(([p, d]) => `${p.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}: ${SessionStore.toInlinePreviewValue(p, d)} !important;`)
-          .join(' ');
-        cssRules.push(`[data-ajeito-id="${id}"]:disabled, [data-ajeito-id="${id}"][disabled], [data-ajeito-id="${id}"][aria-disabled="true"], [data-ajeito-id="${id}"][data-disabled] { ${disabledProps} }`);
-      }
+      // Em edição (atributos de estado presentes) só as regras da aba ativa; solto, todas.
+      const isEditing =
+        typeof el.getAttribute === 'function' &&
+        Boolean(el.getAttribute('data-ajeito-state-target') || el.getAttribute('data-ajeito-editing-base'));
+      const css = buildPreviewCss(record, id, activeTarget, isEditing, SessionStore.toInlinePreviewValue);
   
       (this)._previewCssMap = (this)._previewCssMap || new Map();
-      (this)._previewCssMap.set(id, cssRules.join('\n'));
+      (this)._previewCssMap.set(id, css);
   
       let fullCss = '';
       for (const r of (this)._previewCssMap.values()) {
@@ -3181,8 +4083,28 @@
       delete record.cascadeDiffs[target][cssProperty];
       delete record.styleDiff[`${target}:${cssProperty}`];
   
+      this.resetInlineIfUnused(el, record, cssProperty);
       this.applyStatePreview(el, record.behaviorContext.activeStateTarget);
       this.emitChange();
+    }
+  
+    /**
+     * applyStatePreview só itera propriedades que ainda existem na cascata; quando a última
+     * ocorrência de `prop` some (override removido ou valor revertido ao original), o inline que o
+     * preview escreveu ficava preso. Devolve a propriedade ao valor inline AUTORAL.
+     */
+    resetInlineIfUnused(el, record, prop) {
+      for (const branch of Object.values(record.cascadeDiffs || {})) {
+        if (branch && branch[prop]) return;
+      }
+      el.style[prop] = this.getAuthorialInline(el, prop);
+      if (prop === 'backgroundColor') {
+        let hasImage = false;
+        for (const branch of Object.values(record.cascadeDiffs || {})) {
+          if (branch && branch['backgroundImage']) hasImage = true;
+        }
+        if (!hasImage) el.style.backgroundImage = this.getAuthorialInline(el, 'backgroundImage');
+      }
     }
   
     /**
@@ -3215,13 +4137,93 @@
         };
       }
   
-      // 3. Fallback do ComputedStyle original do navegador
-      const computed = window.getComputedStyle(el);
-      const val = (computed)[cssProperty] || el.style[cssProperty] || '';
+      // 3. Sem diff em nenhum nível: valor do base SEM estado. O computed do próprio elemento
+      // refletiria :hover/:focus/:disabled REAIS (cursor sobre o botão) e o preview do Ajeito.
+      const val = this.readBaseComputed(el, cssProperty) || el.style[cssProperty] || '';
       return {
         value: val,
         isInherited: activeTarget !== 'default',
       };
+    }
+  
+    /**
+     * Computed style de uma propriedade no elemento SEM nenhum estado (hover/focus/active/disabled)
+     * e sem o preview do Ajeito: lê um clone raso (sem data-ajeito-*, sem disabled, com o style
+     * inline autoral), invisível (visibility:hidden; position:fixed; pointer-events:none;
+     * transition:none), inserido logo após o elemento e removido em seguida. Cacheado por
+     * elemento/propriedade (invalida ao mudar class, style original ou largura da janela).
+     * Elementos customizados (tag com hífen) não são clonados (o construtor teria efeitos
+     * colaterais): nesse caso cai no getComputedStyle do próprio elemento, sem cache.
+     * Público para poder ser stubado nos testes.
+     */
+    readBaseComputed(el, cssProperty) {
+      const cls = typeof el.className === 'string' ? el.className : '';
+      const original = this.originalStyleAttrs.get(el) ?? '';
+      const width = typeof window !== 'undefined' ? window.innerWidth : 0;
+      const key = cls + '|' + original + '|' + width;
+      let entry = this.baseComputedCache.get(el);
+      if (!entry || entry.key !== key) {
+        entry = { key, values: {} };
+        this.baseComputedCache.set(el, entry);
+      }
+      if (Object.prototype.hasOwnProperty.call(entry.values, cssProperty)) {
+        return entry.values[cssProperty];
+      }
+      const fromClone = this.readComputedOnCleanClone(el, cssProperty);
+      if (fromClone !== null) {
+        entry.values[cssProperty] = fromClone;
+        return fromClone;
+      }
+      return typeof window !== 'undefined' && typeof window.getComputedStyle === 'function'
+        ? String((window.getComputedStyle(el))[cssProperty] || '')
+        : '';
+    }
+  
+    readComputedOnCleanClone(el, cssProperty) {
+      if (
+        typeof document === 'undefined' ||
+        typeof window === 'undefined' ||
+        typeof window.getComputedStyle !== 'function' ||
+        typeof el.cloneNode !== 'function' ||
+        !el.parentNode ||
+        el.isConnected === false ||
+        String(el.tagName || '').includes('-')
+      ) {
+        return null;
+      }
+      let clone = null;
+      try {
+        clone = el.cloneNode(false);
+        for (const attr of [
+          'data-ajeito-id',
+          'data-ajeito-state-target',
+          'data-ajeito-editing-base',
+          'disabled',
+          'aria-disabled',
+          'data-disabled',
+        ]) {
+          clone.removeAttribute(attr);
+        }
+        const authorial = this.originalStyleAttrs.has(el)
+          ? this.originalStyleAttrs.get(el) || ''
+          : (typeof el.getAttribute === 'function' && el.getAttribute('style')) || '';
+        const separator = authorial.trim() && !authorial.trim().endsWith(';') ? ';' : '';
+        clone.setAttribute(
+          'style',
+          authorial +
+            separator +
+            'visibility:hidden !important;position:fixed !important;pointer-events:none !important;transition:none !important;animation:none !important;'
+        );
+        el.parentNode.insertBefore(clone, el.nextSibling);
+        return String((window.getComputedStyle(clone))[cssProperty] || '');
+      } catch {
+        return null;
+      } finally {
+        if (clone) {
+          if (typeof clone.remove === 'function') clone.remove();
+          else clone.parentNode?.removeChild(clone);
+        }
+      }
     }
   
     /**
@@ -3803,16 +4805,27 @@
      * sempre que cores forem alteradas e preservando a flag `exactValueRequested`.
      */
     recordStyleChange(el, cssProperty, newValue, options = {}) {
-      const computedBefore = window.getComputedStyle(el).getPropertyValue(
-        cssProperty.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)
-      );
+      // Alvo ausente ou removido do DOM (evento tardio de um controle cujo elemento já saiu da tela):
+      // não há o que pintar, e gravar criaria um record fantasma (e undo) para um nó morto.
+      if (!el || !el.style || (el).isConnected === false) return;
+  
       const previousInline = el.style[cssProperty] || '';
   
       const record = this.ensureRecord(el);
+      // Snapshots para o undo reverter TUDO que esta mutação causa (flags, geometria, efeitos auto).
+      const flagsBefore = [...record.canvasActions];
+      const geometryKey =
+        cssProperty === 'width' ? 'width' : cssProperty === 'height' || cssProperty === 'minHeight' ? 'height' : undefined;
+      const previousGeometryEntry = geometryKey ? (record.geometryDiff)?.[geometryKey] : undefined;
+      const autoInline = {};
+      const autoStyleDiffKeys = [];
+      // Valor do base SEM estado (clone limpo): o computed real refletiria :hover/:focus sob o cursor
+      const computedBefore = this.readBaseComputed(el, cssProperty);
       const stateTarget = options.stateTarget || record.behaviorContext?.activeStateTarget || 'default';
+      // No estado base o diff pode ser o PRÉ-CARREGADO das classes (só em cascadeDiffs.default)
       const existingDiff =
         stateTarget === 'default'
-          ? record.styleDiff[cssProperty]
+          ? record.styleDiff[cssProperty] || record.cascadeDiffs?.default?.[cssProperty]
           : record.cascadeDiffs?.[stateTarget]?.[cssProperty];
       // No-op: mesmo valor já registrado (ex.: 'input' + 'change' do mesmo campo numérico).
       // Sem esta guarda, cada edição digitada empilhava 2 entradas iguais e exigia 2× Ctrl+Z.
@@ -3825,8 +4838,35 @@
       ) {
         return;
       }
+      // No-op sem diff anterior: valor pedido idêntico ao computado atual (ex.: backgroundImage
+      // "none → none" ao escolher cor sólida). Só no estado base, para não perder overrides de estado.
+      if (
+        !this.isPerformingRedo &&
+        !existingDiff &&
+        stateTarget === 'default' &&
+        typeof newValue === 'string' &&
+        newValue.trim() !== '' &&
+        newValue.trim() === String(computedBefore || '').trim()
+      ) {
+        return;
+      }
   
-      const originalBefore = existingDiff ? existingDiff.before : computedBefore || previousInline;
+      // No-op: valor pedido idêntico ao que a classe do base já define (diff pré-carregado).
+      if (
+        !this.isPerformingRedo &&
+        stateTarget === 'default' &&
+        existingDiff?.isPreloaded &&
+        typeof newValue === 'string' &&
+        newValue.trim() === String(existingDiff.after ?? '').trim()
+      ) {
+        return;
+      }
+  
+      // Em estado subordinado sem diff próprio, o "antes" é o valor efetivo do base (diff default).
+      const baseDiffForBefore = stateTarget !== 'default' ? record.cascadeDiffs?.default?.[cssProperty] : undefined;
+      const originalBefore = existingDiff
+        ? existingDiff.before
+        : baseDiffForBefore?.after || computedBefore || previousInline;
   
       record.cascadeDiffs = record.cascadeDiffs || {};
       record.cascadeDiffs[stateTarget] = record.cascadeDiffs[stateTarget] || {};
@@ -3843,8 +4883,16 @@
         (this.designFidelity === 'exact-pixel' || (detectedToken ? false : SessionStore.isNonGridPixelValue(newValue)));
   
       const primaryRole = record.componentStack[0]?.atomicRole || 'atom';
+      // Cor que corresponde a um token oficial da paleta: a intenção é a classe do token
+      // (ex.: bg-violet-950), não o valor arbitrário bg-[#2e1065].
+      const TOKEN_PREFIX = { backgroundColor: 'bg', color: 'text', borderColor: 'border' };
+      const tokenIntent =
+        !options.tailwindIntent && detectedToken && TOKEN_PREFIX[cssProperty]
+          ? `${TOKEN_PREFIX[cssProperty]}-${detectedToken}`
+          : undefined;
       let twIntent =
         options.tailwindIntent ||
+        tokenIntent ||
         SessionStore.inferTailwindIntent(cssProperty, newValue, stateTarget, { atomicRole: primaryRole });
   
       if (twIntent && stateTarget !== 'default' && !twIntent.startsWith(`${stateTarget}:`)) {
@@ -3862,14 +4910,27 @@
         isPreloaded: false,
       };
   
-      // Salva no ramo correspondente da cascata CSS
-      record.cascadeDiffs[stateTarget][cssProperty] = diffEntry;
+      // Voltou manualmente ao valor ORIGINAL (16px→20px→16px): não há mudança a reportar. A entrada
+      // before===after ia ao payload; remove o diff (o undo continua podendo restaurar o anterior).
+      const isRevert =
+        Boolean(existingDiff) &&
+        !existingDiff.isPreloaded &&
+        String(newValue ?? '').trim() === String(existingDiff.before ?? '').trim();
   
-      // Preserva compatibilidade e acessibilidade direta em styleDiff
-      if (stateTarget === 'default') {
-        record.styleDiff[cssProperty] = diffEntry;
+      if (isRevert) {
+        delete record.cascadeDiffs[stateTarget][cssProperty];
+        delete record.styleDiff[stateTarget === 'default' ? cssProperty : `${stateTarget}:${cssProperty}`];
+        this.resetInlineIfUnused(el, record, cssProperty);
       } else {
-        record.styleDiff[`${stateTarget}:${cssProperty}`] = diffEntry;
+        // Salva no ramo correspondente da cascata CSS
+        record.cascadeDiffs[stateTarget][cssProperty] = diffEntry;
+  
+        // Preserva compatibilidade e acessibilidade direta em styleDiff
+        if (stateTarget === 'default') {
+          record.styleDiff[cssProperty] = diffEntry;
+        } else {
+          record.styleDiff[`${stateTarget}:${cssProperty}`] = diffEntry;
+        }
       }
   
       // Coordena transições no inline style para pré-visualização ao vivo
@@ -3886,6 +4947,7 @@
       // Se o elemento for display: inline e estiver recebendo padding/margin/width/height/minHeight,
       // converte para inline-block para que a edição manual tenha impacto visual real imediato
       if (
+        !isRevert &&
         ['padding', 'paddingTop', 'paddingBottom', 'margin', 'marginTop', 'marginBottom', 'width', 'height', 'minHeight'].includes(cssProperty) &&
         typeof window !== 'undefined' &&
         typeof window.getComputedStyle === 'function'
@@ -3893,14 +4955,16 @@
         try {
           const compDisplay = window.getComputedStyle(el).display;
           if (compDisplay === 'inline') {
+            autoInline.display = el.style.display || '';
             el.style.display = 'inline-block';
           }
         } catch {}
       }
   
       // Se estiver definindo borderWidth > 0, garante borderStyle: solid caso não haja
-      if (cssProperty === 'borderWidth' && newValue !== '0px' && newValue !== '0') {
+      if (!isRevert && cssProperty === 'borderWidth' && newValue !== '0px' && newValue !== '0') {
         if (!record.cascadeDiffs[stateTarget]?.borderStyle && !el.style.borderStyle) {
+          autoInline.borderStyle = '';
           el.style.borderStyle = 'solid';
         }
       }
@@ -3916,6 +4980,7 @@
       ].includes(cssProperty);
   
       if (
+        !isRevert &&
         isRadiusProperty &&
         newValue !== '0px' &&
         newValue !== '0' &&
@@ -3927,6 +4992,7 @@
         try {
           const comp = window.getComputedStyle(el);
           if (comp.overflow === 'visible' && !el.style.overflow) {
+            autoInline.overflow = '';
             el.style.overflow = 'hidden';
             if (!record.styleDiff.overflow) {
               record.styleDiff.overflow = {
@@ -3935,6 +5001,7 @@
                 tailwindIntent: 'overflow-hidden',
                 stateTarget,
               };
+              autoStyleDiffKeys.push('overflow');
             }
           }
         } catch {}
@@ -3943,10 +5010,29 @@
       // Aplica o preview no DOM de acordo com o estado ativo
       this.applyStatePreview(el, record.behaviorContext.activeStateTarget);
   
-      this.addActionFlag(record, options.actionType || 'style-changed');
+      if (!isRevert) this.addActionFlag(record, options.actionType || 'style-changed');
   
-      // Se mudou largura ou altura/minHeight, sincroniza também em geometryDiff
-      if (cssProperty === 'width' || cssProperty === 'height' || cssProperty === 'minHeight') {
+      if (isRevert) {
+        // Reverteu ao original: a geometria derivada e as flags acompanham o diff removido
+        const siblingProp = cssProperty === 'height' ? 'minHeight' : cssProperty === 'minHeight' ? 'height' : null;
+        if (geometryKey && record.geometryDiff && !(siblingProp && record.styleDiff[siblingProp])) {
+          delete (record.geometryDiff)[geometryKey];
+          if (Object.keys(record.geometryDiff).length === 0) delete record.geometryDiff;
+        }
+        if (Object.keys(record.styleDiff).length === 0) {
+          record.canvasActions = record.canvasActions.filter((a) => a !== 'style-changed');
+        }
+        const g = record.geometryDiff;
+        if (
+          geometryKey &&
+          (!g || (!g.width && !g.height && !g.anchorCompensation)) &&
+          !record.styleDiff.gridColumn &&
+          !record.styleDiff.gridRow
+        ) {
+          record.canvasActions = record.canvasActions.filter((a) => a !== 'resized');
+        }
+      } else if (cssProperty === 'width' || cssProperty === 'height' || cssProperty === 'minHeight') {
+        // Se mudou largura ou altura/minHeight, sincroniza também em geometryDiff
         record.geometryDiff = record.geometryDiff || {};
         const numMatch = newValue.match(/^(\d+(?:\.\d+)?)px$/);
         const px = numMatch ? parseFloat(numMatch[1]) : 0;
@@ -4000,6 +5086,11 @@
         newValue,
         previousDiffEntry: existingDiff ? { ...existingDiff } : undefined,
         styleOptions: { ...options, stateTarget },
+        ...SessionStore.flagDelta(flagsBefore, record.canvasActions),
+        geometryKey,
+        previousGeometryEntry,
+        autoInline: Object.keys(autoInline).length > 0 ? autoInline : undefined,
+        autoStyleDiffKeys: autoStyleDiffKeys.length > 0 ? autoStyleDiffKeys : undefined,
       });
   
       if (!this.isPerformingRedo) {
@@ -4031,6 +5122,17 @@
      * Registra alteração de colunas/linhas em container CSS Grid (col-span-*, row-span-*).
      */
     recordGridSpan(el, type, span, totalTracks, options = {}) {
+      const cssPropName = type === 'column' ? 'gridColumn' : 'gridRow';
+      // Span inalterado (1 coluna em item "auto", sem diff anterior): não é mudança.
+      // Antes gravava "gridColumn auto → auto" / "col-auto" no payload.
+      {
+        const existing = this.records.get(el)?.styleDiff?.[cssPropName];
+        const computedVal =
+          typeof window !== 'undefined' ? String((window.getComputedStyle(el))[cssPropName] || '') : '';
+        if (!existing && span === 1 && /^auto(\s*\/\s*auto)?$/.test(computedVal.trim())) {
+          return;
+        }
+      }
       const record = this.ensureRecord(el);
       record.geometryDiff = record.geometryDiff || {};
       const tailwindIntent =
@@ -4082,6 +5184,7 @@
       }
       const record = this.ensureRecord(el);
       const existing = record.textDiff;
+      const flagsBefore = [...record.canvasActions];
       const hasPreserved = Boolean(details?.preservedChildren && details.preservedChildren.length > 0);
       const hasInterp = Boolean(details?.hasInterpolations);
   
@@ -4096,6 +5199,19 @@
         } else {
           suggested = `Substitua o texto '${originalText.trim()}' por '${newText.trim()}'.`;
         }
+      }
+  
+      // Voltou ao texto ORIGINAL (a→b→a): nada a reportar. O undo ainda restaura o textDiff anterior.
+      const revertsToOriginal =
+        Boolean(existing?.changed) &&
+        existing.original === newText &&
+        (!existing.originalHtml || !details?.currentHtml || existing.originalHtml === details.currentHtml);
+  
+      if (revertsToOriginal) {
+        delete record.textDiff;
+        record.canvasActions = record.canvasActions.filter((a) => a !== 'text-edited');
+        this.pushTextUndo(el, record, existing, flagsBefore, originalText, newText, details);
+        return;
       }
   
       record.textDiff = {
@@ -4118,6 +5234,10 @@
       }
       this.addActionFlag(record, 'text-edited');
   
+      this.pushTextUndo(el, record, existing, flagsBefore, originalText, newText, details);
+    }
+  
+    pushTextUndo(el, record, previousTextDiff, flagsBefore, originalText, newText, details) {
       this.undoStack.push({
         element: el,
         selectorPath: buildDeterministicSelector(el),
@@ -4127,6 +5247,8 @@
         previousHtml: details?.originalHtml,
         newHtml: details?.currentHtml,
         textDetails: details,
+        previousTextDiff,
+        ...SessionStore.flagDelta(flagsBefore, record.canvasActions),
       });
   
       if (!this.isPerformingRedo) {
@@ -4394,6 +5516,9 @@
       );
       const targetSibling = siblings[newIndex];
       if (!targetSibling) return;
+      // Posição serializável do irmão seguinte (entre os filhos, sem o próprio el); -1 = era o último
+      const elPos = siblings.indexOf(el);
+      const previousSiblingIndex = elPos >= 0 ? (elPos < siblings.length - 1 ? elPos : -1) : undefined;
   
       // Detecção de lista (.map() / v-for / React Fiber)
       const listCtx = SelectionEngine.detectListContext(el);
@@ -4416,6 +5541,7 @@
       });
   
       const record = this.ensureRecord(el);
+      const flagsBefore = [...record.canvasActions];
       record.layoutAction = {
         type: 'reorder-in-parent',
         previousIndex,
@@ -4447,7 +5573,9 @@
         previousIndex,
         newIndex,
         previousSibling,
+        previousSiblingIndex,
         targetSibling: newIndex > previousIndex ? targetSibling.nextSibling : targetSibling,
+        ...SessionStore.flagDelta(flagsBefore, record.canvasActions),
       });
   
       if (!this.isPerformingRedo) {
@@ -4465,11 +5593,39 @@
       const last = this.undoStack.pop();
       if (!last) return null;
   
+      // Inverte flags de canvasActions e a chave de geometryDiff (width/height) tocadas pela ação desfeita.
+      // (Local de propósito: os testes extraem este método isolado do bundle.)
+      const restoreFlagsAndGeometry = (rec) => {
+        if (last.geometryKey) {
+          if (last.previousGeometryEntry) {
+            rec.geometryDiff = rec.geometryDiff || {};
+            (rec.geometryDiff)[last.geometryKey] = last.previousGeometryEntry;
+          } else if (rec.geometryDiff) {
+            delete (rec.geometryDiff)[last.geometryKey];
+            if (Object.keys(rec.geometryDiff).length === 0) delete rec.geometryDiff;
+          }
+        }
+        if (last.addedFlags && last.addedFlags.length > 0) {
+          rec.canvasActions = rec.canvasActions.filter((f) => !last.addedFlags.includes(f));
+        }
+        for (const f of last.removedFlags || []) {
+          if (!rec.canvasActions.includes(f)) rec.canvasActions.push(f);
+        }
+      };
+  
       if (last.type === 'style' && last.cssProperty) {
         const prop = last.cssProperty;
         (last.element.style)[prop] = last.previousInlineValue || '';
-        const rec = this.records.get(last.element);
+        // Efeitos colaterais automáticos da mutação (display:inline-block, borderStyle:solid, overflow:hidden)
+        for (const [p, v] of Object.entries(last.autoInline || {})) {
+          (last.element.style)[p] = v || '';
+        }
+        // Um "voltar ao original" removeu o registro/diff: o undo precisa recriá-lo
+        const rec =
+          this.records.get(last.element) || (last.previousDiffEntry ? this.ensureRecord(last.element) : undefined);
         if (rec) {
+          for (const k of last.autoStyleDiffKeys || []) delete rec.styleDiff[k];
+          restoreFlagsAndGeometry(rec);
           // Restaura o ramo correto da cascata (default → styleDiff[prop]; estados → styleDiff["hover:prop"]).
           // Antes, o diff anterior era gravado sempre em styleDiff[prop] e cascadeDiffs mantinha o valor novo.
           const stateTarget = last.styleOptions?.stateTarget || 'default';
@@ -4514,21 +5670,33 @@
         } else if (typeof last.previousText === 'string') {
           last.element.textContent = last.previousText;
         }
-        const rec = this.records.get(last.element);
+        const rec =
+          this.records.get(last.element) || (last.previousTextDiff ? this.ensureRecord(last.element) : undefined);
         if (rec) {
-          delete rec.textDiff;
+          // Restaura o textDiff ANTERIOR (2ª edição desfeita mantém a 1ª), não apaga tudo
+          if (last.previousTextDiff) rec.textDiff = last.previousTextDiff;
+          else delete rec.textDiff;
+          restoreFlagsAndGeometry(rec);
           this.cleanupEmptyRecord(last.element);
         }
       } else if (last.type === 'reorder' && last.parent) {
         const parent = last.parent;
         const element = last.element;
-        const prevSibling = last.previousSibling || null;
+        let prevSibling = last.previousSibling || null;
+        if (!prevSibling && last.previousSiblingIndex !== undefined && last.previousSiblingIndex >= 0) {
+          // Entrada restaurada do localStorage: reconstrói o irmão pela posição serializada
+          const others = Array.from(parent.children).filter(
+            (c) => c !== element && c instanceof HTMLElement && c.id !== 'ajeito-root'
+          );
+          prevSibling = others[last.previousSiblingIndex] || null;
+        }
         SessionStore.animateFlip(parent, () => {
           parent.insertBefore(element, prevSibling);
         });
         const rec = this.records.get(element);
         if (rec) {
           delete rec.layoutAction;
+          restoreFlagsAndGeometry(rec);
           this.cleanupEmptyRecord(element);
         }
       }
@@ -4660,17 +5828,23 @@
           }
         }
   
+        // Preferências (fidelidade, modo Interagindo) NÃO são lixo de sessão: se diferirem do padrão,
+        // vivem na MESMA chave, num estado "vazio" (sem registros/pilhas), e sobrevivem ao reload.
+        // clearSession remove a sessão e re-persiste só as preferências (ver clearSession).
+        const hasNonDefaultPrefs = this.designFidelity !== 'snap-to-system' || !this.editModeEnabled;
         if (
           activeRecords.length === 0 &&
           this.undoStack.length === 0 &&
           this.redoStack.length === 0 &&
-          !this.userNotes
+          !this.userNotes &&
+          !hasNonDefaultPrefs
         ) {
           storage.removeItem(key);
           return true;
         }
   
-        const serializedUndo = this.undoStack.map((entry) => ({
+        // Local de propósito: os testes extraem este método isolado do bundle (sem helpers/estáticos).
+        const serializeEntry = (entry) => ({
           selectorPath: entry.selectorPath || (entry.element ? buildDeterministicSelector(entry.element) : ''),
           type: entry.type,
           cssProperty: entry.cssProperty,
@@ -4685,24 +5859,17 @@
           parentSelector: entry.parent ? (entry.parentSelector || buildDeterministicSelector(entry.parent)) : undefined,
           previousIndex: entry.previousIndex,
           newIndex: entry.newIndex,
-        }));
-  
-        const serializedRedo = this.redoStack.map((entry) => ({
-          selectorPath: entry.selectorPath || (entry.element ? buildDeterministicSelector(entry.element) : ''),
-          type: entry.type,
-          cssProperty: entry.cssProperty,
-          previousInlineValue: entry.previousInlineValue,
-          newValue: entry.newValue,
-          styleOptions: entry.styleOptions,
-          previousText: entry.previousText,
-          newText: entry.newText,
-          previousHtml: entry.previousHtml,
-          newHtml: entry.newHtml,
-          previousDiffEntry: entry.previousDiffEntry,
-          parentSelector: entry.parent ? (entry.parentSelector || buildDeterministicSelector(entry.parent)) : undefined,
-          previousIndex: entry.previousIndex,
-          newIndex: entry.newIndex,
-        }));
+          previousSiblingIndex: entry.previousSiblingIndex,
+          addedFlags: entry.addedFlags,
+          removedFlags: entry.removedFlags,
+          geometryKey: entry.geometryKey,
+          previousGeometryEntry: entry.previousGeometryEntry,
+          autoInline: entry.autoInline,
+          autoStyleDiffKeys: entry.autoStyleDiffKeys,
+          previousTextDiff: entry.previousTextDiff,
+        });
+        const serializedUndo = this.undoStack.map(serializeEntry);
+        const serializedRedo = this.redoStack.map(serializeEntry);
   
         const state = {
           version: 1,
@@ -4717,7 +5884,13 @@
           redoStack: serializedRedo,
         };
   
-        storage.setItem(key, JSON.stringify(state));
+        try {
+          storage.setItem(key, JSON.stringify(state));
+        } catch {
+          // Quota excedida (as pilhas, com HTML/diffs, são a parte pesada): regrava ao menos os
+          // registros e as preferências, sem undo/redo, em vez de deixar o estado salvo desatualizado.
+          storage.setItem(key, JSON.stringify({ ...state, undoStack: [], redoStack: [] }));
+        }
         return true;
       } catch {
         return false;
@@ -4749,7 +5922,8 @@
   
         if (Array.isArray(state.records) && typeof document !== 'undefined') {
           for (const item of state.records) {
-            if (!item.selectorPath) continue;
+            // Item nulo/malformado não pode abortar a restauração dos válidos seguintes
+            if (!item || typeof item !== 'object' || !item.selectorPath) continue;
             let el = null;
             try {
               el = document.querySelector(item.selectorPath);
@@ -4794,81 +5968,69 @@
           }
         }
   
+        // Reconecta uma entrada serializada ao DOM real; null (nula/malformada/elemento sumiu) é pulada.
+        // Local de propósito: os testes extraem este método isolado do bundle (sem helpers/estáticos).
+        const deserializeEntry = (item) => {
+          if (!item || typeof item !== 'object' || !item.selectorPath) return null;
+          let el = null;
+          try {
+            el = document.querySelector(item.selectorPath);
+          } catch {}
+          if (!el) return null;
+          let parent;
+          if (item.parentSelector) {
+            try {
+              parent = (document.querySelector(item.parentSelector)) || undefined;
+            } catch {}
+          }
+          return {
+            element: el,
+            selectorPath: item.selectorPath,
+            type: item.type,
+            cssProperty: item.cssProperty,
+            previousInlineValue: item.previousInlineValue,
+            newValue: item.newValue,
+            styleOptions: item.styleOptions,
+            previousText: item.previousText,
+            newText: item.newText,
+            previousHtml: item.previousHtml,
+            newHtml: item.newHtml,
+            previousDiffEntry: item.previousDiffEntry,
+            parent,
+            parentSelector: item.parentSelector,
+            previousIndex: item.previousIndex,
+            newIndex: item.newIndex,
+            previousSiblingIndex: item.previousSiblingIndex,
+            addedFlags: item.addedFlags,
+            removedFlags: item.removedFlags,
+            geometryKey: item.geometryKey,
+            previousGeometryEntry: item.previousGeometryEntry,
+            autoInline: item.autoInline,
+            autoStyleDiffKeys: item.autoStyleDiffKeys,
+            previousTextDiff: item.previousTextDiff,
+          };
+        };
+  
         // Restaura pilhas de Undo e Redo conectando aos elementos reais
         if (Array.isArray(state.undoStack) && typeof document !== 'undefined') {
           this.undoStack = [];
           for (const item of state.undoStack) {
-            let el = null;
-            try {
-              el = document.querySelector(item.selectorPath);
-            } catch {}
-            if (!el) continue;
-            let parent;
-            if (item.parentSelector) {
-              try {
-                parent = (document.querySelector(item.parentSelector)) || undefined;
-              } catch {}
-            }
-  
-            this.undoStack.push({
-              element: el,
-              selectorPath: item.selectorPath,
-              type: item.type,
-              cssProperty: item.cssProperty,
-              previousInlineValue: item.previousInlineValue,
-              newValue: item.newValue,
-              styleOptions: item.styleOptions,
-              previousText: item.previousText,
-              newText: item.newText,
-              previousHtml: item.previousHtml,
-              newHtml: item.newHtml,
-              previousDiffEntry: item.previousDiffEntry,
-              parent,
-              parentSelector: item.parentSelector,
-              previousIndex: item.previousIndex,
-              newIndex: item.newIndex,
-            });
+            const entry = deserializeEntry(item);
+            if (entry) this.undoStack.push(entry);
           }
         }
   
         if (Array.isArray(state.redoStack) && typeof document !== 'undefined') {
           this.redoStack = [];
           for (const item of state.redoStack) {
-            let el = null;
-            try {
-              el = document.querySelector(item.selectorPath);
-            } catch {}
-            if (!el) continue;
-            let parent;
-            if (item.parentSelector) {
-              try {
-                parent = (document.querySelector(item.parentSelector)) || undefined;
-              } catch {}
-            }
-  
-            this.redoStack.push({
-              element: el,
-              selectorPath: item.selectorPath,
-              type: item.type,
-              cssProperty: item.cssProperty,
-              previousInlineValue: item.previousInlineValue,
-              newValue: item.newValue,
-              styleOptions: item.styleOptions,
-              previousText: item.previousText,
-              newText: item.newText,
-              previousHtml: item.previousHtml,
-              newHtml: item.newHtml,
-              previousDiffEntry: item.previousDiffEntry,
-              parent,
-              parentSelector: item.parentSelector,
-              previousIndex: item.previousIndex,
-              newIndex: item.newIndex,
-            });
+            const entry = deserializeEntry(item);
+            if (entry) this.redoStack.push(entry);
           }
         }
   
         this.emitChange();
-        return restoredCount > 0 || this.undoStack.length > 0;
+        // Só sobrou redo (desfez tudo): também é uma sessão restaurada
+        return restoredCount > 0 || this.undoStack.length > 0 || this.redoStack.length > 0;
       } catch {
         return false;
       }
@@ -4880,8 +6042,26 @@
     clearLocalStorage(customKey) {
       const storage = this.getStorage();
       if (!storage) return;
+      const key = customKey || this.getStorageKey();
       try {
-        storage.removeItem(customKey || this.getStorageKey());
+        storage.removeItem(key);
+        // Preferências (fidelidade/modo Interagindo) não são sessão: se diferirem do padrão, regrava só
+        // elas num estado vazio (sem registros, pilhas nem notas) para sobreviverem ao reload.
+        if (this.autoPersistenceEnabled && (this.designFidelity !== 'snap-to-system' || !this.editModeEnabled)) {
+          const prefsOnly = {
+            version: 1,
+            sessionId: this.sessionId,
+            url: typeof window !== 'undefined' && window.location ? window.location.href : '',
+            timestamp: Date.now(),
+            designFidelity: this.designFidelity,
+            userNotes: '',
+            editModeEnabled: this.editModeEnabled,
+            records: [],
+            undoStack: [],
+            redoStack: [],
+          };
+          storage.setItem(key, JSON.stringify(prefsOnly));
+        }
       } catch {}
     }
   
@@ -4917,6 +6097,23 @@
      * de contraste (WCAG SC 1.4.3) e oferecendo sugestão matemática de auto-correção para 4.5:1.
      */
     static computeElementContrast(el, customFgHex, customBgHex) {
+      // Elementos com `transition-all`/`transition-colors`: logo após trocar a cor, o computed style
+      // devolve o valor NO MEIO da animação (ex.: #e9d5ff em vez de #2e1065) e o payload ia com um
+      // FAIL falso. Desliga a transição só durante a leitura e restaura o style inline intacto.
+      const style = (el)?.style;
+      if (!style || typeof style.setProperty !== 'function' || typeof style.cssText !== 'string') {
+        return SessionStore.computeElementContrastNow(el, customFgHex, customBgHex);
+      }
+      const savedCssText = style.cssText;
+      try {
+        style.setProperty('transition', 'none', 'important');
+        return SessionStore.computeElementContrastNow(el, customFgHex, customBgHex);
+      } finally {
+        style.cssText = savedCssText;
+      }
+    }
+  
+    static computeElementContrastNow(el, customFgHex, customBgHex) {
       const computed = window.getComputedStyle(el);
       const fgRgb =
         (customFgHex ? SessionStore.parseCssColorToRgb(customFgHex) : null) ||
@@ -5117,43 +6314,24 @@
      * e de seus ancestrais até encontrar uma camada opaca (ou o branco do canvas do navegador).
      * Retorna null se nenhuma camada tiver cor visível.
      */
-    static compositeSolidBackground(el) {
+    static compositeSolidBackground(el, ownColor) {
       if (typeof window === 'undefined' || !window.getComputedStyle) return null;
       const layers = [];
       let curr = el;
+      // `ownColor`: valor de background-color da ABA ativa do HUD (ex.: pré-carregado
+      // rgba(51, 65, 85, 0.5)); sem ele, usa o computed real do elemento.
+      let useOwnColor = Boolean(ownColor);
       while (curr) {
-        const bg = window.getComputedStyle(curr).backgroundColor || '';
-        const m = bg
-          .trim()
-          .toLowerCase()
-          .match(/rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)(?:[,/\s]+([\d.]+%?))?\s*\)/);
-        if (m) {
-          let a = 1;
-          if (m[4] !== undefined) a = m[4].endsWith('%') ? parseFloat(m[4]) / 100 : parseFloat(m[4]);
-          if (a > 0) {
-            layers.push([parseInt(m[1], 10), parseInt(m[2], 10), parseInt(m[3], 10), Math.min(1, a)]);
-            if (a >= 1) break;
-          }
-        } else if (bg && bg !== 'transparent') {
-          const rgb = SessionStore.parseCssColorToRgb(bg, true);
-          if (rgb) {
-            layers.push([rgb[0], rgb[1], rgb[2], 1]);
-            break;
-          }
+        const bg = useOwnColor ? String(ownColor) : window.getComputedStyle(curr).backgroundColor || '';
+        useOwnColor = false;
+        const c = parseCssColorToRgba(bg);
+        if (c && c[3] > 0) {
+          layers.push([c[0], c[1], c[2], Math.min(1, c[3])]);
+          if (c[3] >= 1) break;
         }
         curr = curr.parentElement;
       }
-      if (layers.length === 0) return null;
-      let out = [255, 255, 255];
-      for (let i = layers.length - 1; i >= 0; i--) {
-        const [r, g, b, a] = layers[i];
-        out = [
-          Math.round(r * a + out[0] * (1 - a)),
-          Math.round(g * a + out[1] * (1 - a)),
-          Math.round(b * a + out[2] * (1 - a)),
-        ];
-      }
-      return out;
+      return compositeLayers(layers);
     }
   
     /**
@@ -5446,82 +6624,14 @@
     }
   
     static parseCssColorToRgb(cssColor, ignoreTransparent = false) {
-      if (!cssColor) return null;
-      const trimmed = cssColor.trim().toLowerCase();
-      if (trimmed === 'transparent') return ignoreTransparent ? null : [255, 255, 255];
+      return parseCssColorToRgb(cssColor, ignoreTransparent);
+    }
   
-      const NAMED_COLORS = {
-        black: [0, 0, 0],
-        white: [255, 255, 255],
-        red: [239, 68, 68],
-        blue: [59, 130, 246],
-        green: [34, 197, 94],
-        yellow: [234, 179, 8],
-        gray: [100, 116, 139],
-        slate: [15, 23, 42],
-      };
-      if (NAMED_COLORS[trimmed]) {
-        return NAMED_COLORS[trimmed];
-      }
-  
-      const rgbaMatch = trimmed.match(/rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)(?:[,/\s]+([\d.]+%?))?\s*\)/);
-      if (rgbaMatch) {
-        let alpha = 1;
-        if (rgbaMatch[4] !== undefined) {
-          alpha = rgbaMatch[4].endsWith('%')
-            ? parseFloat(rgbaMatch[4]) / 100
-            : parseFloat(rgbaMatch[4]);
-        }
-        if (ignoreTransparent && alpha < 0.1) return null;
-        const r = parseInt(rgbaMatch[1], 10);
-        const g = parseInt(rgbaMatch[2], 10);
-        const b = parseInt(rgbaMatch[3], 10);
-        if (alpha < 1 && !ignoreTransparent) {
-          return [
-            Math.round(r * alpha + 255 * (1 - alpha)),
-            Math.round(g * alpha + 255 * (1 - alpha)),
-            Math.round(b * alpha + 255 * (1 - alpha)),
-          ];
-        }
-        return [r, g, b];
-      }
-  
-      const hexMatch = trimmed.match(/^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i);
-      if (hexMatch) {
-        const hex = hexMatch[1];
-        if (hex.length === 3) {
-          return [
-            parseInt(hex[0] + hex[0], 16),
-            parseInt(hex[1] + hex[1], 16),
-            parseInt(hex[2] + hex[2], 16),
-          ];
-        }
-        if (hex.length === 4) {
-          return [
-            parseInt(hex[0] + hex[0], 16),
-            parseInt(hex[1] + hex[1], 16),
-            parseInt(hex[2] + hex[2], 16),
-          ];
-        }
-        if (hex.length === 6 || hex.length === 8) {
-          return [
-            parseInt(hex.slice(0, 2), 16),
-            parseInt(hex.slice(2, 4), 16),
-            parseInt(hex.slice(4, 6), 16),
-          ];
-        }
-      }
-  
-      const hslMatch = trimmed.match(/^hsla?\(\s*([\d.]+)(?:deg)?[\s,]+([\d.]+)%?[\s,]+([\d.]+)%?(?:[\s,/]+[\d.]+%?)?\s*\)$/i);
-      if (hslMatch) {
-        return SessionStore.hslToRgb(
-          parseFloat(hslMatch[1]),
-          parseFloat(hslMatch[2]),
-          parseFloat(hslMatch[3])
-        );
-      }
-  
-      return null;
+    /**
+     * Cor CSS com alfa (`[r, g, b, a]`): rgb/hsl/hex/nomes e oklab/oklch/lab/lch/color()/color-mix().
+     */
+    static parseCssColorToRgba(cssColor) {
+      return parseCssColorToRgba(cssColor);
     }
   
     static rgbToHex(r, g, b) {
@@ -5541,12 +6651,8 @@
      * Exporta o payload completo da sessão para enviar via `POST /apply` ao servidor do Ajeito.
      */
     buildPayload() {
-      const activeModifications = Array.from(this.records.values()).filter(
-        (rec) =>
-          Object.keys(rec.styleDiff).length > 0 ||
-          Boolean(rec.textDiff?.changed) ||
-          Boolean(rec.geometryDiff) ||
-          Boolean(rec.layoutAction)
+      const activeModifications = Array.from(this.records.values()).filter((rec) =>
+        SessionStore.hasModifications(rec)
       );
   
       return {
@@ -5575,6 +6681,78 @@
       });
       return { ...rec, componentStack };
     }
+  }
+
+  // ============================================================================
+  // MÓDULO: src-canvas/core/edit-target.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Alvo de edição do Floating HUD (lógica PURA, sem DOM nem imports).
+   *
+   * Problema que resolve: os controles do HUD (seletor de cor nativo, scrubbers, menus, EyeDropper...)
+   * emitem eventos TARDIOS (`input` contínuo, `change` ao fechar/confirmar, promessa resolvida depois de
+   * um `await`). Se o alvo da escrita for resolvido NO DISPARO a partir da seleção atual, trocar a
+   * seleção no meio da edição faz o valor "infectar" o novo elemento. Aqui o alvo é um SNAPSHOT
+   * capturado quando o controle nasce (render/abertura), e a escrita vai só para ele.
+   *
+   * Semântica de evento tardio: o controle pertence ao(s) elemento(s) capturado(s); no máximo termina de
+   * gravar o valor neles (idempotente com os `input` anteriores: o store ignora valor repetido) e NUNCA
+   * toca no elemento que passou a ser o selecionado. Elementos removidos do DOM são ignorados.
+   *
+   * Importado pelos testes via `stripTypes`: sem enums e sem parameter properties.
+   */
+
+         
+
+  /** Elemento utilizável como alvo: existe e não foi removido do DOM (`isConnected === false`). */
+  function isEditableTarget(el) {
+    if (!el || typeof el !== 'object') return false;
+    return (el).isConnected !== false;
+  }
+
+  /** Captura o alvo de edição: cópia defensiva da seleção, sem null/duplicados; o primário sempre entra. */
+  function captureEditTargets(primary, selection, epoch, stateTarget) {
+    const targets = [];
+    const source = selection && selection.length > 0 ? selection : primary ? [primary] : [];
+    for (const el of source) {
+      if (el && targets.indexOf(el) === -1) targets.push(el);
+    }
+    if (primary && targets.indexOf(primary) === -1) targets.unshift(primary);
+    return { primary: primary || null, targets, epoch, stateTarget: stateTarget || 'default' };
+  }
+
+  /** `true` quando o HUD passou a descrever outra seleção (outro primário ou outro conjunto). */
+  function selectionChanged(prevPrimary, prevSelection, nextPrimary, nextSelection) {
+    if (prevPrimary !== nextPrimary) return true;
+    // Compara como CONJUNTOS (nos dois sentidos): o tamanho sozinho é enganado por duplicados
+    // (ex.: [a,b,c] vs [a,a,c] têm o mesmo tamanho, mas b saiu da seleção).
+    for (const el of nextSelection) {
+      if (prevSelection.indexOf(el) === -1) return true;
+    }
+    for (const el of prevSelection) {
+      if (nextSelection.indexOf(el) === -1) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Grava `prop: value` APENAS nos elementos do snapshot (nunca na seleção atual do HUD). Ignora
+   * null/removidos do DOM sem lançar. Devolve quantos elementos receberam a escrita.
+   */
+  function applyStyleToTargets(targets, prop, value, options, record) {
+    let written = 0;
+    for (const el of targets || []) {
+      if (!isEditableTarget(el)) continue;
+      record(el, prop, value, options);
+      written += 1;
+    }
+    return written;
+  }
+
+  /** Cor `#rgb`, `#rgba`, `#rrggbb` ou `#rrggbbaa` (o `<input type="color">` nativo sempre entrega `#rrggbb`). */
+  function isValidHexColor(value) {
+    return typeof value === 'string' && /^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(value);
   }
 
   // ============================================================================
@@ -5771,6 +6949,20 @@
       );
     },
 
+    info(size = 14) {
+      return AjeitoIcons.svg(
+        '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
+        size
+      );
+    },
+
+    alertCircle(size = 14) {
+      return AjeitoIcons.svg(
+        '<circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/>',
+        size
+      );
+    },
+
     x(size = 14) {
       return AjeitoIcons.svg(
         '<line x1="18" x2="6" y1="6" y2="18"/><line x1="6" x2="18" y1="6" y2="18"/>',
@@ -5876,6 +7068,97 @@
         size
       );
     },
+
+    refreshCw(size = 14) {
+      return AjeitoIcons.svg(
+        '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+        size
+      );
+    },
+
+    search(size = 14) {
+      return AjeitoIcons.svg('<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>', size);
+    },
+
+    messageSquare(size = 14) {
+      return AjeitoIcons.svg(
+        '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+        size
+      );
+    },
+
+    loader(size = 14) {
+      return AjeitoIcons.svg('<path d="M21 12a9 9 0 1 1-6.219-8.56"/>', size);
+    },
+
+    bot(size = 14) {
+      return AjeitoIcons.svg(
+        '<path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/>',
+        size
+      );
+    },
+
+    anchor(size = 14) {
+      return AjeitoIcons.svg(
+        '<path d="M12 22V8"/><path d="M5 12H2a10 10 0 0 0 20 0h-3"/><circle cx="12" cy="5" r="3"/>',
+        size
+      );
+    },
+
+    // --- HUD: barra de edição inline e prefixos dos fields ---
+    bold(size = 14) {
+      return AjeitoIcons.svg(
+        '<path d="M6 12h9a4 4 0 0 1 0 8H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h7a4 4 0 0 1 0 8"/>',
+        size
+      );
+    },
+
+    italic(size = 14) {
+      return AjeitoIcons.svg(
+        '<line x1="19" x2="10" y1="4" y2="4"/><line x1="14" x2="5" y1="20" y2="20"/><line x1="15" x2="9" y1="4" y2="20"/>',
+        size
+      );
+    },
+
+    underline(size = 14) {
+      return AjeitoIcons.svg('<path d="M6 4v6a6 6 0 0 0 12 0V4"/><line x1="4" x2="20" y1="20" y2="20"/>', size);
+    },
+
+    gap(size = 14) {
+      return AjeitoIcons.svg(
+        '<rect width="6" height="16" x="3" y="4" rx="1"/><rect width="6" height="16" x="15" y="4" rx="1"/><path d="M12 9v6"/>',
+        size
+      );
+    },
+
+    padding(size = 14) {
+      return AjeitoIcons.svg(
+        '<rect width="18" height="18" x="3" y="3" rx="2"/><rect width="8" height="8" x="8" y="8" rx="1"/>',
+        size
+      );
+    },
+
+    aLargeSmall(size = 14) {
+      return AjeitoIcons.svg(
+        '<path d="M21 14h-5"/><path d="M16 16v-3.5a2.5 2.5 0 0 1 5 0V16"/><path d="M4.5 13h6"/><path d="m3 16 4.5-9 4.5 9"/>',
+        size
+      );
+    },
+
+    square(size = 14) {
+      return AjeitoIcons.svg('<rect width="18" height="18" x="3" y="3" rx="2"/>', size);
+    },
+
+    radius(size = 14) {
+      return AjeitoIcons.svg('<path d="M4 20v-8a8 8 0 0 1 8-8h8"/>', size);
+    },
+
+    droplet(size = 14) {
+      return AjeitoIcons.svg(
+        '<path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/>',
+        size
+      );
+    },
   };
 
   // ============================================================================
@@ -5885,16 +7168,15 @@
   /**
    * Ajeito — Floating HUD (Inspector Visual estilo Figma UI3 / Linear Dark)
    * Exibe os controles contextuais ao lado do elemento selecionado:
-   * 1. Abas de Modo: `Design` vs `Dev Mode`
-   * 2. Trilha de Navegação Hierárquica (Breadcrumbs DOM: `ul > li > div.card > a`)
-   * 3. Seletor de Escopo de Aplicação (`Só na Tela`, `Comp. Base`, `DS + Docs`)
-   * 4. Seletor de Escopo de Lista (`Todos os itens` vs `Só este item`)
-   * 5. CASCATA CSS: Estados e Comportamentos (`Padrão`, `Hover`, `Foco`, `Aberto`)
-   *    + Ação explícita `+ Adicionar Foco (Borda / Ring)` para novos comportamentos
-   * 6. Swatches de Cor Profissionais com Hex em fonte monoespaçada + EyeDropper + WCAG 2.1 ao vivo
-   * 7. Scrubber Inputs Estilo Figma com Pointer Lock API (arraste infinito e aceleração com teclas modificadoras Shift/Alt/Ctrl)
-   * 8. Edição de texto inline ao dar duplo clique
+   * 1. Header fixo: papel · nome · arquivo, abas `Design | Código` e trilha única (React ou DOM) + pai/filho
+   * 2. Contexto: `Aplicar em` (Esta tela / Componente / Design system), `Lista` e `Estado` da cascata
+   *    (pontos nos estados já existentes, chip de breakpoint, "Adicionar anel" no Foco vazio)
+   * 3. Seções Layout · Cor · Texto · Borda · Aparência · Transição com fields 24px em grade de 2 colunas,
+   *    scrubber no prefixo (Pointer Lock + Shift/Alt/Ctrl) e menu de presets por field
+   * 4. Cor: swatch + hex mono, conta-gotas, paleta Tailwind e contraste WCAG 2.1 ao vivo
+   * 5. Edição de texto inline ao dar duplo clique
    */
+  
   
   
   
@@ -6355,6 +7637,113 @@
     return { rawDiff, formattedHtml, hasChanges };
   }
   
+  /** Variantes de toast aceitas pelo HUD (espelha `AjeitoToastVariant` do shadow host). */
+  
+  
+  /** Rótulos curtos (sentence case) dos papéis do Design Atômico. */
+  const ROLE_LABELS = {
+    atom: 'Átomo',
+    molecule: 'Molécula',
+    organism: 'Organismo',
+    page: 'Página',
+  };
+  
+  /** Rótulos de escopo (glossário da UI). */
+  const SCOPE_LABELS = {
+    'instance-only': 'Esta tela',
+    'component-definition': 'Componente',
+    'design-system-and-docs': 'Design system',
+  };
+  
+  const FONT_WEIGHT_LABELS = {
+    '100': 'Fino',
+    '200': 'Extraleve',
+    '300': 'Leve',
+    '400': 'Regular',
+    '500': 'Médio',
+    '600': 'Semibold',
+    '700': 'Negrito',
+    '800': 'Extranegrito',
+    '900': 'Black',
+  };
+  
+  const CURSOR_LABELS = {
+    default: 'Padrão',
+    auto: 'Automático',
+    pointer: 'Mão',
+    'not-allowed': 'Bloqueado',
+    text: 'Texto',
+  };
+  
+  const TRANSITION_PROP_LABELS = {
+    none: 'Nenhuma',
+    colors: 'Cores',
+    all: 'Tudo',
+    opacity: 'Opacidade',
+    transform: 'Transformação',
+  };
+  
+  const TRANSITION_EASE_LABELS = {
+    linear: 'Linear',
+    'ease-in': 'Entrada',
+    'ease-out': 'Saída',
+    'ease-in-out': 'Entrada e saída',
+    ease: 'Suave',
+  };
+  
+  /** Tooltip único do prefixo arrastável (scrubber) dos fields numéricos. */
+  const SCRUBBER_HINT = 'Arraste para ajustar · Shift ×10 · Alt precisão';
+  
+  /** Normaliza `transition-property` computado para uma das chaves de preset. */
+  function normalizeTransitionProp(value) {
+    const v = String(value || '').trim().toLowerCase();
+    if (!v || v === 'none') return 'none';
+    if (v === 'all') return 'all';
+    if (v === 'opacity') return 'opacity';
+    if (v === 'transform') return 'transform';
+    if (v.includes('background-color') && v.includes('color')) return 'colors';
+    if (v === 'colors') return 'colors';
+    return v;
+  }
+  
+  /** Converte uma duração CSS (`0.2s`, `200ms`) em milissegundos inteiros. */
+  function durationToMs(value) {
+    const v = String(value || '').split(',')[0].trim().toLowerCase();
+    const num = parseFloat(v);
+    if (Number.isNaN(num)) return null;
+    return Math.round(v.endsWith('ms') ? num : num * 1000);
+  }
+  
+  /** Texto curto do badge de contraste: "AA 4.8" / "Falha 3.1". */
+  function formatContrastBadgeText(contrast) {
+    const level =
+      contrast.wcagLevel === 'FAIL' ? 'Falha' : contrast.wcagLevel === 'AA-Large' ? 'AA' : contrast.wcagLevel;
+    const ratio = Number(contrast.contrastRatio);
+    // Trunca (não arredonda): 4.47 reprovado não pode aparecer como "Falha 4.5"
+    return `${level} ${Number.isFinite(ratio) ? (Math.floor(ratio * 10) / 10).toFixed(1) : '—'}`;
+  }
+  
+  /** Resume uma nota de impacto (fiber-inspector) numa linha curta; a nota completa vai para o tooltip. */
+  function summarizeImpactNote(note) {
+    const text = String(note || '');
+    if (/:hover/.test(text)) return 'Tem estilo :hover — revise o contraste.';
+    if (/foco|focus/i.test(text)) return 'Tem anel de foco — mantenha-o visível.';
+    if (/disabled|desabilitad/i.test(text)) return 'Tem estado desativado — mantenha a opacidade.';
+    if (/transi/i.test(text)) return 'Tem transição — a mudança será animada.';
+    if (/aberto|expandido/i.test(text)) return 'Tem estado aberto — revise as duas variantes.';
+    const first = text.split(/[.(]/)[0].trim();
+    if (!first) return 'Revise o impacto nos estados.';
+    return first.length > 60 ? `${first.slice(0, 57)}…` : `${first}.`;
+  }
+  
+  /**
+   * Item do menu de presets. `attrs` carrega os mesmos `data-prop`/`data-transition-*`
+   * que os antigos chips usavam, para reaproveitar a mesma lógica de aplicação.
+   */
+  function renderMenuItem(attrs, label, isCurrent, hint = '') {
+    return `<button type="button" class="ajeito-menu-item${isCurrent ? ' ajeito-menu-item--current' : ''}" role="menuitemradio" aria-checked="${isCurrent ? 'true' : 'false'}" tabindex="-1" ${attrs}><span class="ajeito-menu-item-check" aria-hidden="true">${AjeitoIcons.check(12)}</span><span class="ajeito-menu-item-label">${label}</span>${hint ? `<span class="ajeito-menu-item-hint">${hint}</span>` : ''}</button>`;
+  }
+  
   class FloatingHUD {
     uiLayer;
     store;
@@ -6366,8 +7755,25 @@
     onToast;
   
     hudEl;
+  
+    // Menu de presets dos fields (um único elemento no ui-layer: nunca fica órfão em re-render)
+    menuEl = null;
+    fieldMenus = new Map();
+    openMenu   = null;
+    boundMenuOutsidePointer;
+    boundMenuViewportChange;
     activeElement = null;
     allSelectedElements = [];
+    /**
+     * Geração do HUD: incrementa quando a seleção muda (showForElement). Controles criados numa geração
+     * anterior são "órfãos": seus eventos tardios (change do seletor de cor, promessa do EyeDropper...)
+     * terminam de gravar no alvo que CAPTURARAM, mas não mexem no painel nem na seleção atual.
+     */
+    renderEpoch = 0;
+    /** Alvo capturado pelo último render (usado ao reabrir o menu de presets depois de um re-render). */
+    renderEditCtx = null;
+    /** Scrub (arraste com pointer lock) em andamento; showForElement o encerra se a seleção mudar. */
+    activeScrub = null;
     userDraggedPosition = null;
     currentTab = 'design';
     devModeFormat = 'tailwind';
@@ -6447,21 +7853,20 @@
       }
     }
   
-    renderAccordionSection(sectionId, title, iconSvg, statusHtml, bodyHtml) {
+    renderAccordionSection(sectionId, title, statusHtml, bodyHtml) {
       const isOpen = this.openSections.has(sectionId);
       return `
         <div class="ajeito-accordion-item ${isOpen ? 'ajeito-accordion-item--open' : ''}" data-accordion-id="${sectionId}">
-          <div class="ajeito-accordion-header" role="button" tabindex="0" aria-expanded="${isOpen ? 'true' : 'false'}" data-accordion-header="${sectionId}" title="${escapeHtml(title)} (Clique ou Enter/Espaço para alternar)">
+          <div class="ajeito-accordion-header" role="button" tabindex="0" aria-expanded="${isOpen ? 'true' : 'false'}" aria-controls="ajeito-accordion-body-${sectionId}" data-accordion-header="${sectionId}">
             <div class="ajeito-accordion-title">
-              <span class="ajeito-accordion-chevron">${AjeitoIcons.chevronRight(12)}</span>
-              <span class="ajeito-accordion-icon">${iconSvg}</span>
+              <span class="ajeito-accordion-chevron" aria-hidden="true">${AjeitoIcons.chevronRight(12)}</span>
               <span class="ajeito-accordion-heading">${title}</span>
             </div>
             <div class="ajeito-accordion-status">
               ${statusHtml}
             </div>
           </div>
-          <div class="ajeito-accordion-body" style="display:${isOpen ? 'flex' : 'none'};">
+          <div class="ajeito-accordion-body" id="ajeito-accordion-body-${sectionId}"${isOpen ? '' : ' hidden'}>
             ${bodyHtml}
           </div>
         </div>
@@ -6483,6 +7888,237 @@
       this.hudEl.style.display = 'none';
       this.hudEl.style.flexDirection = 'column';
       this.uiLayer.appendChild(this.hudEl);
+  
+      this.boundMenuOutsidePointer = (e) => this.handleMenuOutsidePointer(e);
+      this.boundMenuViewportChange = () => this.closeFieldMenu();
+      this.createFieldMenu();
+    }
+  
+    // ---------------------------------------------------------------------------
+    // Menu de presets dos fields (position: fixed no ui-layer, teclado ↑↓/Enter/Esc)
+    // ---------------------------------------------------------------------------
+  
+    createFieldMenu() {
+      if (typeof document === 'undefined' || typeof document.createElement !== 'function') return;
+      const menu = document.createElement('div');
+      menu.className = 'ajeito-menu ajeito-hud-menu';
+      menu.setAttribute('role', 'menu');
+      menu.hidden = true;
+      this.uiLayer.appendChild(menu);
+      this.menuEl = menu;
+  
+      // Rolar o corpo do HUD reposiciona o menu junto do field
+      this.hudEl.addEventListener('scroll', () => this.positionFieldMenu(), true);
+  
+      menu.addEventListener('click', (e) => {
+        const item = (e.target)?.closest('.ajeito-menu-item');
+        if (!item) return;
+        e.preventDefault();
+        const trigger = this.openMenu?.trigger || null;
+        // O alvo é o capturado ao ABRIR o menu. Sem menu aberto (clique tardio num item que sobrou de
+        // outra seleção) não há alvo: ignora em vez de adivinhar pela seleção atual.
+        const editCtx = this.openMenu?.editCtx || null;
+        this.closeFieldMenu();
+        if (!editCtx) return;
+        this.applyPresetFromItem(item, editCtx);
+        // Devolve o foco ao field equivalente após o re-render
+        const key = trigger?.dataset.fieldMenu;
+        if (key) {
+          (this.hudEl.querySelector(`[data-field-menu="${key}"]`))?.focus?.();
+        }
+      });
+  
+      menu.addEventListener('keydown', (e) => {
+        const items = Array.from(menu.querySelectorAll('.ajeito-menu-item'));
+        if (items.length === 0) return;
+        const root = menu.getRootNode();
+        const active = (root && (root).activeElement);
+        const idx = active ? items.indexOf(active) : -1;
+        const focusAt = (i) => {
+          const next = items[(i + items.length) % items.length];
+          items.forEach((it) => it.classList.remove('ajeito-menu-item--focused'));
+          next.classList.add('ajeito-menu-item--focused');
+          next.focus({ preventScroll: true });
+        };
+  
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          focusAt(idx + 1);
+        } else if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          focusAt(idx <= 0 ? items.length - 1 : idx - 1);
+        } else if (e.key === 'Home') {
+          e.preventDefault();
+          focusAt(0);
+        } else if (e.key === 'End') {
+          e.preventDefault();
+          focusAt(items.length - 1);
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          const trigger = this.openMenu?.trigger;
+          this.closeFieldMenu();
+          trigger?.focus?.();
+        } else if (e.key === 'Tab') {
+          this.closeFieldMenu();
+        }
+      });
+    }
+  
+    toggleFieldMenu(key, trigger, editCtx) {
+      if (this.openMenu && this.openMenu.key === key) {
+        this.closeFieldMenu();
+        return;
+      }
+      this.openFieldMenu(key, trigger, true, editCtx);
+    }
+  
+    openFieldMenu(key, trigger, focusItem = true, editCtx = this.renderEditCtx) {
+      const menu = this.menuEl;
+      const html = this.fieldMenus.get(key);
+      if (!menu || !html) return;
+  
+      if (this.openMenu && this.openMenu.trigger !== trigger) {
+        this.openMenu.trigger.setAttribute('aria-expanded', 'false');
+      }
+  
+      // Enquanto o menu está aberto, o Esc pertence a ele (o EventShield não limpa a seleção)
+      let suppressedShield = this.openMenu?.suppressedShield || false;
+      if (!suppressedShield && !this.activeInlineEdit) {
+        this.shield.setInlineEditingText(true);
+        suppressedShield = true;
+      }
+  
+      if (menu.innerHTML !== html) menu.innerHTML = html;
+      menu.hidden = false;
+      trigger.setAttribute('aria-expanded', 'true');
+      this.openMenu = { key, trigger, suppressedShield, editCtx };
+      this.positionFieldMenu();
+  
+      if (typeof window !== 'undefined') {
+        window.addEventListener('pointerdown', this.boundMenuOutsidePointer, true);
+        window.addEventListener('resize', this.boundMenuViewportChange);
+      }
+  
+      if (focusItem) {
+        const target =
+          (menu.querySelector('.ajeito-menu-item--current')) ||
+          (menu.querySelector('.ajeito-menu-item'));
+        if (target) {
+          target.classList.add('ajeito-menu-item--focused');
+          target.focus?.({ preventScroll: true });
+        }
+      }
+    }
+  
+    positionFieldMenu() {
+      const menu = this.menuEl;
+      if (!menu || !this.openMenu || menu.hidden) return;
+      const trigger = this.openMenu.trigger;
+      const anchor = (trigger.closest('.ajeito-field')) || trigger;
+      if (typeof anchor.getBoundingClientRect !== 'function') return;
+      const rect = anchor.getBoundingClientRect();
+      const vw = typeof window !== 'undefined' ? window.innerWidth : 1024;
+      const vh = typeof window !== 'undefined' ? window.innerHeight : 768;
+  
+      menu.style.minWidth = `${Math.round(Math.max(120, rect.width))}px`;
+      const menuW = menu.offsetWidth || Math.max(120, rect.width);
+      const menuH = menu.offsetHeight || 160;
+  
+      let left = rect.left;
+      left = Math.max(8, Math.min(vw - menuW - 8, left));
+      let top = rect.bottom + 4;
+      if (top + menuH > vh - 8) {
+        top = Math.max(8, rect.top - menuH - 4);
+      }
+      menu.style.left = `${Math.round(left)}px`;
+      menu.style.top = `${Math.round(top)}px`;
+    }
+  
+    handleMenuOutsidePointer(e) {
+      if (!this.openMenu || !this.menuEl) return;
+      const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
+      if (path.includes(this.menuEl)) return;
+      // Clique no próprio gatilho: o handler de click alterna (fecha)
+      if (path.includes(this.openMenu.trigger)) return;
+      this.closeFieldMenu();
+    }
+  
+    closeFieldMenu() {
+      const state = this.openMenu;
+      this.openMenu = null;
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('pointerdown', this.boundMenuOutsidePointer, true);
+        window.removeEventListener('resize', this.boundMenuViewportChange);
+      }
+      if (this.menuEl) {
+        this.menuEl.hidden = true;
+        this.menuEl.innerHTML = '';
+      }
+      if (state) {
+        state.trigger.setAttribute('aria-expanded', 'false');
+        if (state.suppressedShield && !this.activeInlineEdit) {
+          this.shield.setInlineEditingText(false);
+        }
+      }
+    }
+  
+    /** Aplica o preset escolhido num item de menu (mesmos data-attrs dos antigos chips). */
+    applyPresetFromItem(item, ctx) {
+      const data = item.dataset;
+      if (data.prop) {
+        const prop = data.prop;
+        const val = data.val || '';
+        this.applyEdit(ctx, prop, val, {
+          exactValueRequested: false,
+        });
+        if (prop === 'borderWidth' && val !== '0px') {
+          this.applyEdit(ctx, 'borderStyle', 'solid');
+        }
+      } else if (data.transitionProp !== undefined) {
+        this.applyEdit(ctx, 'transitionProperty', data.transitionProp || 'none');
+      } else if (data.transitionDuration !== undefined) {
+        this.applyEdit(ctx, 'transitionDuration', data.transitionDuration || '200ms');
+      } else if (data.transitionEase !== undefined) {
+        this.applyEdit(ctx, 'transitionTimingFunction', data.transitionEase || 'ease-in-out');
+      } else {
+        return;
+      }
+      // Só redesenha o painel se ele ainda descreve o alvo do preset (senão pertence a outra seleção)
+      if (ctx.epoch === this.renderEpoch) this.renderContent();
+      this.onUpdateOverlay();
+    }
+  
+    /** Field numérico 24px estilo Figma: [prefixo/scrubber][input mono][unidade][menu de presets]. */
+    renderNumberField(opts) {
+      const prefix = opts.scrubbable !== false
+        ? `<span class="ajeito-field-prefix ajeito-scrubber-label" title="${SCRUBBER_HINT}">${opts.icon}</span>`
+        : `<span class="ajeito-field-prefix ajeito-field-prefix--static" aria-hidden="true">${opts.icon}</span>`;
+      const menuBtn = opts.menuKey
+        ? `<button type="button" class="ajeito-field-menu-btn" data-field-menu="${opts.menuKey}" aria-haspopup="menu" aria-expanded="false" aria-label="Valores de ${opts.label.toLowerCase()}" title="Valores predefinidos">${AjeitoIcons.chevronDown(12)}</button>`
+        : '';
+      return `
+        <div class="ajeito-prop">
+          <label class="ajeito-prop-caption" for="${opts.inputId}">${opts.label}</label>
+          <div class="ajeito-field ajeito-scrubber-field" id="${opts.fieldId}">
+            ${prefix}
+            <input type="number" class="ajeito-field-input" id="${opts.inputId}" value="${opts.value}" inputmode="decimal" />
+            <span class="ajeito-field-suffix">${opts.unit}</span>
+            ${menuBtn}
+          </div>
+        </div>`;
+    }
+  
+    /** Field-dropdown: o field inteiro abre o menu de opções. */
+    renderSelectField(label, valueLabel, menuKey) {
+      return `
+        <div class="ajeito-prop">
+          <span class="ajeito-prop-caption">${label}</span>
+          <button type="button" class="ajeito-field ajeito-field--select" data-field-menu="${menuKey}" aria-haspopup="menu" aria-expanded="false" aria-label="${label}: ${escapeHtml(valueLabel)}">
+            <span class="ajeito-field-value">${escapeHtml(valueLabel)}</span>
+            <span class="ajeito-field-chevron" aria-hidden="true">${AjeitoIcons.chevronDown(12)}</span>
+          </button>
+        </div>`;
     }
   
     isInlineEditing() {
@@ -6513,16 +8149,31 @@
       if (this.activeInlineEdit && this.activeInlineEdit.element !== el) {
         this.finishCurrentInlineEdit();
       }
-      if (this.activeElement && this.activeElement !== el) {
-        if (typeof this.activeElement.removeAttribute === 'function') {
-          this.activeElement.removeAttribute('data-ajeito-editing-base');
-          this.activeElement.removeAttribute('data-ajeito-state-target');
+      const previousPrimary = this.activeElement;
+      const previouslyEdited = new Set(this.allSelectedElements);
+      if (previousPrimary) previouslyEdited.add(previousPrimary);
+      this.activeElement = el;
+      const previousSelection = this.allSelectedElements;
+      this.allSelectedElements = allSelected && allSelected.length > 0 ? [...allSelected] : (el ? [el] : []);
+      // Seleção trocada (outro primário, outro conjunto ou desseleção): invalida os controles do painel
+      // anterior. Eventos tardios deles ainda gravam no alvo que capturaram (idempotente), mas o menu
+      // de presets aberto fecha e um scrub em andamento termina sem aplicar mais nada.
+      if (selectionChanged(previousPrimary, previousSelection, el, this.allSelectedElements)) {
+        this.renderEpoch += 1;
+        this.activeScrub?.cancel();
+        this.closeFieldMenu();
+      }
+      // Quem deixou de ser editado (outro elemento ou desseleção) volta ao nível default: o inline do
+      // preview de Hover/Foco não pode ficar preso e o estado ativo não pode ficar dessincronizado.
+      for (const prev of previouslyEdited) {
+        if (prev === el) continue;
+        if (prev === previousPrimary || !this.allSelectedElements.includes(prev)) {
+          this.store.releaseStatePreview(prev);
         }
       }
-      this.activeElement = el;
-      this.allSelectedElements = allSelected && allSelected.length > 0 ? [...allSelected] : (el ? [el] : []);
       if (!el && this.allSelectedElements.length === 0) {
         this.hudEl.style.display = 'none';
+        this.closeFieldMenu();
         this.removeInlineToolbar();
         if (typeof document !== 'undefined') {
           document.querySelectorAll?.('[data-ajeito-editing-base]').forEach((node) => {
@@ -6544,12 +8195,40 @@
       this.positionNearElement(primary);
     }
   
-    applyStyleToSelection(prop, val, options) {
-      const targets =
-        this.allSelectedElements.length > 0 ? this.allSelectedElements : (this.activeElement ? [this.activeElement] : []);
-      for (const target of targets) {
-        this.store.recordStyleChange(target, prop, val, options);
-      }
+    /**
+     * Snapshot do alvo de edição do painel que está sendo desenhado. É o ÚNICO lugar que lê a seleção
+     * viva para fins de escrita e só é chamado no render (bindHUDListeners): todo handler de controle
+     * grava no snapshot, nunca no que estiver selecionado quando o evento disparar.
+     */
+    captureEditContext(el, record) {
+      return captureEditTargets(
+        el,
+        this.allSelectedElements,
+        this.renderEpoch,
+        record.behaviorContext?.activeStateTarget || 'default'
+      );
+    }
+  
+    /**
+     * Aba de estado em que a edição deve cair: a que o painel exibia ao renderizar o controle (trocar de
+     * aba sempre re-renderiza, então equivale à aba atual do painel vigente). Em controle órfão é a
+     * única resposta correta: o elemento já voltou ao Padrão ao perder a seleção, e um `change` tardio
+     * da aba Hover não pode cair no default (nem no estado do novo elemento).
+     */
+    resolveEditStateTarget(ctx) {
+      return (ctx.stateTarget) || 'default';
+    }
+  
+    /** Grava `prop` APENAS nos elementos do snapshot (ignora removidos do DOM), na aba de estado do snapshot. */
+    applyEdit(ctx, prop, val, options) {
+      const stateTarget = options?.stateTarget ?? this.resolveEditStateTarget(ctx);
+      applyStyleToTargets(
+        ctx.targets,
+        prop,
+        val,
+        { ...options, stateTarget },
+        (target, p, v, o) => this.store.recordStyleChange(target, p, v, o)
+      );
     }
   
     refresh() {
@@ -6700,24 +8379,26 @@
         let badgesHtml = '';
         if (hasPreserved) {
           const count = preservedChildren.length;
-          const label = count === 1 ? '1 Ícone preservado' : `${count} Ícones preservados`;
-          badgesHtml += `<span class="ajeito-inline-badge ajeito-inline-badge--preserved" title="Nós filhos JSX e ícones protegidos contra deleção acidental">🛡️ ${label}</span>`;
+          const label = count === 1 ? '1 ícone preservado' : `${count} ícones preservados`;
+          badgesHtml += `<span class="ajeito-inline-badge ajeito-inline-badge--preserved" title="Ícones e filhos JSX ficam protegidos durante a edição">${AjeitoIcons.lock(10)}${label}</span>`;
         }
         if (hasInterp) {
-          badgesHtml += `<span class="ajeito-inline-badge ajeito-inline-badge--interp" title="Expressão dinâmica detectada — será mantida no código">⚡ Interpolação JSX</span>`;
+          badgesHtml += `<span class="ajeito-inline-badge ajeito-inline-badge--interp" title="Expressão dinâmica detectada — será mantida no código">${AjeitoIcons.code(10)}Expressão JSX</span>`;
         }
   
+        toolbar.setAttribute('role', 'toolbar');
+        toolbar.setAttribute('aria-label', 'Formatação do texto');
         toolbar.innerHTML = `
-          ${badgesHtml}
+          ${badgesHtml ? `${badgesHtml}<div class="ajeito-inline-divider" aria-hidden="true"></div>` : ''}
           <div class="ajeito-inline-group">
-            <button type="button" class="ajeito-inline-btn" data-cmd="bold" title="Negrito (Ctrl+B)"><b>B</b></button>
-            <button type="button" class="ajeito-inline-btn" data-cmd="italic" title="Itálico (Ctrl+I)"><i>I</i></button>
-            <button type="button" class="ajeito-inline-btn" data-cmd="underline" title="Sublinhado (Ctrl+U)"><u>U</u></button>
-            <button type="button" class="ajeito-inline-btn" data-cmd="code" title="Código Inline (&lt;/&gt;)">&lt;/&gt;</button>
+            <button type="button" class="ajeito-inline-btn" data-cmd="bold" aria-label="Negrito (Ctrl+B)" title="Negrito (Ctrl+B)">${AjeitoIcons.bold(14)}</button>
+            <button type="button" class="ajeito-inline-btn" data-cmd="italic" aria-label="Itálico (Ctrl+I)" title="Itálico (Ctrl+I)">${AjeitoIcons.italic(14)}</button>
+            <button type="button" class="ajeito-inline-btn" data-cmd="underline" aria-label="Sublinhado (Ctrl+U)" title="Sublinhado (Ctrl+U)">${AjeitoIcons.underline(14)}</button>
+            <button type="button" class="ajeito-inline-btn" data-cmd="code" aria-label="Código (Ctrl+E)" title="Código (Ctrl+E)">${AjeitoIcons.code(14)}</button>
           </div>
-          <div class="ajeito-inline-divider"></div>
-          <button type="button" class="ajeito-inline-action ajeito-inline-action--confirm" data-action="confirm" title="Confirmar edição (Enter)">✓</button>
-          <button type="button" class="ajeito-inline-action ajeito-inline-action--cancel" data-action="cancel" title="Cancelar edição e restaurar original (Esc)">✕</button>
+          <div class="ajeito-inline-divider" aria-hidden="true"></div>
+          <button type="button" class="ajeito-inline-action ajeito-inline-action--confirm" data-action="confirm" aria-label="Confirmar (Enter)" title="Confirmar (Enter)">${AjeitoIcons.check(14)}</button>
+          <button type="button" class="ajeito-inline-action ajeito-inline-action--cancel" data-action="cancel" aria-label="Cancelar (Esc)" title="Cancelar (Esc)">${AjeitoIcons.x(14)}</button>
         `;
   
         this.uiLayer.appendChild(toolbar);
@@ -6744,9 +8425,14 @@
           const isBold = document.queryCommandState('bold');
           const isItalic = document.queryCommandState('italic');
           const isUnderline = document.queryCommandState('underline');
-          toolbar.querySelector('[data-cmd="bold"]')?.classList.toggle('ajeito-inline-btn--active', Boolean(isBold));
-          toolbar.querySelector('[data-cmd="italic"]')?.classList.toggle('ajeito-inline-btn--active', Boolean(isItalic));
-          toolbar.querySelector('[data-cmd="underline"]')?.classList.toggle('ajeito-inline-btn--active', Boolean(isUnderline));
+          const setPressed = (cmd, on) => {
+            const btn = toolbar?.querySelector(`[data-cmd="${cmd}"]`);
+            btn?.classList.toggle('ajeito-inline-btn--active', on);
+            btn?.setAttribute('aria-pressed', on ? 'true' : 'false');
+          };
+          setPressed('bold', Boolean(isBold));
+          setPressed('italic', Boolean(isItalic));
+          setPressed('underline', Boolean(isUnderline));
         };
   
         toolbar.addEventListener('mousedown', (e) => {
@@ -6946,6 +8632,11 @@
       // Eixo Vertical (Y): alinhar topo do HUD com topo do elemento e aplicar clamp rigoroso
       let top = rect.top;
       top = Math.max(64, Math.min(top, vh - hudHeight - 16));
+      // A toolbar fica no rodapé (bottom 12px + 44px): o HUD termina acima dela
+      const toolbarReserve = 64;
+      if (top + hudHeight > vh - toolbarReserve) {
+        top = Math.max(64, vh - toolbarReserve - hudHeight);
+      }
   
       this.hudEl.style.left = `${Math.round(left)}px`;
       this.hudEl.style.top = `${Math.round(top)}px`;
@@ -6986,14 +8677,23 @@
       // devem usar o fundo efetivo herdado dos ancestrais, nunca um #FFFFFF fictício.
       const ownBgRgb = SessionStore.parseCssColorToRgb(bgStyle.value, true);
       const bgIsInherited = !ownBgRgb;
-      // Fundo próprio translúcido (ex.: bg-slate-800/60): exibe/avalia a cor composta sobre os ancestrais.
-      const ownBgIsTranslucent = Boolean(ownBgRgb) && /rgba?\([^)]*[,/]\s*0?\.\d+\s*\)/.test(String(bgStyle.value));
-      const compositedOwnBg = ownBgIsTranslucent ? SessionStore.compositeSolidBackground(el) : null;
+      // Fundo próprio translúcido (rgb(r g b / 50%), rgba(), hex8, oklch(... / .5); ex.: bg-slate-700/50).
+      const ownBgAlpha = SessionStore.parseCssColorToRgba(bgStyle.value)?.[3] ?? 1;
+      const ownBgIsTranslucent = Boolean(ownBgRgb) && ownBgAlpha < 1;
+      // O campo Fundo mostra o valor DA ABA (cor própria + alfa); a cor composta sobre os ancestrais
+      // (valor da aba sobre o fundo real) só alimenta o cálculo de contraste.
+      const compositedOwnBg = ownBgIsTranslucent ? SessionStore.compositeSolidBackground(el, bgStyle.value) : null;
       const bgHex = compositedOwnBg
         ? SessionStore.rgbToHex(...compositedOwnBg)
         : ownBgRgb
           ? SessionStore.rgbToHex(...ownBgRgb)
           : SessionStore.resolveBackgroundSampling(el).primaryHex;
+      const bgOwnHex = ownBgRgb ? SessionStore.rgbToHex(...ownBgRgb) : bgHex;
+      const bgAlphaPct = ownBgIsTranslucent ? String(Math.round(ownBgAlpha * 1000) / 10) : '';
+      const bgSwatchCss =
+        ownBgRgb && ownBgIsTranslucent
+          ? `rgba(${ownBgRgb[0]}, ${ownBgRgb[1]}, ${ownBgRgb[2]}, ${Math.round(ownBgAlpha * 1000) / 1000})`
+          : bgOwnHex;
       const fgHex = SessionStore.rgbToHex(
         ...(SessionStore.parseCssColorToRgb(fgStyle.value) || [15, 23, 42])
       );
@@ -7001,90 +8701,101 @@
         ...(SessionStore.parseCssColorToRgb(borderColorStyle.value, true) || [203, 213, 225])
       );
   
+      // Menu de presets aberto antes do re-render: reabre no field equivalente (ou fecha se sumiu)
+      const reopenMenuKey = this.openMenu ? this.openMenu.key : null;
+      this.fieldMenus.clear();
+  
       // Reconhecimento de Tokens Oficiais da Paleta Tailwind CSS (tailwind.config)
-      const bgToken = SessionStore.findTailwindToken(bgHex);
+      const bgToken = SessionStore.findTailwindToken(bgOwnHex);
       const fgToken = SessionStore.findTailwindToken(fgHex);
       const borderToken = SessionStore.findTailwindToken(borderHex);
   
       const palette = SessionStore.getTailwindPalette();
       const currentFamily = this.selectedPaletteFamily || 'blue';
       const shadesObj = palette[currentFamily] || palette['blue'] || {};
+      const activePaletteHex = (
+        this.activePaletteTarget === 'bg' ? bgOwnHex : this.activePaletteTarget === 'fg' ? fgHex : borderHex
+      ).toLowerCase();
   
       const paletteFamiliesHtml = Object.keys(palette)
         .map((family) => {
           const familyDotColor = palette[family]['500'] || '#3b82f6';
           const isActive = family === currentFamily;
-          return `<button class="ajeito-palette-family-btn ${isActive ? 'ajeito-palette-family-btn--active' : ''}" data-palette-family="${family}" title="Família ${family}">
-            <span class="ajeito-family-dot" style="background:${familyDotColor};"></span>${family}
-          </button>`;
+          return `<button type="button" class="ajeito-palette-family-btn ${isActive ? 'ajeito-palette-family-btn--active' : ''}" data-palette-family="${family}" aria-pressed="${isActive ? 'true' : 'false'}" aria-label="${family}" title="${family}"><span class="ajeito-family-dot" style="--swatch:${familyDotColor};"></span></button>`;
         })
         .join('');
   
-      const paletteShadesHtml = Object.entries(shadesObj)
-        .map(([shade, hex]) => {
-          const shadeNum = parseInt(shade, 10);
-          const textColor = !Number.isNaN(shadeNum) && shadeNum >= 500 ? '#ffffff' : '#0f172a';
-          const isCurrentVal =
-            (this.activePaletteTarget === 'bg' && bgHex.toLowerCase() === hex.toLowerCase()) ||
-            (this.activePaletteTarget === 'fg' && fgHex.toLowerCase() === hex.toLowerCase()) ||
-            (this.activePaletteTarget === 'border' && borderHex.toLowerCase() === hex.toLowerCase());
-          const tokenName = `${currentFamily}-${shade}`;
-          const activeClass = isCurrentVal ? 'ajeito-palette-swatch-btn--active' : '';
-  
-          return `<button class="ajeito-palette-swatch-btn ${activeClass}" data-palette-hex="${hex}" data-palette-token="${tokenName}" style="background:${hex};color:${textColor};" title="${tokenName} (${hex.toUpperCase()})">
-            ${shade}
-          </button>`;
-        })
-        .join('') +
-        `<button class="ajeito-palette-swatch-btn ${(this.activePaletteTarget === 'bg' && bgHex.toLowerCase() === '#ffffff') || (this.activePaletteTarget === 'fg' && fgHex.toLowerCase() === '#ffffff') || (this.activePaletteTarget === 'border' && borderHex.toLowerCase() === '#ffffff') ? 'ajeito-palette-swatch-btn--active' : ''}" data-palette-hex="#ffffff" data-palette-token="white" style="background:#ffffff;color:#000000;" title="white (#FFFFFF)">Wht</button>` +
-        `<button class="ajeito-palette-swatch-btn ${(this.activePaletteTarget === 'bg' && bgHex.toLowerCase() === '#000000') || (this.activePaletteTarget === 'fg' && fgHex.toLowerCase() === '#000000') || (this.activePaletteTarget === 'border' && borderHex.toLowerCase() === '#000000') ? 'ajeito-palette-swatch-btn--active' : ''}" data-palette-hex="#000000" data-palette-token="black" style="background:#000000;color:#ffffff;" title="black (#000000)">Blk</button>`;
+      const renderPaletteShade = (tokenName, hex) => {
+        const isCurrentVal = activePaletteHex === hex.toLowerCase();
+        const activeClass = isCurrentVal ? 'ajeito-palette-swatch-btn--active' : '';
+        return `<button type="button" class="ajeito-palette-swatch-btn ${activeClass}" data-palette-hex="${hex}" data-palette-token="${tokenName}" style="--swatch:${hex};" aria-label="${tokenName}" title="${tokenName} · ${hex.toUpperCase()}"></button>`;
+      };
+      const paletteShadesHtml =
+        Object.entries(shadesObj)
+          .map(([shade, hex]) => renderPaletteShade(`${currentFamily}-${shade}`, String(hex)))
+          .join('') +
+        renderPaletteShade('white', '#ffffff') +
+        renderPaletteShade('black', '#000000');
   
       const contrast = SessionStore.computeElementContrast(el, fgHex, bgIsInherited ? undefined : bgHex);
       const wcagPass = contrast.wcagLevel !== 'FAIL';
       const wcagClass = wcagPass ? 'ajeito-wcag-badge--pass' : 'ajeito-wcag-badge--fail';
-      const wcagIcon = wcagPass ? AjeitoIcons.checkCircle2(11) : AjeitoIcons.alertTriangle(11);
+      const canAutoFix = Boolean(contrast.canAutoFix && contrast.autoFixHex);
+      const contrastTypeIcon =
+        contrast.backgroundType === 'gradient'
+          ? AjeitoIcons.palette(10)
+          : contrast.backgroundType === 'image'
+            ? AjeitoIcons.image(10)
+            : '';
       const contrastTooltip =
         contrast.backgroundType && contrast.backgroundType !== 'solid'
-          ? `Contraste WCAG 2.1 em ${contrast.backgroundType}: min ${contrast.minContrastRatio}:1 (${contrast.worstBackgroundHex}), máx ${contrast.maxContrastRatio}:1 em ${contrast.sampledBackgrounds?.length || 0} pontos amostrados`
-          : `Contraste WCAG 2.1 entre texto (${contrast.foregroundHex}) e fundo (${contrast.backgroundHex}) no estado ${activeTarget}`;
+          ? `Contraste WCAG 2.1 em ${contrast.backgroundType === 'gradient' ? 'gradiente' : 'imagem'}: mín. ${contrast.minContrastRatio}:1 (${contrast.worstBackgroundHex}), máx. ${contrast.maxContrastRatio}:1 em ${contrast.sampledBackgrounds?.length || 0} pontos`
+          : `Contraste WCAG 2.1: ${contrast.contrastRatio}:1 entre texto (${contrast.foregroundHex}) e fundo (${contrast.backgroundHex})${contrast.wcagLevel === 'AA-Large' ? ' · AA só para texto grande' : ''}`;
   
       const currentPadding = Math.round(parseFloat(paddingStyle.value || '0'));
       const currentRadius = Math.round(parseFloat(radiusStyle.value || '0'));
       const currentGap = Math.round(parseFloat(gapStyle.value || '0')) || 0;
       const currentFontSize = Math.round(parseFloat(sizeStyle.value || '16'));
-      const currentFontWeight = weightStyle.value ? weightStyle.value.toString().toLowerCase() : '400';
+      const rawFontWeight = weightStyle.value ? weightStyle.value.toString().toLowerCase() : '400';
+      const currentFontWeight = rawFontWeight === 'normal' ? '400' : rawFontWeight === 'bold' ? '700' : rawFontWeight;
       const currentBorderWidth = Math.round(parseFloat(borderWidthStyle.value || '0'));
       const currentOpacity = opacityStyle.value || '1';
+      const currentOpacityPct = Math.round((parseFloat(String(currentOpacity)) || 0) * 100);
       const currentCursor = cursorStyle.value || 'default';
-      const currentTransProp = transPropStyle.value || 'none';
-      const currentTransDur = transDurStyle.value || '200ms';
-      const currentTransEase = transEaseStyle.value || 'ease-in-out';
+      const currentTransProp = normalizeTransitionProp(transPropStyle.value || 'none');
+      const currentTransDurMs = durationToMs(transDurStyle.value || '200ms');
+      const currentTransEase = String(transEaseStyle.value || 'ease-in-out').split(',')[0].trim();
   
-      // Detecção de Breakpoint para responsividade na cascata
+      // Layout: direção/centralização reais lidas do estilo computado
+      const computedLayout =
+        typeof window !== 'undefined' && typeof window.getComputedStyle === 'function' ? window.getComputedStyle(el) : null;
+      const isFlexLayout = Boolean(computedLayout && /flex/.test(computedLayout.display || ''));
+      const flexDir = isFlexLayout ? String(computedLayout?.flexDirection || 'row') : '';
+      const isRowDir = isFlexLayout && flexDir.startsWith('row');
+      const isColumnDir = isFlexLayout && flexDir.startsWith('column');
+      const isCentered =
+        isFlexLayout && computedLayout?.alignItems === 'center' && computedLayout?.justifyContent === 'center';
+  
+      // Breakpoint ativo (escala Tailwind) para a cascata responsiva
       const winW = window.innerWidth;
       const bpName =
-        winW < 640
-          ? 'Mobile (xs)'
-          : winW < 768
-            ? 'sm (<768px)'
-            : winW < 1024
-              ? 'md (Tablet)'
-              : winW < 1280
-                ? 'lg (Desktop)'
-                : 'xl (Wide)';
+        winW >= 1536 ? '2xl' : winW >= 1280 ? 'xl' : winW >= 1024 ? 'lg' : winW >= 768 ? 'md' : winW >= 640 ? 'sm' : 'xs';
   
-      // Helpers de status de herança vs sobrescrita para a cascata
+      // Status de herança vs sobrescrita no header das seções (só fora do estado Padrão)
       const renderInheritanceBadge = (isOverridden, revertKey) => {
         if (activeTarget === 'default') {
-          return '<span class="ajeito-inheritance-tag ajeito-inheritance-tag--inherited">Base</span>';
+          return '';
         }
         if (isOverridden) {
-          return `<span class="ajeito-inheritance-tag ajeito-inheritance-tag--overridden">Sobrescrito em :${activeTarget}</span> <button class="ajeito-revert-btn" data-revert="${revertKey}" title="Voltar a herdar o valor da base">↩ Herdar</button>`;
+          return `<span class="ajeito-badge ajeito-badge--accent" title="Alterado em :${activeTarget}">Alterado</span><button type="button" class="ajeito-icon-btn ajeito-revert-btn" data-revert="${revertKey}" aria-label="Voltar ao valor base" title="Voltar ao valor base">${AjeitoIcons.rotateCcw(12)}</button>`;
         }
-        return `<span class="ajeito-inheritance-tag ajeito-inheritance-tag--inherited" title="Herdado do estado padrão (Base)">Herdado da Base</span>`;
+        return '<span class="ajeito-section-inherited" title="Herdado do estado Padrão">Herdado</span>';
       };
   
-      const colorsStatusHtml = renderInheritanceBadge(!bgStyle.isInherited || !fgStyle.isInherited, 'colors');
+      const colorsStatusHtml =
+        renderInheritanceBadge(!bgStyle.isInherited || !fgStyle.isInherited, 'colors') +
+        // Seção recolhida: o problema de contraste continua visível no header (some quando aberta)
+        `<button type="button" class="ajeito-icon-btn ajeito-autofix-hint" id="ajeito-action-autofix-contrast" aria-label="Corrigir contraste" title="Corrigir contraste para 4.5:1 (${contrast.autoFixHex || ''})"${canAutoFix ? '' : ' hidden'}>${AjeitoIcons.alertTriangle(12)}</button>`;
       const typoStatusHtml = renderInheritanceBadge(!weightStyle.isInherited || !sizeStyle.isInherited, 'typography');
       const borderStatusHtml = renderInheritanceBadge(!borderWidthStyle.isInherited || !borderColorStyle.isInherited || !radiusStyle.isInherited, 'borders');
       const spacingStatusHtml = renderInheritanceBadge(!paddingStyle.isInherited || !gapStyle.isInherited, 'spacing');
@@ -7092,6 +8803,7 @@
       const transitionStatusHtml = renderInheritanceBadge(!transPropStyle.isInherited || !transDurStyle.isInherited || !transEaseStyle.isInherited, 'transitions');
   
       // Trilha hierárquica (Breadcrumbs DOM)
+      const crumbSeparator = `<span class="ajeito-crumb-sep" aria-hidden="true">${AjeitoIcons.chevronRight(10)}</span>`;
       const hierarchy = SelectionEngine.getElementHierarchy(el, 5);
       const breadcrumbsHtml = hierarchy
         .slice()
@@ -7102,9 +8814,9 @@
           const firstCls = ancestor.classList[0] ? `.${ancestor.classList[0]}` : '';
           const name = `${tag}${firstCls}`;
           const cls = isCurrent ? 'ajeito-crumb-pill ajeito-crumb-pill--current' : 'ajeito-crumb-pill';
-          return `<button class="${cls}" data-ancestor-idx="${hierarchy.indexOf(ancestor)}" title="Selecionar &lt;${tag}&gt;">${escapeHtml(name)}</button>`;
+          return `<button type="button" class="${cls}" data-ancestor-idx="${hierarchy.indexOf(ancestor)}" title="Selecionar &lt;${tag}&gt;"${isCurrent ? ' aria-current="true"' : ''}>${escapeHtml(name)}</button>`;
         })
-        .join('<span style="color:#64748b;font-size:10px;">›</span>');
+        .join(crumbSeparator);
   
       // Trilha de Componentes React (Salto entre componentes React)
       const reactHierarchy = SelectionEngine.getReactComponentHierarchy(el, 5);
@@ -7118,13 +8830,13 @@
               const cls = isCurrent
                 ? 'ajeito-crumb-pill ajeito-crumb-pill--react ajeito-crumb-pill--current'
                 : 'ajeito-crumb-pill ajeito-crumb-pill--react';
-              const roleDot = `<span class="ajeito-role-dot ajeito-role-dot--${item.atomicRole}"></span>`;
+              const roleDot = `<span class="ajeito-role-dot ajeito-role-dot--${item.atomicRole}" aria-hidden="true"></span>`;
               const fileInfo = item.fileName
-                ? ` (${item.fileName.split('/').pop()}${item.lineNumber ? `:${item.lineNumber}` : ''})`
+                ? ` · ${item.fileName.split('/').pop()}${item.lineNumber ? `:${item.lineNumber}` : ''}`
                 : '';
-              return `<button class="${cls}" data-react-comp-idx="${reactHierarchy.indexOf(item)}" title="Saltar para componente React &lt;${escapeHtml(item.componentName)}&gt;${escapeHtml(fileInfo)}">${roleDot}&lt;${escapeHtml(item.componentName)}&gt;</button>`;
+              return `<button type="button" class="${cls}" data-react-comp-idx="${reactHierarchy.indexOf(item)}" title="Selecionar &lt;${escapeHtml(item.componentName)}&gt;${escapeHtml(fileInfo)}"${isCurrent ? ' aria-current="true"' : ''}>${roleDot}&lt;${escapeHtml(item.componentName)}&gt;</button>`;
             })
-            .join('<span style="color:#64748b;font-size:10px;">›</span>')
+            .join(crumbSeparator)
         : '';
   
       // Verifica se elemento possui estado de foco
@@ -7132,6 +8844,34 @@
         record.behaviorContext.detectedStates.includes('focus') ||
         record.behaviorContext.detectedStates.includes('focus-visible') ||
         (record.cascadeDiffs && record.cascadeDiffs.focus && Object.keys(record.cascadeDiffs.focus).length > 0);
+  
+      // Estados que o elemento já possui (ponto no segmento correspondente)
+      const detectedStates = record.behaviorContext.detectedStates || [];
+      const behavioralClasses = record.behaviorContext.behavioralClasses || [];
+      const hasStateDiffs = (st) => {
+        const branch = record.cascadeDiffs ? (record.cascadeDiffs)[st] : null;
+        return Boolean(branch && Object.keys(branch).length > 0);
+      };
+      const stateExists = {
+        hover:
+          detectedStates.includes('hover') ||
+          behavioralClasses.some((c) => c.startsWith('hover:') || c.startsWith('group-hover:')) ||
+          hasStateDiffs('hover'),
+        focus: Boolean(hasFocusState),
+        disabled:
+          detectedStates.includes('disabled') ||
+          behavioralClasses.some((c) => c.startsWith('disabled:')) ||
+          hasStateDiffs('disabled'),
+        open:
+          detectedStates.some((s) => s === 'data-state=open' || s === 'data-open' || s === 'aria-expanded=true' || s === 'active') ||
+          behavioralClasses.some((c) => c.startsWith('active:') || c.startsWith('open:') || c.startsWith('data-[state=open]:')) ||
+          hasStateDiffs('open'),
+      };
+      const stateDot = (st) => (stateExists[st] ? '<span class="ajeito-state-dot" aria-hidden="true"></span>' : '');
+      const stateTitle = (base, st) => (stateExists[st] ? `${base} · já definido` : base);
+      const statePressed = (st) => (activeTarget === st ? 'true' : 'false');
+  
+      const impactNotes = record.behaviorContext.cssImpactNotes || [];
   
       // Lista de classes do Tailwind compiladas para o Dev Mode
       const compiledTailwindClasses = [];
@@ -7173,60 +8913,168 @@
         })
         .join('');
   
+      const propsCount = primaryFrame.props ? Object.keys(primaryFrame.props).length : 0;
+      const frameLine = 'lineNumber' in primaryFrame && primaryFrame.lineNumber ? `:${primaryFrame.lineNumber}` : '';
+      const fileTooltip = primaryFrame.fileName ? `${primaryFrame.fileName}${frameLine}` : `<${record.tagName}>`;
+      const roleKey = String(primaryFrame.atomicRole || 'atom');
+      const roleLabel = ROLE_LABELS[roleKey] || roleKey;
+  
+      // ---------------------------------------------------------------------
+      // Menus de presets dos fields (mesmos data-attrs dos antigos chips)
+      // ---------------------------------------------------------------------
+      this.fieldMenus.set(
+        'gap',
+        [0, 4, 8, 12, 16, 24, 32]
+          .map((v) => renderMenuItem(`data-prop="gap" data-val="${v}px"`, `${v}`, currentGap === v, 'px'))
+          .join('')
+      );
+      this.fieldMenus.set(
+        'padding',
+        [0, 4, 8, 12, 16, 24, 32]
+          .map((v) => renderMenuItem(`data-prop="padding" data-val="${v}px"`, `${v}`, currentPadding === v, 'px'))
+          .join('')
+      );
+      this.fieldMenus.set(
+        'fontWeight',
+        [
+          { val: '400', label: 'Regular' },
+          { val: '500', label: 'Médio' },
+          { val: '600', label: 'Semibold' },
+          { val: '700', label: 'Negrito' },
+        ]
+          .map((w) => renderMenuItem(`data-prop="fontWeight" data-val="${w.val}"`, w.label, currentFontWeight === w.val, w.val))
+          .join('')
+      );
+      this.fieldMenus.set(
+        'fontSize',
+        [12, 14, 16, 18, 20, 24]
+          .map((s) => renderMenuItem(`data-prop="fontSize" data-val="${s}px"`, `${s}`, currentFontSize === s, 'px'))
+          .join('')
+      );
+      this.fieldMenus.set(
+        'borderWidth',
+        [0, 1, 2, 4]
+          .map((bw) => renderMenuItem(`data-prop="borderWidth" data-val="${bw}px"`, `${bw}`, currentBorderWidth === bw, 'px'))
+          .join('')
+      );
+      this.fieldMenus.set(
+        'borderRadius',
+        [0, 4, 8, 12, 16, 9999]
+          .map((v) =>
+            renderMenuItem(
+              `data-prop="borderRadius" data-val="${v}px"`,
+              v === 9999 ? 'Total' : `${v}`,
+              v === 9999 ? currentRadius >= 9999 : currentRadius === v,
+              v === 9999 ? '9999' : 'px'
+            )
+          )
+          .join('')
+      );
+      this.fieldMenus.set(
+        'opacity',
+        [
+          { val: '1', label: '100' },
+          { val: '0.75', label: '75' },
+          { val: '0.6', label: '60' },
+          { val: '0.5', label: '50' },
+          { val: '0.25', label: '25' },
+        ]
+          .map((op) => renderMenuItem(`data-prop="opacity" data-val="${op.val}"`, op.label, String(currentOpacity) === op.val, '%'))
+          .join('')
+      );
+      this.fieldMenus.set(
+        'cursor',
+        [
+          { val: 'default', label: 'Padrão' },
+          { val: 'pointer', label: 'Mão' },
+          { val: 'not-allowed', label: 'Bloqueado' },
+        ]
+          .map((c) => renderMenuItem(`data-prop="cursor" data-val="${c.val}"`, c.label, currentCursor === c.val, c.val))
+          .join('')
+      );
+      this.fieldMenus.set(
+        'transitionProperty',
+        [
+          { val: 'none', label: 'Nenhuma' },
+          { val: 'colors', label: 'Cores' },
+          { val: 'all', label: 'Tudo' },
+          { val: 'opacity', label: 'Opacidade' },
+          { val: 'transform', label: 'Transformação' },
+        ]
+          .map((p) => renderMenuItem(`data-transition-prop="${p.val}"`, p.label, currentTransProp === p.val))
+          .join('')
+      );
+      this.fieldMenus.set(
+        'transitionDuration',
+        [
+          { val: '150ms', ms: 150 },
+          { val: '200ms', ms: 200 },
+          { val: '300ms', ms: 300 },
+          { val: '500ms', ms: 500 },
+        ]
+          .map((d) => renderMenuItem(`data-transition-duration="${d.val}"`, `${d.ms}`, currentTransDurMs === d.ms, 'ms'))
+          .join('')
+      );
+      this.fieldMenus.set(
+        'transitionEase',
+        [
+          { val: 'linear', label: 'Linear' },
+          { val: 'ease-in', label: 'Entrada' },
+          { val: 'ease-out', label: 'Saída' },
+          { val: 'ease-in-out', label: 'Entrada e saída' },
+        ]
+          .map((e) => renderMenuItem(`data-transition-ease="${e.val}"`, e.label, currentTransEase === e.val))
+          .join('')
+      );
+  
+      const fontWeightLabel = FONT_WEIGHT_LABELS[currentFontWeight] || currentFontWeight;
+      const cursorLabel = CURSOR_LABELS[currentCursor] || currentCursor;
+      const transPropLabel = TRANSITION_PROP_LABELS[currentTransProp] || currentTransProp;
+      const transDurLabel = currentTransDurMs === null ? '—' : `${currentTransDurMs} ms`;
+      const transEaseLabel = TRANSITION_EASE_LABELS[currentTransEase] || currentTransEase;
+  
+      const scopeIcon =
+        record.targetScope === 'design-system-and-docs'
+          ? AjeitoIcons.bookOpen(10)
+          : record.targetScope === 'component-definition'
+            ? AjeitoIcons.component(10)
+            : AjeitoIcons.mapPin(10);
+  
       this.hudEl.innerHTML = `
         <div class="ajeito-hud-sticky-header">
-          <!-- Cabeçalho Arrastável com Ícones SVG -->
+          <!-- Linha de título (arrastável) -->
           <div class="ajeito-hud-header" id="ajeito-hud-drag">
             <div class="ajeito-hud-title">
-              <span class="ajeito-role-pill ajeito-role-pill--${primaryFrame.atomicRole}">${primaryFrame.atomicRole}</span>
-              ${primaryFrame.isServerComponent ? `<span class="ajeito-rsc-pill ajeito-rsc-pill--server" title="${escapeHtml(primaryFrame.rscReason || 'React Server Component')}">RSC</span>` : ''}
-              <span style="font-weight:700;">${escapeHtml(primaryFrame.componentName)}</span>
-              <span style="color:#64748b;font-weight:400;font-size:11px;">${escapeHtml(primaryFrame.fileName ? primaryFrame.fileName.split('/').pop() || '' : `<${record.tagName}>`)}</span>
+              <span class="ajeito-badge ajeito-hud-role ajeito-hud-role--${roleKey}" title="Papel no Design Atômico">${escapeHtml(roleLabel)}</span>
+              ${primaryFrame.isServerComponent ? `<span class="ajeito-badge ajeito-badge--accent ajeito-rsc-pill--server" title="${escapeHtml(primaryFrame.rscReason || 'React Server Component')}">RSC</span>` : ''}
+              <span class="ajeito-hud-name" title="${escapeHtml(primaryFrame.componentName)}">${escapeHtml(primaryFrame.componentName)}</span>
+              <span class="ajeito-hud-file" title="${escapeHtml(fileTooltip)}">${escapeHtml(primaryFrame.fileName ? primaryFrame.fileName.split('/').pop() || '' : `<${record.tagName}>`)}</span>
             </div>
-            <button class="ajeito-chip-btn" id="ajeito-hud-close" title="Fechar (Esc)">${AjeitoIcons.x(13)}</button>
+            <button type="button" class="ajeito-icon-btn" id="ajeito-hud-close" aria-label="Fechar (Esc)" title="Fechar (Esc)">${AjeitoIcons.x(14)}</button>
           </div>
   
           ${
             this.allSelectedElements.length > 1
-              ? `<div class="ajeito-hud-multi-banner">${AjeitoIcons.layers(12)} Multi-seleção ativa: <strong>${this.allSelectedElements.length} itens</strong></div>`
+              ? `<div class="ajeito-hud-multi-banner">${AjeitoIcons.layers(12)}<span>${this.allSelectedElements.length} itens selecionados</span></div>`
               : ''
           }
   
-          <!-- Abas de Modo: Design vs Dev Mode -->
-          <div class="ajeito-hud-tabs">
-            <button class="ajeito-hud-tab ${this.currentTab === 'design' ? 'ajeito-hud-tab--active' : ''}" data-hud-tab="design">
-              ${AjeitoIcons.sliders(12)} Design
-            </button>
-            <button class="ajeito-hud-tab ${this.currentTab === 'dev' ? 'ajeito-hud-tab--active' : ''}" data-hud-tab="dev">
-              ${AjeitoIcons.code(12)} Dev Mode
-            </button>
+          <!-- Abas: Design | Código -->
+          <div class="ajeito-hud-tabs" role="tablist" aria-label="Painel">
+            <button type="button" role="tab" class="ajeito-hud-tab ${this.currentTab === 'design' ? 'ajeito-hud-tab--active' : ''}" aria-selected="${this.currentTab === 'design' ? 'true' : 'false'}" data-hud-tab="design">Design</button>
+            <button type="button" role="tab" class="ajeito-hud-tab ${this.currentTab === 'dev' ? 'ajeito-hud-tab--active' : ''}" aria-selected="${this.currentTab === 'dev' ? 'true' : 'false'}" data-hud-tab="dev">Código</button>
           </div>
   
-          <!-- Trilha de Navegação Hierárquica (Breadcrumbs & Salto React) -->
+          <!-- Trilha única (React quando existir; senão DOM) + saltos pai/filho -->
           <div class="ajeito-breadcrumbs-section">
             ${
               hasReactHierarchy
-                ? `
-            <div class="ajeito-breadcrumbs-trail ajeito-breadcrumbs-trail--react">
-              <span class="ajeito-breadcrumbs-label" title="Salto entre componentes React">${AjeitoIcons.component(11)} React:</span>
-              ${reactBreadcrumbsHtml}
-            </div>`
-                : ''
+                ? `<nav class="ajeito-breadcrumbs-trail ajeito-breadcrumbs-trail--react" aria-label="Componentes React" title="Componentes React">${reactBreadcrumbsHtml}</nav>`
+                : `<nav class="ajeito-breadcrumbs-trail" aria-label="Hierarquia DOM" title="Hierarquia DOM">${breadcrumbsHtml}</nav>`
             }
-            <div class="ajeito-breadcrumbs-trail">
-              <span class="ajeito-breadcrumbs-label" title="Hierarquia DOM nativa">${AjeitoIcons.code(10)} DOM:</span>
-              ${breadcrumbsHtml}
-            </div>
-            <div class="ajeito-breadcrumbs-toolbar">
-              <span class="ajeito-breadcrumbs-hint">Navegação Hierárquica:</span>
-              <div class="ajeito-breadcrumbs-actions">
-                <button class="ajeito-jump-btn" id="ajeito-jump-parent" title="Subir para Container / Componente Pai (Shift+Enter)">
-                  ${AjeitoIcons.arrowUp(10)} <span>Subir</span> <kbd class="ajeito-mini-kbd">⇧↵</kbd>
-                </button>
-                <button class="ajeito-jump-btn" id="ajeito-jump-child" title="Descer para Filho / Componente Filho (Enter)">
-                  ${AjeitoIcons.arrowDown(10)} <span>Descer</span> <kbd class="ajeito-mini-kbd">↵</kbd>
-                </button>
-              </div>
+            <div class="ajeito-breadcrumbs-actions">
+              <button type="button" class="ajeito-icon-btn" id="ajeito-jump-parent" aria-label="Selecionar pai (Shift+Enter)" title="Selecionar pai (Shift+Enter)">${AjeitoIcons.arrowUp(14)}</button>
+              <button type="button" class="ajeito-icon-btn" id="ajeito-jump-child" aria-label="Selecionar filho (Enter)" title="Selecionar filho (Enter)">${AjeitoIcons.arrowDown(14)}</button>
             </div>
           </div>
         </div>
@@ -7235,111 +9083,101 @@
         ${
           this.currentTab === 'dev'
             ? `
-        <!-- ================= DEV MODE ================= -->
+        <!-- ================= ABA CÓDIGO ================= -->
         <div class="ajeito-devmode-container">
-          <!-- 1. Seletor de Formato: Tailwind CSS vs CSS Modules -->
-          <div class="ajeito-devmode-tabs">
-            <button class="ajeito-devmode-tab-btn ${this.devModeFormat === 'tailwind' ? 'ajeito-devmode-tab-btn--active' : ''}" data-dev-format="tailwind">
-              ${AjeitoIcons.code(12)} Tailwind CSS
-            </button>
-            <button class="ajeito-devmode-tab-btn ${this.devModeFormat === 'css-modules' ? 'ajeito-devmode-tab-btn--active' : ''}" data-dev-format="css-modules">
-              ${AjeitoIcons.layers(12)} CSS Modules
-            </button>
+          <div class="ajeito-devmode-tabs" role="group" aria-label="Formato">
+            <button type="button" class="ajeito-devmode-tab-btn ${this.devModeFormat === 'tailwind' ? 'ajeito-devmode-tab-btn--active' : ''}" aria-pressed="${this.devModeFormat === 'tailwind' ? 'true' : 'false'}" data-dev-format="tailwind">Tailwind</button>
+            <button type="button" class="ajeito-devmode-tab-btn ${this.devModeFormat === 'css-modules' ? 'ajeito-devmode-tab-btn--active' : ''}" aria-pressed="${this.devModeFormat === 'css-modules' ? 'true' : 'false'}" data-dev-format="css-modules">CSS Modules</button>
           </div>
   
-          <!-- 2. Snippet com Diff de Código JSX ao Vivo -->
-          <div class="ajeito-section-label">
-            <span style="display:flex;align-items:center;gap:5px;">
-              Diff JSX ao Vivo
-              <span class="ajeito-live-badge">LIVE</span>
-              <span class="ajeito-diff-badge ${jsxDiffResult.hasChanges ? 'ajeito-diff-badge--modified' : ''}">
-                ${jsxDiffResult.hasChanges ? 'Modificado' : 'Base'}
-              </span>
-            </span>
-            <button class="ajeito-chip-btn" id="ajeito-copy-jsx" title="Copiar Snippet JSX com Diff">${AjeitoIcons.copy(11)} Copiar JSX</button>
-          </div>
-          <div class="ajeito-code-snippet ajeito-diff-container" id="ajeito-jsx-diff-preview">
-            ${jsxDiffResult.formattedHtml}
+          <!-- Diff do JSX ao vivo -->
+          <div class="ajeito-code-block">
+            <div class="ajeito-code-block-header">
+              <span class="ajeito-code-block-title">Diff do JSX <span class="ajeito-live-badge" title="Atualiza a cada alteração"><span class="ajeito-live-dot" aria-hidden="true"></span>ao vivo</span></span>
+              <button type="button" class="ajeito-icon-btn ajeito-copy-btn" id="ajeito-copy-jsx" aria-label="Copiar JSX" title="Copiar JSX">${AjeitoIcons.copy(12)}</button>
+            </div>
+            <div class="ajeito-code-snippet ajeito-diff-container" id="ajeito-jsx-diff-preview">
+              ${jsxDiffResult.formattedHtml}
+            </div>
           </div>
   
-          <!-- 3. Snippet de Estilos (Tailwind ou CSS Module) -->
           ${
             this.devModeFormat === 'tailwind'
               ? `
-          <div class="ajeito-section-label" style="margin-top:6px;">
-            <span>Classes Tailwind Geradas</span>
-            <button class="ajeito-chip-btn" id="ajeito-copy-tw" title="Copiar classes">${AjeitoIcons.copy(11)} Copiar</button>
-          </div>
-          <div class="ajeito-code-snippet" id="ajeito-tw-classes-preview">
-            ${compiledTailwindClasses.length > 0 ? escapeHtml(compiledTailwindClasses.join(' ')) : '/* Nenhuma classe utilitária alterada ainda */'}
+          <div class="ajeito-code-block">
+            <div class="ajeito-code-block-header">
+              <span class="ajeito-code-block-title">Classes Tailwind</span>
+              <button type="button" class="ajeito-icon-btn ajeito-copy-btn" id="ajeito-copy-tw" aria-label="Copiar classes" title="Copiar classes">${AjeitoIcons.copy(12)}</button>
+            </div>
+            <div class="ajeito-code-snippet${compiledTailwindClasses.length > 0 ? '' : ' ajeito-code-snippet--empty'}" id="ajeito-tw-classes-preview">${compiledTailwindClasses.length > 0 ? escapeHtml(compiledTailwindClasses.join(' ')) : '/* Nenhuma classe alterada */'}</div>
           </div>
           `
               : `
-          <div class="ajeito-section-label" style="margin-top:6px;">
-            <span style="display:flex;flex-direction:column;gap:2px;min-width:0;">
-              <span>Regra CSS Module</span>
-              <code style="text-transform:none;letter-spacing:0;color:#a78bfa;font-size:9px;word-break:break-all;" title="${escapeHtml(cssModFileName)}">${escapeHtml(cssModFileName)}</code>
-            </span>
-            <button class="ajeito-chip-btn" id="ajeito-copy-cssmodule" title="Copiar regras CSS">${AjeitoIcons.copy(11)} Copiar CSS</button>
-          </div>
-          <div class="ajeito-code-snippet ajeito-diff-container" id="ajeito-cssmodule-preview">
-            ${cssModHtml}
+          <div class="ajeito-code-block">
+            <div class="ajeito-code-block-header">
+              <span class="ajeito-code-block-title">Regra CSS Module <code class="ajeito-code-block-sub" title="${escapeHtml(cssModFileName)}">${escapeHtml(cssModFileName)}</code></span>
+              <button type="button" class="ajeito-icon-btn ajeito-copy-btn" id="ajeito-copy-cssmodule" aria-label="Copiar CSS" title="Copiar CSS">${AjeitoIcons.copy(12)}</button>
+            </div>
+            <div class="ajeito-code-snippet ajeito-diff-container" id="ajeito-cssmodule-preview">
+              ${cssModHtml}
+            </div>
           </div>
           <!-- Compatibilidade com seletores Tailwind existentes -->
-          <div id="ajeito-tw-classes-preview" style="display:none;">${compiledTailwindClasses.join(' ')}</div>
-          <button id="ajeito-copy-tw" style="display:none;"></button>
+          <div id="ajeito-tw-classes-preview" hidden>${escapeHtml(compiledTailwindClasses.join(' '))}</div>
+          <button type="button" id="ajeito-copy-tw" hidden tabindex="-1" aria-hidden="true"></button>
           `
           }
   
-          <!-- 4. Arquivo de Origem -->
-          <div class="ajeito-section-label" style="margin-top:6px;">
-            <span>Arquivo de Origem</span>
-          </div>
-          <div class="ajeito-code-snippet" style="color:#a78bfa;">
-            ${
-              this.devModeFormat === 'css-modules'
-                ? `${escapeHtml(primaryFrame.fileName || 'Component.tsx')} ➔ ${escapeHtml(cssModFileName)}`
-                : (primaryFrame.fileName || 'Layout / HTML Estático')
-            }
-          </div>
-  
-          <!-- 5. Seletor Determinístico -->
-          <div class="ajeito-section-label" style="margin-top:6px;">
-            <span>Seletor Determinístico</span>
-          </div>
-          <div class="ajeito-code-snippet" style="color:#94a3b8;font-size:9px;">
-            ${escapeHtml(record.selectorPath || '')}
+          <div class="ajeito-code-block">
+            <div class="ajeito-code-block-header">
+              <span class="ajeito-code-block-title">Arquivo</span>
+            </div>
+            <div class="ajeito-code-snippet">
+              ${
+                this.devModeFormat === 'css-modules'
+                  ? `${escapeHtml(primaryFrame.fileName || 'Component.tsx')} <span class="ajeito-code-arrow" aria-hidden="true">${AjeitoIcons.arrowRight(10)}</span> ${escapeHtml(cssModFileName)}`
+                  : escapeHtml(primaryFrame.fileName ? `${primaryFrame.fileName}${frameLine}` : 'Layout / HTML estático')
+              }
+            </div>
           </div>
   
-          <!-- 6. Ambiente & Renderização -->
-          <div class="ajeito-section-label" style="margin-top:6px;">
-            <span>Ambiente & Renderização</span>
-          </div>
-          <div class="ajeito-code-snippet" style="color:${primaryFrame.isServerComponent ? '#38bdf8' : '#c084fc'};">
-            <span style="display:inline-flex;align-items:center;gap:4px;">${primaryFrame.isServerComponent ? `${AjeitoIcons.zap(11)} Server Component (RSC)` : `${AjeitoIcons.mousePointer(11)} Client Component (RCC)`}</span>
-            ${primaryFrame.rscReason ? `<span style="display:block;font-size:10px;color:#94a3b8;margin-top:2px;">Origem: ${escapeHtml(primaryFrame.rscReason)}</span>` : ''}
+          <div class="ajeito-code-block">
+            <div class="ajeito-code-block-header">
+              <span class="ajeito-code-block-title">Seletor</span>
+            </div>
+            <div class="ajeito-code-snippet ajeito-code-snippet--muted">${escapeHtml(record.selectorPath || '')}</div>
           </div>
   
-          <!-- 7. Props do Componente -->
-          <div class="ajeito-section-label" style="margin-top:6px;">
-            <span>Props do Componente (${primaryFrame.props ? Object.keys(primaryFrame.props).length : 0})</span>
-            ${primaryFrame.props && Object.keys(primaryFrame.props).length > 0 ? `<button class="ajeito-chip-btn" id="ajeito-copy-props" title="Copiar props em JSON">${AjeitoIcons.copy(11)} Copiar Props</button>` : ''}
+          <div class="ajeito-code-block">
+            <div class="ajeito-code-block-header">
+              <span class="ajeito-code-block-title">Ambiente & Renderização</span>
+            </div>
+            <div class="ajeito-code-snippet ajeito-code-env">
+              <span class="ajeito-code-env-kind">${primaryFrame.isServerComponent ? `${AjeitoIcons.zap(12)} Server Component (RSC)` : `${AjeitoIcons.mousePointer(12)} Client Component`}</span>
+              ${primaryFrame.rscReason ? `<span class="ajeito-code-env-reason">Origem: ${escapeHtml(primaryFrame.rscReason)}</span>` : ''}
+            </div>
           </div>
-          <div class="ajeito-code-snippet" id="ajeito-props-snippet" style="color:#e2e8f0;font-size:10px;max-height:140px;overflow-y:auto;white-space:pre-wrap;">${primaryFrame.props && Object.keys(primaryFrame.props).length > 0 ? escapeHtml(JSON.stringify(primaryFrame.props, null, 2)) : '/* Nenhuma prop explícita capturada no Fiber */'}</div>
   
-          <!-- 8. Reordenação (se houver) -->
+          <div class="ajeito-code-block">
+            <div class="ajeito-code-block-header">
+              <span class="ajeito-code-block-title">Props do Componente <span class="ajeito-code-block-count">${propsCount}</span></span>
+              ${propsCount > 0 ? `<button type="button" class="ajeito-icon-btn ajeito-copy-btn" id="ajeito-copy-props" aria-label="Copiar props" title="Copiar props (JSON)">${AjeitoIcons.copy(12)}</button>` : ''}
+            </div>
+            <div class="ajeito-code-snippet ajeito-code-snippet--scroll${propsCount > 0 ? '' : ' ajeito-code-snippet--empty'}" id="ajeito-props-snippet">${propsCount > 0 ? escapeHtml(JSON.stringify(primaryFrame.props, null, 2)) : '/* Nenhuma prop capturada */'}</div>
+          </div>
+  
           ${
             record.layoutAction
               ? `
-          <div class="ajeito-section-label" style="margin-top:6px;">
-            <span>Reordenação (${record.layoutAction.isMapList ? '.map() de Coleção' : 'Posição no Pai'})</span>
-          </div>
-          <div class="ajeito-code-snippet" style="color:#38bdf8;font-size:10px;">
-            ${
+          <div class="ajeito-code-block">
+            <div class="ajeito-code-block-header">
+              <span class="ajeito-code-block-title">Reordenação <span class="ajeito-code-block-count">${record.layoutAction.isMapList ? '.map()' : 'posição no pai'}</span></span>
+            </div>
+            <div class="ajeito-code-snippet">${
               record.layoutAction.isMapList
-                ? `// Item #${record.layoutAction.previousIndex + 1} ➔ #${record.layoutAction.newIndex + 1} no array de dados do .map()${record.layoutAction.itemKey ? ` (key: "${record.layoutAction.itemKey}")` : ''}`
-                : `// Nó JSX: posição #${record.layoutAction.previousIndex + 1} ➔ #${record.layoutAction.newIndex + 1}`
-            }
+                ? escapeHtml(`// Item #${record.layoutAction.previousIndex + 1} → #${record.layoutAction.newIndex + 1} no array do .map()${record.layoutAction.itemKey ? ` (key: "${record.layoutAction.itemKey}")` : ''}`)
+                : escapeHtml(`// Nó JSX: posição #${record.layoutAction.previousIndex + 1} → #${record.layoutAction.newIndex + 1}`)
+            }</div>
           </div>
           `
               : ''
@@ -7347,478 +9185,209 @@
         </div>
         `
             : `
-        <!-- ================= DESIGN MODE ================= -->
+        <!-- ================= ABA DESIGN ================= -->
   
-        <!-- 1. Seletor de Escopo de Aplicação (Tela vs Componente Base vs DESIGN.md) -->
-        <div class="ajeito-section">
-          <div class="ajeito-section-label">
-            <span>Onde aplicar a mudança?</span>
-          </div>
-          <div class="ajeito-segmented">
-            <button class="ajeito-seg-btn ${record.targetScope === 'instance-only' ? 'ajeito-seg-btn--active' : ''}" data-scope="instance-only" title="Aplica override apenas nesta tela/página">
-              ${AjeitoIcons.mapPin(11)} Só na Tela
-            </button>
-            <button class="ajeito-seg-btn ${record.targetScope === 'component-definition' ? 'ajeito-seg-btn--active' : ''}" data-scope="component-definition" title="Edita o arquivo base do Átomo/Molécula para todo o app">
-              ${AjeitoIcons.component(11)} Comp. Base
-            </button>
-            <button class="ajeito-seg-btn ${record.targetScope === 'design-system-and-docs' ? 'ajeito-seg-btn--active' : ''}" data-scope="design-system-and-docs" title="Atualiza Componente, Tokens CSS e documenta no DESIGN.md">
-              ${AjeitoIcons.bookOpen(11)} DS + Docs
-            </button>
-          </div>
-        </div>
-  
-        <!-- 2. Seletor de Lista (.map) se detectado -->
-        ${
-          record.listContext.isLikelyListItem
-            ? `
-        <div class="ajeito-section">
-          <div class="ajeito-section-label">
-            <span>Item de Lista (${record.listContext.siblingCount} irmãos)</span>
-          </div>
-          <div class="ajeito-segmented" style="grid-template-columns: 1fr 1fr;">
-            <button class="ajeito-seg-btn ${record.listContext.listScope === 'all-items' ? 'ajeito-seg-btn--active' : ''}" data-list-scope="all-items">
-              ${AjeitoIcons.layers(11)} Todos (${record.listContext.siblingCount})
-            </button>
-            <button class="ajeito-seg-btn ${record.listContext.listScope === 'single-item' ? 'ajeito-seg-btn--active' : ''}" data-list-scope="single-item">
-              1️⃣ Só item #${record.listContext.itemIndex + 1}
-            </button>
-          </div>
-        </div>
-        `
-            : ''
-        }
-  
-        <!-- 3. CASCATA CSS: Comportamentos & Estados -->
-        <div class="ajeito-section ajeito-section--behaviors">
-          <div class="ajeito-section-label">
-            <div class="ajeito-cascade-breadcrumb">
-              <span>Cascata: ${activeTarget === 'default' ? 'Base (Padrão)' : `Base ➔ :${activeTarget}`}</span>
+        <!-- A. Contexto: onde aplicar, lista e estado da cascata -->
+        <div class="ajeito-section ajeito-section--behaviors ajeito-hud-context">
+          <div class="ajeito-context-group">
+            <span class="ajeito-context-label">Aplicar em</span>
+            <div class="ajeito-segmented ajeito-hud-scope" role="group" aria-label="Aplicar em">
+              <button type="button" class="ajeito-seg-btn ${record.targetScope === 'instance-only' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${record.targetScope === 'instance-only' ? 'true' : 'false'}" data-scope="instance-only" title="Só nesta página">Esta tela</button>
+              <button type="button" class="ajeito-seg-btn ${record.targetScope === 'component-definition' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${record.targetScope === 'component-definition' ? 'true' : 'false'}" data-scope="component-definition" title="Altera o componente em todo o app">Componente</button>
+              <button type="button" class="ajeito-seg-btn ${record.targetScope === 'design-system-and-docs' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${record.targetScope === 'design-system-and-docs' ? 'true' : 'false'}" data-scope="design-system-and-docs" title="Atualiza componente, tokens e DESIGN.md">Design system</button>
             </div>
-            <span class="ajeito-behavior-status-badge">
+          </div>
+  
+          ${
+            record.listContext.isLikelyListItem
+              ? `
+          <div class="ajeito-context-group">
+            <span class="ajeito-context-label">Lista</span>
+            <div class="ajeito-segmented ajeito-segmented--2" role="group" aria-label="Lista">
+              <button type="button" class="ajeito-seg-btn ${record.listContext.listScope === 'all-items' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${record.listContext.listScope === 'all-items' ? 'true' : 'false'}" data-list-scope="all-items" title="Aplica nos ${record.listContext.siblingCount} itens da lista">Todos (${record.listContext.siblingCount})</button>
+              <button type="button" class="ajeito-seg-btn ${record.listContext.listScope === 'single-item' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${record.listContext.listScope === 'single-item' ? 'true' : 'false'}" data-list-scope="single-item" title="Só o item #${record.listContext.itemIndex + 1}">Só este</button>
+            </div>
+          </div>
+          `
+              : ''
+          }
+  
+          <div class="ajeito-context-group" title="Cascata: ${activeTarget === 'default' ? 'Padrão' : `Padrão → :${activeTarget}`}">
+            <div class="ajeito-context-label-row">
+              <span class="ajeito-context-label">Estado</span>
+              <span class="ajeito-badge ajeito-badge--mono ajeito-bp-chip" title="Breakpoint ativo">${bpName} · ${winW}</span>
+            </div>
+            <div class="ajeito-segmented ajeito-segmented--states ajeito-behavior-chips" role="group" aria-label="Estado">
+              <button type="button" class="ajeito-seg-btn ${activeTarget === 'default' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${statePressed('default')}" data-state-target="default" title="Estilo base">Padrão</button>
+              <button type="button" class="ajeito-seg-btn ${activeTarget === 'hover' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${statePressed('hover')}" data-state-target="hover" title="${stateTitle('Variante hover:', 'hover')}">Hover${stateDot('hover')}</button>
+              <button type="button" class="ajeito-seg-btn ${activeTarget === 'focus' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${statePressed('focus')}" data-state-target="focus" title="${stateTitle('Variante focus: / focus-visible:', 'focus')}">Foco${stateDot('focus')}</button>
+              <button type="button" class="ajeito-seg-btn ${activeTarget === 'disabled' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${statePressed('disabled')}" data-state-target="disabled" title="${stateTitle('Variante disabled:', 'disabled')}">Desativado${stateDot('disabled')}</button>
+              <button type="button" class="ajeito-seg-btn ${activeTarget === 'open' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${statePressed('open')}" data-state-target="open" title="${stateTitle('Aberto / ativo (data-[state=open], active:)', 'open')}">Aberto${stateDot('open')}</button>
+            </div>
+          </div>
+  
+          ${
+            activeTarget === 'focus' && !hasFocusState
+              ? `
+          <div class="ajeito-empty-row">
+            <span>Sem estilo de foco.</span>
+            <button type="button" class="ajeito-btn ajeito-btn--ghost" id="ajeito-action-add-focus" title="Adicionar Estado de Foco (anel acessível)">${AjeitoIcons.plus(12)}Adicionar anel</button>
+          </div>
+          `
+              : ''
+          }
+  
+          ${
+            impactNotes.length > 0
+              ? `
+          <div class="ajeito-behavior-warning" title="${escapeHtml(impactNotes.join('\n'))}">
+            <span class="ajeito-behavior-warning-icon" aria-hidden="true">${AjeitoIcons.alertTriangle(12)}</span>
+            <span class="ajeito-behavior-warning-text">${escapeHtml(summarizeImpactNote(impactNotes[0]))}</span>
+            ${impactNotes.length > 1 ? `<span class="ajeito-behavior-warning-more">+${impactNotes.length - 1}</span>` : ''}
+          </div>
+          `
+              : ''
+          }
+        </div>
+  
+        <!-- B. Propriedades subordinadas à cascata (accordions) -->
+        <div class="ajeito-accordion-group">
+          <!-- 1. Layout -->
+          ${this.renderAccordionSection(
+            'spacing',
+            'Layout',
+            spacingStatusHtml,
+            `
+            <div class="ajeito-prop">
+              <span class="ajeito-prop-caption">Direção</span>
+              <div class="ajeito-prop-row">
+                <div class="ajeito-segmented ajeito-segmented--icons" role="group" aria-label="Direção">
+                  <button type="button" class="ajeito-seg-btn ${isRowDir ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${isRowDir ? 'true' : 'false'}" data-flex-dir="row" aria-label="Horizontal" title="Horizontal">${AjeitoIcons.arrowRight(14)}</button>
+                  <button type="button" class="ajeito-seg-btn ${isColumnDir ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${isColumnDir ? 'true' : 'false'}" data-flex-dir="column" aria-label="Vertical" title="Vertical">${AjeitoIcons.arrowDown(14)}</button>
+                </div>
+                <button type="button" class="ajeito-icon-btn" data-flex-center="true" aria-pressed="${isCentered ? 'true' : 'false'}" aria-label="Centralizar" title="Centralizar">${AjeitoIcons.alignCenter(14)}</button>
+              </div>
+            </div>
+            <div class="ajeito-prop-grid">
+              ${this.renderNumberField({ fieldId: 'ajeito-scrubber-gap', inputId: 'ajeito-input-gap', label: 'Gap', icon: AjeitoIcons.gap(12), value: currentGap, unit: 'px', menuKey: 'gap' })}
+              ${this.renderNumberField({ fieldId: 'ajeito-scrubber-padding', inputId: 'ajeito-input-padding', label: 'Padding', icon: AjeitoIcons.padding(12), value: currentPadding, unit: 'px', menuKey: 'padding' })}
+            </div>
+            `
+          )}
+  
+          <!-- 2. Cor -->
+          ${this.renderAccordionSection(
+            'colors',
+            'Cor',
+            colorsStatusHtml,
+            `
+            <div class="ajeito-color-row">
+              <span class="ajeito-prop-label">Fundo</span>
+              <div class="ajeito-color-chip${bgIsInherited ? ' ajeito-color-chip--inherited' : ''}${bgToken ? ' ajeito-color-chip--token' : ''}" id="ajeito-chip-bg" data-bg-inherited="${bgIsInherited ? 'true' : 'false'}" role="button" tabindex="0" aria-label="Cor de fundo ${bgOwnHex.toUpperCase()}${bgAlphaPct ? ` com ${bgAlphaPct}% de opacidade` : ''}${bgIsInherited ? ' (herdada)' : ''}" title="${bgIsInherited ? `Herdado do container · ${bgToken ? `${bgToken.token} ` : ''}${bgOwnHex.toUpperCase()}` : `Fundo · ${bgToken ? `${bgToken.token}${bgAlphaPct ? `/${bgAlphaPct}` : ''} ` : ''}${bgOwnHex.toUpperCase()}${bgAlphaPct ? ` · ${bgAlphaPct}%` : ''}`}">
+                <span class="ajeito-swatch-preview" style="--swatch:${bgSwatchCss};"></span>
+                <span class="ajeito-swatch-hex">${bgOwnHex.toUpperCase()}</span>
+                ${bgToken ? `<span class="ajeito-token-pill">${bgToken.token}${bgAlphaPct ? `/${bgAlphaPct}` : ''}</span>` : bgAlphaPct ? `<span class="ajeito-token-pill">${bgAlphaPct}%</span>` : ''}
+                <input type="color" class="ajeito-color-input" id="ajeito-color-bg" value="${bgOwnHex}" list="ajeito-tailwind-palette" tabindex="-1" aria-hidden="true" />
+              </div>
               ${
-                record.behaviorContext.detectedStates.length > 0
-                  ? record.behaviorContext.detectedStates[0]
-                  : record.behaviorContext.isInteractive
-                    ? 'Interativo'
-                    : 'CSS Cascade'
+                'EyeDropper' in window
+                  ? `<button type="button" class="ajeito-icon-btn" id="ajeito-eyedropper" aria-label="Conta-gotas" title="Capturar cor da tela">${AjeitoIcons.pipette(14)}</button>`
+                  : ''
               }
-            </span>
-          </div>
+              <button type="button" class="ajeito-icon-btn" id="ajeito-btn-toggle-palette" aria-pressed="${this.isPaletteOpen ? 'true' : 'false'}" aria-controls="ajeito-palette-panel" aria-label="Paleta Tailwind" title="Paleta Tailwind">${AjeitoIcons.palette(14)}</button>
+            </div>
+            <div class="ajeito-color-row">
+              <span class="ajeito-prop-label">Texto</span>
+              <div class="ajeito-color-chip${fgToken ? ' ajeito-color-chip--token' : ''}" id="ajeito-chip-fg" role="button" tabindex="0" aria-label="Cor do texto ${fgHex.toUpperCase()}" title="Texto · ${fgToken ? `${fgToken.token} ` : ''}${fgHex.toUpperCase()}">
+                <span class="ajeito-swatch-preview" style="--swatch:${fgHex};"></span>
+                <span class="ajeito-swatch-hex">${fgHex.toUpperCase()}</span>
+                ${fgToken ? `<span class="ajeito-token-pill">${fgToken.token}</span>` : ''}
+                <input type="color" class="ajeito-color-input" id="ajeito-color-fg" value="${fgHex}" list="ajeito-tailwind-palette" tabindex="-1" aria-hidden="true" />
+              </div>
+              <span class="ajeito-wcag-badge ${wcagClass}" title="${escapeHtml(contrastTooltip)}">${contrastTypeIcon}${formatContrastBadgeText(contrast)}</span>
+              <button type="button" class="ajeito-btn ajeito-btn--ghost ajeito-autofix-btn" id="ajeito-btn-autofix-color" title="Corrigir contraste para 4.5:1 (${contrast.autoFixHex || ''})"${canAutoFix ? '' : ' hidden'}>${AjeitoIcons.wand2(12)}Corrigir</button>
+            </div>
   
-          ${
-            record.behaviorContext.types.length > 0 ||
-            record.behaviorContext.eventHandlers.length > 0 ||
-            record.behaviorContext.isRSC
-              ? `
-          <div class="ajeito-behavior-chips">
-            ${
-              record.behaviorContext.isRSC
-                ? `<span class="ajeito-behavior-chip ajeito-behavior-chip--rsc" title="${escapeHtml(record.behaviorContext.rscReason || 'React Server Component')}">${AjeitoIcons.zap(10)} RSC</span>`
-                : ''
-            }
-            ${record.behaviorContext.types
-              .map((t) => {
-                const iconsMap = {
-                  clickable: `${AjeitoIcons.mousePointer(10)} Click`,
-                  hoverable: `${AjeitoIcons.sparkles(10)} Hover`,
-                  focusable: `${AjeitoIcons.focus(10)} Foco`,
-                  toggleable: `${AjeitoIcons.rotateCcw(10)} Toggle`,
-                  collapsible: `${AjeitoIcons.layers(10)} Expansível`,
-                  stateful: `${AjeitoIcons.activity(10)} State`,
-                  'form-control': `${AjeitoIcons.sliders(10)} Form`,
-                  animated: `${AjeitoIcons.zap(10)} Motion`,
-                };
-                return `<span class="ajeito-behavior-chip ajeito-behavior-chip--${t}">${iconsMap[t] || t}</span>`;
-              })
-              .join('')}
-            ${record.behaviorContext.eventHandlers
-              .slice(0, 3)
-              .map((h) => `<span class="ajeito-behavior-chip ajeito-behavior-chip--handler">${h}</span>`)
-              .join('')}
-          </div>
-          `
-              : ''
-          }
-  
-          <!-- Seletor de Nível da Cascata (Modificar Estado Alvo) -->
-          <div class="ajeito-state-selector-label">
-            <span>Modificar Estado:</span>
-            ${
-              activeTarget !== 'default'
-                ? `<span style="color:#60a5fa;font-weight:700;">:${activeTarget.toUpperCase()}</span>`
-                : '<span style="color:#94a3b8;">BASE</span>'
-            }
-          </div>
-          <div class="ajeito-segmented ajeito-segmented--states">
-            <button class="ajeito-seg-btn ${activeTarget === 'default' ? 'ajeito-seg-btn--active' : ''}" data-state-target="default" title="Edita classes base/padrão">
-              Padrão
-            </button>
-            <button class="ajeito-seg-btn ${activeTarget === 'hover' ? 'ajeito-seg-btn--active' : ''}" data-state-target="hover" title="Edita variante hover:*">
-              Hover
-            </button>
-            <button class="ajeito-seg-btn ${activeTarget === 'focus' ? 'ajeito-seg-btn--active' : ''}" data-state-target="focus" title="Edita variante focus:* / focus-visible:*">
-              Foco
-            </button>
-            <button class="ajeito-seg-btn ${activeTarget === 'disabled' ? 'ajeito-seg-btn--active' : ''}" data-state-target="disabled" title="Edita variante disabled:* (desabilitado)">
-              Disabled
-            </button>
-            <button class="ajeito-seg-btn ${activeTarget === 'open' ? 'ajeito-seg-btn--active' : ''}" data-state-target="open" title="Edita variante de estado ativo/aberto (data-[state=open] / active:*)">
-              Aberto
-            </button>
-          </div>
-  
-          <!-- Se o componente não possui foco configurado, oferece adicionar comportamento -->
-          ${
-            !hasFocusState
-              ? `
-          <button class="ajeito-btn-add-focus" id="ajeito-action-add-focus" title="Adiciona estado de foco acessível (:focus / :focus-visible) com anel/borda">
-            ${AjeitoIcons.plus(12)} Adicionar Estado de Foco (Borda / Ring)
-          </button>
-          `
-              : ''
-          }
-  
-          <!-- Barra de Contexto: Responsividade & Usabilidade subordinadas ao estado -->
-          <div class="ajeito-cascade-context-bar">
-            <span title="Breakpoint de tela ativo na cascata">${bpName} (${winW}px)</span>
-            <span class="ajeito-wcag-badge ${wcagClass}" title="${contrastTooltip}">
-              ${contrast.wcagLevel} ${contrast.contrastRatio}:1 ${wcagIcon}
-            </span>
-            ${
-              contrast.backgroundType && contrast.backgroundType !== 'solid'
-                ? `
-            <span class="ajeito-wcag-type-tag" title="Fundo com ${contrast.backgroundType === 'gradient' ? 'Gradiente' : 'Imagem'}: amostragem de ${contrast.sampledBackgrounds?.length || 0} pontos">
-              ${contrast.backgroundType === 'gradient' ? AjeitoIcons.palette(10) : AjeitoIcons.image(10)} ${contrast.backgroundType === 'gradient' ? 'Gradiente' : 'Imagem'}
-            </span>
+            <!-- Painel da paleta oficial Tailwind -->
+            <div class="ajeito-tailwind-palette-panel" id="ajeito-palette-panel"${this.isPaletteOpen ? '' : ' hidden'}>
+              <div class="ajeito-palette-header">
+                <div class="ajeito-palette-targets" role="group" aria-label="Aplicar cor em">
+                  <button type="button" class="ajeito-palette-target-btn ${this.activePaletteTarget === 'bg' ? 'ajeito-palette-target-btn--active' : ''}" aria-pressed="${this.activePaletteTarget === 'bg' ? 'true' : 'false'}" data-palette-target="bg">Fundo</button>
+                  <button type="button" class="ajeito-palette-target-btn ${this.activePaletteTarget === 'fg' ? 'ajeito-palette-target-btn--active' : ''}" aria-pressed="${this.activePaletteTarget === 'fg' ? 'true' : 'false'}" data-palette-target="fg">Texto</button>
+                  <button type="button" class="ajeito-palette-target-btn ${this.activePaletteTarget === 'border' ? 'ajeito-palette-target-btn--active' : ''}" aria-pressed="${this.activePaletteTarget === 'border' ? 'true' : 'false'}" data-palette-target="border">Borda</button>
+                </div>
+                <span class="ajeito-palette-scope-badge ${record.targetScope === 'design-system-and-docs' ? 'ajeito-palette-scope-badge--ds' : record.targetScope === 'instance-only' ? 'ajeito-palette-scope-badge--inst' : ''}" title="Escopo da cor: ${SCOPE_LABELS[record.targetScope] || record.targetScope}">${scopeIcon}${SCOPE_LABELS[record.targetScope] || record.targetScope}</span>
+              </div>
+              <div class="ajeito-palette-families-bar" role="group" aria-label="Família de cor">
+                ${paletteFamiliesHtml}
+              </div>
+              <div class="ajeito-palette-shades-grid" role="group" aria-label="Tons de ${currentFamily}">
+                ${paletteShadesHtml}
+              </div>
+            </div>
             `
-                : ''
-            }
-            ${
-              contrast.canAutoFix && contrast.autoFixHex
-                ? `
-            <button class="ajeito-btn-autofix" id="ajeito-action-autofix-contrast" title="Auto-corrigir texto para 4.5:1 WCAG AA (${contrast.autoFixHex})">
-              ${AjeitoIcons.wand2(11)} Auto 4.5:1
-            </button>
+          )}
+  
+          <!-- 3. Texto -->
+          ${this.renderAccordionSection(
+            'typography',
+            'Texto',
+            typoStatusHtml,
             `
-                : ''
-            }
-          </div>
+            <div class="ajeito-prop-grid">
+              ${this.renderSelectField('Peso', fontWeightLabel, 'fontWeight')}
+              ${this.renderNumberField({ fieldId: 'ajeito-scrubber-font-size', inputId: 'ajeito-input-font-size', label: 'Tamanho', icon: AjeitoIcons.aLargeSmall(12), value: currentFontSize, unit: 'px', menuKey: 'fontSize' })}
+            </div>
+            `
+          )}
   
-          ${
-            record.behaviorContext.cssImpactNotes.length > 0
-              ? `
-          <div class="ajeito-behavior-warning" title="${record.behaviorContext.cssImpactNotes.join('\n')}">
-            💡 <strong>Impacto CSS:</strong> ${record.behaviorContext.cssImpactNotes[0]}
-          </div>
-          `
-              : ''
-          }
-  
-          <!-- PROPRIEDADES SUBORDINADAS À CASCATA (ACCORDIONS FIGMA UI3) -->
-          <div class="ajeito-accordion-group">
-            <!-- 1. CORES & PALETA TAILWIND -->
-            ${this.renderAccordionSection(
-              'colors',
-              `Cores (${activeTarget === 'default' ? 'Base' : `:${activeTarget}`})`,
-              AjeitoIcons.palette(12),
-              colorsStatusHtml,
-              `
-              <div class="ajeito-row">
-                <div class="ajeito-color-chip" id="ajeito-chip-bg" data-bg-inherited="${bgIsInherited ? 'true' : 'false'}" title="${bgIsInherited ? `Fundo transparente — herdado do container (${bgHex})` : `Cor de Fundo (${bgToken ? `Token: ${bgToken.token}` : bgHex})`}">
-                  <div class="ajeito-swatch-preview" style="background:${bgHex};"></div>
-                  <span class="ajeito-swatch-hex">${bgHex.toUpperCase()}${bgToken ? `<span class="ajeito-token-pill">${bgToken.token}</span>` : ''}</span>
-                  <span class="ajeito-swatch-label">${bgIsInherited ? 'Fundo (herdado)' : 'Fundo'}</span>
-                  <input type="color" class="ajeito-color-input" id="ajeito-color-bg" value="${bgHex}" list="ajeito-tailwind-palette" />
-                </div>
-                <div class="ajeito-color-chip" id="ajeito-chip-fg" title="Cor do Texto (${fgToken ? `Token: ${fgToken.token}` : fgHex})">
-                  <div class="ajeito-swatch-preview" style="background:${fgHex};"></div>
-                  <span class="ajeito-swatch-hex">${fgHex.toUpperCase()}${fgToken ? `<span class="ajeito-token-pill">${fgToken.token}</span>` : ''}</span>
-                  <span class="ajeito-swatch-label">Texto</span>
-                  <input type="color" class="ajeito-color-input" id="ajeito-color-fg" value="${fgHex}" list="ajeito-tailwind-palette" />
-                </div>
-                ${
-                  'EyeDropper' in window
-                    ? `<button class="ajeito-chip-btn" id="ajeito-eyedropper" title="Capturar cor da tela (EyeDropper)">${AjeitoIcons.pipette(13)}</button>`
-                    : ''
-                }
-                ${
-                  contrast.canAutoFix && contrast.autoFixHex
-                    ? `<button class="ajeito-chip-btn ajeito-chip-btn--autofix" id="ajeito-btn-autofix-color" title="Auto-corrigir texto para 4.5:1 (${contrast.autoFixHex})">${AjeitoIcons.wand2(12)} Auto 4.5:1</button>`
-                    : ''
-                }
-                <button class="ajeito-chip-btn ${this.isPaletteOpen ? 'ajeito-chip-btn--active' : ''}" id="ajeito-btn-toggle-palette" title="Paleta Oficial Tailwind CSS (tailwind.config) & Tokens">
-                  ${AjeitoIcons.palette(12)} Paleta
-                </button>
-              </div>
-  
-              <!-- Painel Expansível da Paleta Oficial Tailwind CSS -->
-              <div class="ajeito-tailwind-palette-panel" id="ajeito-palette-panel" style="display:${this.isPaletteOpen ? 'flex' : 'none'};">
-                <div class="ajeito-palette-header">
-                  <div class="ajeito-palette-targets">
-                    <button class="ajeito-palette-target-btn ${this.activePaletteTarget === 'bg' ? 'ajeito-palette-target-btn--active' : ''}" data-palette-target="bg" title="Aplicar cor ao Fundo">
-                      Fundo
-                    </button>
-                    <button class="ajeito-palette-target-btn ${this.activePaletteTarget === 'fg' ? 'ajeito-palette-target-btn--active' : ''}" data-palette-target="fg" title="Aplicar cor ao Texto">
-                      Texto
-                    </button>
-                    <button class="ajeito-palette-target-btn ${this.activePaletteTarget === 'border' ? 'ajeito-palette-target-btn--active' : ''}" data-palette-target="border" title="Aplicar cor à Borda">
-                      Borda
-                    </button>
-                  </div>
-                  <span class="ajeito-palette-scope-badge ${record.targetScope === 'design-system-and-docs' ? 'ajeito-palette-scope-badge--ds' : record.targetScope === 'instance-only' ? 'ajeito-palette-scope-badge--inst' : ''}" title="Escopo: ${record.targetScope}">
-                    ${record.targetScope === 'design-system-and-docs' ? '🎨 Tokens DS' : record.targetScope === 'component-definition' ? '🧩 Comp. Base' : '📍 Só na Tela'}
-                  </span>
-                </div>
-  
-                <div class="ajeito-palette-families-bar">
-                  ${paletteFamiliesHtml}
-                </div>
-  
-                <div class="ajeito-palette-shades-grid">
-                  ${paletteShadesHtml}
+          <!-- 4. Borda -->
+          ${this.renderAccordionSection(
+            'borders',
+            'Borda',
+            borderStatusHtml,
+            `
+            <div class="ajeito-prop-grid">
+              ${this.renderNumberField({ fieldId: 'ajeito-scrubber-border-width', inputId: 'ajeito-input-border-width', label: 'Espessura', icon: AjeitoIcons.square(12), value: currentBorderWidth, unit: 'px', menuKey: 'borderWidth' })}
+              <div class="ajeito-prop">
+                <span class="ajeito-prop-caption">Cor</span>
+                <div class="ajeito-color-chip" id="ajeito-chip-border" role="button" tabindex="0" aria-label="Cor da borda ${borderHex.toUpperCase()}" title="Borda ${borderToken ? `· ${borderToken.token}` : borderHex.toUpperCase()}">
+                  <span class="ajeito-swatch-preview" style="--swatch:${borderHex};"></span>
+                  <span class="ajeito-swatch-hex">${borderHex.toUpperCase()}</span>
+                  <input type="color" class="ajeito-color-input" id="ajeito-color-border" value="${borderHex}" list="ajeito-tailwind-palette" tabindex="-1" aria-hidden="true" />
                 </div>
               </div>
-              `
-            )}
+              ${this.renderNumberField({ fieldId: 'ajeito-scrubber-radius', inputId: 'ajeito-input-radius', label: 'Raio', icon: AjeitoIcons.radius(12), value: currentRadius, unit: 'px', menuKey: 'borderRadius' })}
+            </div>
+            `
+          )}
   
-            <!-- 2. TIPOGRAFIA: PESO & TAMANHO -->
-            ${this.renderAccordionSection(
-              'typography',
-              'Tipografia',
-              AjeitoIcons.type(12),
-              typoStatusHtml,
-              `
-              <div class="ajeito-row" style="flex-direction:column;align-items:flex-start;gap:4px;">
-                <!-- Peso da Fonte -->
-                <div class="ajeito-row" style="justify-content:space-between;">
-                  <span style="font-size:10px;color:#94a3b8;width:34px;">Peso:</span>
-                  <div class="ajeito-preset-chips">
-                    ${[
-                      { val: '400', label: 'Regular' },
-                      { val: '500', label: 'Médio' },
-                      { val: '600', label: 'Semi' },
-                      { val: '700', label: 'Bold' },
-                    ]
-                      .map(
-                        (w) =>
-                          `<button class="ajeito-chip-btn ${currentFontWeight === w.val ? 'ajeito-chip-btn--active' : ''}" data-prop="fontWeight" data-val="${w.val}" title="Font Weight ${w.label}">${w.label}</button>`
-                      )
-                      .join('')}
-                  </div>
-                </div>
-                <!-- Tamanho da Fonte com Scrubber -->
-                <div class="ajeito-row" style="justify-content:space-between;">
-                  <span style="font-size:10px;color:#94a3b8;width:34px;">Tam:</span>
-                  <div class="ajeito-preset-chips">
-                    ${[12, 14, 16, 18, 20, 24]
-                      .map(
-                        (s) =>
-                          `<button class="ajeito-chip-btn ${currentFontSize === s ? 'ajeito-chip-btn--active' : ''}" data-prop="fontSize" data-val="${s}px" title="${s}px">${s}</button>`
-                      )
-                      .join('')}
-                  </div>
-                  <div class="ajeito-scrubber-field" id="ajeito-scrubber-font-size">
-                    <span class="ajeito-scrubber-label" title="Arraste horizontal infinito (Shift: 10x turbo, Alt: precisão)">S</span>
-                    <input type="number" class="ajeito-num-input" id="ajeito-input-font-size" value="${currentFontSize}" title="Tamanho da fonte em px" />
-                    <span class="ajeito-scrubber-unit">px</span>
-                  </div>
-                </div>
-              </div>
-              `
-            )}
+          <!-- 5. Aparência -->
+          ${this.renderAccordionSection(
+            'disabled',
+            'Aparência',
+            opacityStatusHtml,
+            `
+            <div class="ajeito-prop-grid">
+              ${this.renderNumberField({ fieldId: 'ajeito-field-opacity', inputId: 'ajeito-input-opacity', label: 'Opacidade', icon: AjeitoIcons.droplet(12), value: currentOpacityPct, unit: '%', menuKey: 'opacity', scrubbable: false })}
+              ${this.renderSelectField('Cursor', cursorLabel, 'cursor')}
+            </div>
+            `
+          )}
   
-            <!-- 3. BORDAS & RAIO DE ARREDONDAMENTO -->
-            ${this.renderAccordionSection(
-              'borders',
-              'Bordas & Raio',
-              AjeitoIcons.box(12),
-              borderStatusHtml,
-              `
-              <div class="ajeito-row" style="flex-direction:column;align-items:flex-start;gap:4px;">
-                <!-- Espessura da Borda e Cor -->
-                <div class="ajeito-row" style="justify-content:space-between;">
-                  <span style="font-size:10px;color:#94a3b8;width:34px;">Borda:</span>
-                  <div class="ajeito-preset-chips">
-                    ${[0, 1, 2, 4]
-                      .map(
-                        (bw) =>
-                          `<button class="ajeito-chip-btn ${currentBorderWidth === bw ? 'ajeito-chip-btn--active' : ''}" data-prop="borderWidth" data-val="${bw}px" title="Borda ${bw}px">${bw === 0 ? '0' : bw + 'px'}</button>`
-                      )
-                      .join('')}
-                  </div>
-                  <div class="ajeito-color-chip" id="ajeito-chip-border" style="flex:0 0 auto;padding:2px 6px;" title="Cor da Borda (${borderToken ? `Token: ${borderToken.token}` : borderHex})">
-                    <div class="ajeito-swatch-preview" style="background:${borderHex};width:14px;height:14px;"></div>
-                    <input type="color" class="ajeito-color-input" id="ajeito-color-border" value="${borderHex}" list="ajeito-tailwind-palette" />
-                  </div>
-                </div>
-                <!-- Raio (Border Radius) com Scrubber -->
-                <div class="ajeito-row" style="justify-content:space-between;">
-                  <span style="font-size:10px;color:#94a3b8;width:34px;">Raio:</span>
-                  <div class="ajeito-preset-chips">
-                    ${[0, 4, 8, 12, 16, 9999]
-                      .map(
-                        (v) =>
-                          `<button class="ajeito-chip-btn ${currentRadius === (v === 9999 ? 9999 : v) ? 'ajeito-chip-btn--active' : ''}" data-prop="borderRadius" data-val="${v}px">${v === 9999 ? 'Full' : v}</button>`
-                      )
-                      .join('')}
-                  </div>
-                  <div class="ajeito-scrubber-field" id="ajeito-scrubber-radius">
-                    <span class="ajeito-scrubber-label" title="Arraste horizontal infinito (Shift: 10x turbo, Alt: precisão)">R</span>
-                    <input type="number" class="ajeito-num-input" id="ajeito-input-radius" value="${currentRadius}" title="Raio em px" />
-                    <span class="ajeito-scrubber-unit">px</span>
-                  </div>
-                </div>
-              </div>
-              `
-            )}
-  
-            <!-- 4. ESPAÇAMENTO & LAYOUT (Padding, Gap, Flexbox) -->
-            ${this.renderAccordionSection(
-              'spacing',
-              'Espaçamento & Layout',
-              AjeitoIcons.grid(12),
-              spacingStatusHtml,
-              `
-              <div class="ajeito-row" style="flex-direction:column;align-items:flex-start;gap:4px;">
-                <!-- Padding com Scrubber -->
-                <div class="ajeito-row" style="justify-content:space-between;">
-                  <span style="font-size:10px;color:#94a3b8;width:34px;">Pad:</span>
-                  <div class="ajeito-preset-chips">
-                    ${[0, 8, 12, 16, 24, 32]
-                      .map(
-                        (v) =>
-                          `<button class="ajeito-chip-btn ${currentPadding === v ? 'ajeito-chip-btn--active' : ''}" data-prop="padding" data-val="${v}px">${v}</button>`
-                      )
-                      .join('')}
-                  </div>
-                  <div class="ajeito-scrubber-field" id="ajeito-scrubber-padding">
-                    <span class="ajeito-scrubber-label" title="Arraste horizontal infinito (Shift: 10x turbo, Alt: precisão)">P</span>
-                    <input type="number" class="ajeito-num-input" id="ajeito-input-padding" value="${currentPadding}" title="Padding em px" />
-                    <span class="ajeito-scrubber-unit">px</span>
-                  </div>
-                </div>
-                <!-- Flex & Gap com Scrubber -->
-                <div class="ajeito-row" style="justify-content:space-between;">
-                  <div class="ajeito-preset-chips">
-                    <button class="ajeito-chip-btn" data-flex-dir="row" title="Flex Row">${AjeitoIcons.arrowRight(11)} Row</button>
-                    <button class="ajeito-chip-btn" data-flex-dir="column" title="Flex Column">${AjeitoIcons.arrowDown(11)} Col</button>
-                    <button class="ajeito-chip-btn" data-flex-center="true" title="Centralizar itens">${AjeitoIcons.alignCenter(11)} Center</button>
-                  </div>
-                  <div class="ajeito-scrubber-field" id="ajeito-scrubber-gap">
-                    <span class="ajeito-scrubber-label" title="Arraste horizontal infinito (Shift: 10x turbo, Alt: precisão)">G</span>
-                    <input type="number" class="ajeito-num-input" id="ajeito-input-gap" value="${currentGap}" placeholder="Gap" title="Espaçamento entre filhos (gap em px)" />
-                    <span class="ajeito-scrubber-unit">px</span>
-                  </div>
-                </div>
-              </div>
-              `
-            )}
-  
-            <!-- 5. ESTADO DISABLED (Opacidade & Cursor) -->
-            ${this.renderAccordionSection(
-              'disabled',
-              `Estado Disabled (Opacidade & Cursor)`,
-              AjeitoIcons.eyeOff(12),
-              opacityStatusHtml,
-              `
-              <div class="ajeito-row" style="flex-direction:column;align-items:flex-start;gap:4px;">
-                <div class="ajeito-row" style="justify-content:space-between;">
-                  <span style="font-size:10px;color:#94a3b8;width:34px;">Opac:</span>
-                  <div class="ajeito-preset-chips">
-                    ${[
-                      { val: '1', label: '100%' },
-                      { val: '0.75', label: '75%' },
-                      { val: '0.6', label: '60%' },
-                      { val: '0.5', label: '50%' },
-                      { val: '0.25', label: '25%' },
-                    ]
-                      .map(
-                        (op) =>
-                          `<button class="ajeito-chip-btn ${currentOpacity === op.val ? 'ajeito-chip-btn--active' : ''}" data-prop="opacity" data-val="${op.val}" title="Opacidade ${op.label}">${op.label}</button>`
-                      )
-                      .join('')}
-                  </div>
-                </div>
-                <div class="ajeito-row" style="justify-content:space-between;">
-                  <span style="font-size:10px;color:#94a3b8;width:34px;">Cursor:</span>
-                  <div class="ajeito-preset-chips">
-                    ${[
-                      { val: 'default', label: 'Default' },
-                      { val: 'pointer', label: 'Pointer' },
-                      { val: 'not-allowed', label: 'Disabled' },
-                    ]
-                      .map(
-                        (c) =>
-                          `<button class="ajeito-chip-btn ${currentCursor === c.val ? 'ajeito-chip-btn--active' : ''}" data-prop="cursor" data-val="${c.val}" title="Cursor ${c.label}">${c.label}</button>`
-                      )
-                      .join('')}
-                  </div>
-                </div>
-              </div>
-              `
-            )}
-  
-            <!-- 6. TRANSIÇÕES & MOVIMENTO (Cascata CSS) -->
-            ${this.renderAccordionSection(
-              'motion',
-              'Transições & Movimento',
-              AjeitoIcons.zap(12),
-              transitionStatusHtml,
-              `
-              <div class="ajeito-row" style="flex-direction:column;align-items:flex-start;gap:4px;">
-                <div class="ajeito-row" style="justify-content:space-between;">
-                  <span style="font-size:10px;color:#94a3b8;width:34px;">Alvo:</span>
-                  <div class="ajeito-preset-chips">
-                    ${[
-                      { val: 'none', label: 'None' },
-                      { val: 'colors', label: 'Cores' },
-                      { val: 'all', label: 'Tudo' },
-                      { val: 'opacity', label: 'Opac' },
-                      { val: 'transform', label: 'Transf' },
-                    ]
-                      .map(
-                        (p) =>
-                          `<button class="ajeito-chip-btn ${currentTransProp === p.val ? 'ajeito-chip-btn--active' : ''}" data-transition-prop="${p.val}" title="Transição em ${p.label}">${p.label}</button>`
-                      )
-                      .join('')}
-                  </div>
-                </div>
-                <div class="ajeito-row" style="justify-content:space-between;">
-                  <span style="font-size:10px;color:#94a3b8;width:34px;">Tempo:</span>
-                  <div class="ajeito-preset-chips">
-                    ${[
-                      { val: '150ms', label: '150ms' },
-                      { val: '200ms', label: '200ms' },
-                      { val: '300ms', label: '300ms' },
-                      { val: '500ms', label: '500ms' },
-                    ]
-                      .map(
-                        (d) =>
-                          `<button class="ajeito-chip-btn ${currentTransDur === d.val ? 'ajeito-chip-btn--active' : ''}" data-transition-duration="${d.val}" title="Duração ${d.label}">${d.label}</button>`
-                      )
-                      .join('')}
-                  </div>
-                </div>
-                <div class="ajeito-row" style="justify-content:space-between;">
-                  <span style="font-size:10px;color:#94a3b8;width:34px;">Ease:</span>
-                  <div class="ajeito-preset-chips">
-                    ${[
-                      { val: 'linear', label: 'Linear' },
-                      { val: 'ease-in', label: 'In' },
-                      { val: 'ease-out', label: 'Out' },
-                      { val: 'ease-in-out', label: 'In-Out' },
-                    ]
-                      .map(
-                        (e) =>
-                          `<button class="ajeito-chip-btn ${currentTransEase === e.val ? 'ajeito-chip-btn--active' : ''}" data-transition-ease="${e.val}" title="Curva ${e.label}">${e.label}</button>`
-                      )
-                      .join('')}
-                  </div>
-                </div>
-              </div>
-              `
-            )}
-          </div>
+          <!-- 6. Transição -->
+          ${this.renderAccordionSection(
+            'motion',
+            'Transição',
+            transitionStatusHtml,
+            `
+            <div class="ajeito-prop-grid">
+              ${this.renderSelectField('Propriedade', transPropLabel, 'transitionProperty')}
+              ${this.renderSelectField('Duração', transDurLabel, 'transitionDuration')}
+              ${this.renderSelectField('Curva', transEaseLabel, 'transitionEase')}
+            </div>
+            `
+          )}
         </div>
         `
         }
@@ -7827,10 +9396,31 @@
       `;
   
       this.bindHUDListeners(el);
+  
+      // Mantém o menu de presets aberto sobre o field equivalente; fecha se o field sumiu
+      if (reopenMenuKey) {
+        const nextTrigger = this.hudEl.querySelector(`[data-field-menu="${reopenMenuKey}"]`);
+        if (nextTrigger && this.fieldMenus.has(reopenMenuKey)) {
+          this.openFieldMenu(reopenMenuKey, nextTrigger, false);
+        } else {
+          this.closeFieldMenu();
+        }
+      }
     }
   
     bindHUDListeners(el) {
       const record = this.store.ensureRecord(el);
+  
+      // ALVO DAS EDIÇÕES: capturado AQUI, no render. Cada handler abaixo grava em `ctx` (snapshot), nunca
+      // na seleção do momento do evento: `input`/`change` tardios do seletor de cor, scrub arrastado,
+      // promessa do EyeDropper etc. continuam pertencendo ao elemento cujo painel os criou.
+      const ctx = this.captureEditContext(el, record);
+      this.renderEditCtx = ctx;
+      // Painel ainda vigente? Falso = controle órfão: grava no alvo capturado, mas não toca no painel atual.
+      const isLive = () => ctx.epoch === this.renderEpoch;
+      const edit = (prop, val, options) =>
+        this.applyEdit(ctx, prop, val, options);
+      const stateTargetNow = () => this.resolveEditStateTarget(ctx);
   
       // Fechar HUD
       this.hudEl.querySelector('#ajeito-hud-close')?.addEventListener('click', () => {
@@ -7851,19 +9441,26 @@
             this.openSections.add(sectionId);
             item?.classList.add('ajeito-accordion-item--open');
             header.setAttribute('aria-expanded', 'true');
-            if (body) body.style.display = 'flex';
+            if (body) body.hidden = false;
           } else {
             this.openSections.delete(sectionId);
             item?.classList.remove('ajeito-accordion-item--open');
             header.setAttribute('aria-expanded', 'false');
-            if (body) body.style.display = 'none';
+            if (body) body.hidden = true;
+            if (this.openMenu && body && body.contains(this.openMenu.trigger)) {
+              this.closeFieldMenu();
+            }
           }
   
           this.recordUserSectionOverride(el, sectionId, willBeOpen);
         };
   
+        // Ações no header (reverter, corrigir contraste) não alternam a seção
+        const isHeaderAction = (target) =>
+          Boolean((target)?.closest?.('.ajeito-revert-btn, button'));
+  
         header.addEventListener('click', (e) => {
-          if ((e.target).closest('.ajeito-revert-btn')) {
+          if (isHeaderAction(e.target)) {
             return;
           }
           toggle();
@@ -7871,7 +9468,7 @@
   
         header.addEventListener('keydown', (e) => {
           if (e.key === 'Enter' || e.key === ' ') {
-            if ((e.target).closest('.ajeito-revert-btn')) {
+            if (isHeaderAction(e.target)) {
               return;
             }
             e.preventDefault();
@@ -7902,63 +9499,77 @@
         fileName: null,
       };
   
-      // Copiar Diff JSX ao Vivo no Dev Mode
-      this.hudEl.querySelector('#ajeito-copy-jsx')?.addEventListener('click', async () => {
-        const jsxDiff = generateJsxDiffSnippet(record, primaryFrame, this.devModeFormat, el);
-        const btn = this.hudEl.querySelector('#ajeito-copy-jsx');
+      // Copiar (aba Código): ícone vira "Copiado" por 1,5 s e volta ao estado original
+      const flashCopied = (btn) => {
+        if (!btn) return;
+        const idleHtml = btn.innerHTML;
+        const idleLabel = btn.getAttribute('aria-label') || '';
+        btn.classList.add('ajeito-copy-btn--done');
+        btn.innerHTML = `${AjeitoIcons.check(12)}<span>Copiado</span>`;
+        btn.setAttribute('aria-label', 'Copiado');
+        setTimeout(() => {
+          btn.classList.remove('ajeito-copy-btn--done');
+          btn.innerHTML = idleHtml;
+          btn.setAttribute('aria-label', idleLabel);
+        }, 1500);
+      };
+      const copyToClipboard = async (text, btnSelector) => {
+        const btn = this.hudEl.querySelector(btnSelector);
         try {
-          if (navigator.clipboard) {
-            await navigator.clipboard.writeText(jsxDiff.rawDiff);
-            if (btn) btn.innerHTML = `${AjeitoIcons.check(11)} Copiado!`;
-            setTimeout(() => {
-              if (btn) btn.innerHTML = `${AjeitoIcons.copy(11)} Copiar JSX`;
-            }, 1500);
-          }
-        } catch {}
+          if (!navigator.clipboard) throw new Error('clipboard indisponível');
+          await navigator.clipboard.writeText(text);
+          flashCopied(btn);
+        } catch {
+          this.onToast?.('Não foi possível copiar. Selecione o texto e copie manualmente.', 'error');
+        }
+      };
+  
+      // Copiar Diff JSX ao Vivo no Dev Mode
+      this.hudEl.querySelector('#ajeito-copy-jsx')?.addEventListener('click', () => {
+        const jsxDiff = generateJsxDiffSnippet(record, primaryFrame, this.devModeFormat, el);
+        void copyToClipboard(jsxDiff.rawDiff, '#ajeito-copy-jsx');
       });
   
       // Copiar Regra CSS Module no Dev Mode
-      this.hudEl.querySelector('#ajeito-copy-cssmodule')?.addEventListener('click', async () => {
+      this.hudEl.querySelector('#ajeito-copy-cssmodule')?.addEventListener('click', () => {
         const cssMod = detectCssModuleClass(record.originalClasses, primaryFrame.componentName, record.tagName);
         const rule = generateCssModuleRule(record, cssMod.className);
-        const btn = this.hudEl.querySelector('#ajeito-copy-cssmodule');
-        try {
-          if (navigator.clipboard) {
-            await navigator.clipboard.writeText(rule.cleanCss);
-            if (btn) btn.innerHTML = `${AjeitoIcons.check(11)} Copiado!`;
-            setTimeout(() => {
-              if (btn) btn.innerHTML = `${AjeitoIcons.copy(11)} Copiar CSS`;
-            }, 1500);
-          }
-        } catch {}
+        void copyToClipboard(rule.cleanCss, '#ajeito-copy-cssmodule');
       });
   
       // Copiar classes Tailwind no Dev Mode
-      this.hudEl.querySelector('#ajeito-copy-tw')?.addEventListener('click', async () => {
+      this.hudEl.querySelector('#ajeito-copy-tw')?.addEventListener('click', () => {
         const snippet = this.hudEl.querySelector('#ajeito-tw-classes-preview')?.textContent?.trim() || '';
-        const btn = this.hudEl.querySelector('#ajeito-copy-tw');
-        try {
-          if (navigator.clipboard) {
-            await navigator.clipboard.writeText(snippet);
-            if (btn) btn.innerHTML = `${AjeitoIcons.check(11)} Copiado!`;
-            setTimeout(() => {
-              if (btn) btn.innerHTML = `${AjeitoIcons.copy(11)} Copiar`;
-            }, 1500);
-          }
-        } catch {}
+        void copyToClipboard(snippet, '#ajeito-copy-tw');
       });
   
       // Copiar Props do Componente no Dev Mode
-      this.hudEl.querySelector('#ajeito-copy-props')?.addEventListener('click', async () => {
+      this.hudEl.querySelector('#ajeito-copy-props')?.addEventListener('click', () => {
         const snippet = this.hudEl.querySelector('#ajeito-props-snippet')?.textContent?.trim() || '';
-        try {
-          if (navigator.clipboard) {
-            await navigator.clipboard.writeText(snippet);
-            const btn = this.hudEl.querySelector('#ajeito-copy-props');
-            if (btn) btn.innerHTML = `${AjeitoIcons.check(11)} Copiado!`;
-          }
-        } catch {}
+        void copyToClipboard(snippet, '#ajeito-copy-props');
       });
+  
+      // Menus de presets: gatilhos (botão de chevron do field ou field-dropdown inteiro)
+      this.hudEl.querySelectorAll('[data-field-menu]').forEach((trigger) => {
+        const key = trigger.dataset.fieldMenu || '';
+        trigger.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          this.toggleFieldMenu(key, trigger, ctx);
+        });
+        trigger.addEventListener('keydown', (e) => {
+          if (e.key === 'ArrowDown' && !(this.openMenu && this.openMenu.key === key)) {
+            e.preventDefault();
+            this.openFieldMenu(key, trigger, true, ctx);
+          }
+        });
+      });
+  
+      // Trilha de uma linha: mantém o item atual visível (rolagem horizontal escondida)
+      const trail = this.hudEl.querySelector('.ajeito-breadcrumbs-trail');
+      if (trail) {
+        trail.scrollLeft = trail.scrollWidth;
+      }
   
       // Cliques nos Breadcrumbs DOM
       const hierarchy = SelectionEngine.getElementHierarchy(el, 5);
@@ -7996,9 +9607,9 @@
       // Ação: Adicionar Estado de Foco (Borda / Ring)
       this.hudEl.querySelector('#ajeito-action-add-focus')?.addEventListener('click', () => {
         this.store.setElementStateTarget(el, 'focus');
-        this.applyStyleToSelection('borderWidth', '2px', { stateTarget: 'focus' });
-        this.applyStyleToSelection('borderColor', '#38bdf8', { stateTarget: 'focus' });
-        this.applyStyleToSelection('borderStyle', 'solid', { stateTarget: 'focus' });
+        edit('borderWidth', '2px', { stateTarget: 'focus' });
+        edit('borderColor', '#38bdf8', { stateTarget: 'focus' });
+        edit('borderStyle', 'solid', { stateTarget: 'focus' });
         this.renderContent();
         this.onUpdateOverlay();
       });
@@ -8073,33 +9684,46 @@
         if (badge) {
           const wcagPass = contrast.wcagLevel !== 'FAIL';
           const wcagClass = wcagPass ? 'ajeito-wcag-badge--pass' : 'ajeito-wcag-badge--fail';
-          const wcagIcon = wcagPass ? AjeitoIcons.checkCircle2(11) : AjeitoIcons.alertTriangle(11);
+          const typeIcon =
+            contrast.backgroundType === 'gradient'
+              ? AjeitoIcons.palette(10)
+              : contrast.backgroundType === 'image'
+                ? AjeitoIcons.image(10)
+                : '';
           badge.className = `ajeito-wcag-badge ${wcagClass}`;
-          let tooltip = `Contraste WCAG 2.1 entre texto (${contrast.foregroundHex}) e fundo (${contrast.backgroundHex})`;
+          let tooltip = `Contraste WCAG 2.1: ${contrast.contrastRatio}:1 entre texto (${contrast.foregroundHex}) e fundo (${contrast.backgroundHex})`;
           if (contrast.backgroundType && contrast.backgroundType !== 'solid') {
-            tooltip += ` [Fundo ${contrast.backgroundType}: min ${contrast.minContrastRatio}:1 (${contrast.worstBackgroundHex}), máx ${contrast.maxContrastRatio}:1 em ${contrast.sampledBackgrounds?.length || 0} pontos amostrados]`;
+            tooltip += ` · fundo ${contrast.backgroundType === 'gradient' ? 'gradiente' : 'imagem'}: mín. ${contrast.minContrastRatio}:1 (${contrast.worstBackgroundHex}), máx. ${contrast.maxContrastRatio}:1 em ${contrast.sampledBackgrounds?.length || 0} pontos`;
           }
           badge.title = tooltip;
-          badge.innerHTML = `${contrast.wcagLevel} ${contrast.contrastRatio}:1 ${wcagIcon}`;
+          badge.innerHTML = `${typeIcon}${formatContrastBadgeText(contrast)}`;
         }
   
-        // Atualiza botões de auto-correção
+        // Atualiza botões de auto-correção (o do header só aparece com a seção recolhida, via CSS)
         const autofixBtn1 = this.hudEl.querySelector('#ajeito-action-autofix-contrast');
         const autofixBtn2 = this.hudEl.querySelector('#ajeito-btn-autofix-color');
         const shouldShow = Boolean(contrast.canAutoFix && contrast.autoFixHex);
   
-        if (autofixBtn1) {
-          autofixBtn1.style.display = shouldShow ? 'inline-flex' : 'none';
+        for (const btn of [autofixBtn1, autofixBtn2]) {
+          if (!btn) continue;
+          btn.hidden = !shouldShow;
           if (contrast.autoFixHex) {
-            autofixBtn1.title = `Auto-corrigir texto para 4.5:1 WCAG AA (${contrast.autoFixHex})`;
+            btn.title = `Corrigir contraste para 4.5:1 (${contrast.autoFixHex})`;
           }
         }
-        if (autofixBtn2) {
-          autofixBtn2.style.display = shouldShow ? 'inline-flex' : 'none';
-          if (contrast.autoFixHex) {
-            autofixBtn2.title = `Auto-corrigir texto para 4.5:1 (${contrast.autoFixHex})`;
-          }
-        }
+      };
+  
+      // Atualiza swatch/hex de um chip de cor no lugar (sem re-render: o input nativo continua aberto)
+      const updateColorChip = (chip, hex) => {
+        if (!chip) return;
+        const preview = chip.querySelector('.ajeito-swatch-preview');
+        const hexSpan = chip.querySelector('.ajeito-swatch-hex');
+        if (preview) preview.style.setProperty('--swatch', hex);
+        if (hexSpan) hexSpan.textContent = hex.toUpperCase();
+        // Valor escolhido manualmente: deixa de ser token/herdado
+        chip.querySelector('.ajeito-token-pill')?.remove();
+        chip.querySelector('.ajeito-swatch-label')?.remove();
+        chip.classList.remove('ajeito-color-chip--inherited', 'ajeito-color-chip--token');
       };
   
       // Handler do Botão de Auto-correção para 4.5:1 (WCAG AA)
@@ -8114,15 +9738,11 @@
         });
   
         if (fgInput) fgInput.value = targetHex;
-        const fgChip = this.hudEl.querySelector('#ajeito-chip-fg');
-        const preview = fgChip?.querySelector('.ajeito-swatch-preview');
-        const hexSpan = fgChip?.querySelector('.ajeito-swatch-hex');
-        if (preview) preview.style.background = targetHex;
-        if (hexSpan) hexSpan.textContent = targetHex.toUpperCase();
+        updateColorChip(this.hudEl.querySelector('#ajeito-chip-fg'), targetHex);
   
         updateWCAGBadge();
         this.onUpdateOverlay();
-        this.onToast?.(`Contraste auto-corrigido para 4.5:1 (${targetHex.toUpperCase()}) com sucesso!`, 'success');
+        this.onToast?.(`Contraste corrigido · texto ${targetHex.toUpperCase()}`, 'success');
       };
   
       this.hudEl.querySelector('#ajeito-action-autofix-contrast')?.addEventListener('click', handleAutoFix);
@@ -8136,18 +9756,28 @@
         if (e.target !== bgInput) bgInput?.click();
       });
   
+      // Chips de cor são role="button": Enter/Espaço abrem o seletor nativo
+      this.hudEl.querySelectorAll('.ajeito-color-chip[role="button"]').forEach((chip) => {
+        chip.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            (chip.querySelector('.ajeito-color-input'))?.click();
+          }
+        });
+      });
+  
       const handleBgColorChange = () => {
         if (!bgInput) return;
+        // O seletor nativo entrega sempre #rrggbb; qualquer outra coisa (vazio, "transparent", "#GGG") é ruído.
+        if (!isValidHexColor(bgInput.value)) return;
         bgPicked = true;
-        const record = this.activeElement ? (this.store.getRecordForElement(this.activeElement) || this.store.ensureRecord(this.activeElement)) : null;
-        const activeTarget = record?.behaviorContext?.activeStateTarget || 'default';
-        this.applyStyleToSelection('backgroundColor', bgInput.value, { stateTarget: activeTarget });
-        this.applyStyleToSelection('backgroundImage', 'none', { stateTarget: activeTarget });
-        const preview = bgChip?.querySelector('.ajeito-swatch-preview');
-        const hexSpan = bgChip?.querySelector('.ajeito-swatch-hex');
-        if (preview) preview.style.background = bgInput.value;
-        if (hexSpan) hexSpan.textContent = bgInput.value.toUpperCase();
-        updateWCAGBadge();
+        const activeTarget = stateTargetNow();
+        edit('backgroundColor', bgInput.value, { stateTarget: activeTarget });
+        edit('backgroundImage', 'none', { stateTarget: activeTarget });
+        updateColorChip(bgChip, bgInput.value);
+        bgChip?.setAttribute('data-bg-inherited', 'false');
+        // Órfão: o badge/botões de contraste que existem agora pertencem a OUTRO elemento
+        if (isLive()) updateWCAGBadge();
         this.onUpdateOverlay();
       };
       bgInput?.addEventListener('input', handleBgColorChange);
@@ -8162,14 +9792,10 @@
   
       const handleFgColorChange = () => {
         if (!fgInput) return;
-        const record = this.activeElement ? (this.store.getRecordForElement(this.activeElement) || this.store.ensureRecord(this.activeElement)) : null;
-        const activeTarget = record?.behaviorContext?.activeStateTarget || 'default';
-        this.applyStyleToSelection('color', fgInput.value, { stateTarget: activeTarget });
-        const preview = fgChip?.querySelector('.ajeito-swatch-preview');
-        const hexSpan = fgChip?.querySelector('.ajeito-swatch-hex');
-        if (preview) preview.style.background = fgInput.value;
-        if (hexSpan) hexSpan.textContent = fgInput.value.toUpperCase();
-        updateWCAGBadge();
+        if (!isValidHexColor(fgInput.value)) return;
+        edit('color', fgInput.value, { stateTarget: stateTargetNow() });
+        updateColorChip(fgChip, fgInput.value);
+        if (isLive()) updateWCAGBadge();
         this.onUpdateOverlay();
       };
       fgInput?.addEventListener('input', handleFgColorChange);
@@ -8185,12 +9811,11 @@
   
       const handleBorderColorChange = () => {
         if (!borderInput) return;
-        const record = this.activeElement ? (this.store.getRecordForElement(this.activeElement) || this.store.ensureRecord(this.activeElement)) : null;
-        const activeTarget = record?.behaviorContext?.activeStateTarget || 'default';
-        this.applyStyleToSelection('borderColor', borderInput.value, { stateTarget: activeTarget });
-        this.applyStyleToSelection('borderStyle', 'solid', { stateTarget: activeTarget });
-        const preview = borderChip?.querySelector('.ajeito-swatch-preview');
-        if (preview) preview.style.background = borderInput.value;
+        if (!isValidHexColor(borderInput.value)) return;
+        const activeTarget = stateTargetNow();
+        edit('borderColor', borderInput.value, { stateTarget: activeTarget });
+        edit('borderStyle', 'solid', { stateTarget: activeTarget });
+        updateColorChip(borderChip, borderInput.value);
         this.onUpdateOverlay();
       };
       borderInput?.addEventListener('input', handleBorderColorChange);
@@ -8224,12 +9849,11 @@
           const prop = target === 'bg' ? 'backgroundColor' : target === 'fg' ? 'color' : 'borderColor';
           const twPrefix = target === 'bg' ? 'bg' : target === 'fg' ? 'text' : 'border';
   
-          const record = this.activeElement ? (this.store.getRecordForElement(this.activeElement) || this.store.ensureRecord(this.activeElement)) : null;
-          const activeTarget = record?.behaviorContext?.activeStateTarget || 'default';
+          const activeTarget = stateTargetNow();
           const statePrefix = activeTarget !== 'default' ? `${activeTarget}:` : '';
           const fullTwClass = `${statePrefix}${twPrefix}-${token}`;
   
-          this.applyStyleToSelection(prop, hex, {
+          edit(prop, hex, {
             tailwindIntent: fullTwClass,
             tokenName: token,
             exactValueRequested: false,
@@ -8238,22 +9862,22 @@
   
           if (target === 'bg') {
             // Garante que gradiente/background-image não cubra a cor sólida selecionada
-            this.applyStyleToSelection('backgroundImage', 'none', {
+            edit('backgroundImage', 'none', {
               stateTarget: activeTarget,
             });
           }
   
           if (target === 'border') {
-            this.applyStyleToSelection('borderStyle', 'solid', { stateTarget: activeTarget });
+            edit('borderStyle', 'solid', { stateTarget: activeTarget });
           }
   
           if (target === 'bg' && bgInput) bgInput.value = hex;
           if (target === 'fg' && fgInput) fgInput.value = hex;
           if (target === 'border' && borderInput) borderInput.value = hex;
   
-          this.renderContent();
+          // Sem toast: o swatch e o token atualizados no HUD já mostram o resultado
+          if (isLive()) this.renderContent();
           this.onUpdateOverlay();
-          this.onToast?.(`Token Tailwind aplicado: ${fullTwClass} (${hex.toUpperCase()})`, 'success');
         });
       });
   
@@ -8262,20 +9886,18 @@
         try {
           const dropper = new (window).EyeDropper();
           const result = await dropper.open();
-          if (result?.sRGBHex) {
-            const record = this.activeElement ? (this.store.getRecordForElement(this.activeElement) || this.store.ensureRecord(this.activeElement)) : null;
-            const activeTarget = record?.behaviorContext?.activeStateTarget || 'default';
-            this.applyStyleToSelection('backgroundColor', result.sRGBHex, {
+          // A promessa resolve DEPOIS de o usuário clicar na tela (e a seleção pode ter mudado): o alvo é o
+          // capturado ao renderizar o botão (`ctx`), nunca a seleção lida agora.
+          if (result?.sRGBHex && isValidHexColor(result.sRGBHex)) {
+            edit('backgroundColor', result.sRGBHex, {
               exactValueRequested: true,
-              stateTarget: activeTarget,
+              stateTarget: stateTargetNow(),
             });
             bgPicked = true;
             if (bgInput) bgInput.value = result.sRGBHex;
-            const preview = bgChip?.querySelector('.ajeito-swatch-preview');
-            const hexSpan = bgChip?.querySelector('.ajeito-swatch-hex');
-            if (preview) preview.style.background = result.sRGBHex;
-            if (hexSpan) hexSpan.textContent = result.sRGBHex.toUpperCase();
-            updateWCAGBadge();
+            updateColorChip(bgChip, result.sRGBHex);
+            bgChip?.setAttribute('data-bg-inherited', 'false');
+            if (isLive()) updateWCAGBadge();
             this.onUpdateOverlay();
           }
         } catch {
@@ -8319,46 +9941,31 @@
         });
       });
   
-      // Botões de Transição (Propriedade, Duração, Ease)
-      this.hudEl.querySelectorAll('[data-transition-prop]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          this.store.recordStyleChange(el, 'transitionProperty', btn.dataset.transitionProp || 'none');
-          this.renderContent();
-          this.onUpdateOverlay();
-        });
-      });
+      // Transições e presets (Grid 4pt/8pt -> exactValueRequested: false) vêm dos menus dos fields:
+      // ver applyPresetFromItem(), que grava no alvo capturado ao abrir o menu (multi-seleção).
   
-      this.hudEl.querySelectorAll('[data-transition-duration]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          this.store.recordStyleChange(el, 'transitionDuration', btn.dataset.transitionDuration || '200ms');
-          this.renderContent();
-          this.onUpdateOverlay();
-        });
-      });
-  
-      this.hudEl.querySelectorAll('[data-transition-ease]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          this.store.recordStyleChange(el, 'transitionTimingFunction', btn.dataset.transitionEase || 'ease-in-out');
-          this.renderContent();
-          this.onUpdateOverlay();
-        });
-      });
-  
-      // Botões de Preset (Grid 4pt/8pt -> exactValueRequested: false)
-      this.hudEl.querySelectorAll('[data-prop]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const prop = btn.dataset.prop;
-          const val = btn.dataset.val;
-          this.applyStyleToSelection(prop, val, {
-            exactValueRequested: false,
-          });
-          if (prop === 'borderWidth' && val !== '0px') {
-            this.applyStyleToSelection('borderStyle', 'solid');
+      // Opacidade digitada em % (0–100) -> opacity 0–1
+      const opacityInput = this.hudEl.querySelector('#ajeito-input-opacity');
+      if (opacityInput) {
+        opacityInput.min = '0';
+        opacityInput.max = '100';
+        const handleOpacityInput = (evt) => {
+          const pct = parseFloat(opacityInput.value);
+          if (!Number.isFinite(pct) || pct < 0 || pct > 100) {
+            if (evt.type === 'change' && isEditableTarget(ctx.primary)) {
+              const current = parseFloat(window.getComputedStyle(ctx.primary).opacity);
+              opacityInput.value = String(Math.round((Number.isNaN(current) ? 1 : current) * 100));
+            }
+            return;
           }
-          this.renderContent();
+          edit('opacity', String(Math.round(pct) / 100), {
+            exactValueRequested: true,
+          });
           this.onUpdateOverlay();
-        });
-      });
+        };
+        opacityInput.addEventListener('input', handleOpacityInput);
+        opacityInput.addEventListener('change', handleOpacityInput);
+      }
   
       // Helper: Scrubber Inputs Estilo Figma com Pointer Lock API (arraste infinito) e Aceleração por Teclas Modificadoras
       const bindScrubberField = (
@@ -8377,20 +9984,33 @@
         const minValue = getScrubberMinValue(cssProp);
         input.min = String(minValue);
   
+        // Espessura de borda sem border-style não aparece: garante 'solid' uma vez por field
+        let borderStyleEnsured = false;
+        const ensureBorderStyle = (num) => {
+          if (cssProp !== 'borderWidth' || num <= 0 || borderStyleEnsured) return;
+          borderStyleEnsured = true;
+          const currentStyle = isEditableTarget(ctx.primary) ? window.getComputedStyle(ctx.primary).borderTopStyle : 'solid';
+          if (!currentStyle || currentStyle === 'none' || currentStyle === 'hidden') {
+            edit('borderStyle', 'solid');
+          }
+        };
+  
         // Evento de digitação direta (atualiza instantaneamente em 'input' e em 'change')
         const handleInputOrChange = (evt) => {
           const num = parseFloat(input.value);
-          if (Number.isNaN(num) || num < minValue) {
-            // Valor intermediário/inválido: não grava. No blur/Enter ('change'), restaura o valor real.
-            if (evt.type === 'change' && this.activeElement) {
-              const current = parseFloat(window.getComputedStyle(this.activeElement)[cssProp]);
+          if (!Number.isFinite(num) || num < minValue) {
+            // Valor intermediário/inválido: não grava. No blur/Enter ('change'), restaura o valor real
+            // do elemento DONO deste campo (capturado), não do que estiver selecionado agora.
+            if (evt.type === 'change' && isEditableTarget(ctx.primary)) {
+              const current = parseFloat(window.getComputedStyle(ctx.primary)[cssProp]);
               input.value = String(Number.isNaN(current) ? minValue : Math.max(minValue, current));
             }
             return;
           }
-          this.applyStyleToSelection(cssProp, `${num}px`, {
+          edit(cssProp, `${num}px`, {
             exactValueRequested: true,
           });
+          ensureBorderStyle(num);
           this.onUpdateOverlay();
         };
         input.addEventListener('input', handleInputOrChange);
@@ -8441,6 +10061,11 @@
   
           const onMove = (moveEvt) => {
             if (!isDragging) return;
+            // Rede de segurança: se a seleção mudou sem passar pelo cancelamento, encerra sem aplicar nada
+            if (!isLive()) {
+              cleanupDrag(false);
+              return;
+            }
   
             // Arraste Infinito: prioriza movementX nativo do Pointer Lock API; fallback para clientX delta
             let dx = 0;
@@ -8500,16 +10125,18 @@
             if (nextVal !== lastApplied) {
               lastApplied = nextVal;
               input.value = String(nextVal);
-              this.applyStyleToSelection(cssProp, `${nextVal}px`, {
+              edit(cssProp, `${nextVal}px`, {
                 exactValueRequested: isExact,
               });
+              ensureBorderStyle(nextVal);
               this.onUpdateOverlay();
             }
           };
   
-          const cleanupDrag = () => {
+          const cleanupDrag = (rerender = true) => {
             if (!isDragging) return;
             isDragging = false;
+            if (this.activeScrub === scrubHandle) this.activeScrub = null;
   
             window.removeEventListener('mousemove', onMove, true);
             window.removeEventListener('mouseup', onUp, true);
@@ -8539,8 +10166,14 @@
             container?.classList.remove('is-dragging', 'ajeito-scrubber-field--dragging');
             document.body.style.cursor = prevBodyCursor;
   
-            this.renderContent();
+            // Seleção trocada durante o arraste: quem chamou (showForElement) já redesenha o painel novo
+            if (rerender && isLive()) this.renderContent();
           };
+  
+          // Handle do scrub em andamento: showForElement o cancela se a seleção mudar no meio do arraste
+          const scrubHandle = { cancel: () => cleanupDrag(false) };
+          this.activeScrub?.cancel();
+          this.activeScrub = scrubHandle;
   
           const onUp = () => {
             cleanupDrag();
@@ -8572,21 +10205,33 @@
       bindScrubberField('#ajeito-scrubber-radius', '#ajeito-input-radius', 'borderRadius', 2);
       bindScrubberField('#ajeito-scrubber-gap', '#ajeito-input-gap', 'gap', 4);
       bindScrubberField('#ajeito-scrubber-font-size', '#ajeito-input-font-size', 'fontSize', 2);
+      bindScrubberField('#ajeito-scrubber-border-width', '#ajeito-input-border-width', 'borderWidth', 1);
   
-      // Botões rápidos de Flexbox
+      // Direção do flex (segmented com estado ativo real, lido do estilo computado no render)
       this.hudEl.querySelectorAll('[data-flex-dir]').forEach((btn) => {
         btn.addEventListener('click', () => {
+          if (btn.getAttribute('aria-pressed') === 'true') return;
           const dir = btn.dataset.flexDir;
-          this.applyStyleToSelection('display', 'flex');
-          this.applyStyleToSelection('flexDirection', dir);
+          edit('display', 'flex');
+          edit('flexDirection', dir);
+          if (isLive()) this.renderContent();
           this.onUpdateOverlay();
         });
       });
   
-      this.hudEl.querySelector('[data-flex-center]')?.addEventListener('click', () => {
-        this.applyStyleToSelection('display', 'flex');
-        this.applyStyleToSelection('alignItems', 'center');
-        this.applyStyleToSelection('justifyContent', 'center');
+      // Centralizar (toggle): liga centraliza nos dois eixos; desliga volta ao alinhamento padrão
+      const centerBtn = this.hudEl.querySelector('[data-flex-center]');
+      centerBtn?.addEventListener('click', () => {
+        const isOn = centerBtn.getAttribute('aria-pressed') === 'true';
+        if (isOn) {
+          edit('alignItems', 'normal');
+          edit('justifyContent', 'normal');
+        } else {
+          edit('display', 'flex');
+          edit('alignItems', 'center');
+          edit('justifyContent', 'center');
+        }
+        if (isLive()) this.renderContent();
         this.onUpdateOverlay();
       });
     }
@@ -8653,11 +10298,18 @@
   
     // Estado de arraste de redimensionamento
     isResizing = false;
+    /** Elemento que está sendo redimensionado: capturado no início do arraste (a seleção pode mudar no meio). */
+    resizeTarget = null;
     resizeDir = null;
     startX = 0;
     startY = 0;
     startWidth = 0;
     startHeight = 0;
+    // padding + borda (px) a descontar para gravar width/height CSS quando box-sizing é content-box
+    contentBoxExtraW = 0;
+    contentBoxExtraH = 0;
+    // Último estado de "proporção travada" gravado no store durante o arraste atual
+    lastRecordedRatioLock = false;
   
     // Trava de proporção (Aspect Ratio Lock)
     isAspectRatioLocked = false;
@@ -8844,31 +10496,32 @@
         this.selectBox.classList.toggle('ajeito-select-box--component', isComponentScope);
         this.selectBox.classList.toggle('ajeito-select-box--instance', !isComponentScope);
   
-        const scopeIcon =
+        // Escopo e papel não aparecem no badge (vivem no HUD); ficam no tooltip
+        const scopeLabel =
           rec?.targetScope === 'component-definition'
-            ? `${AjeitoIcons.component(12)} Global`
+            ? 'Componente'
             : rec?.targetScope === 'design-system-and-docs'
-              ? `${AjeitoIcons.bookOpen(12)} DS+Docs`
-              : `${AjeitoIcons.mapPin(12)} Tela`;
+              ? 'Design system'
+              : 'Esta tela';
+        this.selectBadge.title = `${roleText} · ${scopeLabel}`;
+        this.dimPill.classList.toggle('ajeito-dim-pill--component', isComponentScope);
   
+        // Comportamento interativo vira só o ícone zap (detalhes no tooltip)
         const behaviorInfo = rec?.behaviorContext;
         const behaviorPill = behaviorInfo?.hasBehaviors
-          ? `<span class="ajeito-behavior-pill" title="Comportamentos detectados: ${behaviorInfo.types.join(', ')}${
-              behaviorInfo.detectedStates.length > 0 ? ` (${behaviorInfo.detectedStates.join(', ')})` : ''
-            }">${AjeitoIcons.zap(10)} ${
-              behaviorInfo.activeStateTarget !== 'default'
-                ? behaviorInfo.activeStateTarget.toUpperCase()
-                : behaviorInfo.types.includes('clickable')
-                  ? 'Interativo'
-                  : 'Comportamento'
-            }</span>`
+          ? `<span class="ajeito-behavior-pill" title="${escapeHtmlLabel(
+              `${behaviorInfo.types.includes('clickable') ? 'Interativo' : 'Comportamento'}: ${behaviorInfo.types.join(', ')}${
+                behaviorInfo.detectedStates.length > 0 ? ` (${behaviorInfo.detectedStates.join(', ')})` : ''
+              }${behaviorInfo.activeStateTarget !== 'default' ? ` · editando ${behaviorInfo.activeStateTarget}` : ''}`
+            )}">${AjeitoIcons.zap(10)}</span>`
           : '';
   
         // Botão rápido para subir para o Pai direto na Badge
         const parentEl = this.currentSelected.parentElement;
+        const parentTag = parentEl ? parentEl.tagName.toLowerCase() : '';
         const parentBtnHtml =
           parentEl && parentEl !== document.body && parentEl !== document.documentElement
-            ? `<button class="ajeito-crumb-pill" id="ajeito-badge-parent" title="Subir para container Pai (${parentEl.tagName.toLowerCase()})">${AjeitoIcons.cornerLeftUp(11)} ${parentEl.tagName.toLowerCase()}</button>`
+            ? `<button type="button" class="ajeito-select-badge-btn" id="ajeito-badge-parent" aria-label="Selecionar pai (${parentTag})" title="Selecionar pai (${parentTag})">${AjeitoIcons.cornerLeftUp(12)}</button>`
             : '';
   
         const rscPill = primary.isServerComponent
@@ -8876,11 +10529,9 @@
           : '';
   
         this.selectBadge.innerHTML = `
-          <span class="ajeito-role-pill ajeito-role-pill--${primary.atomicRole}">${roleText}</span>
+          <span class="ajeito-select-badge-name">${escapeHtmlLabel(primary.componentName)}</span>
           ${rscPill}
-          <span style="font-weight:700;">${escapeHtmlLabel(primary.componentName)}</span>
           ${behaviorPill}
-          <span style="opacity:0.75;font-weight:500;display:inline-flex;align-items:center;gap:3px;">${scopeIcon}</span>
           ${parentBtnHtml}
         `;
   
@@ -8896,7 +10547,7 @@
         }
   
         // Ajusta badge se o elemento estiver colado no topo da viewport
-        this.selectBadge.style.top = rect.top < 32 ? '4px' : '-26px';
+        this.selectBadge.style.top = rect.top < 28 ? '4px' : '-24px';
   
         const widthPx = Math.round(rect.width);
         const heightPx = Math.round(rect.height);
@@ -8909,9 +10560,9 @@
   
         let guardBadge = '';
         if (this.activeResponsiveWarning) {
-          guardBadge = `<span class="ajeito-dim-badge" style="color:#fde047;" title="Guard Responsivo: largura > 340px adaptada">${this.activeResponsiveWarning}</span>`;
+          guardBadge = `<span class="ajeito-dim-badge" data-tone="warning" title="Guarda responsiva: largura acima de 340px adaptada">${this.activeResponsiveWarning}</span>`;
         } else if (primary.atomicRole !== 'atom' && (this.isResizing || rec?.geometryDiff?.height?.responsiveGuard)) {
-          guardBadge = `<span class="ajeito-dim-badge" title="Guard de Altura: min-height seguro">min-h</span>`;
+          guardBadge = `<span class="ajeito-dim-badge" title="Guarda de altura: usa min-height">min-h</span>`;
         }
   
         let anchorBadge = '';
@@ -8922,31 +10573,29 @@
               : this.activeAnchorCompX !== 0
                 ? 'O'
                 : 'N';
-          anchorBadge = `<span class="ajeito-dim-badge" style="color:#93c5fd;" title="Compensação de âncora ativa">⚓ ${axes}</span>`;
+          anchorBadge = `<span class="ajeito-dim-badge" data-tone="muted" title="Âncora compensada (O = oeste, N = norte)">${AjeitoIcons.anchor(10)} ${axes}</span>`;
         }
   
         let nudgeBadge = '';
         const nudge = rec?.geometryDiff?.nudgeOffset;
         if (nudge) {
           if (nudge.layoutTranslation === 'auto-margin') {
-            nudgeBadge = `<span class="ajeito-dim-badge" style="color:#c084fc;" title="Nudge traduzido para Auto-Margin: ${nudge.suggestedCss}">${nudge.suggestedCss}</span>`;
+            nudgeBadge = `<span class="ajeito-dim-badge" data-tone="component" title="Nudge vira margem automática: ${nudge.suggestedCss}">${nudge.suggestedCss}</span>`;
           } else if (nudge.layoutTranslation === 'gap') {
-            nudgeBadge = `<span class="ajeito-dim-badge" style="color:#38bdf8;" title="Nudge traduzido para Gap no container pai: ${nudge.suggestedCss}">${nudge.suggestedCss}</span>`;
+            nudgeBadge = `<span class="ajeito-dim-badge" data-tone="accent" title="Nudge vira gap no container pai: ${nudge.suggestedCss}">${nudge.suggestedCss}</span>`;
           } else if (nudge.suggestedCss) {
             nudgeBadge = `<span class="ajeito-dim-badge" title="Nudge de margem: ${nudge.suggestedCss}">${nudge.suggestedCss}</span>`;
           }
         }
   
         const lockIcon = this.isAspectRatioLocked ? AjeitoIcons.lock(10) : AjeitoIcons.unlock(10);
-        const lockTitle = this.isAspectRatioLocked
-          ? 'Trava de proporção ativa (Clique para destravar)'
-          : 'Travar proporção de redimensionamento';
+        const lockTitle = this.isAspectRatioLocked ? 'Destravar proporção' : 'Travar proporção (Shift)';
         const lockBtnClass = `ajeito-ratio-lock-btn ${
           this.isAspectRatioLocked ? 'ajeito-ratio-lock-btn--active' : ''
         }`;
-        const lockButtonHtml = `<button class="${lockBtnClass}" id="ajeito-btn-ratio-lock" title="${lockTitle}">${lockIcon}</button>`;
+        const lockButtonHtml = `<button type="button" class="${lockBtnClass}" id="ajeito-btn-ratio-lock" aria-label="${lockTitle}" aria-pressed="${this.isAspectRatioLocked}" title="${lockTitle}">${lockIcon}</button>`;
   
-        this.dimPill.innerHTML = `<span>${widthPx} × ${heightPx} px</span> ${lockButtonHtml} ${gridBadge} ${guardBadge} ${anchorBadge} ${nudgeBadge}`;
+        this.dimPill.innerHTML = `<span class="ajeito-dim-value"><span>${widthPx} × ${heightPx}</span>${lockButtonHtml}</span>${gridBadge}${guardBadge}${anchorBadge}${nudgeBadge}`;
   
         this.dimPill.querySelector('#ajeito-btn-ratio-lock')?.addEventListener('click', (ev) => {
           ev.stopPropagation();
@@ -9033,6 +10682,7 @@
       this.startY = e.clientY;
   
       const el = this.currentSelected;
+      this.resizeTarget = el;
       const rect = el.getBoundingClientRect();
       this.startWidth = rect.width;
       this.startHeight = rect.height;
@@ -9041,7 +10691,20 @@
   
       // 1. Inspeciona CSS Computed para compensação de âncora nos eixos O/N
       const computed = window.getComputedStyle(el);
-      this.startMarginLeft = parseFloat(computed.marginLeft || '0') || 0;
+      // getBoundingClientRect() é a caixa de borda; com content-box o `width`/`height` CSS é só o
+      // conteúdo. Todo o cálculo do arraste segue em tamanho visual e o extra é descontado ao gravar.
+      const px = (v) => parseFloat(v || '0') || 0;
+      if (computed.boxSizing === 'content-box') {
+        this.contentBoxExtraW =
+          px(computed.paddingLeft) + px(computed.paddingRight) + px(computed.borderLeftWidth) + px(computed.borderRightWidth);
+        this.contentBoxExtraH =
+          px(computed.paddingTop) + px(computed.paddingBottom) + px(computed.borderTopWidth) + px(computed.borderBottomWidth);
+      } else {
+        this.contentBoxExtraW = 0;
+        this.contentBoxExtraH = 0;
+      }
+      this.lastRecordedRatioLock = false;
+      this.startMarginLeft =parseFloat(computed.marginLeft || '0') || 0;
       this.startMarginTop = parseFloat(computed.marginTop || '0') || 0;
       this.startLeft = parseFloat(computed.left || '0') || 0;
       this.startTop = parseFloat(computed.top || '0') || 0;
@@ -9084,25 +10747,38 @@
         this.gridRowCount = 1;
       }
   
-      const onMove = (moveEvt) => this.handleResizeMove(moveEvt);
+      const onMove = (moveEvt) => {
+        // Soltou o botão fora da janela/aba (mouseup perdido): encerra o arraste em vez de seguir o cursor.
+        if (moveEvt.buttons === 0) {
+          onUp();
+          return;
+        }
+        this.handleResizeMove(moveEvt);
+      };
       const onUp = () => {
+        const resized = this.resizeTarget;
         this.isResizing = false;
         this.resizeDir = null;
+        this.resizeTarget = null;
         window.removeEventListener('mousemove', onMove, true);
         window.removeEventListener('mouseup', onUp, true);
-        if (this.currentSelected && this.onAfterResize) {
-          this.onAfterResize(this.currentSelected);
+        window.removeEventListener('blur', onUp);
+        if (resized && this.onAfterResize) {
+          this.onAfterResize(resized);
         }
       };
   
       window.addEventListener('mousemove', onMove, true);
       window.addEventListener('mouseup', onUp, true);
+      // Perda de foco (Alt+Tab, menu de contexto, DevTools) não entrega mouseup: sem isto isResizing ficaria preso
+      window.addEventListener('blur', onUp);
     }
   
     handleResizeMove(e) {
-      if (!this.isResizing || !this.currentSelected || !this.resizeDir) return;
-  
-      const el = this.currentSelected;
+      const el = this.resizeTarget;
+      // O alvo é o elemento capturado no início do arraste, nunca a seleção atual: trocar a seleção no
+      // meio do gesto não pode redimensionar o outro elemento. Elemento removido do DOM encerra a escrita.
+      if (!this.isResizing || !el || !this.resizeDir || el.isConnected === false) return;
       const dx = e.clientX - this.startX;
       const dy = e.clientY - this.startY;
   
@@ -9132,8 +10808,13 @@
       let targetH = this.startHeight;
   
       // 1. CÁLCULO BASE DAS DIMENSÕES (COM TRAVA DE PROPORÇÃO)
+      // Grava a trava só quando ela muda durante o arraste (Shift segurado/solto) e reflete o estado
+      // do último movimento: Shift temporário não deixa "proporção travada" persistente no store.
+      if (isProportional !== this.lastRecordedRatioLock) {
+        this.store.recordAspectRatioLocked(el, isProportional);
+        this.lastRecordedRatioLock = isProportional;
+      }
       if (isProportional) {
-        this.store.recordAspectRatioLocked(el, true);
         if (isCorner) {
           const rawDeltaX = dx * signX;
           const rawDeltaY = dy * signY;
@@ -9162,7 +10843,11 @@
   
       // 2. GUARDS RESPONSIVOS (Anti-Overflow, Viewport Clamping & Papel Atômico)
       const maxSafeViewportW = Math.max(200, window.innerWidth - 16);
-      targetW = Math.min(targetW, maxSafeViewportW);
+      if (targetW > maxSafeViewportW) {
+        targetW = maxSafeViewportW;
+        // Com proporção travada a altura é re-derivada da largura já limitada (senão a proporção quebra)
+        if (isProportional) targetH = snapValue(targetW / this.initialAspectRatio);
+      }
       targetH = Math.max(16, targetH);
   
       const stack = extractComponentStack(el, 1);
@@ -9173,8 +10858,18 @@
         this.activeResponsiveWarning = 'max-w guard';
       }
   
+      // Valores CSS a gravar: com content-box, tamanho visual (borda) menos padding+borda
+      const cssWidth = Math.max(0, targetW - this.contentBoxExtraW);
+      const cssHeight = Math.max(0, targetH - this.contentBoxExtraH);
+  
+      // Dimensões resolvidas pela malha do Grid (col-span/row-span) não usam a largura/altura
+      // arrastada; a compensação de âncora O/N não pode usar targetW/targetH nesses eixos.
+      let widthHandledByGrid = false;
+      let heightHandledByGrid = false;
+  
       // 3. SUPORTE A CSS GRID (col-span-* e row-span-*)
       if (this.isGridParent && this.gridColCount > 1 && !isExactMode && affectsWidth) {
+        widthHandledByGrid = true;
         const effectiveTrack = Math.max(20, this.gridColTrackWidth + this.gridColGap);
         const spanCols = Math.min(
           this.gridColCount,
@@ -9202,10 +10897,11 @@
               exactValueRequested: false,
             });
             el.style.height = '';
+            heightHandledByGrid = true;
           } else {
             // Altura convencional com minHeight guard em moléculas/organismos
             const heightProp = primaryRole === 'atom' ? 'height' : 'minHeight';
-            this.store.recordStyleChange(el, heightProp, `${targetH}px`, {
+            this.store.recordStyleChange(el, heightProp, `${cssHeight}px`, {
               actionType: 'resized',
               exactValueRequested: isExactMode,
             });
@@ -9214,7 +10910,7 @@
       } else {
         // Redimensionamento convencional (Flexbox, Block, ou Grid com fidelidade exata)
         if (affectsWidth || isProportional) {
-          this.store.recordStyleChange(el, 'width', `${targetW}px`, {
+          this.store.recordStyleChange(el, 'width', `${cssWidth}px`, {
             actionType: 'resized',
             exactValueRequested: isExactMode,
           });
@@ -9223,7 +10919,7 @@
         if (affectsHeight || isProportional) {
           // Regra de Ouro: Moléculas, Organismos e Páginas usam minHeight para prevenir corte de conteúdo
           const heightProp = primaryRole === 'atom' ? 'height' : 'minHeight';
-          this.store.recordStyleChange(el, heightProp, `${targetH}px`, {
+          this.store.recordStyleChange(el, heightProp, `${cssHeight}px`, {
             actionType: 'resized',
             exactValueRequested: isExactMode,
           });
@@ -9237,8 +10933,10 @@
       let deltaXCompensation = 0;
       let deltaYCompensation = 0;
   
-      // Eixo Oeste (W): o lado Leste (East) deve permanecer ancorado
-      if (this.resizeDir.includes('w')) {
+      // Eixo Oeste (W): o lado Leste (East) deve permanecer ancorado.
+      // Em Grid, a largura vira col-span (o item continua preso à trilha): compensar com margem
+      // negativa gerava "margin-left: -164px", que só ESTICAVA o card por cima do vizinho.
+      if (this.resizeDir.includes('w') && !widthHandledByGrid) {
         const deltaW = targetW - this.startWidth;
         deltaXCompensation = -deltaW;
         compensatedAxes.push('west');
@@ -9261,7 +10959,7 @@
       }
   
       // Eixo Norte (N): o lado Sul (South) deve permanecer ancorado
-      if (this.resizeDir.includes('n')) {
+      if (this.resizeDir.includes('n') && !heightHandledByGrid) {
         const deltaH = targetH - this.startHeight;
         deltaYCompensation = -deltaH;
         compensatedAxes.push('north');
@@ -9311,27 +11009,29 @@
    * Ajeito — Shadow DOM Host (`#ajeito-root`)
    * Isola 100% dos estilos da interface visual do Ajeito (Caixa de Seleção, Alças, HUD e TopBar)
    * para nunca sofrer interferência do CSS da aplicação do usuário e nunca vazar estilos.
-   * Implementa os tokens de Design System "Ajeito UI Pro" (Linear / Figma UI3 Dark).
+   * Implementa os tokens do design system "Inspector UI3" (neutros opacos, um acento azul).
    */
-  
-  
+
+
+
+
   class ShadowHost {
     hostElement;
     shadowRoot;
     overlayLayer;
     uiLayer;
     toastContainer;
-  
+
     constructor() {
       const existing = document.getElementById('ajeito-root');
       if (existing) {
         existing.remove();
       }
-  
+
       this.hostElement = document.createElement('div');
       this.hostElement.id = 'ajeito-root';
       this.hostElement.setAttribute('data-ajeito-ignore', 'true');
-  
+
       // Garante que o host ocupe a viewport sem bloquear cliques nas áreas vazias
       Object.assign(this.hostElement.style, {
         position: 'fixed',
@@ -9345,357 +11045,985 @@
         border: 'none',
         background: 'transparent',
       });
-  
+
       this.shadowRoot = this.hostElement.attachShadow({ mode: 'open' });
-  
+
       const styleEl = document.createElement('style');
       styleEl.textContent = ShadowHost.getIsolatedStylesheet();
       this.shadowRoot.appendChild(styleEl);
-  
+
       // Injeta o datalist com a paleta oficial do Tailwind CSS para os color pickers
       const datalistContainer = document.createElement('div');
       datalistContainer.innerHTML = SessionStore.generateTailwindColorDatalistHtml('ajeito-tailwind-palette');
       if (datalistContainer.firstElementChild) {
         this.shadowRoot.appendChild(datalistContainer.firstElementChild);
       }
-  
+
       this.overlayLayer = document.createElement('div');
       this.overlayLayer.className = 'ajeito-overlay-layer';
-  
+
       this.uiLayer = document.createElement('div');
       this.uiLayer.className = 'ajeito-ui-layer';
-  
+
       this.toastContainer = document.createElement('div');
       this.toastContainer.className = 'ajeito-toast-container';
-  
+      this.toastContainer.setAttribute('aria-live', 'polite');
+
       this.shadowRoot.appendChild(this.overlayLayer);
       this.shadowRoot.appendChild(this.uiLayer);
       this.shadowRoot.appendChild(this.toastContainer);
-  
+
       document.documentElement.appendChild(this.hostElement);
     }
-  
+
     getShadowRoot() {
       return this.shadowRoot;
     }
-  
+
     getOverlayLayer() {
       return this.overlayLayer;
     }
-  
+
     getUILayer() {
       return this.uiLayer;
     }
-  
+
     /**
      * Exibe uma notificação Toast flutuante não-bloqueante dentro do Shadow DOM.
+     * Variantes: info | success | warning (alias legado: warn) | error.
      */
     showToast(message, variant = 'info', durationMs = 3200) {
+      const kind = variant === 'warn' ? 'warning' : variant;
+
       const toast = document.createElement('div');
-      toast.className = `ajeito-toast ajeito-toast--${variant}`;
-      toast.textContent = message;
+      toast.className = `ajeito-toast ajeito-toast--${kind}`;
+      toast.setAttribute('role', kind === 'error' || kind === 'warning' ? 'alert' : 'status');
+
+      const icon = document.createElement('span');
+      icon.className = 'ajeito-toast-icon';
+      icon.setAttribute('aria-hidden', 'true');
+      icon.innerHTML = ShadowHost.getToastIcon(kind);
+
+      const text = document.createElement('span');
+      text.className = 'ajeito-toast-message';
+      text.textContent = message;
+
+      toast.appendChild(icon);
+      toast.appendChild(text);
       this.toastContainer.appendChild(toast);
-  
+
       requestAnimationFrame(() => {
         toast.classList.add('ajeito-toast--visible');
       });
-  
+
       setTimeout(() => {
         toast.classList.remove('ajeito-toast--visible');
         setTimeout(() => toast.remove(), 220);
       }, durationMs);
     }
-  
+
+    static getToastIcon(kind) {
+      switch (kind) {
+        case 'success':
+          return AjeitoIcons.checkCircle2(14);
+        case 'warning':
+          return AjeitoIcons.alertTriangle(14);
+        case 'error':
+          return AjeitoIcons.alertCircle(14);
+        default:
+          return AjeitoIcons.info(14);
+      }
+    }
+
     destroy() {
       this.hostElement.remove();
     }
-  
+
     static getIsolatedStylesheet() {
       return `
+        /* =========================================================================
+           TOKENS — Inspector UI3 (neutros opacos, um acento azul)
+           ========================================================================= */
         :host {
-          /* Surfaces (Dark Glassmorphism estilo Linear / Figma UI3) */
-          --ajeito-bg-surface: rgba(13, 17, 23, 0.92);
-          --ajeito-bg-elevated: rgba(22, 27, 34, 0.95);
-          --ajeito-bg-control: #090d11;
+          color-scheme: dark;
+
+          /* Superfícies */
+          --ajeito-bg-surface: #1e1e1e;
+          --ajeito-bg-elevated: #2b2b2b;
+          --ajeito-bg-control: #2a2a2a;
           --ajeito-bg-hover: rgba(255, 255, 255, 0.06);
-          --ajeito-bg-active: rgba(56, 189, 248, 0.14);
-  
-          /* Borders & Hairlines (Bordas internas sutis de 1px) */
+          --ajeito-bg-pressed: rgba(255, 255, 255, 0.10);
+          --ajeito-bg-active: #3a3a3a;
+
+          /* Bordas */
           --ajeito-border-subtle: rgba(255, 255, 255, 0.08);
-          --ajeito-border-default: rgba(255, 255, 255, 0.14);
-          --ajeito-border-focus: #38bdf8;
-          --ajeito-shadow-elevation: 0 20px 45px -10px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.08);
-  
-          /* Brand & Accents */
-          --ajeito-accent-primary: #2563eb;
-          --ajeito-accent-glow: #38bdf8;
-          --ajeito-accent-gradient: linear-gradient(135deg, #2563eb 0%, #4f46e5 100%);
-  
-          /* Papéis do Design Atômico (Atomic Roles) */
-          --ajeito-atom-bg: rgba(59, 130, 246, 0.2);
+          --ajeito-border-default: rgba(255, 255, 255, 0.12);
+          --ajeito-border-focus: #3b82f6;
+
+          /* Texto */
+          --ajeito-text-primary: #f2f2f2;
+          --ajeito-text-secondary: #b3b3b3;
+          --ajeito-text-tertiary: #8c8c8c;
+          --ajeito-text-disabled: #5c5c5c;
+          --ajeito-text-on-accent: #ffffff;
+
+          /* Acento */
+          --ajeito-accent: #3b82f6;
+          --ajeito-accent-hover: #2f6fe0;
+          --ajeito-accent-soft: rgba(59, 130, 246, 0.16);
+          --ajeito-accent-primary: var(--ajeito-accent);
+          --ajeito-accent-glow: #60a5fa;
+          --ajeito-selection: rgba(59, 130, 246, 0.4);
+
+          /* Componente / escopo global */
+          --ajeito-component: #a78bfa;
+          --ajeito-component-soft: rgba(167, 139, 250, 0.16);
+          --ajeito-component-solid: #7c3aed;
+
+          /* Semânticos */
+          --ajeito-success: #22c55e;
+          --ajeito-success-soft: rgba(34, 197, 94, 0.14);
+          --ajeito-warning: #f59e0b;
+          --ajeito-warning-soft: rgba(245, 158, 11, 0.14);
+          --ajeito-warning-solid: #b45309;
+          --ajeito-danger: #ef4444;
+          --ajeito-danger-soft: rgba(239, 68, 68, 0.14);
+          --ajeito-danger-text: #f87171;
+
+          /* Guias de medição do canvas (réguas, espaçamento) */
+          --ajeito-measure: #f43f5e;
+          --ajeito-measure-soft: rgba(244, 63, 94, 0.06);
+          --ajeito-spacing-guide: #ec4899;
+          --ajeito-spacing-guide-soft: rgba(236, 72, 153, 0.2);
+          --ajeito-handle-fill: #ffffff;
+
+          /* Papéis do Design Atômico (fg também usado em .ajeito-role-dot--*) */
+          --ajeito-atom-bg: rgba(96, 165, 250, 0.16);
           --ajeito-atom-fg: #60a5fa;
-          --ajeito-molecule-bg: rgba(139, 92, 246, 0.2);
+          --ajeito-molecule-bg: rgba(167, 139, 250, 0.16);
           --ajeito-molecule-fg: #a78bfa;
-          --ajeito-organism-bg: rgba(236, 72, 153, 0.2);
+          --ajeito-organism-bg: rgba(244, 114, 182, 0.16);
           --ajeito-organism-fg: #f472b6;
-          --ajeito-page-bg: rgba(16, 185, 129, 0.2);
+          --ajeito-page-bg: rgba(52, 211, 153, 0.16);
           --ajeito-page-fg: #34d399;
-  
+
           /* Tipografia */
-          --ajeito-font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-          --ajeito-font-mono: 'JetBrains Mono', 'Fira Code', 'SFMono-Regular', Consolas, ui-monospace, monospace;
-  
-          /* Raios e Transições */
+          --ajeito-font-sans: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+          --ajeito-font-mono: 'JetBrains Mono', 'SF Mono', Consolas, ui-monospace, monospace;
+          --ajeito-text-xs: 10px;
+          --ajeito-text-sm: 11px;
+          --ajeito-text-md: 12px;
+          --ajeito-weight-regular: 400;
+          --ajeito-weight-medium: 500;
+          --ajeito-weight-strong: 600;
+
+          /* Espaço (base 4) */
+          --ajeito-space-1: 4px;
+          --ajeito-space-2: 8px;
+          --ajeito-space-3: 12px;
+          --ajeito-space-4: 16px;
+
+          /* Raios */
+          --ajeito-radius-xs: 4px;
           --ajeito-radius-sm: 6px;
           --ajeito-radius-md: 8px;
           --ajeito-radius-lg: 12px;
           --ajeito-radius-pill: 9999px;
+
+          /* Sombras */
+          --ajeito-shadow-elevation: 0 8px 24px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.08);
+          --ajeito-shadow-menu: 0 4px 12px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(255, 255, 255, 0.08);
+          --ajeito-shadow-segment: 0 1px 2px rgba(0, 0, 0, 0.3);
+
+          /* Movimento */
           --ajeito-ease: cubic-bezier(0.16, 1, 0.3, 1);
+          --ajeito-duration-fast: 120ms;
+          --ajeito-duration: 180ms;
+
+          /* Tamanhos de controle */
+          --ajeito-control-h: 24px;
+          --ajeito-toolbar-btn: 32px;
+
+          /* Scrollbar */
+          --ajeito-scrollbar-thumb: rgba(255, 255, 255, 0.16);
+          --ajeito-scrollbar-thumb-hover: rgba(255, 255, 255, 0.3);
+
+          /* Camadas */
+          --ajeito-z-hud: 10;
+          --ajeito-z-toolbar: 20;
+          --ajeito-z-drawer: 22;
+          --ajeito-z-overlay: 25;
+          --ajeito-z-toast: 30;
+
+          font-family: var(--ajeito-font-sans);
+          font-size: var(--ajeito-text-sm);
+          color: var(--ajeito-text-primary);
+          -webkit-font-smoothing: antialiased;
+          -moz-osx-font-smoothing: grayscale;
         }
-  
+
+        /* =========================================================================
+           BASE & SUPERFÍCIES DO NAVEGADOR
+           ========================================================================= */
         :host, * {
           box-sizing: border-box;
-          font-family: var(--ajeito-font-sans, -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Roboto, sans-serif);
+          font-family: var(--ajeito-font-sans);
           -webkit-font-smoothing: antialiased;
           user-select: none;
         }
-  
+
+        button,
+        input,
+        select,
+        textarea {
+          font: inherit;
+          color: inherit;
+          letter-spacing: inherit;
+        }
+
+        input,
+        textarea,
+        [contenteditable] {
+          caret-color: var(--ajeito-accent);
+        }
+
+        ::selection {
+          background: var(--ajeito-selection);
+          color: var(--ajeito-text-primary);
+        }
+
+        * {
+          scrollbar-width: thin;
+          scrollbar-color: var(--ajeito-scrollbar-thumb) transparent;
+        }
+        *::-webkit-scrollbar {
+          width: 4px;
+          height: 4px;
+        }
+        *::-webkit-scrollbar-track,
+        *::-webkit-scrollbar-corner {
+          background: transparent;
+        }
+        *::-webkit-scrollbar-thumb {
+          background: var(--ajeito-scrollbar-thumb);
+          border-radius: var(--ajeito-radius-pill);
+        }
+        *::-webkit-scrollbar-thumb:hover {
+          background: var(--ajeito-scrollbar-thumb-hover);
+        }
+
+        /* Foco por teclado uniforme em todos os controles */
+        button:focus-visible,
+        input:focus-visible,
+        select:focus-visible,
+        textarea:focus-visible,
+        a:focus-visible,
+        [role="button"]:focus-visible,
+        [tabindex]:focus-visible {
+          outline: 2px solid var(--ajeito-border-focus);
+          outline-offset: 1px;
+        }
+        :focus:not(:focus-visible) {
+          outline: none;
+        }
+        /* Inputs dentro de um field: o próprio field mostra o foco (border-focus) */
+        .ajeito-field input:focus-visible,
+        .ajeito-scrubber-field input:focus-visible,
+        .ajeito-field-input:focus-visible,
+        .ajeito-num-input:focus-visible,
+        .ajeito-notes-input:focus-visible,
+        .ajeito-layers-search-input:focus-visible {
+          outline: none;
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+          *,
+          *::before,
+          *::after {
+            animation-duration: 0.01ms !important;
+            animation-iteration-count: 1 !important;
+            transition-duration: 0.01ms !important;
+          }
+        }
+
         .ajeito-overlay-layer,
         .ajeito-ui-layer {
           position: fixed;
           inset: 0;
           pointer-events: none;
         }
-  
-        /* Caixa de Hover (tracejada azul-claro) */
+
+        /* =========================================================================
+           PRIMITIVOS — vocabulário único reutilizado em toda a UI
+           ========================================================================= */
+
+        /* Icon button: 24×24 (painel) / 32×32 (--lg, toolbar). Sempre com aria-label + title. */
+        .ajeito-icon-btn {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          flex-shrink: 0;
+          width: var(--ajeito-control-h);
+          height: var(--ajeito-control-h);
+          padding: 0;
+          background: transparent;
+          border: none;
+          border-radius: var(--ajeito-radius-sm);
+          color: var(--ajeito-text-secondary);
+          cursor: pointer;
+          transition: background-color var(--ajeito-duration-fast) var(--ajeito-ease), color var(--ajeito-duration-fast) var(--ajeito-ease);
+        }
+        .ajeito-icon-btn:hover {
+          background: var(--ajeito-bg-hover);
+          color: var(--ajeito-text-primary);
+        }
+        .ajeito-icon-btn:active {
+          background: var(--ajeito-bg-pressed);
+        }
+        .ajeito-icon-btn--lg {
+          width: var(--ajeito-toolbar-btn);
+          height: var(--ajeito-toolbar-btn);
+        }
+        .ajeito-icon-btn--active,
+        .ajeito-icon-btn[aria-pressed="true"] {
+          background: var(--ajeito-bg-active);
+          color: var(--ajeito-text-primary);
+        }
+        .ajeito-icon-btn:disabled,
+        .ajeito-icon-btn[disabled],
+        .ajeito-icon-btn[aria-disabled="true"] {
+          background: transparent;
+          color: var(--ajeito-text-disabled);
+          cursor: default;
+          pointer-events: none;
+        }
+
+        /* Botão de texto: 24px (painel) / 32px (--lg, toolbar) */
+        .ajeito-btn {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          gap: var(--ajeito-space-1);
+          height: var(--ajeito-control-h);
+          padding: 0 var(--ajeito-space-2);
+          background: transparent;
+          color: var(--ajeito-text-primary);
+          border: 1px solid var(--ajeito-border-default);
+          border-radius: var(--ajeito-radius-sm);
+          font-size: var(--ajeito-text-sm);
+          font-weight: var(--ajeito-weight-medium);
+          line-height: 1;
+          white-space: nowrap;
+          cursor: pointer;
+          transition: background-color var(--ajeito-duration-fast) var(--ajeito-ease), border-color var(--ajeito-duration-fast) var(--ajeito-ease), color var(--ajeito-duration-fast) var(--ajeito-ease);
+        }
+        .ajeito-btn:hover {
+          background: var(--ajeito-bg-hover);
+        }
+        .ajeito-btn:active {
+          background: var(--ajeito-bg-pressed);
+        }
+        .ajeito-btn--lg {
+          height: var(--ajeito-toolbar-btn);
+          padding: 0 var(--ajeito-space-3);
+        }
+        .ajeito-btn--primary {
+          background: var(--ajeito-accent);
+          color: var(--ajeito-text-on-accent);
+          border-color: transparent;
+        }
+        .ajeito-btn--primary:hover,
+        .ajeito-btn--primary:active {
+          background: var(--ajeito-accent-hover);
+        }
+        .ajeito-btn--ghost {
+          background: transparent;
+          border-color: transparent;
+          color: var(--ajeito-text-secondary);
+        }
+        .ajeito-btn--ghost:hover {
+          background: var(--ajeito-bg-hover);
+          color: var(--ajeito-text-primary);
+        }
+        .ajeito-btn--active {
+          background: var(--ajeito-bg-active) !important;
+          color: var(--ajeito-text-primary) !important;
+          border-color: transparent !important;
+        }
+        .ajeito-btn:disabled,
+        .ajeito-btn[disabled] {
+          opacity: 0.4;
+          cursor: not-allowed;
+          pointer-events: none;
+        }
+
+        /* Segmented control: trilho bg-control, item ativo neutro (único estilo de "ativo") */
+        .ajeito-segmented {
+          display: grid;
+          grid-template-columns: repeat(3, 1fr);
+          gap: 2px;
+          width: 100%;
+          padding: 2px;
+          background: var(--ajeito-bg-control);
+          border: none;
+          border-radius: var(--ajeito-radius-sm);
+        }
+        .ajeito-seg-btn {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          gap: var(--ajeito-space-1);
+          min-width: 0;
+          height: 20px;
+          padding: 0 6px;
+          background: transparent;
+          border: none;
+          border-radius: var(--ajeito-radius-xs);
+          color: var(--ajeito-text-secondary);
+          font-size: var(--ajeito-text-sm);
+          font-weight: var(--ajeito-weight-medium);
+          text-align: center;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          cursor: pointer;
+          transition: background-color var(--ajeito-duration-fast) var(--ajeito-ease), color var(--ajeito-duration-fast) var(--ajeito-ease);
+        }
+        .ajeito-seg-btn:hover {
+          color: var(--ajeito-text-primary);
+        }
+
+        /* Field numérico estilo Figma: [prefixo/scrubber][input mono][sufixo][menu] */
+        .ajeito-field,
+        .ajeito-scrubber-field {
+          display: inline-flex;
+          align-items: center;
+          min-width: 0;
+          height: var(--ajeito-control-h);
+          padding: 0 2px 0 0;
+          background: var(--ajeito-bg-control);
+          border: 1px solid transparent;
+          border-radius: var(--ajeito-radius-xs);
+          transition: border-color var(--ajeito-duration-fast) var(--ajeito-ease);
+        }
+        .ajeito-field:hover,
+        .ajeito-scrubber-field:hover {
+          border-color: var(--ajeito-border-default);
+        }
+        .ajeito-field:focus-within,
+        .ajeito-field.is-dragging,
+        .ajeito-scrubber-field:focus-within,
+        .ajeito-scrubber-field.is-dragging,
+        .ajeito-scrubber-field--dragging {
+          border-color: var(--ajeito-border-focus);
+        }
+        .ajeito-field--full {
+          width: 100%;
+        }
+        .ajeito-field-prefix {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          flex-shrink: 0;
+          min-width: 22px;
+          height: 100%;
+          padding: 0 2px;
+          color: var(--ajeito-text-tertiary);
+          font-size: var(--ajeito-text-sm);
+          font-weight: var(--ajeito-weight-medium);
+          cursor: ew-resize;
+          user-select: none;
+          transition: color var(--ajeito-duration-fast) var(--ajeito-ease);
+        }
+        .ajeito-field-prefix:hover,
+        .ajeito-field.is-dragging .ajeito-field-prefix {
+          color: var(--ajeito-text-primary);
+        }
+        .ajeito-field-input {
+          flex: 1;
+          width: 100%;
+          min-width: 0;
+          height: 100%;
+          padding: 0 2px;
+          background: transparent;
+          border: none;
+          outline: none;
+          color: var(--ajeito-text-primary);
+          font-family: var(--ajeito-font-mono);
+          font-size: var(--ajeito-text-sm);
+          font-variant-numeric: tabular-nums;
+          user-select: text;
+        }
+        .ajeito-field-suffix {
+          flex-shrink: 0;
+          padding: 0 4px 0 2px;
+          color: var(--ajeito-text-tertiary);
+          font-family: var(--ajeito-font-mono);
+          font-size: var(--ajeito-text-sm);
+        }
+        .ajeito-field-menu-btn {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          flex-shrink: 0;
+          width: 16px;
+          height: 18px;
+          padding: 0;
+          background: transparent;
+          border: none;
+          border-radius: 3px;
+          color: var(--ajeito-text-tertiary);
+          cursor: pointer;
+          transition: background-color var(--ajeito-duration-fast) var(--ajeito-ease), color var(--ajeito-duration-fast) var(--ajeito-ease);
+        }
+        .ajeito-field-menu-btn:hover,
+        .ajeito-field-menu-btn[aria-expanded="true"] {
+          background: var(--ajeito-bg-hover);
+          color: var(--ajeito-text-primary);
+        }
+
+        /* Menu / popover de presets (posicionado com position: fixed no ui-layer) */
+        .ajeito-menu {
+          position: fixed;
+          z-index: var(--ajeito-z-overlay);
+          display: flex;
+          flex-direction: column;
+          min-width: 120px;
+          max-height: 280px;
+          overflow-y: auto;
+          padding: var(--ajeito-space-1);
+          background: var(--ajeito-bg-elevated);
+          border-radius: var(--ajeito-radius-md);
+          box-shadow: var(--ajeito-shadow-menu);
+          color: var(--ajeito-text-primary);
+          font-size: var(--ajeito-text-sm);
+          pointer-events: auto;
+        }
+        .ajeito-menu[hidden] {
+          display: none;
+        }
+        .ajeito-menu-item {
+          display: flex;
+          align-items: center;
+          gap: var(--ajeito-space-2);
+          width: 100%;
+          height: var(--ajeito-control-h);
+          padding: 0 var(--ajeito-space-2);
+          background: transparent;
+          border: none;
+          border-radius: var(--ajeito-radius-xs);
+          color: var(--ajeito-text-primary);
+          font-size: var(--ajeito-text-sm);
+          font-weight: var(--ajeito-weight-regular);
+          text-align: left;
+          white-space: nowrap;
+          cursor: pointer;
+        }
+        .ajeito-menu-item:hover,
+        .ajeito-menu-item--focused {
+          background: var(--ajeito-bg-hover);
+        }
+        .ajeito-menu-item:focus-visible {
+          outline-offset: -2px;
+        }
+        .ajeito-menu-item-check {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          flex-shrink: 0;
+          width: 12px;
+          color: var(--ajeito-text-primary);
+          visibility: hidden;
+        }
+        .ajeito-menu-item--current .ajeito-menu-item-check {
+          visibility: visible;
+        }
+        .ajeito-menu-item--current {
+          font-weight: var(--ajeito-weight-medium);
+        }
+        .ajeito-menu-item-hint {
+          margin-left: auto;
+          padding-left: var(--ajeito-space-3);
+          color: var(--ajeito-text-tertiary);
+          font-family: var(--ajeito-font-mono);
+          font-variant-numeric: tabular-nums;
+        }
+        .ajeito-menu-label {
+          padding: var(--ajeito-space-1) var(--ajeito-space-2);
+          color: var(--ajeito-text-tertiary);
+          font-size: var(--ajeito-text-sm);
+        }
+        .ajeito-menu-separator {
+          height: 1px;
+          margin: var(--ajeito-space-1) calc(-1 * var(--ajeito-space-1));
+          background: var(--ajeito-border-subtle);
+        }
+
+        /* Badge: 16px, 10px/500, fundo soft da cor semântica */
+        .ajeito-badge {
+          display: inline-flex;
+          align-items: center;
+          gap: 3px;
+          flex-shrink: 0;
+          height: 16px;
+          padding: 0 5px;
+          border-radius: var(--ajeito-radius-xs);
+          background: var(--ajeito-bg-pressed);
+          color: var(--ajeito-text-secondary);
+          font-size: var(--ajeito-text-xs);
+          font-weight: var(--ajeito-weight-medium);
+          line-height: 1;
+          white-space: nowrap;
+        }
+        .ajeito-badge--neutral { background: var(--ajeito-bg-pressed); color: var(--ajeito-text-secondary); }
+        .ajeito-badge--accent { background: var(--ajeito-accent-soft); color: var(--ajeito-accent-glow); }
+        .ajeito-badge--component { background: var(--ajeito-component-soft); color: var(--ajeito-component); }
+        .ajeito-badge--success { background: var(--ajeito-success-soft); color: var(--ajeito-success); }
+        .ajeito-badge--warning { background: var(--ajeito-warning-soft); color: var(--ajeito-warning); }
+        .ajeito-badge--danger { background: var(--ajeito-danger-soft); color: var(--ajeito-danger-text); }
+        .ajeito-badge--mono {
+          font-family: var(--ajeito-font-mono);
+          font-variant-numeric: tabular-nums;
+        }
+
+        /* Divisor vertical 1px × 16px */
+        .ajeito-divider {
+          flex-shrink: 0;
+          align-self: center;
+          width: 1px;
+          height: 16px;
+          margin: 0 var(--ajeito-space-1);
+          background: var(--ajeito-border-subtle);
+        }
+
+        /* Tecla de atalho */
+        .ajeito-kbd,
+        .ajeito-mini-kbd {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          min-width: 16px;
+          height: 16px;
+          padding: 0 4px;
+          background: var(--ajeito-bg-pressed);
+          border: none;
+          border-radius: var(--ajeito-radius-xs);
+          color: var(--ajeito-text-secondary);
+          font-family: var(--ajeito-font-mono);
+          font-size: var(--ajeito-text-xs);
+          font-weight: var(--ajeito-weight-medium);
+          line-height: 1;
+        }
+
+        /* =========================================================================
+           OVERLAYS DO CANVAS (hover, seleção, alças)
+           ========================================================================= */
+
+        /* Caixa de Hover: 1px sólido acento, sem preenchimento */
         .ajeito-hover-box {
           position: fixed;
           pointer-events: none;
-          border: 1.5px dashed #38bdf8;
-          background: rgba(56, 189, 248, 0.04);
-          border-radius: 4px;
-          transition: all 0.04s var(--ajeito-ease, cubic-bezier(0.16, 1, 0.3, 1));
+          border: 1px solid var(--ajeito-accent);
+          background: transparent;
+          border-radius: 0;
           display: none;
         }
-  
+
         .ajeito-hover-badge {
           position: absolute;
-          top: -22px;
-          left: -1.5px;
-          background: var(--ajeito-bg-surface, #0f172a);
-          color: var(--ajeito-accent-glow, #38bdf8);
-          font-size: 10px;
-          font-weight: 600;
-          padding: 2px 6px;
-          border-radius: 4px;
-          white-space: nowrap;
-          border: 1px solid rgba(56, 189, 248, 0.35);
-          box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+          top: -20px;
+          left: -1px;
           display: inline-flex;
           align-items: center;
-          gap: 4px;
+          gap: var(--ajeito-space-1);
+          height: 18px;
+          padding: 0 6px;
+          background: var(--ajeito-bg-elevated);
+          color: var(--ajeito-text-secondary);
+          font-size: var(--ajeito-text-sm);
+          font-weight: var(--ajeito-weight-medium);
+          border-radius: var(--ajeito-radius-xs);
+          box-shadow: var(--ajeito-shadow-menu);
+          white-space: nowrap;
         }
-  
-        /* Caixa de Seleção Ativa (estilo Figma) */
+
+        /* Caixa de Seleção Ativa (estilo Figma): 1.5px; azul = esta tela, violeta = componente/DS */
         .ajeito-select-box {
+          --ajeito-select-color: var(--ajeito-accent);
+          --ajeito-select-badge-bg: var(--ajeito-accent-hover);
           position: fixed;
           pointer-events: none;
-          border: 2px solid #2563eb;
-          background: rgba(37, 99, 235, 0.03);
+          border: 1.5px solid var(--ajeito-select-color);
+          background: transparent;
           display: none;
-          transition: border-color 0.15s ease, background-color 0.15s ease;
+          transition: border-color var(--ajeito-duration-fast) var(--ajeito-ease);
         }
         .ajeito-select-box--component {
-          border-color: #8b5cf6 !important;
-          background: rgba(139, 92, 246, 0.04) !important;
+          --ajeito-select-color: var(--ajeito-component);
+          --ajeito-select-badge-bg: var(--ajeito-component-solid);
+          border-color: var(--ajeito-component) !important;
+          background: transparent !important;
         }
         .ajeito-select-box--instance {
-          border-color: #2563eb !important;
-          background: rgba(37, 99, 235, 0.03) !important;
+          border-color: var(--ajeito-accent) !important;
+          background: transparent !important;
         }
-  
+
+        /* Badge de seleção: uma linha 20px, fundo da cor do escopo, texto branco */
         .ajeito-select-badge {
           position: absolute;
-          top: -26px;
-          left: -2px;
+          top: -24px;
+          left: -1.5px;
           display: inline-flex;
           align-items: center;
-          gap: 6px;
-          background: var(--ajeito-bg-surface, #1e293b);
-          backdrop-filter: blur(8px);
-          color: #f8fafc;
-          font-size: 11px;
-          font-weight: 600;
-          padding: 3px 8px;
-          border-radius: 5px;
+          gap: var(--ajeito-space-1);
+          max-width: 320px;
+          height: 20px;
+          padding: 0 2px 0 6px;
+          background: var(--ajeito-select-badge-bg);
+          color: var(--ajeito-text-on-accent);
+          font-size: var(--ajeito-text-sm);
+          font-weight: var(--ajeito-weight-medium);
+          line-height: 1;
+          border-radius: var(--ajeito-radius-xs);
           white-space: nowrap;
-          border: 1px solid rgba(59, 130, 246, 0.5);
-          box-shadow: var(--ajeito-shadow-elevation, 0 4px 12px rgba(0, 0, 0, 0.3));
           pointer-events: auto;
         }
-  
+        .ajeito-select-badge:empty {
+          display: none;
+        }
+        .ajeito-select-badge-name {
+          min-width: 0;
+          padding-right: 4px;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        .ajeito-select-badge .ajeito-behavior-pill {
+          height: auto;
+          padding: 0;
+          background: transparent;
+          color: inherit;
+          opacity: 0.9;
+        }
+        .ajeito-select-badge .ajeito-rsc-pill {
+          height: 14px;
+          padding: 0 4px;
+          background: rgba(255, 255, 255, 0.2);
+          color: var(--ajeito-text-on-accent);
+        }
+        .ajeito-select-badge-btn {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          flex-shrink: 0;
+          width: 16px;
+          height: 16px;
+          padding: 0;
+          background: transparent;
+          border: none;
+          border-radius: 3px;
+          color: inherit;
+          cursor: pointer;
+          transition: background-color var(--ajeito-duration-fast) var(--ajeito-ease);
+        }
+        .ajeito-select-badge-btn:hover {
+          background: rgba(255, 255, 255, 0.2);
+        }
+
         .ajeito-role-pill {
-          font-size: 9px;
-          text-transform: uppercase;
-          letter-spacing: 0.04em;
-          padding: 1px 5px;
-          border-radius: 3px;
-          font-weight: 700;
           display: inline-flex;
           align-items: center;
           gap: 3px;
+          height: 16px;
+          padding: 0 5px;
+          border-radius: var(--ajeito-radius-xs);
+          font-size: var(--ajeito-text-xs);
+          font-weight: var(--ajeito-weight-medium);
+          line-height: 1;
         }
-        .ajeito-role-pill--atom { background: var(--ajeito-atom-bg, rgba(59, 130, 246, 0.2)); color: var(--ajeito-atom-fg, #60a5fa); border: 1px solid rgba(59, 130, 246, 0.4); }
-        .ajeito-role-pill--molecule { background: var(--ajeito-molecule-bg, rgba(139, 92, 246, 0.2)); color: var(--ajeito-molecule-fg, #a78bfa); border: 1px solid rgba(139, 92, 246, 0.4); }
-        .ajeito-role-pill--organism { background: var(--ajeito-organism-bg, rgba(236, 72, 153, 0.2)); color: var(--ajeito-organism-fg, #f472b6); border: 1px solid rgba(236, 72, 153, 0.4); }
-        .ajeito-role-pill--page { background: var(--ajeito-page-bg, rgba(16, 185, 129, 0.2)); color: var(--ajeito-page-fg, #34d399); border: 1px solid rgba(16, 185, 129, 0.4); }
-  
+        .ajeito-role-pill--atom { background: var(--ajeito-atom-bg); color: var(--ajeito-atom-fg); }
+        .ajeito-role-pill--molecule { background: var(--ajeito-molecule-bg); color: var(--ajeito-molecule-fg); }
+        .ajeito-role-pill--organism { background: var(--ajeito-organism-bg); color: var(--ajeito-organism-fg); }
+        .ajeito-role-pill--page { background: var(--ajeito-page-bg); color: var(--ajeito-page-fg); }
+
         .ajeito-behavior-pill {
-          font-size: 9px;
-          letter-spacing: 0.02em;
-          padding: 1px 6px;
-          border-radius: 3px;
-          font-weight: 700;
-          background: #f59e0b;
-          color: #0f172a;
-          box-shadow: 0 1px 3px rgba(245, 158, 11, 0.4);
           display: inline-flex;
           align-items: center;
           gap: 3px;
+          height: 16px;
+          padding: 0 5px;
+          border-radius: var(--ajeito-radius-xs);
+          background: var(--ajeito-warning-soft);
+          color: var(--ajeito-warning);
+          font-size: var(--ajeito-text-xs);
+          font-weight: var(--ajeito-weight-medium);
+          line-height: 1;
         }
-  
+
         .ajeito-rsc-pill {
-          font-size: 9px;
-          letter-spacing: 0.04em;
-          padding: 1px 5px;
-          border-radius: 3px;
-          font-weight: 700;
-          text-transform: uppercase;
           display: inline-flex;
           align-items: center;
           gap: 3px;
+          height: 16px;
+          padding: 0 5px;
+          border-radius: var(--ajeito-radius-xs);
+          font-size: var(--ajeito-text-xs);
+          font-weight: var(--ajeito-weight-medium);
+          line-height: 1;
         }
         .ajeito-rsc-pill--server {
-          background: rgba(56, 189, 248, 0.2);
-          color: #38bdf8;
-          border: 1px solid rgba(56, 189, 248, 0.4);
+          background: var(--ajeito-accent-soft);
+          color: var(--ajeito-accent-glow);
         }
         .ajeito-rsc-pill--client {
-          background: rgba(168, 85, 247, 0.2);
-          color: #c084fc;
-          border: 1px solid rgba(168, 85, 247, 0.4);
+          background: var(--ajeito-component-soft);
+          color: var(--ajeito-component);
         }
-  
-        /* 8 Alças de Redimensionamento (Handles) */
+
+        /* 8 Alças de Redimensionamento (Handles): 7×7 brancas, borda 1px da cor do escopo */
         .ajeito-handle {
           position: absolute;
-          width: 9px;
-          height: 9px;
-          background: #ffffff;
-          border: 2px solid #2563eb;
-          border-radius: 2px;
+          width: 7px;
+          height: 7px;
+          background: var(--ajeito-handle-fill);
+          border: 1px solid var(--ajeito-select-color, var(--ajeito-accent));
+          border-radius: 1px;
           pointer-events: auto;
-          box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
-          transition: transform 0.1s ease, background 0.1s ease;
+          transition: transform var(--ajeito-duration-fast) var(--ajeito-ease);
         }
         .ajeito-handle:hover {
-          transform: scale(1.25);
-          background: #dbeafe;
+          transform: scale(1.3);
         }
-        .ajeito-handle--nw { top: -5px; left: -5px; cursor: nwse-resize; }
-        .ajeito-handle--n  { top: -5px; left: calc(50% - 4.5px); cursor: ns-resize; }
-        .ajeito-handle--ne { top: -5px; right: -5px; cursor: nesw-resize; }
-        .ajeito-handle--e  { top: calc(50% - 4.5px); right: -5px; cursor: ew-resize; }
-        .ajeito-handle--se { bottom: -5px; right: -5px; cursor: nwse-resize; }
-        .ajeito-handle--s  { bottom: -5px; left: calc(50% - 4.5px); cursor: ns-resize; }
-        .ajeito-handle--sw { bottom: -5px; left: -5px; cursor: nesw-resize; }
-        .ajeito-handle--w  { top: calc(50% - 4.5px); left: -5px; cursor: ew-resize; }
-  
-        /* Pílula de Dimensão ao Vivo durante o Resize */
-        .ajeito-dim-pill {
+        .ajeito-handle--nw { top: -4.25px; left: -4.25px; cursor: nwse-resize; }
+        .ajeito-handle--n  { top: -4.25px; left: calc(50% - 3.5px); cursor: ns-resize; }
+        .ajeito-handle--ne { top: -4.25px; right: -4.25px; cursor: nesw-resize; }
+        .ajeito-handle--e  { top: calc(50% - 3.5px); right: -4.25px; cursor: ew-resize; }
+        .ajeito-handle--se { bottom: -4.25px; right: -4.25px; cursor: nwse-resize; }
+        .ajeito-handle--s  { bottom: -4.25px; left: calc(50% - 3.5px); cursor: ns-resize; }
+        .ajeito-handle--sw { bottom: -4.25px; left: -4.25px; cursor: nesw-resize; }
+        .ajeito-handle--w  { top: calc(50% - 3.5px); left: -4.25px; cursor: ew-resize; }
+        /* Área de toque maior que o desenho da alça */
+        .ajeito-handle::after {
+          content: '';
           position: absolute;
-          bottom: -24px;
+          inset: -4px;
+        }
+
+        /* Pílula de Dimensão: valor mono "W × H" na cor do escopo + badges extras neutros */
+        .ajeito-dim-pill {
+          --ajeito-dim-bg: var(--ajeito-accent-hover);
+          position: absolute;
+          bottom: -26px;
           left: 50%;
           transform: translateX(-50%);
-          background: #2563eb;
-          color: #ffffff;
-          font-size: 10px;
-          font-weight: 600;
-          padding: 2px 6px;
-          border-radius: 4px;
-          white-space: nowrap;
-          box-shadow: 0 2px 6px rgba(0,0,0,0.25);
-          font-variant-numeric: tabular-nums;
-          font-family: var(--ajeito-font-mono, monospace);
           display: inline-flex;
           align-items: center;
-          gap: 5px;
+          gap: var(--ajeito-space-1);
+          white-space: nowrap;
           pointer-events: auto;
           user-select: none;
         }
         .ajeito-dim-pill--component {
-          background: #7c3aed;
+          --ajeito-dim-bg: var(--ajeito-component-solid);
         }
         .ajeito-dim-pill--warning {
-          background: #b45309;
+          --ajeito-dim-bg: var(--ajeito-warning-solid);
         }
         .ajeito-dim-pill--grid {
-          background: #0284c7;
+          --ajeito-dim-bg: var(--ajeito-accent);
+        }
+        .ajeito-dim-value {
+          display: inline-flex;
+          align-items: center;
+          gap: var(--ajeito-space-1);
+          height: 20px;
+          padding: 0 2px 0 6px;
+          background: var(--ajeito-dim-bg);
+          color: var(--ajeito-text-on-accent);
+          font-family: var(--ajeito-font-mono);
+          font-size: var(--ajeito-text-sm);
+          font-weight: var(--ajeito-weight-medium);
+          font-variant-numeric: tabular-nums;
+          border-radius: var(--ajeito-radius-xs);
         }
         .ajeito-ratio-lock-btn {
-          background: rgba(255, 255, 255, 0.16);
-          border: none;
-          border-radius: 3px;
-          color: #ffffff;
-          cursor: pointer;
           display: inline-flex;
           align-items: center;
           justify-content: center;
-          padding: 1px 3px;
+          width: 16px;
+          height: 16px;
+          padding: 0;
+          background: transparent;
+          border: none;
+          border-radius: 3px;
+          color: var(--ajeito-text-on-accent);
+          opacity: 0.75;
           line-height: 1;
-          transition: background 0.15s ease, transform 0.1s ease;
+          cursor: pointer;
+          transition: background-color var(--ajeito-duration-fast) var(--ajeito-ease), opacity var(--ajeito-duration-fast) var(--ajeito-ease);
         }
         .ajeito-ratio-lock-btn:hover {
-          background: rgba(255, 255, 255, 0.32);
-          transform: scale(1.08);
+          background: rgba(255, 255, 255, 0.2);
+          opacity: 1;
         }
         .ajeito-ratio-lock-btn--active {
-          background: #ffffff;
-          color: #1e293b;
+          background: rgba(255, 255, 255, 0.24);
+          opacity: 1;
         }
         .ajeito-dim-badge {
-          background: rgba(0, 0, 0, 0.28);
-          padding: 1px 4px;
-          border-radius: 3px;
-          font-size: 9px;
-          letter-spacing: 0.02em;
+          display: inline-flex;
+          align-items: center;
+          gap: 3px;
+          height: 20px;
+          padding: 0 6px;
+          background: var(--ajeito-bg-elevated);
+          color: var(--ajeito-text-secondary);
+          border-radius: var(--ajeito-radius-xs);
+          box-shadow: var(--ajeito-shadow-menu);
+          font-family: var(--ajeito-font-mono);
+          font-size: var(--ajeito-text-sm);
+          font-variant-numeric: tabular-nums;
         }
-  
-        /* HUD Flutuante (Inspector Visual) */
+        .ajeito-dim-badge[data-tone="muted"] { color: var(--ajeito-text-tertiary); }
+        .ajeito-dim-badge[data-tone="warning"] { color: var(--ajeito-warning); }
+        .ajeito-dim-badge[data-tone="component"] { color: var(--ajeito-component); }
+        .ajeito-dim-badge[data-tone="accent"] { color: var(--ajeito-accent-glow); }
+
+        /* =========================================================================
+           HUD FLUTUANTE (Inspector)
+           ========================================================================= */
         .ajeito-hud {
           position: fixed;
           width: 320px;
           max-width: 320px;
           box-sizing: border-box;
-          background: rgba(13, 17, 23, 0.94);
-          backdrop-filter: blur(16px);
-          color: #f8fafc;
-          border: 1px solid var(--ajeito-border-default, rgba(148, 163, 184, 0.22));
-          border-radius: var(--ajeito-radius-lg, 12px);
-          box-shadow: var(--ajeito-shadow-elevation, 0 20px 45px -10px rgba(0, 0, 0, 0.65));
-          padding: 10px 12px;
+          background: var(--ajeito-bg-surface);
+          color: var(--ajeito-text-primary);
+          border: none;
+          border-radius: var(--ajeito-radius-lg);
+          box-shadow: var(--ajeito-shadow-elevation);
+          padding: 0;
           pointer-events: auto;
           display: none;
           flex-direction: column !important;
-          gap: 8px;
-          font-size: 12px;
-          z-index: 10;
+          gap: 0;
+          font-size: var(--ajeito-text-sm);
+          z-index: var(--ajeito-z-hud);
           max-height: calc(100vh - 40px);
           overflow-y: auto;
           overflow-x: hidden;
-          transition: border-top-color 0.2s ease;
+          transition: box-shadow var(--ajeito-duration) var(--ajeito-ease);
           scrollbar-width: thin;
           scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+        }
+        /* Com a toolbar no rodapé (44px + 12px), o HUD posicionado a partir de top: 64px não pode
+           descer sobre ela: 64 (topo) + 56 (toolbar) + 16 (respiro) = 136px reservados. */
+        .ajeito-ui-layer .ajeito-hud {
+          max-height: calc(100vh - 136px);
+        }
+        /* Elementos com [hidden] somem mesmo quando a classe define display (icon-btn, btn, field) */
+        .ajeito-hud [hidden] {
+          display: none !important;
         }
         .ajeito-hud-sticky-header {
           position: sticky;
@@ -9704,16 +12032,23 @@
           background: var(--ajeito-bg-surface);
           display: flex;
           flex-direction: column;
-          gap: 8px;
+          gap: var(--ajeito-space-2);
           width: 100%;
           flex-shrink: 0;
+          padding: var(--ajeito-space-2) var(--ajeito-space-3) var(--ajeito-space-2);
+          border-bottom: 1px solid var(--ajeito-border-subtle);
+          border-radius: var(--ajeito-radius-lg) var(--ajeito-radius-lg) 0 0;
         }
+        /* Um único scroll: o corpo encolhe dentro do max-height do HUD (min-height: 0) */
         .ajeito-hud-body {
           display: flex;
           flex-direction: column;
-          gap: 8px;
+          flex: 1 1 auto;
+          min-height: 0;
+          gap: 0;
           width: 100%;
           max-height: calc(100vh - 84px);
+          padding-bottom: var(--ajeito-space-1);
           overflow-y: auto;
           overflow-x: hidden;
           overscroll-behavior: contain;
@@ -9737,368 +12072,464 @@
         .ajeito-hud-body::-webkit-scrollbar-thumb:hover {
           background: rgba(255, 255, 255, 0.3);
         }
-        .ajeito-hud[data-scope="component-definition"] {
-          border-top: 2.5px solid #8b5cf6;
-        }
+        /* Escopo global (Componente / Design system) marca o topo com hairline violeta */
+        .ajeito-hud[data-scope="component-definition"],
         .ajeito-hud[data-scope="design-system-and-docs"] {
-          border-top: 2.5px solid #10b981;
+          box-shadow: inset 0 1px 0 var(--ajeito-component), var(--ajeito-shadow-elevation);
         }
         .ajeito-hud[data-scope="instance-only"] {
-          border-top: 2.5px solid #38bdf8;
+          box-shadow: var(--ajeito-shadow-elevation);
         }
-  
+
+        /* Linha de título: papel · nome · arquivo · fechar */
         .ajeito-hud-header {
           display: flex;
           align-items: center;
           justify-content: space-between;
-          border-bottom: 1px solid var(--ajeito-border-subtle, rgba(255, 255, 255, 0.08));
-          padding-bottom: 6px;
-          cursor: grab;
+          gap: var(--ajeito-space-2);
           width: 100%;
+          min-height: var(--ajeito-control-h);
+          margin-right: -4px;
+          cursor: grab;
           flex-shrink: 0;
         }
-  
+        .ajeito-hud-header:active {
+          cursor: grabbing;
+        }
+
         .ajeito-hud-title {
-          font-weight: 600;
-          font-size: 12px;
-          color: #e2e8f0;
           display: flex;
           align-items: center;
           gap: 6px;
+          flex: 1;
+          min-width: 0;
+          overflow: hidden;
+          white-space: nowrap;
+        }
+        .ajeito-hud-name {
+          min-width: 0;
+          flex: 0 1 auto;
           overflow: hidden;
           text-overflow: ellipsis;
-          white-space: nowrap;
-          min-width: 0;
+          color: var(--ajeito-text-primary);
+          font-size: 13px;
+          font-weight: var(--ajeito-weight-strong);
         }
-  
-        /* Inspector Tabs (Design vs Dev Mode) */
-        .ajeito-hud-tabs {
+        .ajeito-hud-file {
+          min-width: 0;
+          flex: 0 1 auto;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          color: var(--ajeito-text-tertiary);
+          font-family: var(--ajeito-font-mono);
+          font-size: var(--ajeito-text-sm);
+          font-weight: var(--ajeito-weight-regular);
+        }
+        .ajeito-hud-role--atom { background: var(--ajeito-atom-bg); color: var(--ajeito-atom-fg); }
+        .ajeito-hud-role--molecule { background: var(--ajeito-molecule-bg); color: var(--ajeito-molecule-fg); }
+        .ajeito-hud-role--organism { background: var(--ajeito-organism-bg); color: var(--ajeito-organism-fg); }
+        .ajeito-hud-role--page { background: var(--ajeito-page-bg); color: var(--ajeito-page-fg); }
+
+        .ajeito-hud-multi-banner {
+          display: flex;
+          align-items: center;
+          gap: 6px;
+          color: var(--ajeito-text-secondary);
+          font-size: var(--ajeito-text-sm);
+        }
+
+        /* Abas Design / Código, abas do Dev e alvos da paleta usam o trilho do segmented */
+        .ajeito-hud-tabs,
+        .ajeito-devmode-tabs,
+        .ajeito-palette-targets {
           display: flex;
           align-items: center;
           gap: 2px;
-          background: var(--ajeito-bg-control, #090d11);
-          border: 1px solid var(--ajeito-border-subtle, rgba(255, 255, 255, 0.08));
-          border-radius: var(--ajeito-radius-md, 8px);
           padding: 2px;
+          background: var(--ajeito-bg-control);
+          border: none;
+          border-radius: var(--ajeito-radius-sm);
+        }
+        .ajeito-hud-tabs {
           width: 100%;
           flex-shrink: 0;
         }
-        .ajeito-hud-tab {
-          flex: 1;
-          display: flex;
+        .ajeito-hud-tab,
+        .ajeito-devmode-tab-btn,
+        .ajeito-palette-target-btn {
+          display: inline-flex;
           align-items: center;
           justify-content: center;
-          gap: 5px;
+          flex: 1;
+          gap: var(--ajeito-space-1);
+          height: 20px;
+          padding: 0 6px;
           background: transparent;
           border: none;
-          color: #94a3b8;
-          font-size: 11px;
-          font-weight: 600;
-          padding: 4px 6px;
-          border-radius: 6px;
+          border-radius: var(--ajeito-radius-xs);
+          color: var(--ajeito-text-secondary);
+          font-size: var(--ajeito-text-sm);
+          font-weight: var(--ajeito-weight-medium);
+          white-space: nowrap;
           cursor: pointer;
-          transition: all 0.12s ease;
+          transition: background-color var(--ajeito-duration-fast) var(--ajeito-ease), color var(--ajeito-duration-fast) var(--ajeito-ease);
         }
-        .ajeito-hud-tab:hover {
-          color: #e2e8f0;
+        .ajeito-hud-tab:hover,
+        .ajeito-devmode-tab-btn:hover,
+        .ajeito-palette-target-btn:hover {
+          color: var(--ajeito-text-primary);
         }
-        .ajeito-hud-tab--active {
-          background: rgba(255, 255, 255, 0.08);
-          color: #ffffff;
-          box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
-        }
-  
-        /* Trilha Hierárquica de Breadcrumbs (Navegação Ancestral & Salto React) */
+
+        /* Trilha única (uma linha, rolagem horizontal escondida) + saltos pai/filho */
         .ajeito-breadcrumbs-section {
           display: flex;
-          flex-direction: column;
-          gap: 4px;
+          align-items: center;
+          gap: var(--ajeito-space-1);
           width: 100%;
-          padding: 4px 0;
-          border-bottom: 1px solid var(--ajeito-border-subtle, rgba(255, 255, 255, 0.08));
-          margin-bottom: 4px;
+          min-width: 0;
         }
         .ajeito-breadcrumbs-trail {
           display: flex;
           align-items: center;
-          gap: 3px;
-          flex-wrap: wrap;
-          width: 100%;
-          padding: 3px 0;
+          flex: 1;
+          flex-wrap: nowrap;
+          gap: 2px;
+          min-width: 0;
+          overflow-x: auto;
+          overflow-y: hidden;
+          white-space: nowrap;
+          scrollbar-width: none;
         }
-        .ajeito-breadcrumbs-trail--react {
-          background: rgba(139, 92, 246, 0.06);
-          border: 1px solid rgba(139, 92, 246, 0.18);
-          border-radius: 6px;
-          padding: 3px 6px;
+        .ajeito-breadcrumbs-trail::-webkit-scrollbar {
+          display: none;
         }
+        .ajeito-breadcrumbs-trail--react,
         .ajeito-breadcrumbs-trail--dom {
-          padding: 2px 4px;
+          padding: 0;
         }
         .ajeito-breadcrumbs-label {
-          font-size: 10px;
-          font-weight: 600;
-          color: #64748b;
-          display: inline-flex;
-          align-items: center;
-          gap: 3px;
-          margin-right: 2px;
-        }
-        .ajeito-breadcrumbs-trail--react .ajeito-breadcrumbs-label {
-          color: #a78bfa;
+          display: none;
         }
         .ajeito-crumb-pill {
           display: inline-flex;
           align-items: center;
-          gap: 3px;
-          background: var(--ajeito-bg-control, #090d11);
-          border: 1px solid var(--ajeito-border-subtle, rgba(255, 255, 255, 0.08));
-          border-radius: 4px;
-          padding: 2px 6px;
-          font-size: 10px;
-          font-family: var(--ajeito-font-mono, monospace);
-          color: #94a3b8;
+          flex-shrink: 0;
+          gap: var(--ajeito-space-1);
+          height: 20px;
+          padding: 0 4px;
+          background: transparent;
+          border: none;
+          border-radius: var(--ajeito-radius-xs);
+          color: var(--ajeito-text-secondary);
+          font-family: var(--ajeito-font-mono);
+          font-size: var(--ajeito-text-sm);
+          font-weight: var(--ajeito-weight-regular);
+          white-space: nowrap;
           cursor: pointer;
-          transition: all 0.1s ease;
+          transition: background-color var(--ajeito-duration-fast) var(--ajeito-ease), color var(--ajeito-duration-fast) var(--ajeito-ease);
         }
         .ajeito-crumb-pill:hover {
-          background: rgba(56, 189, 248, 0.16);
-          border-color: #38bdf8;
-          color: #ffffff;
+          background: var(--ajeito-bg-hover);
+          color: var(--ajeito-text-primary);
         }
         .ajeito-crumb-pill--current {
-          background: rgba(37, 99, 235, 0.25);
-          border-color: #38bdf8;
-          color: #ffffff;
-          font-weight: 700;
+          color: var(--ajeito-text-primary);
+          font-weight: var(--ajeito-weight-medium);
+          cursor: default;
         }
         .ajeito-crumb-pill--react {
-          color: #c4b5fd;
-          border-color: rgba(139, 92, 246, 0.25);
+          color: var(--ajeito-text-secondary);
         }
         .ajeito-crumb-pill--react:hover {
-          background: rgba(139, 92, 246, 0.2);
-          border-color: #a78bfa;
-          color: #ffffff;
+          background: var(--ajeito-bg-hover);
+          color: var(--ajeito-text-primary);
         }
         .ajeito-crumb-pill--react.ajeito-crumb-pill--current {
-          background: rgba(139, 92, 246, 0.3);
-          border-color: #a78bfa;
-          color: #ffffff;
-          font-weight: 700;
+          color: var(--ajeito-text-primary);
+          font-weight: var(--ajeito-weight-medium);
+        }
+        .ajeito-crumb-sep {
+          display: inline-flex;
+          align-items: center;
+          flex-shrink: 0;
+          color: var(--ajeito-text-tertiary);
         }
         .ajeito-role-dot {
+          display: inline-block;
           width: 6px;
           height: 6px;
           border-radius: 50%;
-          display: inline-block;
+          flex-shrink: 0;
         }
-        .ajeito-role-dot--atom { background: #38bdf8; }
-        .ajeito-role-dot--molecule { background: #a855f7; }
-        .ajeito-role-dot--organism { background: #34d399; }
-        .ajeito-role-dot--page { background: #f59e0b; }
-  
-        .ajeito-breadcrumbs-toolbar {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 6px;
-          padding: 2px 2px 0 2px;
-        }
-        .ajeito-breadcrumbs-hint {
-          font-size: 9px;
-          color: #64748b;
-          font-family: var(--ajeito-font-mono, monospace);
-        }
+        .ajeito-role-dot--atom { background: var(--ajeito-atom-fg); }
+        .ajeito-role-dot--molecule { background: var(--ajeito-molecule-fg); }
+        .ajeito-role-dot--organism { background: var(--ajeito-organism-fg); }
+        .ajeito-role-dot--page { background: var(--ajeito-page-fg); }
+
         .ajeito-breadcrumbs-actions {
           display: flex;
           align-items: center;
-          gap: 4px;
+          flex-shrink: 0;
+          gap: 2px;
+          margin-right: -4px;
         }
+        /* Legado: botões de salto com texto (o HUD atual usa .ajeito-icon-btn) */
         .ajeito-jump-btn {
           display: inline-flex;
           align-items: center;
-          gap: 4px;
-          background: var(--ajeito-bg-control, #090d11);
-          border: 1px solid var(--ajeito-border-subtle, rgba(255, 255, 255, 0.12));
-          border-radius: 4px;
-          padding: 2px 6px;
-          font-size: 9px;
-          font-weight: 600;
-          color: #94a3b8;
+          gap: var(--ajeito-space-1);
+          height: 20px;
+          padding: 0 6px;
+          background: transparent;
+          border: none;
+          border-radius: var(--ajeito-radius-xs);
+          color: var(--ajeito-text-secondary);
+          font-size: var(--ajeito-text-sm);
           cursor: pointer;
-          transition: all 0.12s ease;
         }
         .ajeito-jump-btn:hover {
-          background: rgba(255, 255, 255, 0.08);
-          border-color: rgba(255, 255, 255, 0.25);
-          color: #ffffff;
+          background: var(--ajeito-bg-hover);
+          color: var(--ajeito-text-primary);
         }
-        .ajeito-mini-kbd {
-          font-size: 8px;
-          font-family: var(--ajeito-font-mono, monospace);
-          background: rgba(255, 255, 255, 0.08);
-          border: 1px solid rgba(255, 255, 255, 0.15);
-          border-radius: 3px;
-          padding: 0 3px;
-          color: #cbd5e1;
-        }
-  
+
+        /* =========================================================================
+           SEÇÕES DO PAINEL
+           ========================================================================= */
         .ajeito-section {
           display: flex;
           flex-direction: column;
-          gap: 5px;
+          gap: var(--ajeito-space-2);
           width: 100%;
           min-width: 0;
           flex-shrink: 0;
         }
-  
+
         .ajeito-section-label {
-          font-size: 10px;
-          font-weight: 600;
-          text-transform: uppercase;
-          letter-spacing: 0.05em;
-          color: #94a3b8;
           display: flex;
           align-items: center;
           justify-content: space-between;
           width: 100%;
+          color: var(--ajeito-text-secondary);
+          font-size: var(--ajeito-text-sm);
+          font-weight: var(--ajeito-weight-medium);
         }
-  
-        .ajeito-segmented {
-          display: grid;
-          grid-template-columns: repeat(3, 1fr);
-          gap: 4px;
-          background: var(--ajeito-bg-control, #090d11);
-          padding: 3px;
-          border-radius: 7px;
-          border: 1px solid var(--ajeito-border-subtle, rgba(255, 255, 255, 0.08));
-          width: 100%;
-          box-sizing: border-box;
-        }
-  
-        .ajeito-seg-btn {
+
+        /* Contexto (Aplicar em · Lista · Estado) — sem card, sem título grande */
+        .ajeito-section--behaviors {
+          padding: 0;
           background: transparent;
           border: none;
-          color: #94a3b8;
-          font-size: 10px;
-          font-weight: 600;
-          padding: 5px 4px;
-          border-radius: 5px;
-          cursor: pointer;
-          text-align: center;
-          transition: all 0.12s ease;
-          white-space: nowrap;
-          overflow: hidden;
-          text-overflow: ellipsis;
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          gap: 4px;
+          box-shadow: none;
         }
-        .ajeito-seg-btn:hover {
-          color: #f1f5f9;
-          background: var(--ajeito-bg-hover, rgba(255, 255, 255, 0.06));
+        .ajeito-hud-context {
+          padding: var(--ajeito-space-3) var(--ajeito-space-3) var(--ajeito-space-3);
+          gap: 10px;
         }
-        .ajeito-seg-btn--active {
-          background: var(--ajeito-accent-primary, #2563eb);
-          color: #ffffff;
-          box-shadow: 0 1px 4px rgba(37, 99, 235, 0.4);
+        .ajeito-context-group {
+          display: flex;
+          flex-direction: column;
+          gap: 6px;
+          width: 100%;
+          min-width: 0;
         }
-  
-        /* Seção de Comportamentos & Estados (Cascata CSS) */
-        .ajeito-section--behaviors {
-          background: rgba(22, 27, 34, 0.7);
-          border: 1px solid rgba(59, 130, 246, 0.25);
-          border-radius: var(--ajeito-radius-md, 8px);
-          padding: 8px;
-          gap: 7px;
-          box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
-        }
-  
-        .ajeito-cascade-breadcrumb {
-          font-size: 10px;
-          font-weight: 700;
-          color: #60a5fa;
+        .ajeito-context-label-row {
           display: flex;
           align-items: center;
-          gap: 4px;
-          letter-spacing: 0.02em;
-          text-transform: uppercase;
+          justify-content: space-between;
+          gap: var(--ajeito-space-2);
         }
-  
+        .ajeito-context-label {
+          color: var(--ajeito-text-secondary);
+          font-size: var(--ajeito-text-sm);
+          font-weight: var(--ajeito-weight-medium);
+        }
+        .ajeito-bp-chip {
+          background: transparent;
+          color: var(--ajeito-text-tertiary);
+          padding: 0;
+        }
+
+        /* Segmented: variações do HUD */
+        .ajeito-segmented--2 {
+          grid-template-columns: repeat(2, 1fr);
+        }
+        .ajeito-segmented--states {
+          display: flex;
+        }
+        .ajeito-segmented--states .ajeito-seg-btn {
+          position: relative;
+          flex: 1 1 auto;
+          padding: 0 4px;
+        }
+        .ajeito-segmented--icons {
+          display: inline-flex;
+          width: auto;
+        }
+        .ajeito-segmented--icons .ajeito-seg-btn {
+          width: 28px;
+          padding: 0;
+        }
+        /* Escopo global ativo usa o violeta de "componente" */
+        .ajeito-hud-scope .ajeito-seg-btn--active[data-scope="component-definition"],
+        .ajeito-hud-scope .ajeito-seg-btn--active[data-scope="design-system-and-docs"] {
+          color: var(--ajeito-component) !important;
+        }
+        /* Ponto 4px: o elemento já possui estilo nesse estado */
+        .ajeito-state-dot {
+          position: absolute;
+          top: 3px;
+          right: 3px;
+          width: 4px;
+          height: 4px;
+          border-radius: 50%;
+          background: var(--ajeito-accent);
+          pointer-events: none;
+        }
+
+        /* Estado Foco vazio: "Sem estilo de foco." + Adicionar anel */
+        .ajeito-empty-row {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: var(--ajeito-space-2);
+          min-height: var(--ajeito-control-h);
+          color: var(--ajeito-text-tertiary);
+          font-size: var(--ajeito-text-sm);
+        }
+        .ajeito-empty-row .ajeito-btn {
+          margin-right: -8px;
+        }
+
+        /* Aviso de impacto: uma linha, ícone âmbar, nota completa no tooltip */
+        .ajeito-behavior-warning {
+          display: flex;
+          align-items: center;
+          gap: 6px;
+          min-width: 0;
+          color: var(--ajeito-text-secondary);
+          font-size: var(--ajeito-text-sm);
+          line-height: 16px;
+        }
+        .ajeito-behavior-warning-icon {
+          display: inline-flex;
+          flex-shrink: 0;
+          color: var(--ajeito-warning);
+        }
+        .ajeito-behavior-warning-text {
+          min-width: 0;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+        .ajeito-behavior-warning-more {
+          flex-shrink: 0;
+          color: var(--ajeito-text-tertiary);
+          font-family: var(--ajeito-font-mono);
+          font-variant-numeric: tabular-nums;
+        }
+
+        /* Legado (contratos de teste): cascata, herança e chips de comportamento */
+        .ajeito-cascade-breadcrumb {
+          display: flex;
+          align-items: center;
+          gap: var(--ajeito-space-1);
+          color: var(--ajeito-text-secondary);
+          font-size: var(--ajeito-text-sm);
+        }
         .ajeito-cascade-context-bar {
           display: flex;
           align-items: center;
           justify-content: space-between;
-          font-size: 10px;
-          color: #94a3b8;
-          background: var(--ajeito-bg-control, #090d11);
-          border: 1px solid var(--ajeito-border-subtle, rgba(255, 255, 255, 0.08));
-          border-radius: 6px;
-          padding: 4px 6px;
+          gap: var(--ajeito-space-2);
           width: 100%;
-          box-sizing: border-box;
+          color: var(--ajeito-text-secondary);
+          font-size: var(--ajeito-text-sm);
         }
-  
         .ajeito-cascade-subhead {
           display: flex;
           align-items: center;
           justify-content: space-between;
-          font-size: 10px;
-          font-weight: 700;
-          color: #e2e8f0;
-          border-top: 1px solid var(--ajeito-border-subtle, rgba(255, 255, 255, 0.08));
-          padding-top: 6px;
-          margin-top: 2px;
-          letter-spacing: 0.02em;
+          color: var(--ajeito-text-primary);
+          font-size: var(--ajeito-text-sm);
+          font-weight: var(--ajeito-weight-strong);
         }
-  
+        .ajeito-inheritance-tag {
+          display: inline-flex;
+          align-items: center;
+          height: 16px;
+          padding: 0 5px;
+          border-radius: var(--ajeito-radius-xs);
+          font-size: var(--ajeito-text-xs);
+          font-weight: var(--ajeito-weight-medium);
+          line-height: 1;
+        }
+        .ajeito-inheritance-tag--inherited {
+          color: var(--ajeito-text-tertiary);
+        }
+        .ajeito-inheritance-tag--overridden {
+          background: var(--ajeito-accent-soft);
+          color: var(--ajeito-accent-glow);
+        }
+        .ajeito-behavior-chips {
+          min-width: 0;
+        }
+        .ajeito-behavior-chip {
+          display: inline-flex;
+          align-items: center;
+          gap: var(--ajeito-space-1);
+          height: 20px;
+          padding: 0 6px;
+          border-radius: var(--ajeito-radius-xs);
+          background: var(--ajeito-bg-control);
+          color: var(--ajeito-text-secondary);
+          font-size: var(--ajeito-text-sm);
+        }
+        .ajeito-behavior-chip--rsc { background: var(--ajeito-accent-soft); color: var(--ajeito-accent-glow); }
+        .ajeito-behavior-chip--handler { font-family: var(--ajeito-font-mono); }
+
         /* =========================================================================
-           ACCORDIONS COLAPSÁVEIS (FIGMA UI3 / LINEAR DARK)
+           ACCORDIONS (seções Layout · Cor · Texto · Borda · Aparência · Transição)
            ========================================================================= */
-  
         .ajeito-accordion-group {
           display: flex;
           flex-direction: column;
           width: 100%;
-          gap: 1px;
+          border-top: 1px solid var(--ajeito-border-subtle);
         }
-  
+
         .ajeito-accordion-item {
           display: flex;
           flex-direction: column;
           width: 100%;
           border-top: 1px solid rgba(255, 255, 255, 0.06);
-          border-radius: var(--ajeito-radius-sm, 6px);
-          transition: background-color 0.15s ease;
         }
-  
+
         .ajeito-accordion-item:first-child {
           border-top: none;
         }
-  
+
         .ajeito-accordion-header {
           display: flex;
           align-items: center;
           justify-content: space-between;
+          gap: var(--ajeito-space-2);
+          min-height: 32px;
+          margin: 2px 4px;
           padding: 6px 8px;
           cursor: pointer;
-          border-radius: var(--ajeito-radius-sm, 6px);
+          border-radius: var(--ajeito-radius-sm);
           user-select: none;
-          outline: none;
-          transition: background-color 0.12s ease, color 0.12s ease;
+          transition: background-color var(--ajeito-duration-fast) var(--ajeito-ease);
         }
-  
+
         .ajeito-accordion-header:hover {
           background: rgba(255, 255, 255, 0.04);
         }
-  
+
         .ajeito-accordion-header:focus-visible {
-          box-shadow: 0 0 0 1.5px var(--ajeito-border-focus, #38bdf8);
-          background: rgba(255, 255, 255, 0.06);
+          outline-offset: -2px;
         }
-  
+
         .ajeito-accordion-title {
           display: flex;
           align-items: center;
@@ -10106,201 +12537,157 @@
           min-width: 0;
           overflow: hidden;
         }
-  
+
         .ajeito-accordion-chevron {
           display: inline-flex;
           align-items: center;
           justify-content: center;
-          width: 14px;
-          height: 14px;
-          color: #64748b;
           flex-shrink: 0;
-          transition: transform 0.2s var(--ajeito-ease, cubic-bezier(0.16, 1, 0.3, 1)), color 0.15s ease;
+          width: 12px;
+          height: 12px;
+          color: var(--ajeito-text-tertiary);
+          transition: transform var(--ajeito-duration) var(--ajeito-ease);
           transform: rotate(0deg);
         }
-  
+
         .ajeito-accordion-item--open .ajeito-accordion-chevron {
           transform: rotate(90deg);
-          color: #cbd5e1;
         }
-  
-        .ajeito-accordion-icon {
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          color: #94a3b8;
-          flex-shrink: 0;
-        }
-  
+
         .ajeito-accordion-heading {
-          font-size: 11px;
-          font-weight: 600;
-          color: #e2e8f0;
-          letter-spacing: 0.01em;
+          color: var(--ajeito-text-primary);
+          font-size: var(--ajeito-text-md);
+          font-weight: var(--ajeito-weight-strong);
           white-space: nowrap;
           overflow: hidden;
           text-overflow: ellipsis;
         }
-  
+
         .ajeito-accordion-status {
           display: flex;
           align-items: center;
-          gap: 4px;
+          gap: 2px;
           flex-shrink: 0;
+          margin: -4px -4px -4px 0;
         }
-  
+
         .ajeito-accordion-body {
           display: flex;
           flex-direction: column;
-          gap: 6px;
-          padding: 4px 6px 8px 6px;
+          gap: var(--ajeito-space-2);
           width: 100%;
-          box-sizing: border-box;
-          animation: ajeito-accordion-slide 0.18s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+          padding: var(--ajeito-space-1) var(--ajeito-space-3) var(--ajeito-space-3);
         }
-  
-        @keyframes ajeito-accordion-slide {
-          from {
-            opacity: 0;
-            transform: translateY(-2px);
-          }
-          to {
-            opacity: 1;
-            transform: translateY(0);
-          }
+
+        .ajeito-section-inherited {
+          padding-right: 4px;
+          color: var(--ajeito-text-tertiary);
+          font-size: var(--ajeito-text-sm);
         }
-  
-        .ajeito-inheritance-tag {
-          font-size: 9px;
-          font-weight: 600;
-          padding: 1px 5px;
-          border-radius: 4px;
-          display: inline-flex;
-          align-items: center;
-          gap: 3px;
-        }
-        .ajeito-inheritance-tag--inherited {
-          background: rgba(148, 163, 184, 0.12);
-          color: #94a3b8;
-          border: 1px dashed rgba(148, 163, 184, 0.35);
-        }
-        .ajeito-inheritance-tag--overridden {
-          background: rgba(59, 130, 246, 0.2);
-          color: #93c5fd;
-          border: 1px solid rgba(59, 130, 246, 0.45);
-        }
-  
+
+        /* Reverter (icon-btn no header; aria-label "Voltar ao valor base") */
         .ajeito-revert-btn {
-          background: transparent;
-          border: none;
-          color: #fb7185;
-          font-size: 9px;
-          font-weight: 600;
-          cursor: pointer;
-          padding: 0 4px;
-          text-decoration: underline;
-          opacity: 0.85;
+          color: var(--ajeito-text-secondary);
         }
-        .ajeito-revert-btn:hover {
-          opacity: 1;
-          color: #f43f5e;
+
+        /* Problema de contraste visível com a seção Cor recolhida */
+        .ajeito-autofix-hint {
+          color: var(--ajeito-warning);
         }
-  
-        .ajeito-chip-btn--active {
-          background: #2563eb !important;
-          color: #ffffff !important;
-          border-color: #60a5fa !important;
-          box-shadow: 0 1px 3px rgba(37, 99, 235, 0.4);
+        .ajeito-accordion-item--open .ajeito-autofix-hint {
+          display: none;
         }
-  
-        .ajeito-behavior-status-badge {
-          font-size: 9px;
-          font-weight: 700;
-          padding: 1px 5px;
-          border-radius: 999px;
-          background: rgba(245, 158, 11, 0.15);
-          color: #fbbf24;
-          border: 1px solid rgba(245, 158, 11, 0.35);
-          text-transform: none;
-        }
-  
-        .ajeito-behavior-chips {
-          display: flex;
-          flex-wrap: wrap;
-          gap: 4px;
+
+        /* Grade de fields (2 colunas, 24px) */
+        .ajeito-prop-grid {
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: var(--ajeito-space-2);
           width: 100%;
         }
-  
-        .ajeito-behavior-chip {
-          font-size: 10px;
-          font-weight: 600;
-          padding: 2px 6px;
-          border-radius: 4px;
-          background: var(--ajeito-bg-control, #090d11);
-          border: 1px solid var(--ajeito-border-subtle, rgba(255, 255, 255, 0.08));
-          color: #cbd5e1;
+        .ajeito-prop {
+          display: flex;
+          flex-direction: column;
+          gap: var(--ajeito-space-1);
+          min-width: 0;
+        }
+        .ajeito-prop-caption {
+          color: var(--ajeito-text-tertiary);
+          font-size: var(--ajeito-text-sm);
+          line-height: 14px;
           white-space: nowrap;
-          display: inline-flex;
-          align-items: center;
-          gap: 4px;
+          overflow: hidden;
+          text-overflow: ellipsis;
         }
-        .ajeito-behavior-chip--clickable { border-color: rgba(59, 130, 246, 0.4); color: #93c5fd; }
-        .ajeito-behavior-chip--hoverable { border-color: rgba(236, 72, 153, 0.4); color: #f472b6; }
-        .ajeito-behavior-chip--focusable { border-color: rgba(16, 185, 129, 0.4); color: #6ee7b7; }
-        .ajeito-behavior-chip--disabled { border-color: rgba(148, 163, 184, 0.4); color: #94a3b8; }
-        .ajeito-behavior-chip--animated { border-color: rgba(234, 179, 8, 0.4); color: #fde047; }
-        .ajeito-behavior-chip--collapsible { border-color: rgba(245, 158, 11, 0.4); color: #fcd34d; }
-        .ajeito-behavior-chip--stateful { border-color: rgba(139, 92, 246, 0.4); color: #c4b5fd; }
-        .ajeito-behavior-chip--rsc { border-color: rgba(56, 189, 248, 0.4); color: #38bdf8; background: rgba(56, 189, 248, 0.1); }
-        .ajeito-behavior-chip--handler { border-color: rgba(100, 116, 139, 0.4); color: #94a3b8; font-family: var(--ajeito-font-mono, monospace); font-size: 9px; }
-  
-        .ajeito-state-selector-label {
-          font-size: 10px;
-          font-weight: 600;
-          color: #94a3b8;
+        .ajeito-prop-row {
           display: flex;
           align-items: center;
-          justify-content: space-between;
-          margin-top: 2px;
+          gap: var(--ajeito-space-1);
         }
-  
-        .ajeito-segmented--states {
-          grid-template-columns: repeat(auto-fit, minmax(60px, 1fr));
-        }
-  
-        .ajeito-behavior-warning {
-          font-size: 10px;
-          line-height: 1.35;
-          color: #cbd5e1;
-          background: rgba(245, 158, 11, 0.08);
-          border-left: 2px solid #f59e0b;
-          padding: 4px 6px;
-          border-radius: 0 4px 4px 0;
-        }
-  
-        /* Botão para Adicionar Comportamento de Foco */
-        .ajeito-btn-add-focus {
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          gap: 6px;
+        .ajeito-prop .ajeito-field,
+        .ajeito-prop .ajeito-scrubber-field,
+        .ajeito-prop .ajeito-color-chip {
           width: 100%;
-          background: rgba(14, 165, 233, 0.1);
-          border: 1px dashed rgba(56, 189, 248, 0.45);
-          color: #38bdf8;
-          border-radius: var(--ajeito-radius-sm, 6px);
-          padding: 5px 8px;
-          font-size: 10px;
-          font-weight: 600;
+        }
+        .ajeito-field-input::-webkit-outer-spin-button,
+        .ajeito-field-input::-webkit-inner-spin-button {
+          -webkit-appearance: none;
+          margin: 0;
+        }
+        .ajeito-field-input[type="number"] {
+          -moz-appearance: textfield;
+          appearance: textfield;
+        }
+        .ajeito-field-prefix--static {
+          cursor: default;
+        }
+        .ajeito-field-prefix--static:hover {
+          color: var(--ajeito-text-tertiary);
+        }
+        /* Field-dropdown (Peso, Cursor, Transição): o field inteiro abre o menu */
+        .ajeito-field--select {
+          justify-content: space-between;
+          gap: var(--ajeito-space-1);
+          padding: 0 4px 0 8px;
+          color: var(--ajeito-text-primary);
+          font-size: var(--ajeito-text-sm);
+          text-align: left;
           cursor: pointer;
-          transition: all 0.12s ease;
         }
-        .ajeito-btn-add-focus:hover {
-          background: rgba(14, 165, 233, 0.22);
-          border-color: #38bdf8;
-          color: #ffffff;
+        .ajeito-field--select[aria-expanded="true"] {
+          border-color: var(--ajeito-border-focus);
         }
-  
+        .ajeito-field-value {
+          flex: 1;
+          min-width: 0;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+        .ajeito-field-chevron {
+          display: inline-flex;
+          flex-shrink: 0;
+          color: var(--ajeito-text-tertiary);
+        }
+        .ajeito-menu-item-label {
+          flex: 1;
+          min-width: 0;
+        }
+
+        /* Linhas de cor: rótulo · chip (swatch + hex) · ações */
+        .ajeito-color-row {
+          display: flex;
+          align-items: center;
+          gap: var(--ajeito-space-1);
+          width: 100%;
+          min-width: 0;
+        }
+        .ajeito-prop-label {
+          flex-shrink: 0;
+          width: 40px;
+          color: var(--ajeito-text-tertiary);
+          font-size: var(--ajeito-text-sm);
+        }
         .ajeito-row {
           display: flex;
           align-items: center;
@@ -10308,48 +12695,59 @@
           width: 100%;
           min-width: 0;
         }
-  
-        /* Color Swatches Profissionais estilo Figma */
+
+        /* Color chip (field de cor estilo Figma) */
         .ajeito-color-chip {
+          position: relative;
           display: flex;
           align-items: center;
           gap: 6px;
-          background: var(--ajeito-bg-control, #090d11);
-          border: 1px solid var(--ajeito-border-default, rgba(255, 255, 255, 0.14));
-          border-radius: var(--ajeito-radius-sm, 6px);
-          padding: 3px 6px;
           flex: 1;
+          min-width: 0;
+          height: var(--ajeito-control-h);
+          padding: 0 6px 0 4px;
+          background: var(--ajeito-bg-control);
+          border: 1px solid transparent;
+          border-radius: var(--ajeito-radius-xs);
           cursor: pointer;
-          position: relative;
           overflow: hidden;
+          white-space: nowrap;
+          transition: border-color var(--ajeito-duration-fast) var(--ajeito-ease);
+        }
+        .ajeito-color-chip:hover {
+          border-color: var(--ajeito-border-default);
+        }
+        .ajeito-color-chip:focus-within,
+        .ajeito-color-chip:focus-visible {
+          border-color: var(--ajeito-border-focus);
+          outline: none;
         }
         .ajeito-swatch-preview {
-          width: 18px;
-          height: 18px;
-          border-radius: 4px;
-          border: 1px solid rgba(255, 255, 255, 0.25);
           flex-shrink: 0;
-          box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.35);
-          transition: transform 0.1s ease;
-        }
-        .ajeito-swatch-preview:hover {
-          transform: scale(1.1);
+          width: 16px;
+          height: 16px;
+          border-radius: 3px;
+          background: var(--swatch, transparent);
+          box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
         }
         .ajeito-swatch-hex {
-          font-size: 11px;
-          color: #e2e8f0;
-          font-weight: 500;
-          letter-spacing: 0.02em;
+          flex-shrink: 0;
+          color: var(--ajeito-text-primary);
+          font-family: var(--ajeito-font-mono);
+          font-size: var(--ajeito-text-sm);
           font-variant-numeric: tabular-nums;
-          font-family: var(--ajeito-font-mono, monospace);
+        }
+        .ajeito-color-chip--inherited .ajeito-swatch-hex {
+          color: var(--ajeito-text-tertiary);
         }
         .ajeito-swatch-label {
-          font-size: 9px;
-          color: #94a3b8;
-          text-transform: uppercase;
-          font-weight: 600;
+          min-width: 0;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          color: var(--ajeito-text-tertiary);
+          font-size: var(--ajeito-text-sm);
         }
-  
+
         .ajeito-color-input {
           position: absolute;
           opacity: 0;
@@ -10361,696 +12759,729 @@
           padding: 0;
         }
         .ajeito-color-input::-webkit-color-swatch {
-          border: 1px solid rgba(255, 255, 255, 0.25);
-          border-radius: 4px;
+          border: 1px solid var(--ajeito-border-default);
+          border-radius: var(--ajeito-radius-xs);
         }
-  
+
         /* =========================================================================
-           PALETA DE CORES OFICIAL DO TAILWIND.CONFIG & COLOR PICKER
+           PALETA DE CORES OFICIAL DO TAILWIND.CONFIG
            ========================================================================= */
-  
         .ajeito-token-pill {
-          font-size: 8px;
-          font-family: var(--ajeito-font-mono, monospace);
-          font-weight: 700;
-          padding: 1px 4px;
-          border-radius: 3px;
-          background: rgba(56, 189, 248, 0.18);
-          color: #38bdf8;
-          border: 1px solid rgba(56, 189, 248, 0.35);
-          margin-left: 3px;
+          display: inline-flex;
+          align-items: center;
+          flex-shrink: 1;
+          min-width: 0;
+          height: 16px;
+          padding: 0 4px;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          border-radius: var(--ajeito-radius-xs);
+          background: var(--ajeito-bg-pressed);
+          color: var(--ajeito-text-secondary);
+          font-family: var(--ajeito-font-mono);
+          font-size: var(--ajeito-text-xs);
+          font-weight: var(--ajeito-weight-medium);
+          line-height: 1;
           white-space: nowrap;
-          text-transform: lowercase;
-          vertical-align: middle;
         }
-  
+        /* Chip com token: mostra o nome do token no lugar do hex (hex vai para o tooltip) */
+        .ajeito-color-chip--token .ajeito-swatch-hex {
+          display: none;
+        }
+        .ajeito-color-chip .ajeito-token-pill {
+          display: block;
+          height: auto;
+          padding: 0;
+          background: none;
+          color: var(--ajeito-text-primary);
+          font-size: var(--ajeito-text-sm);
+          font-weight: var(--ajeito-weight-regular);
+        }
+        .ajeito-color-chip--inherited .ajeito-token-pill {
+          color: var(--ajeito-text-tertiary);
+        }
+
         .ajeito-tailwind-palette-panel {
           display: flex;
           flex-direction: column;
-          gap: 6px;
+          gap: var(--ajeito-space-2);
           width: 100%;
-          background: rgba(11, 15, 25, 0.96);
-          border: 1px solid var(--ajeito-border-default, rgba(255, 255, 255, 0.14));
-          border-radius: var(--ajeito-radius-sm, 6px);
-          padding: 7px;
-          box-sizing: border-box;
-          box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+          padding: var(--ajeito-space-2);
+          background: var(--ajeito-bg-control);
+          border: none;
+          border-radius: var(--ajeito-radius-sm);
         }
-  
+
         .ajeito-palette-header {
           display: flex;
           align-items: center;
           justify-content: space-between;
-          gap: 6px;
+          gap: var(--ajeito-space-2);
           width: 100%;
         }
-  
-        .ajeito-palette-targets {
-          display: flex;
-          align-items: center;
-          gap: 2px;
-          background: var(--ajeito-bg-control, #090d11);
-          padding: 2px;
-          border-radius: 4px;
-          border: 1px solid var(--ajeito-border-subtle, rgba(255, 255, 255, 0.08));
+        .ajeito-palette-header .ajeito-palette-targets {
+          flex: 1;
+          background: var(--ajeito-bg-surface);
         }
-  
-        .ajeito-palette-target-btn {
-          background: transparent;
-          border: none;
-          color: #94a3b8;
-          font-size: 9px;
-          font-weight: 600;
-          padding: 2px 6px;
-          border-radius: 3px;
-          cursor: pointer;
-          transition: all 0.12s ease;
-        }
-  
-        .ajeito-palette-target-btn:hover {
-          color: #f8fafc;
-        }
-  
-        .ajeito-palette-target-btn--active {
-          background: #2563eb;
-          color: #ffffff;
-        }
-  
+
         .ajeito-palette-scope-badge {
-          font-size: 9px;
-          font-weight: 600;
-          padding: 1px 6px;
-          border-radius: 999px;
-          background: rgba(139, 92, 246, 0.15);
-          color: #c4b5fd;
-          border: 1px solid rgba(139, 92, 246, 0.3);
-          white-space: nowrap;
-        }
-  
-        .ajeito-palette-scope-badge--ds {
-          background: rgba(16, 185, 129, 0.15);
-          color: #6ee7b7;
-          border-color: rgba(16, 185, 129, 0.35);
-        }
-  
-        .ajeito-palette-scope-badge--inst {
-          background: rgba(56, 189, 248, 0.15);
-          color: #7dd3fc;
-          border-color: rgba(56, 189, 248, 0.35);
-        }
-  
-        .ajeito-palette-families-bar {
-          display: flex;
+          display: inline-flex;
           align-items: center;
           gap: 3px;
-          overflow-x: auto;
-          padding-bottom: 3px;
+          flex-shrink: 0;
+          color: var(--ajeito-component);
+          font-size: var(--ajeito-text-sm);
+          white-space: nowrap;
+        }
+        .ajeito-palette-scope-badge--ds {
+          color: var(--ajeito-component);
+        }
+        .ajeito-palette-scope-badge--inst {
+          color: var(--ajeito-text-tertiary);
+        }
+
+        /* Famílias: grade de pontos (tom 500), nome no tooltip */
+        .ajeito-palette-families-bar {
+          display: grid;
+          grid-template-columns: repeat(11, minmax(0, 1fr));
+          gap: 2px;
           width: 100%;
-          scrollbar-width: thin;
         }
-  
-        .ajeito-palette-families-bar::-webkit-scrollbar {
-          height: 3px;
-        }
-        .ajeito-palette-families-bar::-webkit-scrollbar-thumb {
-          background: rgba(255, 255, 255, 0.15);
-          border-radius: 2px;
-        }
-  
         .ajeito-palette-family-btn {
           display: inline-flex;
           align-items: center;
-          gap: 3px;
-          background: var(--ajeito-bg-control, #090d11);
-          border: 1px solid var(--ajeito-border-subtle, rgba(255, 255, 255, 0.08));
-          color: #94a3b8;
-          font-size: 9px;
-          font-weight: 600;
-          padding: 2px 5px;
-          border-radius: 4px;
+          justify-content: center;
+          height: 20px;
+          padding: 0;
+          background: transparent;
+          border: none;
+          border-radius: var(--ajeito-radius-xs);
           cursor: pointer;
-          white-space: nowrap;
-          text-transform: capitalize;
-          transition: all 0.1s ease;
-          flex-shrink: 0;
+          transition: background-color var(--ajeito-duration-fast) var(--ajeito-ease);
         }
-  
         .ajeito-palette-family-btn:hover {
-          color: #f8fafc;
-          border-color: rgba(255, 255, 255, 0.2);
+          background: var(--ajeito-bg-hover);
         }
-  
-        .ajeito-palette-family-btn--active {
-          background: rgba(56, 189, 248, 0.16);
-          color: #38bdf8;
-          border-color: #38bdf8;
-        }
-  
         .ajeito-family-dot {
-          width: 6px;
-          height: 6px;
-          border-radius: 50%;
           display: inline-block;
           flex-shrink: 0;
+          width: 12px;
+          height: 12px;
+          border-radius: 50%;
+          background: var(--swatch, transparent);
+          box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
         }
-  
+
+        /* Tons: uma faixa de quadrados (50…950 + branco + preto) */
         .ajeito-palette-shades-grid {
           display: grid;
-          grid-template-columns: repeat(6, 1fr);
-          gap: 3px;
+          grid-template-columns: repeat(13, minmax(0, 1fr));
+          gap: 2px;
           width: 100%;
-          box-sizing: border-box;
         }
-  
         .ajeito-palette-swatch-btn {
-          width: 100%;
-          height: 22px;
-          border-radius: 4px;
-          border: 1px solid rgba(255, 255, 255, 0.16);
-          cursor: pointer;
-          padding: 0;
-          display: flex;
-          align-items: center;
-          justify-content: center;
           position: relative;
-          font-size: 8px;
-          font-weight: 700;
-          font-family: var(--ajeito-font-mono, monospace);
-          box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.2);
-          transition: transform 0.1s ease, border-color 0.1s ease, box-shadow 0.1s ease;
+          display: block;
+          width: 100%;
+          height: 18px;
+          padding: 0;
+          background: var(--swatch, transparent);
+          border: none;
+          border-radius: 3px;
+          box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+          cursor: pointer;
         }
-  
         .ajeito-palette-swatch-btn:hover {
-          transform: scale(1.08);
           z-index: 2;
-          border-color: #ffffff;
-          box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+          box-shadow: 0 0 0 1px var(--ajeito-text-primary);
         }
-  
         .ajeito-palette-swatch-btn--active {
-          outline: 2px solid #38bdf8;
-          outline-offset: 1px;
           z-index: 3;
+          box-shadow: 0 0 0 1px var(--ajeito-bg-control), 0 0 0 2px var(--ajeito-accent);
         }
-  
+
+        /* Contraste: "AA 4.8" / "Falha 3.1" */
         .ajeito-wcag-badge {
-          font-size: 10px;
-          font-weight: 700;
-          padding: 2px 6px;
-          border-radius: 999px;
-          white-space: nowrap;
-          flex-shrink: 0;
-          font-variant-numeric: tabular-nums;
-          font-family: var(--ajeito-font-mono, monospace);
           display: inline-flex;
           align-items: center;
           gap: 3px;
+          flex-shrink: 0;
+          height: 16px;
+          padding: 0 5px;
+          border-radius: var(--ajeito-radius-xs);
+          font-family: var(--ajeito-font-mono);
+          font-size: var(--ajeito-text-xs);
+          font-weight: var(--ajeito-weight-medium);
+          font-variant-numeric: tabular-nums;
+          line-height: 1;
+          white-space: nowrap;
         }
         .ajeito-wcag-badge--pass {
-          background: rgba(16, 185, 129, 0.18);
-          color: #34d399;
-          border: 1px solid rgba(16, 185, 129, 0.35);
+          background: var(--ajeito-success-soft);
+          color: var(--ajeito-success);
         }
         .ajeito-wcag-badge--fail {
-          background: rgba(244, 63, 94, 0.18);
-          color: #fb7185;
-          border: 1px solid rgba(244, 63, 94, 0.4);
+          background: var(--ajeito-danger-soft);
+          color: var(--ajeito-danger-text);
         }
-  
+        .ajeito-autofix-btn {
+          flex-shrink: 0;
+          padding: 0 6px;
+        }
+
+        /* Legado (contratos de teste) */
         .ajeito-wcag-type-tag {
-          font-size: 9px;
-          font-weight: 600;
-          padding: 2px 5px;
-          border-radius: 4px;
-          background: rgba(255, 255, 255, 0.07);
-          color: #94a3b8;
-          border: 1px solid rgba(255, 255, 255, 0.1);
           display: inline-flex;
           align-items: center;
-          gap: 3px;
-          white-space: nowrap;
+          color: var(--ajeito-text-tertiary);
         }
-  
         .ajeito-btn-autofix {
-          background: rgba(139, 92, 246, 0.18);
-          border: 1px solid rgba(139, 92, 246, 0.4);
-          color: #c4b5fd;
-          font-size: 10px;
-          font-weight: 700;
-          padding: 2px 7px;
-          border-radius: 999px;
-          cursor: pointer;
           display: inline-flex;
           align-items: center;
-          gap: 3px;
-          white-space: nowrap;
-          transition: all 0.12s ease;
-          font-family: var(--ajeito-font-mono, monospace);
-          font-variant-numeric: tabular-nums;
-          line-height: 1.2;
+          gap: var(--ajeito-space-1);
+          color: var(--ajeito-text-secondary);
+          cursor: pointer;
         }
-        .ajeito-btn-autofix:hover {
-          background: rgba(139, 92, 246, 0.32);
-          border-color: rgba(167, 139, 250, 0.7);
-          color: #ffffff;
-          transform: scale(1.02);
-        }
-  
-        .ajeito-chip-btn--autofix {
-          background: rgba(139, 92, 246, 0.15);
-          border-color: rgba(139, 92, 246, 0.35);
-          color: #c4b5fd;
-        }
-        .ajeito-chip-btn--autofix:hover {
-          background: rgba(139, 92, 246, 0.28);
-          border-color: rgba(167, 139, 250, 0.6);
-          color: #ffffff;
-        }
-  
         .ajeito-preset-chips {
           display: flex;
           flex-wrap: wrap;
-          gap: 3px;
+          gap: var(--ajeito-space-1);
           flex: 1;
           min-width: 0;
         }
-  
         .ajeito-chip-btn {
-          background: var(--ajeito-bg-control, #090d11);
-          border: 1px solid var(--ajeito-border-default, rgba(255, 255, 255, 0.14));
-          color: #cbd5e1;
-          font-size: 10px;
-          font-weight: 600;
-          padding: 3px 6px;
-          border-radius: var(--ajeito-radius-sm, 6px);
-          cursor: pointer;
-          white-space: nowrap;
-          flex-shrink: 0;
-          transition: all 0.1s ease;
           display: inline-flex;
           align-items: center;
           gap: 3px;
+          flex-shrink: 0;
+          height: 20px;
+          padding: 0 6px;
+          background: var(--ajeito-bg-control);
+          border: 1px solid transparent;
+          border-radius: var(--ajeito-radius-xs);
+          color: var(--ajeito-text-secondary);
+          font-size: var(--ajeito-text-sm);
+          font-weight: var(--ajeito-weight-medium);
+          white-space: nowrap;
+          cursor: pointer;
         }
         .ajeito-chip-btn:hover {
-          background: var(--ajeito-bg-hover, rgba(255, 255, 255, 0.08));
-          color: #ffffff;
-          border-color: rgba(255, 255, 255, 0.25);
+          border-color: var(--ajeito-border-default);
+          color: var(--ajeito-text-primary);
         }
-  
-        /* Scrubber Inputs estilo Figma */
-        .ajeito-scrubber-field {
+        .ajeito-chip-btn--autofix {
+          color: var(--ajeito-text-secondary);
+        }
+
+        /* ESTADO ATIVO ÚNICO (neutro, igual ao segmented): abas do HUD, abas do Dev,
+           segmentados, alvos da paleta, famílias da paleta e chips. */
+        .ajeito-seg-btn--active,
+        .ajeito-seg-btn[aria-pressed="true"],
+        .ajeito-hud-tab--active,
+        .ajeito-devmode-tab-btn--active,
+        .ajeito-palette-target-btn--active,
+        .ajeito-palette-family-btn--active,
+        .ajeito-chip-btn--active {
+          background: var(--ajeito-bg-active) !important;
+          color: var(--ajeito-text-primary) !important;
+          border-color: transparent !important;
+          box-shadow: var(--ajeito-shadow-segment);
+        }
+
+        /* Scrubber (compõe com .ajeito-field: label = prefixo arrastável) */
+        .ajeito-scrubber-label {
           display: inline-flex;
           align-items: center;
-          background: var(--ajeito-bg-control, #090d11);
-          border: 1px solid var(--ajeito-border-default, rgba(255, 255, 255, 0.14));
-          border-radius: var(--ajeito-radius-sm, 6px);
-          padding: 0 4px;
-          height: 24px;
-          box-sizing: border-box;
-          transition: border-color 0.12s ease, box-shadow 0.12s ease;
-        }
-        .ajeito-scrubber-field:focus-within,
-        .ajeito-scrubber-field.is-dragging,
-        .ajeito-scrubber-field--dragging {
-          border-color: var(--ajeito-border-focus, #38bdf8);
-          box-shadow: 0 0 0 1px var(--ajeito-accent-glow, rgba(56, 189, 248, 0.2));
-        }
-        .ajeito-scrubber-label {
-          font-size: 10px;
-          font-weight: 700;
-          color: #94a3b8;
-          cursor: ew-resize;
-          padding: 2px 4px;
-          user-select: none;
+          justify-content: center;
+          flex-shrink: 0;
+          min-width: 22px;
+          height: 100%;
+          padding: 0 2px;
           border-radius: 3px;
-          transition: color 0.1s ease, background 0.1s ease;
+          color: var(--ajeito-text-tertiary);
+          font-size: var(--ajeito-text-sm);
+          font-weight: var(--ajeito-weight-medium);
+          cursor: ew-resize;
+          user-select: none;
+          transition: color var(--ajeito-duration-fast) var(--ajeito-ease), background-color var(--ajeito-duration-fast) var(--ajeito-ease);
         }
         .ajeito-scrubber-label:hover,
         .ajeito-scrubber-label.is-dragging,
         .ajeito-scrubber-label--dragging {
-          color: #38bdf8;
-          background: rgba(56, 189, 248, 0.15);
+          color: var(--ajeito-text-primary);
         }
         .ajeito-scrubber-label--accelerated {
-          color: #a855f7 !important;
-          background: rgba(168, 85, 247, 0.2) !important;
+          color: var(--ajeito-accent-glow) !important;
+          background: var(--ajeito-accent-soft) !important;
         }
         .ajeito-scrubber-label--precision {
-          color: #10b981 !important;
-          background: rgba(16, 185, 129, 0.2) !important;
+          color: var(--ajeito-text-primary) !important;
+          background: var(--ajeito-bg-pressed) !important;
         }
         .ajeito-scrubber-unit {
-          font-size: 10px;
-          color: #64748b;
-          font-family: var(--ajeito-font-mono, monospace);
           padding-right: 2px;
+          color: var(--ajeito-text-tertiary);
+          font-family: var(--ajeito-font-mono);
+          font-size: var(--ajeito-text-sm);
         }
-  
+
         .ajeito-num-input {
+          flex-shrink: 0;
           width: 44px;
           min-width: 44px;
-          flex-shrink: 0;
+          padding: 0 4px;
           background: transparent;
           border: none;
-          color: #f8fafc;
-          font-size: 11px;
-          padding: 2px 4px;
+          color: var(--ajeito-text-primary);
+          font-family: var(--ajeito-font-mono);
+          font-size: var(--ajeito-text-sm);
+          font-variant-numeric: tabular-nums;
           text-align: right;
           user-select: text;
-          font-variant-numeric: tabular-nums;
-          font-family: var(--ajeito-font-mono, monospace);
         }
         .ajeito-num-input:focus {
           outline: none;
         }
-  
-        /* Dev Mode Code Block */
+
+        /* =========================================================================
+           ABA CÓDIGO (Dev Mode)
+           ========================================================================= */
         .ajeito-devmode-container {
           display: flex;
           flex-direction: column;
-          gap: 6px;
+          gap: var(--ajeito-space-3);
           width: 100%;
+          padding: var(--ajeito-space-3);
         }
-        .ajeito-devmode-tabs {
+        .ajeito-code-block {
           display: flex;
-          background: rgba(255, 255, 255, 0.04);
-          border: 1px solid var(--ajeito-border-default, rgba(255, 255, 255, 0.14));
-          border-radius: var(--ajeito-radius-sm, 6px);
-          padding: 2px;
-          gap: 2px;
-          margin-bottom: 2px;
+          flex-direction: column;
+          gap: 6px;
+          min-width: 0;
         }
-        .ajeito-devmode-tab-btn {
-          flex: 1;
+        .ajeito-code-block-header {
           display: flex;
           align-items: center;
-          justify-content: center;
-          gap: 4px;
-          font-size: 10px;
-          font-weight: 500;
-          padding: 4px 6px;
-          border-radius: 4px;
-          border: none;
-          background: transparent;
-          color: #94a3b8;
-          cursor: pointer;
-          transition: all 0.15s ease;
+          justify-content: space-between;
+          gap: var(--ajeito-space-2);
+          min-height: var(--ajeito-control-h);
         }
-        .ajeito-devmode-tab-btn:hover {
-          color: #f8fafc;
-          background: rgba(255, 255, 255, 0.06);
+        .ajeito-code-block-header .ajeito-copy-btn {
+          margin-right: -4px;
         }
-        .ajeito-devmode-tab-btn--active {
-          background: var(--ajeito-accent-primary, #6366f1);
-          color: #ffffff;
+        .ajeito-code-block-title {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          min-width: 0;
+          color: var(--ajeito-text-primary);
+          font-size: var(--ajeito-text-md);
+          font-weight: var(--ajeito-weight-strong);
+          white-space: nowrap;
         }
+        .ajeito-code-block-sub,
+        .ajeito-code-block-count {
+          min-width: 0;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          color: var(--ajeito-text-tertiary);
+          font-family: var(--ajeito-font-mono);
+          font-size: var(--ajeito-text-sm);
+          font-weight: var(--ajeito-weight-regular);
+          font-variant-numeric: tabular-nums;
+        }
+        /* "ao vivo": ponto verde + texto discreto */
         .ajeito-live-badge {
-          font-size: 8px;
-          font-weight: 700;
-          letter-spacing: 0.5px;
-          text-transform: uppercase;
-          color: #38bdf8;
-          background: rgba(56, 189, 248, 0.12);
-          border: 1px solid rgba(56, 189, 248, 0.28);
-          border-radius: 4px;
-          padding: 1px 4px;
+          display: inline-flex;
+          align-items: center;
+          gap: 4px;
+          color: var(--ajeito-text-tertiary);
+          font-size: var(--ajeito-text-sm);
+          font-weight: var(--ajeito-weight-regular);
+        }
+        .ajeito-live-dot {
+          width: 6px;
+          height: 6px;
+          border-radius: 50%;
+          background: var(--ajeito-success);
+        }
+        /* Copiar: ícone vira "Copiado" por 1,5 s */
+        .ajeito-copy-btn--done {
+          width: auto;
+          gap: 4px;
+          padding: 0 6px;
+          color: var(--ajeito-success);
+          font-size: var(--ajeito-text-sm);
+          font-weight: var(--ajeito-weight-medium);
+        }
+        .ajeito-copy-btn--done:hover {
+          color: var(--ajeito-success);
         }
         .ajeito-diff-badge {
-          font-size: 8px;
-          font-weight: 600;
-          letter-spacing: 0.3px;
-          text-transform: uppercase;
-          color: #64748b;
-          background: rgba(255, 255, 255, 0.05);
-          border-radius: 3px;
-          padding: 1px 4px;
+          display: inline-flex;
+          align-items: center;
+          height: 16px;
+          padding: 0 5px;
+          border-radius: var(--ajeito-radius-xs);
+          background: var(--ajeito-bg-pressed);
+          color: var(--ajeito-text-tertiary);
+          font-size: var(--ajeito-text-xs);
+          font-weight: var(--ajeito-weight-medium);
+          line-height: 1;
         }
         .ajeito-diff-badge--modified {
-          color: #4ade80;
-          background: rgba(34, 197, 94, 0.12);
-          border: 1px solid rgba(34, 197, 94, 0.25);
+          background: var(--ajeito-success-soft);
+          color: var(--ajeito-success);
         }
         .ajeito-diff-container {
           display: flex;
           flex-direction: column;
-          background: var(--ajeito-bg-control, #090d11);
-          border: 1px solid var(--ajeito-border-default, rgba(255, 255, 255, 0.14));
-          border-radius: var(--ajeito-radius-sm, 6px);
-          padding: 6px 8px;
-          font-family: var(--ajeito-font-mono, monospace);
-          font-size: 10px;
-          line-height: 1.45;
           max-height: 200px;
-          overflow-y: auto;
-          overflow-x: auto;
           white-space: pre;
+          overflow: auto;
+        }
+        .ajeito-diff-line,
+        .ajeito-diff-line * {
+          font-family: var(--ajeito-font-mono);
         }
         .ajeito-diff-line {
           display: block;
-          padding: 1px 4px;
+          padding: 0 4px;
           border-radius: 2px;
         }
         .ajeito-diff-line--add {
-          color: #4ade80;
-          background: rgba(34, 197, 94, 0.12);
+          background: var(--ajeito-success-soft);
+          color: var(--ajeito-success);
         }
         .ajeito-diff-line--del {
-          color: #f87171;
-          background: rgba(239, 68, 68, 0.12);
+          background: var(--ajeito-danger-soft);
+          color: var(--ajeito-danger-text);
         }
         .ajeito-diff-line--ctx {
-          color: #94a3b8;
+          color: var(--ajeito-text-secondary);
         }
         .ajeito-diff-line--hint {
-          color: #64748b;
+          color: var(--ajeito-text-tertiary);
           font-style: italic;
           white-space: pre-wrap;
         }
         .ajeito-code-snippet {
-          background: var(--ajeito-bg-control, #090d11);
-          border: 1px solid var(--ajeito-border-default, rgba(255, 255, 255, 0.14));
-          border-radius: var(--ajeito-radius-sm, 6px);
-          padding: 6px 8px;
-          font-family: var(--ajeito-font-mono, monospace);
-          font-size: 10px;
-          color: #38bdf8;
+          padding: var(--ajeito-space-2);
+          background: var(--ajeito-bg-control);
+          border: none;
+          border-radius: var(--ajeito-radius-xs);
+          color: var(--ajeito-text-primary);
+          font-family: var(--ajeito-font-mono);
+          font-size: var(--ajeito-text-sm);
+          line-height: 1.5;
           word-break: break-all;
           user-select: text;
         }
-  
-        /* TopBar Principal */
-        .ajeito-topbar {
-          position: fixed;
-          top: 12px;
-          left: 50%;
-          transform: translateX(-50%);
-          background: var(--ajeito-bg-surface, rgba(13, 17, 23, 0.94));
-          backdrop-filter: blur(16px);
-          border: 1px solid var(--ajeito-border-default, rgba(255, 255, 255, 0.14));
-          border-radius: var(--ajeito-radius-pill, 9999px);
-          padding: 5px 10px;
+        .ajeito-code-snippet--muted,
+        .ajeito-code-snippet--empty {
+          color: var(--ajeito-text-secondary);
+        }
+        .ajeito-code-snippet--scroll {
+          max-height: 140px;
+          overflow-y: auto;
+          white-space: pre-wrap;
+        }
+        .ajeito-code-arrow {
+          display: inline-flex;
+          color: var(--ajeito-text-tertiary);
+        }
+        .ajeito-code-env {
           display: flex;
+          flex-direction: column;
+          gap: 2px;
+        }
+        .ajeito-code-env-kind {
+          display: inline-flex;
           align-items: center;
           gap: 6px;
-          box-shadow: var(--ajeito-shadow-elevation, 0 20px 45px -10px rgba(0, 0, 0, 0.65));
+        }
+        .ajeito-code-env-reason {
+          color: var(--ajeito-text-tertiary);
+        }
+
+        /* =========================================================================
+           TOOLBAR PRINCIPAL — cápsula no rodapé central (só ícones 32px)
+           ========================================================================= */
+        .ajeito-topbar {
+          position: fixed;
+          bottom: 12px;
+          left: 50%;
+          transform: translateX(-50%);
+          height: 44px;
+          background: var(--ajeito-bg-surface);
+          backdrop-filter: blur(12px);
+          border: none;
+          border-radius: var(--ajeito-radius-lg);
+          padding: 6px;
+          display: flex;
+          align-items: center;
+          gap: 2px;
+          box-shadow: var(--ajeito-shadow-elevation);
           pointer-events: auto;
           z-index: 20;
-          color: #f8fafc;
-          font-size: 12px;
-          /* Telas estreitas: antes a barra (~1064px) transbordava dos dois lados e "Ajeitar Código"
-             ficava inalcançável. Agora cabe na viewport e rola horizontalmente. */
+          color: var(--ajeito-text-primary);
+          font-size: var(--ajeito-text-sm);
+          /* Telas estreitas: a cápsula cabe na viewport e rola horizontalmente
+             (antes "Ajeitar código" ficava inalcançável). */
           max-width: calc(100vw - 16px);
           box-sizing: border-box;
           overflow-x: auto;
           overflow-y: hidden;
           scrollbar-width: none;
         }
-  
+
         .ajeito-topbar::-webkit-scrollbar {
           display: none;
         }
-  
+
         .ajeito-topbar > * {
           flex-shrink: 0;
         }
-  
-        .ajeito-divider {
-          width: 1px;
-          height: 18px;
-          background: var(--ajeito-border-subtle, rgba(255, 255, 255, 0.08));
-          margin: 0 2px;
-          flex-shrink: 0;
+
+        .ajeito-topbar-group {
+          display: flex;
+          align-items: center;
+          gap: 2px;
         }
-  
+
+        .ajeito-topbar .ajeito-icon-btn:focus-visible,
+        .ajeito-topbar .ajeito-btn:focus-visible {
+          outline-offset: -2px;
+        }
+
+        /* Marca + ponto de status do canal com o agente (substitui a pílula "SSE") */
+        .ajeito-topbar-brand {
+          position: relative;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          width: var(--ajeito-toolbar-btn);
+          height: var(--ajeito-toolbar-btn);
+          color: var(--ajeito-accent-glow);
+          cursor: default;
+        }
+        .ajeito-topbar-brand .ajeito-sse-dot {
+          position: absolute;
+          right: 5px;
+          bottom: 6px;
+          box-shadow: 0 0 0 2px var(--ajeito-bg-surface);
+        }
+
         .ajeito-led-dot {
+          display: inline-block;
           width: 6px;
           height: 6px;
           border-radius: 999px;
-          display: inline-block;
-          background: #10b981;
-          box-shadow: 0 0 6px #10b981;
-          margin-right: 2px;
+          background: var(--ajeito-success);
         }
         .ajeito-led-dot--inactive {
-          background: #64748b;
-          box-shadow: none;
+          background: var(--ajeito-text-disabled);
         }
-  
-        /* Pílula e status do Canal SSE Bidirecional */
-        .ajeito-sse-pill {
-          display: inline-flex;
-          align-items: center;
-          gap: 5px;
-          padding: 3px 8px;
-          border-radius: 9999px;
-          font-size: 10px;
-          font-weight: 700;
-          letter-spacing: 0.03em;
-          text-transform: uppercase;
-          color: #64748b;
-          background: rgba(255, 255, 255, 0.04);
-          border: 1px solid rgba(255, 255, 255, 0.08);
-          transition: all 0.2s ease;
-        }
-        .ajeito-sse-pill--connected {
-          color: #34d399;
-          background: rgba(16, 185, 129, 0.12);
-          border-color: rgba(16, 185, 129, 0.3);
-        }
+
         .ajeito-sse-dot {
           width: 6px;
           height: 6px;
           border-radius: 50%;
-          background: #64748b;
-          transition: all 0.2s ease;
+          background: var(--ajeito-text-disabled);
+          transition: background-color var(--ajeito-duration) var(--ajeito-ease);
         }
         .ajeito-sse-pill--connected .ajeito-sse-dot {
-          background: #10b981;
-          box-shadow: 0 0 6px #10b981;
+          background: var(--ajeito-success);
         }
-        .ajeito-agent-status-badge {
+
+        /* Descartar: segundo clique confirma (estado armado em vermelho semântico) */
+        .ajeito-topbar .ajeito-topbar-clear--armed,
+        .ajeito-topbar .ajeito-topbar-clear--armed:hover {
+          background: var(--ajeito-danger-soft);
+          color: var(--ajeito-danger-text);
+        }
+
+        /* Primário "Ajeitar código" */
+        .ajeito-topbar-apply {
+          margin-left: 2px;
+          gap: 6px;
+        }
+        .ajeito-topbar-apply[aria-disabled="true"] {
+          background: var(--ajeito-bg-active);
+          color: var(--ajeito-text-tertiary);
+          cursor: default;
+        }
+        .ajeito-topbar-apply[aria-disabled="true"]:hover {
+          background: var(--ajeito-bg-active);
+        }
+        .ajeito-topbar-apply:disabled,
+        .ajeito-topbar-apply[disabled] {
+          opacity: 0.7;
+        }
+
+        .ajeito-spin {
           display: inline-flex;
+          animation: ajeito-spin 0.8s linear infinite;
+        }
+        @keyframes ajeito-spin {
+          to { transform: rotate(360deg); }
+        }
+
+        /* Status do agente: linha discreta acima da cápsula */
+        .ajeito-agent-status-badge {
+          position: fixed;
+          bottom: 62px;
+          left: 50%;
+          transform: translateX(-50%);
+          display: none;
           align-items: center;
-          gap: 5px;
-          padding: 3px 9px;
-          border-radius: 9999px;
-          font-size: 11px;
-          font-weight: 600;
-          color: #c084fc;
-          background: rgba(192, 132, 252, 0.12);
-          border: 1px solid rgba(192, 132, 252, 0.28);
-          max-width: 200px;
+          gap: 6px;
+          max-width: min(360px, calc(100vw - 32px));
+          height: 22px;
+          padding: 0 var(--ajeito-space-2);
+          border-radius: var(--ajeito-radius-pill);
+          background: var(--ajeito-bg-surface);
+          box-shadow: var(--ajeito-shadow-menu);
+          color: var(--ajeito-text-secondary);
+          font-size: var(--ajeito-text-sm);
+          font-weight: var(--ajeito-weight-regular);
           white-space: nowrap;
+          pointer-events: auto;
+          z-index: 20;
+        }
+        .ajeito-agent-status-badge--visible {
+          display: inline-flex;
+        }
+        .ajeito-agent-status-icon {
+          display: inline-flex;
+          flex-shrink: 0;
+          color: var(--ajeito-text-tertiary);
+        }
+        .ajeito-agent-status-text {
+          min-width: 0;
           overflow: hidden;
           text-overflow: ellipsis;
-          animation: ajeito-pulse 2s infinite ease-in-out;
         }
-  
-        .ajeito-btn {
-          background: var(--ajeito-bg-control, #090d11);
-          color: #e2e8f0;
-          border: 1px solid var(--ajeito-border-subtle, rgba(255, 255, 255, 0.12));
-          border-radius: var(--ajeito-radius-pill, 9999px);
-          padding: 4px 9px;
-          font-size: 11px;
-          font-weight: 600;
-          cursor: pointer;
+
+        .ajeito-badge-counter {
           display: inline-flex;
           align-items: center;
-          gap: 5px;
-          transition: all 0.12s ease;
-          white-space: nowrap;
-        }
-        .ajeito-btn:hover {
-          background: var(--ajeito-bg-hover, rgba(255, 255, 255, 0.08));
-          border-color: rgba(255, 255, 255, 0.25);
-        }
-        .ajeito-btn:disabled,
-        .ajeito-btn[disabled] {
-          opacity: 0.38;
-          cursor: not-allowed;
-          pointer-events: none;
-          filter: grayscale(0.6);
-        }
-  
-        .ajeito-btn--primary {
-          background: var(--ajeito-accent-gradient, linear-gradient(135deg, #2563eb, #4f46e5));
-          color: #ffffff;
-          border: none;
-          box-shadow: 0 2px 10px rgba(37, 99, 235, 0.45);
-        }
-        .ajeito-btn--primary:hover {
-          filter: brightness(1.12);
-        }
-        .ajeito-btn--pulse {
-          animation: ajeito-pulse 2s infinite ease-in-out;
-        }
-        @keyframes ajeito-pulse {
-          0%, 100% { box-shadow: 0 2px 10px rgba(37, 99, 235, 0.45); }
-          50% { box-shadow: 0 0 16px rgba(56, 189, 248, 0.65); }
-        }
-  
-        .ajeito-badge-counter {
-          background: rgba(255, 255, 255, 0.18);
-          color: #ffffff;
-          padding: 1px 6px;
-          border-radius: 999px;
-          font-size: 10px;
-          font-weight: 700;
+          justify-content: center;
+          min-width: 16px;
+          height: 16px;
+          padding: 0 4px;
+          border-radius: var(--ajeito-radius-xs);
+          background: var(--ajeito-bg-pressed);
+          color: inherit;
+          font-family: var(--ajeito-font-mono);
+          font-size: var(--ajeito-text-xs);
+          font-weight: var(--ajeito-weight-medium);
           font-variant-numeric: tabular-nums;
-          font-family: var(--ajeito-font-mono, monospace);
-          margin-left: 2px;
+          line-height: 1;
         }
-  
+        .ajeito-btn--primary .ajeito-badge-counter {
+          background: rgba(255, 255, 255, 0.2);
+        }
+
         .ajeito-notes-input {
-          background: var(--ajeito-bg-control, #090d11);
-          border: 1px solid var(--ajeito-border-subtle, rgba(255, 255, 255, 0.12));
-          color: #f8fafc;
-          border-radius: var(--ajeito-radius-pill, 9999px);
-          padding: 4px 10px;
-          font-size: 11px;
           width: 160px;
+          height: var(--ajeito-toolbar-btn);
+          margin-left: 2px;
+          padding: 0 var(--ajeito-space-2);
+          background: var(--ajeito-bg-control);
+          border: 1px solid transparent;
+          border-radius: var(--ajeito-radius-sm);
+          color: var(--ajeito-text-primary);
+          font-size: var(--ajeito-text-sm);
           user-select: text;
-          transition: border-color 0.12s ease;
+          transition: border-color var(--ajeito-duration-fast) var(--ajeito-ease);
+        }
+        .ajeito-notes-input::placeholder {
+          color: var(--ajeito-text-tertiary);
+        }
+        .ajeito-notes-input:hover {
+          border-color: var(--ajeito-border-default);
         }
         .ajeito-notes-input:focus {
           outline: none;
-          border-color: var(--ajeito-border-focus, #38bdf8);
+          border-color: var(--ajeito-border-focus);
         }
-  
-        /* Toasts */
+        @media (max-width: 640px) {
+          .ajeito-notes-input {
+            width: 112px;
+          }
+          .ajeito-topbar .ajeito-icon-btn--lg,
+          .ajeito-topbar-brand {
+            width: 28px;
+          }
+          .ajeito-topbar .ajeito-divider {
+            margin: 0 2px;
+          }
+        }
+
+        /* =========================================================================
+           TOASTS (info | success | warning | error) — rodapé central, acima da toolbar
+           ========================================================================= */
         .ajeito-toast-container {
           position: fixed;
-          bottom: 20px;
-          right: 20px;
+          bottom: 68px;
+          left: 50%;
+          transform: translateX(-50%);
           display: flex;
           flex-direction: column;
-          gap: 8px;
+          align-items: center;
+          gap: var(--ajeito-space-2);
+          width: max-content;
+          max-width: calc(100vw - 32px);
           pointer-events: none;
-          z-index: 30;
+          z-index: var(--ajeito-z-toast);
+        }
+        /* Com o status do agente visível, os toasts sobem para não cobri-lo */
+        .ajeito-ui-layer:has(.ajeito-agent-status-badge--visible) ~ .ajeito-toast-container {
+          bottom: 94px;
         }
         .ajeito-toast {
-          background: var(--ajeito-bg-surface, #0f172a);
-          color: #f8fafc;
-          border: 1px solid var(--ajeito-border-default, rgba(255, 255, 255, 0.14));
-          padding: 8px 14px;
-          border-radius: var(--ajeito-radius-md, 8px);
-          font-size: 12px;
-          font-weight: 500;
-          box-shadow: 0 10px 25px rgba(0, 0, 0, 0.4);
+          display: flex;
+          align-items: flex-start;
+          gap: var(--ajeito-space-2);
+          max-width: 360px;
+          padding: var(--ajeito-space-2) var(--ajeito-space-3);
+          background: var(--ajeito-bg-elevated);
+          color: var(--ajeito-text-primary);
+          border: none;
+          border-radius: var(--ajeito-radius-md);
+          box-shadow: var(--ajeito-shadow-menu);
+          font-size: var(--ajeito-text-sm);
+          font-weight: var(--ajeito-weight-regular);
+          line-height: 1.4;
           opacity: 0;
-          transform: translateY(8px);
-          transition: all 0.2s ease;
+          transform: translateY(4px);
+          transition: opacity var(--ajeito-duration) var(--ajeito-ease), transform var(--ajeito-duration) var(--ajeito-ease);
         }
         .ajeito-toast--visible {
           opacity: 1;
           transform: translateY(0);
         }
-        .ajeito-toast--success { border-left: 4px solid #10b981; }
-        .ajeito-toast--warning { border-left: 4px solid #f59e0b; }
-        .ajeito-toast--info    { border-left: 4px solid #38bdf8; }
-  
-        /* Gizmo Handles Internos (Border Radius & Padding) */
+        .ajeito-toast-icon {
+          display: inline-flex;
+          flex-shrink: 0;
+          width: 14px;
+          height: 15px;
+          align-items: center;
+          color: var(--ajeito-text-secondary);
+        }
+        .ajeito-toast-message {
+          min-width: 0;
+          overflow-wrap: anywhere;
+        }
+        .ajeito-toast--info .ajeito-toast-icon { color: var(--ajeito-accent-glow); }
+        .ajeito-toast--success .ajeito-toast-icon { color: var(--ajeito-success); }
+        .ajeito-toast--warning .ajeito-toast-icon { color: var(--ajeito-warning); }
+        .ajeito-toast--error .ajeito-toast-icon { color: var(--ajeito-danger-text); }
+
+        /* =========================================================================
+           GIZMOS (Border Radius & Padding)
+           ========================================================================= */
         .ajeito-gizmo-layer {
           position: fixed;
           pointer-events: none;
@@ -11061,30 +13492,28 @@
           width: 9px;
           height: 9px;
           border-radius: 999px;
-          background: #ffffff;
-          border: 2px solid #0ea5e9;
+          background: var(--ajeito-handle-fill);
+          border: 1.5px solid var(--ajeito-accent);
           pointer-events: auto;
           cursor: pointer;
-          box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
-          transition: transform 0.12s ease, background 0.12s ease;
+          box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+          transition: transform var(--ajeito-duration-fast) var(--ajeito-ease);
         }
         .ajeito-radius-dot:hover {
           transform: scale(1.35);
-          background: #e0f2fe;
         }
         .ajeito-radius-dot--decoupled {
-          box-shadow: 0 0 0 1.5px #38bdf8, 0 1px 4px rgba(0, 0, 0, 0.4);
+          box-shadow: 0 0 0 1.5px var(--ajeito-accent), 0 1px 2px rgba(0, 0, 0, 0.35);
         }
         .ajeito-padding-bar {
           position: absolute;
-          background: rgba(168, 85, 247, 0.85);
+          background: var(--ajeito-spacing-guide);
           border-radius: 999px;
           pointer-events: auto;
-          box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
-          transition: transform 0.1s ease, background 0.1s ease;
+          box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+          transition: transform var(--ajeito-duration-fast) var(--ajeito-ease);
         }
         .ajeito-padding-bar:hover {
-          background: #c084fc;
           transform: scale(1.2);
         }
         .ajeito-padding-bar--h {
@@ -11101,7 +13530,7 @@
           position: absolute;
           inset: 0;
           border-style: solid;
-          border-color: rgba(168, 85, 247, 0.22);
+          border-color: var(--ajeito-spacing-guide-soft);
           pointer-events: none;
           display: none;
         }
@@ -11110,29 +13539,30 @@
           top: 50%;
           left: 50%;
           transform: translate(-50%, -50%);
-          background: #0f172a;
-          color: #f8fafc;
-          border: 1px solid rgba(56, 189, 248, 0.45);
-          font-size: 10px;
-          font-weight: 700;
-          padding: 3px 8px;
-          border-radius: 999px;
-          white-space: nowrap;
           display: none;
-          box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+          padding: 2px 6px;
+          background: var(--ajeito-bg-elevated);
+          color: var(--ajeito-text-primary);
+          border: none;
+          border-radius: var(--ajeito-radius-xs);
+          box-shadow: var(--ajeito-shadow-menu);
+          font-family: var(--ajeito-font-mono);
+          font-size: var(--ajeito-text-sm);
+          font-weight: var(--ajeito-weight-medium);
           font-variant-numeric: tabular-nums;
-          font-family: var(--ajeito-font-mono, monospace);
+          white-space: nowrap;
         }
         .ajeito-gizmo-pill--guarded {
-          border-color: rgba(234, 179, 8, 0.75);
-          color: #fef08a;
+          color: var(--ajeito-warning);
+          box-shadow: inset 0 0 0 1px var(--ajeito-warning), var(--ajeito-shadow-menu);
         }
-  
-        /* Smart Drag & Drop Line e Réguas Vermelhas estilo Figma */
+
+        /* =========================================================================
+           SMART DRAG & DROP E RÉGUAS DE DISTÂNCIA
+           ========================================================================= */
         .ajeito-drop-line {
           position: fixed;
           background: #38bdf8;
-          box-shadow: 0 0 10px #38bdf8;
           border-radius: 999px;
           pointer-events: none;
           display: none;
@@ -11141,30 +13571,28 @@
         }
         .ajeito-drop-line--map {
           background: #a855f7;
-          box-shadow: 0 0 12px #a855f7, 0 0 4px #c084fc;
         }
         .ajeito-drop-badge {
           position: absolute;
           bottom: 100%;
           left: 50%;
           transform: translateX(-50%) translateY(-4px);
-          background: #090d16;
-          color: #38bdf8;
-          border: 1px solid rgba(56, 189, 248, 0.4);
           padding: 2px 6px;
-          border-radius: 4px;
-          font-size: 10px;
-          font-weight: 700;
+          background: var(--ajeito-bg-elevated);
+          color: var(--ajeito-accent-glow);
+          border: none;
+          border-radius: var(--ajeito-radius-xs);
+          box-shadow: var(--ajeito-shadow-menu);
+          font-family: var(--ajeito-font-mono);
+          font-size: var(--ajeito-text-sm);
+          font-weight: var(--ajeito-weight-medium);
+          font-variant-numeric: tabular-nums;
           white-space: nowrap;
           pointer-events: none;
-          box-shadow: 0 4px 10px rgba(0, 0, 0, 0.5);
-          font-family: var(--ajeito-font-mono, monospace);
-          font-variant-numeric: tabular-nums;
         }
         .ajeito-drop-badge--map {
           color: #d8b4fe;
-          border-color: rgba(168, 85, 247, 0.5);
-          background: #190b28;
+          background: var(--ajeito-bg-elevated);
         }
         .ajeito-distance-guide {
           position: fixed;
@@ -11173,28 +13601,28 @@
           z-index: 25;
         }
         .ajeito-distance-guide--h {
-          border-top: 1.5px dashed #f43f5e;
+          border-top: 1px dashed var(--ajeito-measure);
           height: 0;
         }
         .ajeito-distance-guide--v {
-          border-left: 1.5px dashed #f43f5e;
+          border-left: 1px dashed var(--ajeito-measure);
           width: 0;
         }
         .ajeito-distance-guide--top,
         .ajeito-distance-guide--bottom {
-          border-left: 1.5px dashed #f43f5e;
+          border-left: 1px dashed var(--ajeito-measure);
           width: 0;
         }
         .ajeito-distance-guide--left,
         .ajeito-distance-guide--right {
-          border-top: 1.5px dashed #f43f5e;
+          border-top: 1px dashed var(--ajeito-measure);
           height: 0;
         }
         .ajeito-distance-sibling-box {
           position: fixed;
           pointer-events: none;
-          border: 1px dashed #f43f5e;
-          background: rgba(244, 63, 94, 0.06);
+          border: 1px dashed var(--ajeito-measure);
+          background: var(--ajeito-measure-soft);
           border-radius: 2px;
           display: none;
           z-index: 24;
@@ -11204,360 +13632,390 @@
           top: 50%;
           left: 50%;
           transform: translate(-50%, -50%);
-          background: #f43f5e;
-          color: #ffffff;
-          font-size: 9px;
-          font-weight: 700;
-          padding: 1px 5px;
-          border-radius: 4px;
-          white-space: nowrap;
+          padding: 1px 4px;
+          background: var(--ajeito-measure);
+          color: var(--ajeito-text-on-accent);
+          border-radius: 3px;
+          font-family: var(--ajeito-font-mono);
+          font-size: var(--ajeito-text-xs);
+          font-weight: var(--ajeito-weight-medium);
           font-variant-numeric: tabular-nums;
-          font-family: var(--ajeito-font-mono, monospace);
+          white-space: nowrap;
         }
-  
-        /* Multi-seleção Boxes & Badges */
+
+        /* =========================================================================
+           MULTI-SELEÇÃO
+           ========================================================================= */
         .ajeito-select-box--secondary {
           position: fixed;
           pointer-events: none;
-          border: 1.5px solid #38bdf8 !important;
-          background: rgba(56, 189, 248, 0.05) !important;
-          border-radius: 3px;
+          border: 1px solid rgba(59, 130, 246, 0.6) !important;
+          background: transparent !important;
           display: none;
           z-index: 15;
         }
         .ajeito-select-box--secondary .ajeito-select-badge {
-          top: -22px;
-          font-size: 10px;
-          padding: 1px 6px;
-          background: rgba(15, 23, 42, 0.95);
-          border-color: rgba(56, 189, 248, 0.4);
-          color: #38bdf8;
+          top: -20px;
+          left: -1px;
+          height: 18px;
+          padding: 0 6px;
+          background: var(--ajeito-bg-elevated);
+          color: var(--ajeito-text-secondary);
+          font-family: var(--ajeito-font-mono);
+          box-shadow: var(--ajeito-shadow-menu);
         }
-  
+
         .ajeito-multi-badge {
           position: fixed;
           display: inline-flex;
           align-items: center;
-          gap: 5px;
-          background: linear-gradient(135deg, #1e1b4b 0%, #0f172a 100%);
-          color: #a5b4fc;
-          font-size: 11px;
-          font-weight: 700;
-          padding: 3px 10px;
-          border-radius: var(--ajeito-radius-pill, 9999px);
-          border: 1px solid rgba(129, 140, 248, 0.5);
-          box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+          gap: 6px;
+          height: 20px;
+          padding: 0 var(--ajeito-space-2);
+          background: var(--ajeito-accent-hover);
+          color: var(--ajeito-text-on-accent);
+          border: none;
+          border-radius: var(--ajeito-radius-xs);
+          box-shadow: var(--ajeito-shadow-menu);
+          font-size: var(--ajeito-text-sm);
+          font-weight: var(--ajeito-weight-medium);
           white-space: nowrap;
           pointer-events: auto;
           z-index: 25;
         }
-  
-        .ajeito-hud-multi-banner {
-          display: flex;
-          align-items: center;
-          gap: 6px;
-          padding: 6px 12px;
-          background: rgba(99, 102, 241, 0.15);
-          border-bottom: 1px solid rgba(99, 102, 241, 0.25);
-          color: #a5b4fc;
-          font-size: 11px;
-          font-weight: 500;
-        }
-  
-        /* Gaveta de Árvore de Camadas (Layers Drawer) */
+
+        /* =========================================================================
+           GAVETA DE CAMADAS (Layers Drawer)
+           ========================================================================= */
         .ajeito-layers-drawer {
           position: fixed;
-          top: 56px;
-          left: 16px;
-          width: 300px;
+          top: 12px;
+          left: 12px;
+          width: 260px;
+          max-width: calc(100vw - 24px);
           max-height: calc(100vh - 80px);
-          background: var(--ajeito-bg-surface, rgba(13, 17, 23, 0.95));
-          backdrop-filter: blur(16px);
-          -webkit-backdrop-filter: blur(16px);
-          border: 1px solid var(--ajeito-border-default, rgba(255, 255, 255, 0.14));
-          border-radius: var(--ajeito-radius-md, 8px);
-          box-shadow: var(--ajeito-shadow-elevation, 0 20px 45px -10px rgba(0, 0, 0, 0.65));
           display: flex;
           flex-direction: column;
-          z-index: 22;
-          pointer-events: auto;
+          background: var(--ajeito-bg-surface);
+          border: none;
+          border-radius: var(--ajeito-radius-lg);
+          box-shadow: var(--ajeito-shadow-elevation);
+          z-index: var(--ajeito-z-drawer);
           opacity: 0;
-          transform: translateX(-20px) scale(0.98);
+          visibility: hidden;
+          transform: translateX(-8px);
           pointer-events: none;
-          transition: opacity 0.18s ease, transform 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+          transition: opacity var(--ajeito-duration) var(--ajeito-ease), transform var(--ajeito-duration) var(--ajeito-ease), visibility 0s linear var(--ajeito-duration);
           overflow: hidden;
         }
-  
+
         .ajeito-layers-drawer--open {
           opacity: 1;
-          transform: translateX(0) scale(1);
+          visibility: visible;
+          transform: translateX(0);
           pointer-events: auto;
+          transition: opacity var(--ajeito-duration) var(--ajeito-ease), transform var(--ajeito-duration) var(--ajeito-ease), visibility 0s;
         }
-  
+
         .ajeito-layers-header {
           display: flex;
           align-items: center;
           justify-content: space-between;
-          padding: 8px 12px;
-          border-bottom: 1px solid var(--ajeito-border-subtle, rgba(255, 255, 255, 0.08));
-          background: rgba(255, 255, 255, 0.02);
-          gap: 8px;
+          gap: var(--ajeito-space-2);
+          flex-shrink: 0;
+          height: 36px;
+          padding: 0 6px 0 var(--ajeito-space-3);
         }
-  
+
         .ajeito-layers-title {
           display: flex;
-          align-items: center;
+          align-items: baseline;
           gap: 6px;
-          font-size: 12px;
-          font-weight: 700;
-          color: #f8fafc;
-          letter-spacing: -0.01em;
+          min-width: 0;
+          color: var(--ajeito-text-primary);
+          font-size: var(--ajeito-text-md);
+          font-weight: var(--ajeito-weight-strong);
         }
-  
+
         .ajeito-layers-count {
-          font-size: 10px;
-          color: #94a3b8;
-          background: rgba(255, 255, 255, 0.06);
-          padding: 1px 6px;
-          border-radius: var(--ajeito-radius-pill, 9999px);
-          font-family: var(--ajeito-font-mono, monospace);
+          color: var(--ajeito-text-tertiary);
+          font-family: var(--ajeito-font-mono);
+          font-size: var(--ajeito-text-sm);
+          font-weight: var(--ajeito-weight-regular);
+          font-variant-numeric: tabular-nums;
         }
-  
+
         .ajeito-layers-actions {
           display: flex;
           align-items: center;
-          gap: 4px;
+          gap: 2px;
         }
-  
-        .ajeito-layers-icon-btn {
-          background: transparent;
-          border: none;
-          color: #94a3b8;
-          padding: 4px;
-          border-radius: 4px;
-          cursor: pointer;
+
+        .ajeito-layers-search-bar {
+          flex-shrink: 0;
+          padding: 0 var(--ajeito-space-2) var(--ajeito-space-2);
+          border-bottom: 1px solid var(--ajeito-border-subtle);
+        }
+
+        .ajeito-layers-search-field {
           display: flex;
           align-items: center;
-          justify-content: center;
-          transition: color 0.12s ease, background 0.12s ease;
+          gap: 6px;
+          height: var(--ajeito-control-h);
+          padding: 0 var(--ajeito-space-2);
+          background: var(--ajeito-bg-control);
+          border: 1px solid transparent;
+          border-radius: var(--ajeito-radius-xs);
+          cursor: text;
+          transition: border-color var(--ajeito-duration-fast) var(--ajeito-ease);
         }
-  
-        .ajeito-layers-icon-btn:hover {
-          color: #f8fafc;
-          background: rgba(255, 255, 255, 0.08);
+        .ajeito-layers-search-field:hover {
+          border-color: var(--ajeito-border-default);
         }
-  
-        .ajeito-layers-search-bar {
-          padding: 6px 10px;
-          border-bottom: 1px solid var(--ajeito-border-subtle, rgba(255, 255, 255, 0.08));
+        .ajeito-layers-search-field:focus-within {
+          border-color: var(--ajeito-border-focus);
         }
-  
+        .ajeito-layers-search-icon {
+          display: inline-flex;
+          flex-shrink: 0;
+          color: var(--ajeito-text-tertiary);
+        }
+
         .ajeito-layers-search-input {
+          flex: 1;
           width: 100%;
-          background: var(--ajeito-bg-control, #090d11);
-          border: 1px solid var(--ajeito-border-subtle, rgba(255, 255, 255, 0.1));
-          border-radius: 5px;
-          color: #f8fafc;
-          font-size: 11px;
-          padding: 4px 8px;
-          user-select: text;
+          min-width: 0;
+          height: 100%;
+          padding: 0;
+          background: transparent;
+          border: none;
+          color: var(--ajeito-text-primary);
+          font-size: var(--ajeito-text-sm);
           outline: none;
-          transition: border-color 0.12s ease;
+          user-select: text;
         }
-  
-        .ajeito-layers-search-input:focus {
-          border-color: var(--ajeito-border-focus, #38bdf8);
+        .ajeito-layers-search-input::placeholder {
+          color: var(--ajeito-text-tertiary);
         }
-  
+
         .ajeito-layers-tree {
           flex: 1;
+          min-height: 0;
+          padding: var(--ajeito-space-1);
           overflow-y: auto;
           overflow-x: hidden;
-          padding: 4px 0;
-          max-height: 480px;
         }
-  
-        .ajeito-layers-tree::-webkit-scrollbar {
-          width: 5px;
+        .ajeito-layers-tree[hidden],
+        .ajeito-layers-empty[hidden] {
+          display: none;
         }
-        .ajeito-layers-tree::-webkit-scrollbar-thumb {
-          background: rgba(255, 255, 255, 0.15);
-          border-radius: 4px;
+
+        .ajeito-layers-empty {
+          padding: var(--ajeito-space-4) var(--ajeito-space-3);
+          color: var(--ajeito-text-tertiary);
+          font-size: var(--ajeito-text-sm);
+          text-align: center;
         }
-  
+
         .ajeito-layer-item {
           display: flex;
           align-items: center;
-          padding: 3px 8px;
-          font-size: 11px;
-          color: #cbd5e1;
-          cursor: pointer;
-          gap: 5px;
-          border-left: 2px solid transparent;
-          transition: background 0.08s ease, color 0.08s ease;
+          gap: var(--ajeito-space-1);
+          height: var(--ajeito-control-h);
+          padding-right: var(--ajeito-space-1);
+          border-radius: var(--ajeito-radius-xs);
+          color: var(--ajeito-text-secondary);
+          font-size: var(--ajeito-text-sm);
           white-space: nowrap;
+          cursor: pointer;
           user-select: none;
+          transition: background-color var(--ajeito-duration-fast) var(--ajeito-ease), color var(--ajeito-duration-fast) var(--ajeito-ease);
         }
-  
-        .ajeito-layer-item:hover {
-          background: rgba(255, 255, 255, 0.05);
-          color: #f8fafc;
-        }
-  
+
+        .ajeito-layer-item:hover,
         .ajeito-layer-item--hovered {
-          background: rgba(56, 189, 248, 0.08) !important;
-          color: #38bdf8 !important;
+          background: var(--ajeito-bg-hover);
+          color: var(--ajeito-text-primary);
         }
-  
-        .ajeito-layer-item--selected {
-          background: rgba(37, 99, 235, 0.2) !important;
-          color: #60a5fa !important;
-          border-left-color: #38bdf8 !important;
-          font-weight: 600;
+
+        .ajeito-layer-item--selected,
+        .ajeito-layer-item--selected:hover {
+          background: var(--ajeito-accent-soft);
+          color: var(--ajeito-text-primary);
         }
-  
-        .ajeito-layer-item--primary {
-          background: rgba(37, 99, 235, 0.3) !important;
+
+        .ajeito-layer-item--primary .ajeito-layer-name {
+          font-weight: var(--ajeito-weight-medium);
         }
-  
+
+        .ajeito-layer-item--hidden .ajeito-layer-label,
+        .ajeito-layer-item--hidden .ajeito-layer-icon {
+          opacity: 0.5;
+        }
+
         .ajeito-layer-caret {
-          width: 14px;
-          height: 14px;
           display: flex;
           align-items: center;
           justify-content: center;
-          color: #64748b;
-          cursor: pointer;
-          border-radius: 2px;
           flex-shrink: 0;
+          width: 16px;
+          height: 16px;
+          border-radius: var(--ajeito-radius-xs);
+          color: var(--ajeito-text-tertiary);
+          cursor: pointer;
         }
         .ajeito-layer-caret:hover {
-          color: #f8fafc;
-          background: rgba(255, 255, 255, 0.1);
+          background: var(--ajeito-bg-pressed);
+          color: var(--ajeito-text-primary);
         }
         .ajeito-layer-caret--empty {
           visibility: hidden;
         }
-  
+
         .ajeito-layer-icon {
-          color: #94a3b8;
           display: flex;
           align-items: center;
           flex-shrink: 0;
+          color: var(--ajeito-text-tertiary);
         }
-  
+
         .ajeito-layer-label {
           display: flex;
           align-items: center;
-          gap: 4px;
-          overflow: hidden;
-          text-overflow: ellipsis;
+          gap: 6px;
           flex: 1;
+          min-width: 0;
+          overflow: hidden;
         }
-  
+
         .ajeito-layer-name {
-          font-weight: 500;
+          flex-shrink: 0;
+          max-width: 100%;
           overflow: hidden;
           text-overflow: ellipsis;
         }
-  
+
+        .ajeito-layer-role {
+          flex-shrink: 0;
+          color: var(--ajeito-text-tertiary);
+          font-size: var(--ajeito-text-xs);
+          font-weight: var(--ajeito-weight-medium);
+        }
+
         .ajeito-layer-classes {
-          font-size: 10px;
-          color: #64748b;
-          font-family: var(--ajeito-font-mono, monospace);
+          min-width: 0;
+          color: var(--ajeito-text-tertiary);
+          font-family: var(--ajeito-font-mono);
+          font-size: var(--ajeito-text-sm);
           overflow: hidden;
           text-overflow: ellipsis;
         }
-  
+
         .ajeito-layer-tools {
           display: flex;
           align-items: center;
+          flex-shrink: 0;
           gap: 2px;
-          opacity: 0;
-          transition: opacity 0.12s ease;
           margin-left: auto;
+          opacity: 0;
+          transition: opacity var(--ajeito-duration-fast) var(--ajeito-ease);
         }
-  
+
         .ajeito-layer-item:hover .ajeito-layer-tools,
-        .ajeito-layer-item--selected .ajeito-layer-tools {
+        .ajeito-layer-item--selected .ajeito-layer-tools,
+        .ajeito-layer-item:focus-within .ajeito-layer-tools {
           opacity: 1;
         }
-  
+        /* Camada oculta/travada mantém o botão ativo sempre visível */
+        .ajeito-layer-tools .ajeito-layer-btn--active {
+          opacity: 1;
+        }
+        .ajeito-layer-item--hidden .ajeito-layer-tools,
+        .ajeito-layer-item--locked .ajeito-layer-tools {
+          opacity: 1;
+        }
+        .ajeito-layer-item--hidden:not(:hover):not(.ajeito-layer-item--selected) .ajeito-layer-btn:not(.ajeito-layer-btn--active),
+        .ajeito-layer-item--locked:not(:hover):not(.ajeito-layer-item--selected) .ajeito-layer-btn:not(.ajeito-layer-btn--active) {
+          visibility: hidden;
+        }
+
         .ajeito-layer-btn {
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          width: 20px;
+          height: 20px;
+          padding: 0;
           background: transparent;
           border: none;
-          color: #64748b;
-          padding: 2px;
-          border-radius: 3px;
+          border-radius: var(--ajeito-radius-xs);
+          color: var(--ajeito-text-tertiary);
           cursor: pointer;
-          display: flex;
-          align-items: center;
         }
         .ajeito-layer-btn:hover {
-          color: #f8fafc;
-          background: rgba(255, 255, 255, 0.1);
+          background: var(--ajeito-bg-pressed);
+          color: var(--ajeito-text-primary);
         }
         .ajeito-layer-btn--active {
-          color: #f43f5e !important;
+          color: var(--ajeito-text-primary);
         }
-  
+
         .ajeito-layers-footer {
-          padding: 6px 12px;
-          font-size: 10px;
-          color: #64748b;
-          border-top: 1px solid var(--ajeito-border-subtle, rgba(255, 255, 255, 0.08));
-          background: rgba(0, 0, 0, 0.2);
           display: flex;
           align-items: center;
-          justify-content: space-between;
+          flex-shrink: 0;
+          height: 28px;
+          padding: 0 var(--ajeito-space-3);
+          border-top: 1px solid var(--ajeito-border-subtle);
+          color: var(--ajeito-text-tertiary);
+          font-size: var(--ajeito-text-sm);
         }
-  
-        .ajeito-btn--active {
-          background: rgba(56, 189, 248, 0.16) !important;
-          color: #38bdf8 !important;
-          border-color: rgba(56, 189, 248, 0.4) !important;
-        }
-  
-        /* Barra de Ferramentas Flutuante de Edição Inline de Texto (Rich-text & Preservação) */
+
+        /* =========================================================================
+           BARRA FLUTUANTE DE EDIÇÃO INLINE DE TEXTO (Rich-text & Preservação)
+           ========================================================================= */
         .ajeito-inline-toolbar {
           position: fixed;
           z-index: 2147483647;
           display: flex;
           align-items: center;
-          gap: 4px;
-          padding: 4px 6px;
-          background: var(--ajeito-bg-surface, #0d1117);
-          border: 1px solid var(--ajeito-border-default, rgba(255, 255, 255, 0.14));
-          border-radius: var(--ajeito-radius-pill, 9999px);
-          box-shadow: 0 12px 30px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.08);
-          font-family: var(--ajeito-font-sans, sans-serif);
+          gap: var(--ajeito-space-1);
+          padding: var(--ajeito-space-1);
+          background: var(--ajeito-bg-elevated);
+          border: none;
+          border-radius: var(--ajeito-radius-md);
+          box-shadow: var(--ajeito-shadow-menu);
+          font-family: var(--ajeito-font-sans);
           pointer-events: auto;
           user-select: none;
-          animation: ajeito-toolbar-fade-in 0.15s cubic-bezier(0.16, 1, 0.3, 1);
+          animation: ajeito-toolbar-fade-in var(--ajeito-duration-fast) var(--ajeito-ease);
         }
         @keyframes ajeito-toolbar-fade-in {
           from { opacity: 0; transform: translateY(4px); }
           to { opacity: 1; transform: translateY(0); }
         }
         .ajeito-inline-badge {
-          font-size: 10px;
-          font-weight: 600;
-          padding: 2px 7px;
-          border-radius: var(--ajeito-radius-pill, 9999px);
           display: inline-flex;
           align-items: center;
           gap: 3px;
-          letter-spacing: 0.02em;
+          height: 16px;
+          padding: 0 5px;
+          border-radius: var(--ajeito-radius-xs);
+          font-size: var(--ajeito-text-xs);
+          font-weight: var(--ajeito-weight-medium);
+          line-height: 1;
         }
         .ajeito-inline-badge--preserved {
-          background: rgba(16, 185, 129, 0.15);
-          color: #34d399;
-          border: 1px solid rgba(16, 185, 129, 0.3);
+          background: var(--ajeito-bg-pressed);
+          color: var(--ajeito-text-secondary);
+          margin-left: 2px;
         }
         .ajeito-inline-badge--interp {
-          background: rgba(168, 85, 247, 0.15);
-          color: #c084fc;
-          border: 1px solid rgba(168, 85, 247, 0.3);
+          background: var(--ajeito-bg-pressed);
+          color: var(--ajeito-text-secondary);
+        }
+        .ajeito-inline-badge--preserved + .ajeito-inline-badge--interp {
+          margin-left: 2px;
         }
         .ajeito-inline-group {
           display: flex;
@@ -11565,58 +14023,59 @@
           gap: 2px;
         }
         .ajeito-inline-btn {
-          background: transparent;
-          border: 1px solid transparent;
-          color: #cbd5e1;
-          width: 24px;
-          height: 24px;
-          border-radius: 4px;
           display: inline-flex;
           align-items: center;
           justify-content: center;
-          cursor: pointer;
-          font-size: 11px;
-          font-weight: 600;
-          transition: all 0.1s ease;
+          width: var(--ajeito-control-h);
+          height: var(--ajeito-control-h);
           padding: 0;
-        }
-        .ajeito-inline-btn:hover {
-          background: var(--ajeito-bg-hover, rgba(255, 255, 255, 0.08));
-          color: #ffffff;
-        }
-        .ajeito-inline-btn--active {
-          background: var(--ajeito-accent-primary, #2563eb) !important;
-          color: #ffffff !important;
-          border-color: var(--ajeito-accent-glow, #38bdf8) !important;
-        }
-        .ajeito-inline-divider {
-          width: 1px;
-          height: 14px;
-          background: var(--ajeito-border-subtle, rgba(255, 255, 255, 0.12));
-          margin: 0 2px;
-        }
-        .ajeito-inline-action {
           background: transparent;
           border: none;
-          color: #94a3b8;
-          width: 22px;
-          height: 22px;
-          border-radius: 4px;
+          border-radius: var(--ajeito-radius-sm);
+          color: var(--ajeito-text-secondary);
+          font-size: var(--ajeito-text-sm);
+          font-weight: var(--ajeito-weight-strong);
+          cursor: pointer;
+          transition: background-color var(--ajeito-duration-fast) var(--ajeito-ease), color var(--ajeito-duration-fast) var(--ajeito-ease);
+        }
+        .ajeito-inline-btn:hover {
+          background: var(--ajeito-bg-hover);
+          color: var(--ajeito-text-primary);
+        }
+        .ajeito-inline-btn--active {
+          background: var(--ajeito-bg-active) !important;
+          color: var(--ajeito-text-primary) !important;
+        }
+        .ajeito-inline-divider {
+          flex-shrink: 0;
+          width: 1px;
+          height: 16px;
+          margin: 0 2px;
+          background: var(--ajeito-border-subtle);
+        }
+        .ajeito-inline-action {
           display: inline-flex;
           align-items: center;
           justify-content: center;
+          width: var(--ajeito-control-h);
+          height: var(--ajeito-control-h);
+          padding: 0;
+          background: transparent;
+          border: none;
+          border-radius: var(--ajeito-radius-sm);
+          color: var(--ajeito-text-secondary);
+          font-size: var(--ajeito-text-sm);
+          font-weight: var(--ajeito-weight-strong);
           cursor: pointer;
-          font-size: 11px;
-          font-weight: 700;
-          transition: all 0.1s ease;
+          transition: background-color var(--ajeito-duration-fast) var(--ajeito-ease), color var(--ajeito-duration-fast) var(--ajeito-ease);
         }
         .ajeito-inline-action--confirm:hover {
-          background: rgba(16, 185, 129, 0.2);
-          color: #34d399;
+          background: var(--ajeito-success-soft);
+          color: var(--ajeito-success);
         }
         .ajeito-inline-action--cancel:hover {
-          background: rgba(239, 68, 68, 0.2);
-          color: #f87171;
+          background: var(--ajeito-danger-soft);
+          color: var(--ajeito-danger-text);
         }
       `;
     }
@@ -11627,19 +14086,22 @@
   // ============================================================================
 
   /**
-   * Ajeito — TopBar & Ponte HTTP (`POST http://localhost:4747/apply`)
-   * Barra superior flutuante que controla:
-   * 1. Alternância entre Modo de Edição (`Editar`) e Modo de Navegação Normal (`Interagir`).
-   * 2. Alternância de Fidelidade (`Grid 8pt / DS` vs `Pixel Exato`).
-   * 3. Subir nível na árvore DOM (`Pai`) e Desfazer (`Undo`).
-   * 4. Campo de observação rápida (`userNotes`) para orientar o Agente.
-   * 5. Botão principal `Ajeitar Código` que envia o `AjeitoPayload` para a IA
-   *    via `POST /apply` (com fallback automático para a área de transferência).
+   * Ajeito — Toolbar & Ponte HTTP (`POST http://localhost:4747/apply`)
+   * Cápsula flutuante no rodapé central (só ícones 32px, estilo Figma UI3) que controla:
+   * 1. Marca + status do canal com o agente (ponto verde/cinza) e status do agente acima da cápsula.
+   * 2. Modo Editar / Interagir e Fidelidade (encaixar no grid 4/8 px vs pixel exato).
+   * 3. Camadas e Selecionar pai.
+   * 4. Desfazer, Refazer e Descartar alterações (com confirmação por segundo clique).
+   * 5. Nota rápida para o agente (`userNotes`) e o primário `Ajeitar código`, que envia o
+   *    `AjeitoPayload` via `POST /apply` (com fallback automático para a área de transferência).
    */
 
 
 
 
+
+  /** Janela (ms) para o segundo clique confirmar o descarte das alterações. */
+  const CLEAR_CONFIRM_WINDOW_MS = 3000;
 
   class TopBarBridge {
     uiLayer;
@@ -11648,11 +14110,14 @@
     serverPort;
 
     barEl;
+    agentStatusEl;
     editModeEnabled = true;
     layersDrawerOpen = false;
     isSubmitting = false;
     sseConnected = false;
     agentStatusMsg = null;
+    clearArmed = false;
+    clearArmTimer = null;
 
     constructor(uiLayer, store, callbacks, serverPort = 4747) {
       this.uiLayer = uiLayer;
@@ -11660,13 +14125,24 @@
       this.callbacks = callbacks;
       this.serverPort = serverPort;
 
+      // Status do agente: linha discreta ACIMA da cápsula (fora dela, pois a cápsula rola na horizontal)
+      this.agentStatusEl = document.createElement('div');
+      this.agentStatusEl.className = 'ajeito-agent-status-badge';
+      this.agentStatusEl.id = 'ajeito-agent-status-badge';
+      this.agentStatusEl.setAttribute('role', 'status');
+      this.agentStatusEl.setAttribute('aria-live', 'polite');
+      this.uiLayer.appendChild(this.agentStatusEl);
+
       this.barEl = document.createElement('div');
       this.barEl.className = 'ajeito-topbar';
+      this.barEl.setAttribute('role', 'toolbar');
+      this.barEl.setAttribute('aria-label', 'Ajeito');
       this.uiLayer.appendChild(this.barEl);
 
       this.editModeEnabled = this.store.isEditMode();
 
       this.store.onChange(() => this.render());
+      this.renderAgentStatus();
       this.render();
     }
 
@@ -11678,35 +14154,43 @@
       this.layersDrawerOpen = open;
       const btn = this.barEl.querySelector('#ajeito-btn-layers');
       if (btn) {
-        btn.classList.toggle('ajeito-btn--active', open);
+        btn.classList.toggle('ajeito-icon-btn--active', open);
+        btn.setAttribute('aria-pressed', String(open));
       }
     }
 
     setSSEStatus(connected) {
       this.sseConnected = connected;
-      const pill = this.barEl.querySelector('#ajeito-sse-status');
-      if (pill) {
-        pill.classList.toggle('ajeito-sse-pill--connected', connected);
-        pill.setAttribute(
-          'title',
-          connected
-            ? 'Canal SSE Bidirecional Ativo (sincronização em tempo real com a IA)'
-            : 'Canal SSE Desconectado'
-        );
+      const brand = this.barEl.querySelector('#ajeito-sse-status');
+      if (brand) {
+        brand.classList.toggle('ajeito-sse-pill--connected', connected);
+        const label = this.getBrandLabel();
+        brand.setAttribute('title', label);
+        brand.setAttribute('aria-label', label);
       }
     }
 
     setAgentStatus(msg) {
       this.agentStatusMsg = msg;
-      const badge = this.barEl.querySelector('#ajeito-agent-status-badge');
-      if (badge) {
-        if (msg) {
-          badge.style.display = 'inline-flex';
-          badge.textContent = `🤖 ${msg}`;
-        } else {
-          badge.style.display = 'none';
-        }
+      this.renderAgentStatus();
+    }
+
+    renderAgentStatus() {
+      const msg = this.agentStatusMsg;
+      this.agentStatusEl.classList.toggle('ajeito-agent-status-badge--visible', Boolean(msg));
+      if (msg) {
+        this.agentStatusEl.innerHTML = `<span class="ajeito-agent-status-icon" aria-hidden="true">${AjeitoIcons.bot(12)}</span><span class="ajeito-agent-status-text"></span>`;
+        const text = this.agentStatusEl.querySelector('.ajeito-agent-status-text');
+        text.textContent = msg;
+        this.agentStatusEl.title = msg;
+      } else {
+        this.agentStatusEl.innerHTML = '';
+        this.agentStatusEl.removeAttribute('title');
       }
+    }
+
+    getBrandLabel() {
+      return this.sseConnected ? 'Ajeito · conectado ao agente' : 'Ajeito · agente desconectado';
     }
 
     render() {
@@ -11715,118 +14199,161 @@
       this.editModeEnabled = this.store.isEditMode();
       const modCount = this.store.getModificationCount();
       const fidelity = this.store.getDesignFidelity();
+      const isSnap = fidelity === 'snap-to-system';
+      const canClear = !(modCount === 0 && !this.store.canUndo() && !this.store.canRedo());
+      if (!canClear) this.disarmClear(false);
 
-      const modeIcon = this.editModeEnabled ? AjeitoIcons.cursorClick(13) : AjeitoIcons.hand(13);
-      const modeText = this.editModeEnabled ? 'Editando' : 'Interagindo';
-      const ledClass = this.editModeEnabled ? 'ajeito-led-dot' : 'ajeito-led-dot ajeito-led-dot--inactive';
+      // Preserva foco (e seleção do campo de nota) entre re-renders via innerHTML
+      const focusState = this.captureFocus();
 
-      const fidelityIcon =
-        fidelity === 'snap-to-system' ? AjeitoIcons.magnet(13) : AjeitoIcons.crosshair(13);
-      const fidelityText =
-        fidelity === 'snap-to-system' ? 'Grid 8pt / DS' : 'Pixel Exato';
-
-      const pulseClass = modCount > 0 ? 'ajeito-btn--pulse' : '';
+      const brandLabel = this.getBrandLabel();
+      const fidelityTitle = isSnap ? 'Encaixar no grid 4/8 px' : 'Valores livres (pixel exato)';
+      const clearLabel = this.clearArmed ? 'Clique de novo para descartar' : 'Descartar alterações';
+      const clearTitle = this.clearArmed
+        ? 'Clique de novo para descartar'
+        : 'Limpar todas as alterações e resetar sessão';
+      const applyEmpty = modCount === 0;
+      const applyTitle = applyEmpty
+        ? 'Ajeitar código · faça um ajuste visual primeiro'
+        : `Ajeitar código · enviar ${modCount} ${modCount === 1 ? 'elemento' : 'elementos'} ao agente`;
 
       this.barEl.innerHTML = `
-        <span style="font-weight:800;color:#38bdf8;letter-spacing:-0.02em;padding:0 4px;display:inline-flex;align-items:center;gap:5px;">
-          ${AjeitoIcons.sparkles(15)} Ajeito
+        <span class="ajeito-topbar-brand ${this.sseConnected ? 'ajeito-sse-pill--connected' : ''}" id="ajeito-sse-status" role="img" aria-label="${brandLabel}" title="${brandLabel}">
+          ${AjeitoIcons.sparkles(16)}
+          <span class="ajeito-sse-dot" aria-hidden="true"></span>
         </span>
 
-        <span class="ajeito-sse-pill ${this.sseConnected ? 'ajeito-sse-pill--connected' : ''}" id="ajeito-sse-status" title="${this.sseConnected ? 'Canal SSE Bidirecional Ativo' : 'Canal SSE Desconectado'}">
-          <span class="ajeito-sse-dot"></span> SSE
-        </span>
+        <div class="ajeito-divider" aria-hidden="true"></div>
 
-        <span class="ajeito-agent-status-badge" id="ajeito-agent-status-badge" style="${this.agentStatusMsg ? 'display:inline-flex;' : 'display:none;'}">
-          ${this.agentStatusMsg ? `🤖 ${this.escapeAttr(this.agentStatusMsg)}` : ''}
-        </span>
+        <div class="ajeito-topbar-group" role="group" aria-label="Modo">
+          <button type="button" class="ajeito-icon-btn ajeito-icon-btn--lg" id="ajeito-btn-mode" aria-label="Editar" title="Editar elementos" aria-pressed="${this.editModeEnabled}">
+            ${AjeitoIcons.cursorClick(16)}
+          </button>
+          <button type="button" class="ajeito-icon-btn ajeito-icon-btn--lg" id="ajeito-btn-mode-interact" aria-label="Interagir" title="Interagir com a página" aria-pressed="${!this.editModeEnabled}">
+            ${AjeitoIcons.hand(16)}
+          </button>
+          <button type="button" class="ajeito-icon-btn ajeito-icon-btn--lg" id="ajeito-btn-fidelity" aria-label="Encaixar no grid 4/8 px" title="${fidelityTitle}" aria-pressed="${isSnap}">
+            ${AjeitoIcons.magnet(16)}
+          </button>
+        </div>
 
-        <div class="ajeito-divider"></div>
+        <div class="ajeito-divider" aria-hidden="true"></div>
 
-        <button class="ajeito-btn" id="ajeito-btn-mode" title="Alternar entre editar o canvas ou clicar normalmente na página">
-          <span class="${ledClass}"></span>${modeIcon} ${modeText}
-        </button>
+        <div class="ajeito-topbar-group" role="group" aria-label="Navegação">
+          <button type="button" class="ajeito-icon-btn ajeito-icon-btn--lg ${this.layersDrawerOpen ? 'ajeito-icon-btn--active' : ''}" id="ajeito-btn-layers" aria-label="Camadas" title="Camadas (Alt+L)" aria-pressed="${this.layersDrawerOpen}">
+            ${AjeitoIcons.layers(16)}
+          </button>
+          <button type="button" class="ajeito-icon-btn ajeito-icon-btn--lg" id="ajeito-btn-parent" aria-label="Selecionar elemento pai" title="Selecionar elemento pai">
+            ${AjeitoIcons.cornerLeftUp(16)}
+          </button>
+        </div>
 
-        <button class="ajeito-btn" id="ajeito-btn-fidelity" title="Alternar entre Snap no Grid 4pt/8pt do Design System ou forçar valores arbitrários exatos">
-          ${fidelityIcon} ${fidelityText}
-        </button>
+        <div class="ajeito-divider" aria-hidden="true"></div>
 
-        <div class="ajeito-divider"></div>
+        <div class="ajeito-topbar-group" role="group" aria-label="Histórico">
+          <button type="button" class="ajeito-icon-btn ajeito-icon-btn--lg" id="ajeito-btn-undo" aria-label="Desfazer" title="Desfazer (Ctrl+Z)" ${!this.store.canUndo() ? 'disabled' : ''}>
+            ${AjeitoIcons.rotateCcw(16)}
+          </button>
+          <button type="button" class="ajeito-icon-btn ajeito-icon-btn--lg" id="ajeito-btn-redo" aria-label="Refazer" title="Refazer (Ctrl+Shift+Z)" ${!this.store.canRedo() ? 'disabled' : ''}>
+            ${AjeitoIcons.rotateCw(16)}
+          </button>
+          <button type="button" class="ajeito-icon-btn ajeito-icon-btn--lg ${this.clearArmed ? 'ajeito-topbar-clear--armed' : ''}" id="ajeito-btn-clear" aria-label="${clearLabel}" title="${clearTitle}" ${!canClear ? 'disabled' : ''}>
+            ${AjeitoIcons.trash2(16)}
+          </button>
+        </div>
 
-        <button class="ajeito-btn ${this.layersDrawerOpen ? 'ajeito-btn--active' : ''}" id="ajeito-btn-layers" title="Árvore de Camadas (Layers) — Alt+L">
-          ${AjeitoIcons.layers(13)} Camadas
-        </button>
-
-        <button class="ajeito-btn" id="ajeito-btn-parent" title="Selecionar componente/container Pai (ou use Shift+Enter / Esc)">
-          ${AjeitoIcons.cornerLeftUp(13)} Pai
-        </button>
-
-        <button class="ajeito-btn" id="ajeito-btn-undo" title="Desfazer última alteração (Ctrl+Z)" ${!this.store.canUndo() ? 'disabled' : ''}>
-          ${AjeitoIcons.rotateCcw(13)} Undo
-        </button>
-
-        <button class="ajeito-btn" id="ajeito-btn-redo" title="Refazer alteração (Ctrl+Shift+Z / Ctrl+Y)" ${!this.store.canRedo() ? 'disabled' : ''}>
-          ${AjeitoIcons.rotateCw(13)} Redo
-        </button>
-
-        <button class="ajeito-btn" id="ajeito-btn-clear" title="Limpar todas as alterações e resetar sessão" ${modCount === 0 && !this.store.canUndo() && !this.store.canRedo() ? 'disabled' : ''}>
-          ${AjeitoIcons.trash2(13)} Limpar
-        </button>
-
-        <div class="ajeito-divider"></div>
+        <div class="ajeito-divider" aria-hidden="true"></div>
 
         <input
           type="text"
           class="ajeito-notes-input"
           id="ajeito-input-notes"
-          placeholder="Nota p/ IA (opcional)..."
+          placeholder="Nota para o agente"
+          aria-label="Nota para o agente (opcional)"
+          title="Nota para o agente (opcional)"
           value="${this.escapeAttr(this.store.getUserNotes())}"
         />
 
         <button
-          class="ajeito-btn ajeito-btn--primary ${pulseClass}"
+          type="button"
+          class="ajeito-btn ajeito-btn--lg ajeito-btn--primary ajeito-topbar-apply"
           id="ajeito-btn-apply"
-          ${this.isSubmitting ? 'disabled' : ''}
-          title="Enviar alterações para a IA aplicar nos arquivos de código"
+          ${this.isSubmitting ? 'disabled aria-busy="true"' : ''}
+          ${applyEmpty && !this.isSubmitting ? 'aria-disabled="true"' : ''}
+          title="${applyTitle}"
         >
           ${
             this.isSubmitting
-              ? '<span>⏳ Enviando...</span>'
-              : `${AjeitoIcons.wand2(14)} Ajeitar Código <span class="ajeito-badge-counter">(${modCount})</span>`
+              ? `<span class="ajeito-spin" aria-hidden="true">${AjeitoIcons.loader(14)}</span><span>Enviando…</span>`
+              : `<span>Ajeitar código</span>${
+                  applyEmpty ? '' : `<span class="ajeito-badge-counter">${modCount}</span>`
+                }`
           }
         </button>
       `;
 
       this.bindEvents();
+      this.restoreFocus(focusState);
+    }
+
+    captureFocus() {
+      const root = this.barEl.getRootNode();
+      const active = (root).activeElement;
+      if (!active || !active.id || !this.barEl.contains(active)) return null;
+      if (active instanceof HTMLInputElement) {
+        return { id: active.id, start: active.selectionStart, end: active.selectionEnd };
+      }
+      return { id: active.id, start: null, end: null };
+    }
+
+    restoreFocus(state) {
+      if (!state) return;
+      const el = this.barEl.querySelector(`#${state.id}`);
+      if (!el || (el).disabled) return;
+      el.focus({ preventScroll: true });
+      if (el instanceof HTMLInputElement && state.start !== null) {
+        try {
+          el.setSelectionRange(state.start, state.end ?? state.start);
+        } catch {
+          // input sem suporte a seleção: ignora
+        }
+      }
+    }
+
+    setMode(enabled) {
+      if (enabled === this.editModeEnabled) return;
+      this.editModeEnabled = enabled;
+      this.store.setEditMode(this.editModeEnabled);
+      this.callbacks.onToggleEditMode(this.editModeEnabled);
+      this.render();
+    }
+
+    disarmClear(rerender) {
+      if (this.clearArmTimer) {
+        clearTimeout(this.clearArmTimer);
+        this.clearArmTimer = null;
+      }
+      if (!this.clearArmed) return;
+      this.clearArmed = false;
+      if (rerender) this.render();
     }
 
     bindEvents() {
-      // 1. Toggle Modo Editar vs Interagir
+      // 1. Modo Editar vs Interagir (estado visível no segmentado; sem toast de eco)
       this.barEl.querySelector('#ajeito-btn-mode')?.addEventListener('click', () => {
-        this.editModeEnabled = !this.editModeEnabled;
-        this.store.setEditMode(this.editModeEnabled);
-        this.callbacks.onToggleEditMode(this.editModeEnabled);
-        this.render();
-        this.callbacks.onToast(
-          this.editModeEnabled
-            ? 'Modo de Edição ativo (cliques nativos bloqueados).'
-            : 'Modo de Interação ativo (navegue livremente pela página).',
-          'info'
-        );
+        this.setMode(true);
+      });
+      this.barEl.querySelector('#ajeito-btn-mode-interact')?.addEventListener('click', () => {
+        this.setMode(false);
       });
 
-      // 2. Toggle Fidelidade (Grid 8pt vs Pixel Exato)
+      // 2. Fidelidade (Grid 4/8 px vs Pixel exato) — estado visível em aria-pressed
       this.barEl.querySelector('#ajeito-btn-fidelity')?.addEventListener('click', () => {
         const next =
           this.store.getDesignFidelity() === 'snap-to-system'
             ? 'exact-pixel'
             : 'snap-to-system';
         this.store.setDesignFidelity(next);
-        this.callbacks.onToast(
-          next === 'snap-to-system'
-            ? 'Fidelidade: Seguindo Grid 4pt/8pt e Tokens do Design System.'
-            : 'Fidelidade: Pixel Exato ativado (valores arbitrários livres).',
-          'info'
-        );
       });
 
       // 2.5 Alternar Gaveta de Camadas (Layers)
@@ -11849,14 +14376,22 @@
         this.callbacks.onRedo();
       });
 
-      // 4.8 Limpar Sessão (localStorage)
+      // 4.8 Descartar alterações (localStorage) — exige segundo clique em até 3 s
       this.barEl.querySelector('#ajeito-btn-clear')?.addEventListener('click', () => {
+        if (!this.clearArmed) {
+          this.clearArmed = true;
+          this.clearArmTimer = setTimeout(() => this.disarmClear(true), CLEAR_CONFIRM_WINDOW_MS);
+          this.render();
+          return;
+        }
+        this.disarmClear(false);
         if (this.callbacks.onClearSession) {
           this.callbacks.onClearSession();
         } else {
           this.store.clearSession(true);
-          this.callbacks.onToast('Sessão reiniciada e modificações descartadas.', 'info');
+          this.callbacks.onToast('Alterações descartadas.', 'info');
         }
+        this.render();
       });
 
       // 5. Notas do usuário
@@ -11876,6 +14411,7 @@
      * Se o servidor não responder, copia automaticamente em formato Markdown para a área de transferência.
      */
     async submitPayloadToAgent() {
+      if (this.isSubmitting) return;
       const payload = this.store.buildPayload();
 
       if (payload.modifications.length === 0) {
@@ -11891,7 +14427,7 @@
       );
       if (hasAccessibilityWarnings) {
         this.callbacks.onToast(
-          'Aviso: Algumas alterações violam critérios WCAG 2.1 (contraste insuficiente). O payload foi enviado com alerta.',
+          'Contraste abaixo do WCAG AA em alguns elementos. O agente recebe o alerta.',
           'warning',
           4000
         );
@@ -11916,8 +14452,9 @@
         clearTimeout(timeoutId);
 
         if (response.ok) {
+          const n = payload.modifications.length;
           this.callbacks.onToast(
-            `Payload enviado para a IA com sucesso (${payload.modifications.length} elementos)!`,
+            `Enviado ao agente · ${n} ${n === 1 ? 'elemento' : 'elementos'}`,
             'success'
           );
           this.store.clearLocalStorage();
@@ -11941,14 +14478,12 @@
         '```',
       ].join('\n');
 
+      const offlineMsg = 'Servidor offline. Payload copiado — cole no chat.';
+
       try {
         if (navigator.clipboard?.writeText) {
           await navigator.clipboard.writeText(markdown);
-          this.callbacks.onToast(
-            'Servidor local ausente. Payload copiado para a Área de Transferência (Ctrl+V no chat)!',
-            'info',
-            4500
-          );
+          this.callbacks.onToast(offlineMsg, 'warning', 4500);
           return;
         }
       } catch {
@@ -11962,21 +14497,26 @@
       document.body.appendChild(textarea);
       textarea.select();
       try {
-        document.execCommand('copy');
-        this.callbacks.onToast(
-          'Payload copiado para a Área de Transferência (Ctrl+V no chat)!',
-          'info',
-          4500
-        );
+        const ok = document.execCommand('copy');
+        if (!ok) throw new Error('execCommand copy falhou');
+        this.callbacks.onToast(offlineMsg, 'warning', 4500);
       } catch {
-        this.callbacks.onToast('Não foi possível copiar automaticamente.', 'warning');
+        this.callbacks.onToast(
+          'Servidor offline e não deu para copiar. Inicie o servidor e tente de novo.',
+          'error',
+          5000
+        );
       } finally {
         textarea.remove();
       }
     }
 
     escapeAttr(str) {
-      return str.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+      return str
+        .replace(/&/g, '&amp;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;')
+        .replace(/</g, '&lt;');
     }
   }
 
@@ -11996,10 +14536,18 @@
 
 
   const CORNER_CONFIGS = {
-    nw: { cssProp: 'borderTopLeftRadius', twPrefix: 'rounded-tl', label: 'Top-Left' },
-    ne: { cssProp: 'borderTopRightRadius', twPrefix: 'rounded-tr', label: 'Top-Right' },
-    se: { cssProp: 'borderBottomRightRadius', twPrefix: 'rounded-br', label: 'Bottom-Right' },
-    sw: { cssProp: 'borderBottomLeftRadius', twPrefix: 'rounded-bl', label: 'Bottom-Left' },
+    nw: { cssProp: 'borderTopLeftRadius', twPrefix: 'rounded-tl', label: 'sup. esq.' },
+    ne: { cssProp: 'borderTopRightRadius', twPrefix: 'rounded-tr', label: 'sup. dir.' },
+    se: { cssProp: 'borderBottomRightRadius', twPrefix: 'rounded-br', label: 'inf. dir.' },
+    sw: { cssProp: 'borderBottomLeftRadius', twPrefix: 'rounded-bl', label: 'inf. esq.' },
+  };
+
+  /** Rótulos pt-BR dos lados de padding (tooltips e pílula de valor). */
+  const PADDING_SIDE_LABELS = {
+    top: 'superior',
+    right: 'direita',
+    bottom: 'inferior',
+    left: 'esquerda',
   };
 
   const TAILWIND_RADIUS_MAP = {
@@ -12028,6 +14576,30 @@
     if (px >= 48 || px >= 9990) return `${twPrefix}-full`;
     if (map[px]) return map[px];
     return `${twPrefix}-[${px}px]`;
+  }
+
+  /**
+   * Lê um border-radius computado em px. O computed preserva porcentagem (`50%` em avatares/pílulas):
+   * `parseFloat('50%')` daria 50px mesmo num elemento de 200px (raio real = 100px). Porcentagem é
+   * resolvida contra o menor lado da caixa (o raio efetivo é limitado a metade dele de qualquer forma).
+   */
+  function parseRadiusPx(raw, rect) {
+    const token = String(raw || '0').trim().split(/\s+/)[0];
+    const n = parseFloat(token) || 0;
+    if (token.endsWith('%')) return (n / 100) * Math.min(rect.width, rect.height);
+    return n;
+  }
+
+  /** Degraus clássicos de radius do modo "Encaixar no grid" (acima de 32px, múltiplos de 8). */
+  const RADIUS_SNAP_STEPS = [0, 2, 4, 6, 8, 12, 16, 24, 32];
+
+  function snapRadiusToScale(px) {
+    if (px > 32) return Math.round(px / 8) * 8;
+    let best = RADIUS_SNAP_STEPS[0];
+    for (const step of RADIUS_SNAP_STEPS) {
+      if (Math.abs(step - px) < Math.abs(best - px)) best = step;
+    }
+    return best;
   }
 
   class GizmoHandles {
@@ -12125,7 +14697,7 @@
       const maxRadius = Math.floor(Math.min(rect.width, rect.height) / 2);
       const getCornerRadius = (corner) => {
         const cfg = CORNER_CONFIGS[corner];
-        const val = parseFloat((computed)[cfg.cssProp] || computed.borderRadius || '0') || 0;
+        const val = parseRadiusPx((computed)[cfg.cssProp] || computed.borderRadius, rect);
         return Math.min(Math.round(val), maxRadius);
       };
 
@@ -12234,7 +14806,7 @@
       const dot = document.createElement('div');
       dot.className = `ajeito-radius-dot ajeito-radius-dot--${corner}`;
       dot.dataset.corner = corner;
-      dot.title = `Arraste para ajustar Border Radius (Alt = canto individual ${CORNER_CONFIGS[corner].label}, Shift = livre)`;
+      dot.title = `Raio · arraste para ajustar (Alt: só o canto ${CORNER_CONFIGS[corner].label} · Shift: livre)`;
       dot.addEventListener('mousedown', (e) => this.startRadiusDrag(e, corner));
       this.containerEl.appendChild(dot);
       return dot;
@@ -12244,7 +14816,7 @@
       const bar = document.createElement('div');
       const isHorizontal = side === 'top' || side === 'bottom';
       bar.className = `ajeito-padding-bar ajeito-padding-bar--${isHorizontal ? 'h' : 'v'}`;
-      bar.title = `Arraste para ajustar padding-${side} (Alt = simétrico, Alt+Shift = 4 lados uniforme, Shift = livre)`;
+      bar.title = `Padding ${PADDING_SIDE_LABELS[side]} · arraste para ajustar (Alt: simétrico · Alt+Shift: 4 lados · Shift: livre)`;
       bar.addEventListener('mousedown', (e) => this.startPaddingDrag(e, side));
       this.containerEl.appendChild(bar);
       return bar;
@@ -12264,22 +14836,24 @@
 
       // Guarda de overflow-hidden: ao aplicar border-radius em container com filhos,
       // se overflow for visible, ativa overflow: hidden para evitar vazamento nos cantos
+      // O overflow:hidden só é aplicado/registrado no primeiro movimento que de fato muda o raio:
+      // um clique solto na alça não pode gravar modificação nenhuma (nem recortar sombras/dropdowns).
+      const needsOverflowGuard =
+        !!el.children && el.children.length > 0 && computed.overflow === 'visible';
       let overflowGuarded = false;
-      if (el.children && el.children.length > 0 && computed.overflow === 'visible') {
-        el.style.overflow = 'hidden';
-        this.store.recordStyleChange(el, 'overflow', 'hidden', {
-          actionType: 'style-changed',
-          tailwindIntent: 'overflow-hidden',
-        });
-        overflowGuarded = true;
-      }
 
-      const startCornerRadius = parseFloat((computed)[cornerCfg.cssProp] || '0') || 0;
-      const startGlobalRadius = parseFloat(computed.borderRadius || '0') || 0;
+      const startRect = el.getBoundingClientRect();
+      const startCornerRadius = parseRadiusPx((computed)[cornerCfg.cssProp], startRect);
+      const startGlobalRadius = parseRadiusPx(computed.borderRadius, startRect);
 
       this.tooltipPill.style.display = 'block';
 
       const onMove = (moveEvt) => {
+        // Soltou o botão fora da janela/aba (mouseup perdido): encerra o arraste em vez de seguir o cursor.
+        if (moveEvt.buttons === 0) {
+          onUp();
+          return;
+        }
         const isAlt = moveEvt.altKey || e.altKey;
         const startRadius = isAlt
           ? (startCornerRadius || startGlobalRadius)
@@ -12293,7 +14867,17 @@
         let nextRadius = Math.max(0, Math.round(startRadius + delta));
         if (!isExact) {
           // Snap nos degraus clássicos de radius (0, 2, 4, 6, 8, 12, 16, 24, 32)
-          nextRadius = Math.round(nextRadius / 2) * 2;
+          nextRadius = snapRadiusToScale(nextRadius);
+        }
+
+        // Guarda de overflow-hidden: só ao haver mudança efetiva de raio
+        if (needsOverflowGuard && !overflowGuarded && nextRadius !== Math.round(startRadius)) {
+          el.style.overflow = 'hidden';
+          this.store.recordStyleChange(el, 'overflow', 'hidden', {
+            actionType: 'style-changed',
+            tailwindIntent: 'overflow-hidden',
+          });
+          overflowGuarded = true;
         }
 
         const guardBadge = overflowGuarded ? ' [overflow-hidden]' : '';
@@ -12308,7 +14892,7 @@
             tailwindIntent: twIntent,
           });
 
-          this.tooltipPill.textContent = `Radius (${cornerCfg.label}): ${nextRadius}px (${twIntent})${guardBadge}`;
+          this.tooltipPill.textContent = `Raio (${cornerCfg.label}): ${nextRadius}px (${twIntent})${guardBadge}`;
         } else {
           const twIntent =
             TAILWIND_RADIUS_MAP[nextRadius] ||
@@ -12320,7 +14904,7 @@
             tailwindIntent: twIntent,
           });
 
-          this.tooltipPill.textContent = `Radius: ${nextRadius}px (${twIntent})${guardBadge}`;
+          this.tooltipPill.textContent = `Raio: ${nextRadius}px (${twIntent})${guardBadge}`;
         }
 
         this.syncPositions();
@@ -12332,10 +14916,13 @@
         this.tooltipPill.style.display = 'none';
         window.removeEventListener('mousemove', onMove, true);
         window.removeEventListener('mouseup', onUp, true);
+        window.removeEventListener('blur', onUp);
       };
 
       window.addEventListener('mousemove', onMove, true);
       window.addEventListener('mouseup', onUp, true);
+      // Perda de foco (Alt+Tab, menu de contexto, DevTools) não entrega mouseup: sem isto o gizmo ficaria "preso"
+      window.addEventListener('blur', onUp);
     }
 
     startPaddingDrag(e, side) {
@@ -12356,11 +14943,24 @@
         left: 'paddingLeft',
       };
       const startVal = parseFloat((initialComputed)[propMap[side]] || '0') || 0;
+      // Valores iniciais de cada lado e lados já gravados no arraste: se o Alt/Shift mudar no meio do
+      // gesto, os lados que saíram do escopo voltam ao valor inicial (intenção e CSS ficam coerentes).
+      const startPads = {};
+      for (const s of ['top', 'right', 'bottom', 'left']) {
+        startPads[s] = parseFloat((initialComputed)[propMap[s]] || '0') || 0;
+      }
+      const touched = new Set();
+      const SIDE_PREFIX = { top: 'pt', right: 'pr', bottom: 'pb', left: 'pl' };
 
       this.paddingShadeEl.style.display = 'block';
       this.tooltipPill.style.display = 'block';
 
       const onMove = (moveEvt) => {
+        // Soltou o botão fora da janela/aba (mouseup perdido): encerra o arraste em vez de seguir o cursor.
+        if (moveEvt.buttons === 0) {
+          onUp();
+          return;
+        }
         let delta = 0;
         if (side === 'top') delta = moveEvt.clientY - startY;
         else if (side === 'bottom') delta = startY - moveEvt.clientY;
@@ -12372,8 +14972,11 @@
         // - Alt (sem Shift): Ajuste simétrico nos lados opostos (py-* ou px-*)
         // - Shift (sem Alt): Fidelidade exata de pixel no lado individual
         // - Padrão: Ajuste no lado individual com snap no grid de 4px
-        const isAlt = moveEvt.altKey || e.altKey;
-        const isShift = moveEvt.shiftKey || e.shiftKey;
+        //
+        // Os modificadores valem pelo estado ATUAL a cada movimento (como no Figma), nunca pelo do
+        // mousedown: assim modo, prefixo da intenção (py-*/pt-*) e lados realmente gravados coincidem.
+        const isAlt = moveEvt.altKey;
+        const isShift = moveEvt.shiftKey;
         const isUniform = isAlt && isShift;
         const isSymmetric = isAlt && !isShift;
         const isExact = this.store.getDesignFidelity() === 'exact-pixel' || (isShift && !isAlt);
@@ -12463,10 +15066,21 @@
           ? `${prefix}-${scaleUnit}`
           : `${prefix}-[${nextPad}px]`;
 
+        const opposite = {
+          top: 'bottom',
+          bottom: 'top',
+          left: 'right',
+          right: 'left',
+        };
+        const scope = isUniform
+          ? ['top', 'right', 'bottom', 'left']
+          : isSymmetric
+          ? [side, opposite[side]]
+          : [side];
+
         if (isUniform) {
           // Aplica e grava alteração nos 4 lados simultâneos (p-*)
-          const allSides = ['top', 'right', 'bottom', 'left'];
-          for (const s of allSides) {
+          for (const s of scope) {
             this.store.recordStyleChange(el, propMap[s], `${nextPad}px`, {
               actionType: 'padding-dragged',
               exactValueRequested: isExact,
@@ -12480,14 +15094,9 @@
             tailwindIntent: twIntent,
           });
 
-          // Se segurar Alt, aplica simetricamente no lado oposto (ex: py-* ou px-*)
+          // Se segurar Alt (estado atual, já sem Shift: ver isSymmetric), aplica simetricamente
+          // no lado oposto (ex: py-* ou px-*)
           if (moveEvt.altKey) {
-            const opposite = {
-              top: 'bottom',
-              bottom: 'top',
-              left: 'right',
-              right: 'left',
-            };
             this.store.recordStyleChange(el, propMap[opposite[side]], `${nextPad}px`, {
               actionType: 'padding-dragged',
               exactValueRequested: isExact,
@@ -12496,13 +15105,32 @@
           }
         }
 
+        // Alt/Shift mudaram no meio do arraste: lados gravados antes que saíram do escopo voltam ao inicial
+        for (const s of [...touched]) {
+          if (scope.includes(s)) continue;
+          const startPx = startPads[s];
+          this.store.recordStyleChange(el, propMap[s], `${startPx}px`, {
+            actionType: 'padding-dragged',
+            exactValueRequested: isExact,
+            tailwindIntent: Number.isInteger(startPx / 4)
+              ? `${SIDE_PREFIX[s]}-${startPx / 4}`
+              : `${SIDE_PREFIX[s]}-[${startPx}px]`,
+          });
+          touched.delete(s);
+        }
+        for (const s of scope) touched.add(s);
+
         const updatedComputed = window.getComputedStyle(el);
         this.paddingShadeEl.style.borderTopWidth = updatedComputed.paddingTop;
         this.paddingShadeEl.style.borderRightWidth = updatedComputed.paddingRight;
         this.paddingShadeEl.style.borderBottomWidth = updatedComputed.paddingBottom;
         this.paddingShadeEl.style.borderLeftWidth = updatedComputed.paddingLeft;
 
-        const sideLabel = isUniform ? '4 lados' : isSymmetric ? (side === 'top' || side === 'bottom' ? 'py' : 'px') : side;
+        const sideLabel = isUniform
+          ? '4 lados'
+          : isSymmetric
+            ? (side === 'top' || side === 'bottom' ? 'vertical' : 'horizontal')
+            : PADDING_SIDE_LABELS[side];
         const guardBadge = isGuarded ? ' [guarda contra colapso]' : '';
         this.tooltipPill.textContent = `Padding (${sideLabel}): ${nextPad}px (${twIntent})${guardBadge}`;
         this.tooltipPill.classList.toggle('ajeito-gizmo-pill--guarded', isGuarded);
@@ -12518,10 +15146,13 @@
         this.tooltipPill.classList.remove('ajeito-gizmo-pill--guarded');
         window.removeEventListener('mousemove', onMove, true);
         window.removeEventListener('mouseup', onUp, true);
+        window.removeEventListener('blur', onUp);
       };
 
       window.addEventListener('mousemove', onMove, true);
       window.addEventListener('mouseup', onUp, true);
+      // Perda de foco não entrega mouseup (ver startRadiusDrag)
+      window.addEventListener('blur', onUp);
     }
   }
 
@@ -12570,6 +15201,14 @@
     selectedElement = null;
     enabled = false;
     isDragging = false;
+    /** Remove os listeners do arraste em andamento (window); null quando não há arraste. */
+    dragCleanup = null;
+    /** Elemento que está sendo arrastado (para restaurar opacity ao cancelar). */
+    draggedEl = null;
+    /** Opacity inline original (valor + prioridade), guardada só quando o reorder a sobrescreve. */
+    opacityBackup = null;
+    /** Consulta externa: o HUD está em edição inline de texto? */
+    isInlineEditingProbe = null;
 
     boundMouseDown;
     boundKeyDown;
@@ -12637,7 +15276,12 @@
     enable() {
       if (this.enabled) return;
       this.enabled = true;
-      window.addEventListener('mousedown', this.boundMouseDown, true);
+      // Com Pointer Events o arraste nasce do callback `onPointerDownOnSelection` do SelectionEngine
+      // (via startDrag): ele cancela o pointerdown, e isso suprime o mousedown de compatibilidade.
+      // O caminho mousedown só existe para navegadores sem PointerEvent (sem duplicar o gesto).
+      if (typeof PointerEvent === 'undefined') {
+        window.addEventListener('mousedown', this.boundMouseDown, true);
+      }
       window.addEventListener('keydown', this.boundKeyDown, true);
       window.addEventListener('keyup', this.boundKeyUp, true);
     }
@@ -12645,13 +15289,20 @@
     disable() {
       if (!this.enabled) return;
       this.enabled = false;
+      this.cancelDrag();
       window.removeEventListener('mousedown', this.boundMouseDown, true);
       window.removeEventListener('keydown', this.boundKeyDown, true);
       window.removeEventListener('keyup', this.boundKeyUp, true);
       this.hideGuides();
     }
 
+    setInlineEditingProbe(probe) {
+      this.isInlineEditingProbe = probe;
+    }
+
     setSelectedElement(el) {
+      // Trocar a seleção no meio do arraste invalida o gesto (o alvo deixou de ser o selecionado).
+      if (this.draggedEl && el !== this.draggedEl) this.cancelDrag();
       this.selectedElement = el;
       if (!el) this.hideGuides();
     }
@@ -12673,6 +15324,10 @@
     }
 
     handleKeyDown(e) {
+      if (e.key === 'Escape' && this.dragCleanup) {
+        this.cancelDrag();
+        return;
+      }
       if (!this.enabled || !this.selectedElement || e.repeat) return;
       if (e.key === 'Alt') {
         const parent = this.selectedElement.parentElement;
@@ -12689,21 +15344,50 @@
       }
     }
 
+    /** Caminho legado (navegador sem PointerEvent): o mousedown chega normalmente. */
     handleMouseDown(e) {
-      if (!this.enabled || e.button !== 0 || !this.selectedElement) return;
+      if (!this.enabled || e.button !== 0) return;
       if (EventShield.isEventInsideAjeitoUI(e)) return;
 
-      const target = document.elementFromPoint(e.clientX, e.clientY);
-      if (!target || (!this.selectedElement.contains(target) && target !== this.selectedElement)) {
+      this.startDrag(e.clientX, e.clientY, { shiftKey: e.shiftKey, altKey: e.altKey });
+      // Evita seleção nativa de texto / drag nativo enquanto o arraste do Ajeito está ativo.
+      if (this.dragCleanup) e.preventDefault();
+    }
+
+    /**
+     * Inicia o gesto de arraste do elemento selecionado a partir de um press em (startX, startY).
+     * Não faz hit-test (`elementFromPoint`): quem chama já resolveu a seleção, e algo da página
+     * cobrindo o elemento não pode abortar o arraste. O movimento só vira arraste após 6px.
+     */
+    startDrag(startX, startY, mods = {}) {
+      const el = this.selectedElement;
+      if (!this.enabled || !el) return;
+      if (el === document.body || el === document.documentElement) return;
+
+      const parent = el.parentElement;
+      const editable = Boolean(
+        el.isContentEditable ||
+          (typeof el.closest === 'function' && el.closest('[contenteditable="true"]')) ||
+          (this.isInlineEditingProbe && this.isInlineEditingProbe())
+      );
+      if (
+        !parent ||
+        !shouldStartDrag({
+          button: 0,
+          hasSelected: true,
+          insideUI: false,
+          editable,
+          shift: Boolean(mods.shiftKey),
+          multi: false,
+          hasParent: parent !== document.body,
+        })
+      ) {
         return;
       }
 
-      const el = this.selectedElement;
-      const parent = el.parentElement;
-      if (!parent || parent === document.body) return;
+      // Um press novo sem soltar o anterior (pointerup perdido) nunca empilha listeners.
+      this.cancelDrag();
 
-      const startX = e.clientX;
-      const startY = e.clientY;
       const computed = window.getComputedStyle(el);
       const startMarginTop = parseFloat(computed.marginTop || '0') || 0;
       const startMarginLeft = parseFloat(computed.marginLeft || '0') || 0;
@@ -12732,6 +15416,9 @@
         // Modo A: Se o usuário segurar Alt (ou não tiver irmãos para reordenar), faz Nudge de espaçamento com réguas vermelhas estilo Figma
         if (moveEvt.altKey || siblings.length < 2) {
           this.dropIndicatorEl.style.display = 'none';
+          // Em nudge não há reorder: descarta o candidato calculado antes do Alt e devolve o opacity.
+          candidateTargetIndex = initialIndex;
+          this.restoreDragOpacity();
           const isExact = moveEvt.shiftKey || this.store.getDesignFidelity() === 'exact-pixel';
           const snap = (v) => (isExact ? Math.round(v) : Math.round(v / 4) * 4);
 
@@ -12799,7 +15486,7 @@
 
         // Modo B: Smart Reorder entre irmãos em Flex/Grid/Stack
         this.hideGuides();
-        el.style.opacity = '0.55';
+        this.applyDragOpacity(el);
 
         const parentComputed = window.getComputedStyle(parent);
         const isColumn =
@@ -12828,7 +15515,10 @@
             }
           });
 
-          const targetSlot = placeAfter ? closestIdx + 1 : closestIdx;
+          // column-reverse: "abaixo" na tela é ANTES no DOM.
+          const reversedDom = parentComputed.flexDirection === 'column-reverse';
+          const domAfter = reversedDom ? !placeAfter : placeAfter;
+          const targetSlot = domAfter ? closestIdx + 1 : closestIdx;
           candidateTargetIndex = targetSlot > initialIndex ? targetSlot - 1 : targetSlot;
           candidateTargetIndex = Math.max(0, Math.min(siblings.length - 1, candidateTargetIndex));
 
@@ -12907,7 +15597,12 @@
 
             const centerX = closestItem.rect.left + closestItem.rect.width / 2;
             placeAfter = moveEvt.clientX > centerX;
-            targetSlot = placeAfter ? closestItem.index + 1 : closestItem.index;
+            // row-reverse e direction: rtl (um dos dois, não ambos) invertem a ordem visual em
+            // relação ao DOM: "à direita" na tela é ANTES no DOM.
+            const reversedDom =
+              (parentComputed.flexDirection === 'row-reverse') !== (parentComputed.direction === 'rtl');
+            const domAfter = reversedDom ? !placeAfter : placeAfter;
+            targetSlot = domAfter ? closestItem.index + 1 : closestItem.index;
             indicatorRect = closestItem.rect;
           }
 
@@ -12938,29 +15633,81 @@
       };
 
       const onUp = () => {
-        window.removeEventListener('mousemove', onMove, true);
-        window.removeEventListener('mouseup', onUp, true);
+        const wasDragging = this.isDragging;
+        // Remove listeners, restaura opacity, esconde guias e zera isDragging antes de confirmar.
+        this.cancelDrag();
 
-        if (this.isDragging) {
-          el.style.opacity = '';
-          this.hideGuides();
-
-          if (candidateTargetIndex !== initialIndex && candidateTargetIndex >= 0) {
-            this.store.recordReorderInParent(el, parent, initialIndex, candidateTargetIndex);
-            if (this.onToast) {
-              const msg = isMapList
-                ? `📋 Reordenado no .map() (#${initialIndex + 1} ➔ #${candidateTargetIndex + 1})`
-                : `↕️ Reordenado (#${initialIndex + 1} ➔ #${candidateTargetIndex + 1})`;
-              this.onToast(msg, 'success');
-            }
-            this.onUpdateUI();
+        if (wasDragging && candidateTargetIndex !== initialIndex && candidateTargetIndex >= 0) {
+          this.store.recordReorderInParent(el, parent, initialIndex, candidateTargetIndex);
+          if (this.onToast) {
+            const msg = isMapList
+              ? `Reordenado no .map() · #${initialIndex + 1} → #${candidateTargetIndex + 1}`
+              : `Reordenado · #${initialIndex + 1} → #${candidateTargetIndex + 1}`;
+            this.onToast(msg, 'success');
           }
-          this.isDragging = false;
+          this.onUpdateUI();
         }
       };
 
-      window.addEventListener('mousemove', onMove, true);
-      window.addEventListener('mouseup', onUp, true);
+      const usePointerEvents = typeof PointerEvent !== 'undefined';
+      const moveType = usePointerEvents ? 'pointermove' : 'mousemove';
+      const upType = usePointerEvents ? 'pointerup' : 'mouseup';
+      const onAbort = () => this.cancelDrag();
+      const blockNativeSelection = (ev) => ev.preventDefault();
+
+      window.addEventListener(moveType, onMove, true);
+      window.addEventListener(upType, onUp, true);
+      if (usePointerEvents) window.addEventListener('pointercancel', onAbort, true);
+      window.addEventListener('blur', onAbort, true);
+      window.addEventListener('selectstart', blockNativeSelection, true);
+      window.addEventListener('dragstart', blockNativeSelection, true);
+
+      this.draggedEl = el;
+      this.dragCleanup = () => {
+        window.removeEventListener(moveType, onMove, true);
+        window.removeEventListener(upType, onUp, true);
+        if (usePointerEvents) window.removeEventListener('pointercancel', onAbort, true);
+        window.removeEventListener('blur', onAbort, true);
+        window.removeEventListener('selectstart', blockNativeSelection, true);
+        window.removeEventListener('dragstart', blockNativeSelection, true);
+      };
+    }
+
+    /**
+     * Encerra o arraste em andamento (Esc, pointercancel, blur, disable(), troca de seleção ou
+     * soltar): remove os listeners, restaura opacity e zera isDragging. Edições de nudge já
+     * gravadas no store durante o movimento não são revertidas; o reorder só é confirmado em onUp.
+     */
+    applyDragOpacity(el) {
+      if (!this.opacityBackup) {
+        const priority =
+          typeof el.style.getPropertyPriority === 'function' ? el.style.getPropertyPriority('opacity') : '';
+        this.opacityBackup = { el, value: el.style.opacity || '', priority };
+      }
+      el.style.opacity = '0.55';
+    }
+
+    /** Restaura o opacity inline original; sem reorder aplicado não toca no estilo. */
+    restoreDragOpacity() {
+      const b = this.opacityBackup;
+      this.opacityBackup = null;
+      if (!b) return;
+      if (b.priority && typeof b.el.style.setProperty === 'function') {
+        b.el.style.setProperty('opacity', b.value, b.priority);
+      } else {
+        b.el.style.opacity = b.value;
+      }
+    }
+
+    cancelDrag() {
+      const cleanup = this.dragCleanup;
+      const el = this.draggedEl;
+      this.dragCleanup = null;
+      this.draggedEl = null;
+      if (cleanup) cleanup();
+      this.restoreDragOpacity();
+      if (cleanup || this.isDragging) this.hideGuides();
+      this.isDragging = false;
     }
 
     /**
@@ -12992,6 +15739,7 @@
           c instanceof HTMLElement && c !== el && c.id !== 'ajeito-root' && c.offsetParent !== null
       );
 
+      // Só vale como "irmão" quem se sobrepõe na projeção do outro eixo; senão a medida é a do pai.
       // 1. Irmão superior mais próximo
       let minTopDist = Infinity;
       for (const sib of siblings) {
@@ -12999,9 +15747,8 @@
         if (sibRect.bottom <= elRect.top + 2) {
           const overlapX = Math.min(elRect.right, sibRect.right) - Math.max(elRect.left, sibRect.left);
           const d = Math.max(0, Math.round(elRect.top - sibRect.bottom));
-          const effectiveD = overlapX > 0 ? d : d + 10000;
-          if (effectiveD < minTopDist) {
-            minTopDist = effectiveD;
+          if (overlapX > 0 && d < minTopDist) {
+            minTopDist = d;
             distTop = d;
             topTarget = 'sibling';
             topSibling = sib;
@@ -13016,9 +15763,8 @@
         if (sibRect.top >= elRect.bottom - 2) {
           const overlapX = Math.min(elRect.right, sibRect.right) - Math.max(elRect.left, sibRect.left);
           const d = Math.max(0, Math.round(sibRect.top - elRect.bottom));
-          const effectiveD = overlapX > 0 ? d : d + 10000;
-          if (effectiveD < minBottomDist) {
-            minBottomDist = effectiveD;
+          if (overlapX > 0 && d < minBottomDist) {
+            minBottomDist = d;
             distBottom = d;
             bottomTarget = 'sibling';
             bottomSibling = sib;
@@ -13033,9 +15779,8 @@
         if (sibRect.right <= elRect.left + 2) {
           const overlapY = Math.min(elRect.bottom, sibRect.bottom) - Math.max(elRect.top, sibRect.top);
           const d = Math.max(0, Math.round(elRect.left - sibRect.right));
-          const effectiveD = overlapY > 0 ? d : d + 10000;
-          if (effectiveD < minLeftDist) {
-            minLeftDist = effectiveD;
+          if (overlapY > 0 && d < minLeftDist) {
+            minLeftDist = d;
             distLeft = d;
             leftTarget = 'sibling';
             leftSibling = sib;
@@ -13050,9 +15795,8 @@
         if (sibRect.left >= elRect.right - 2) {
           const overlapY = Math.min(elRect.bottom, sibRect.bottom) - Math.max(elRect.top, sibRect.top);
           const d = Math.max(0, Math.round(sibRect.left - elRect.right));
-          const effectiveD = overlapY > 0 ? d : d + 10000;
-          if (effectiveD < minRightDist) {
-            minRightDist = effectiveD;
+          if (overlapY > 0 && d < minRightDist) {
+            minRightDist = d;
             distRight = d;
             rightTarget = 'sibling';
             rightSibling = sib;
@@ -13182,10 +15926,17 @@
    * 4. Ações rápidas por camada: ocultar/exibir (Eye Toggle) e travar/destravar seleção (Lock Toggle).
    * 5. Barra de busca/filtro instantâneo de camadas por tag, ID, classe ou nome de componente.
    */
-  
-  
-  
-  
+
+
+
+
+  const LAYER_ROLE_LABELS = {
+    atom: 'Átomo',
+    molecule: 'Molécula',
+    organism: 'Organismo',
+    page: 'Página',
+  };
+
   const IGNORED_LAYER_TAGS = new Set([
     'SCRIPT',
     'STYLE',
@@ -13196,87 +15947,97 @@
     'BR',
     'ASTRO-DEV-TOOLBAR',
   ]);
-  
+
   class LayersDrawer {
     uiLayer;
     selectionEngine;
     store;
     callbacks;
-  
+
     drawerEl;
     treeContainerEl;
     countEl;
     footerStatusEl;
     searchInput;
-  
+    emptyStateEl;
+
     isOpen = false;
     searchQuery = '';
+    lastRevealedPrimary = null;
     collapsedNodes = new WeakSet();
     hiddenElements = new WeakMap();
     lockedElements = new WeakSet();
-  
+
     // Mapeamento bidirecional elemento DOM -> nó da árvore na gaveta
     elementToItemMap = new Map();
-  
+
     constructor(uiLayer, selectionEngine, store, callbacks = {}) {
       this.uiLayer = uiLayer;
       this.selectionEngine = selectionEngine;
       this.store = store;
       this.callbacks = callbacks;
-  
+
       this.drawerEl = document.createElement('div');
       this.drawerEl.className = 'ajeito-layers-drawer';
       this.drawerEl.setAttribute('data-ajeito-ignore', 'true');
-  
+
       // Constrói HTML estrutural da Gaveta
+      this.drawerEl.setAttribute('role', 'complementary');
+      this.drawerEl.setAttribute('aria-label', 'Camadas');
       this.drawerEl.innerHTML = `
         <div class="ajeito-layers-header">
           <div class="ajeito-layers-title">
-            ${AjeitoIcons.layers(14)}
             <span>Camadas</span>
             <span class="ajeito-layers-count" id="ajeito-layers-count">0</span>
           </div>
           <div class="ajeito-layers-actions">
-            <button class="ajeito-layers-icon-btn" id="ajeito-layers-btn-refresh" title="Recarregar árvore de camadas">
-              ${AjeitoIcons.rotateCcw(12)}
+            <button type="button" class="ajeito-icon-btn ajeito-layers-icon-btn" id="ajeito-layers-btn-refresh" aria-label="Recarregar camadas" title="Recarregar camadas">
+              ${AjeitoIcons.refreshCw(14)}
             </button>
-            <button class="ajeito-layers-icon-btn" id="ajeito-layers-btn-close" title="Fechar gaveta (Alt+L)">
-              ${AjeitoIcons.x(13)}
+            <button type="button" class="ajeito-icon-btn ajeito-layers-icon-btn" id="ajeito-layers-btn-close" aria-label="Fechar camadas" title="Fechar (Alt+L)">
+              ${AjeitoIcons.x(14)}
             </button>
           </div>
         </div>
-  
+
         <div class="ajeito-layers-search-bar">
-          <input
-            type="text"
-            class="ajeito-layers-search-input"
-            id="ajeito-layers-search"
-            placeholder="Filtrar camadas (tag, id, classe)..."
-          />
+          <label class="ajeito-layers-search-field">
+            <span class="ajeito-layers-search-icon" aria-hidden="true">${AjeitoIcons.search(12)}</span>
+            <input
+              type="text"
+              class="ajeito-layers-search-input"
+              id="ajeito-layers-search"
+              placeholder="Buscar camada"
+              aria-label="Buscar camada"
+              autocomplete="off"
+              spellcheck="false"
+            />
+          </label>
         </div>
-  
-        <div class="ajeito-layers-tree" id="ajeito-layers-tree"></div>
-  
+
+        <div class="ajeito-layers-tree" id="ajeito-layers-tree" role="tree" aria-label="Árvore de camadas"></div>
+        <div class="ajeito-layers-empty" id="ajeito-layers-empty" hidden>Nenhuma camada encontrada.</div>
+
         <div class="ajeito-layers-footer">
-          <span id="ajeito-layers-footer-status">Nenhum selecionado</span>
-          <span style="opacity:0.6;">Shift+Clique multi-seleciona</span>
+          <span id="ajeito-layers-footer-status" title="Shift+Clique seleciona várias camadas">Nenhum selecionado</span>
         </div>
       `;
-  
+
       this.uiLayer.appendChild(this.drawerEl);
-  
+
       this.treeContainerEl = this.drawerEl.querySelector('#ajeito-layers-tree');
       this.countEl = this.drawerEl.querySelector('#ajeito-layers-count');
       this.footerStatusEl = this.drawerEl.querySelector('#ajeito-layers-footer-status');
       this.searchInput = this.drawerEl.querySelector('#ajeito-layers-search');
-  
+      this.emptyStateEl = this.drawerEl.querySelector('#ajeito-layers-empty');
+
       this.bindHeaderEvents();
     }
-  
+
     isDrawerOpen() {
       return this.isOpen;
     }
-  
+
     open() {
       if (this.isOpen) return;
       this.isOpen = true;
@@ -13284,14 +16045,14 @@
       this.refreshTree();
       this.callbacks.onStateChange?.(true);
     }
-  
+
     close() {
       if (!this.isOpen) return;
       this.isOpen = false;
       this.drawerEl.classList.remove('ajeito-layers-drawer--open');
       this.callbacks.onStateChange?.(false);
     }
-  
+
     toggle(force) {
       const next = typeof force === 'boolean' ? force : !this.isOpen;
       if (next) {
@@ -13301,27 +16062,27 @@
       }
       return this.isOpen;
     }
-  
+
     /**
      * Recarrega e renderiza a árvore de nós a partir de document.body
      */
     refreshTree() {
       this.elementToItemMap.clear();
       this.treeContainerEl.innerHTML = '';
-  
+
       if (!document.body) return;
-  
+
       let totalCount = 0;
       const query = this.searchQuery.trim().toLowerCase();
-  
+
       const buildNode = (el, depth) => {
         if (this.shouldIgnoreElement(el)) return null;
-  
+
         totalCount++;
         const validChildren = Array.from(el.children).filter(
           (c) => c instanceof HTMLElement && !this.shouldIgnoreElement(c)
         );
-  
+
         // Metadados semânticos e React Fiber
         const stack = extractComponentStack(el, 1);
         const componentName = stack[0]?.componentName || null;
@@ -13329,35 +16090,37 @@
         const tagName = el.tagName.toLowerCase();
         const idStr = el.id ? `#${el.id}` : '';
         const classStr = Array.from(el.classList).slice(0, 2).map((c) => `.${c}`).join('');
-  
+
         const matchesSearch =
           !query ||
           tagName.includes(query) ||
           (componentName && componentName.toLowerCase().includes(query)) ||
           idStr.toLowerCase().includes(query) ||
           classStr.toLowerCase().includes(query);
-  
+
         // Container da Linha
         const itemRow = document.createElement('div');
         itemRow.className = 'ajeito-layer-item';
-        itemRow.style.paddingLeft = `${Math.min(depth * 14 + 8, 140)}px`;
+        itemRow.style.paddingLeft = `${Math.min(depth * 12 + 4, 136)}px`;
+        itemRow.setAttribute('role', 'treeitem');
         itemRow.dataset.tag = tagName;
-  
-        const isCollapsed = this.collapsedNodes.has(el);
+
+        // Durante a busca o colapso é ignorado (a filtragem manda): senão descendentes de nós recolhidos nunca casam
+        const isCollapsed = !query && this.collapsedNodes.has(el);
         const isSelected = this.selectionEngine.isElementSelected(el);
         const isPrimary = this.selectionEngine.getSelectedElement() === el;
-  
+
         if (isSelected) itemRow.classList.add('ajeito-layer-item--selected');
         if (isPrimary) itemRow.classList.add('ajeito-layer-item--primary');
-  
+
         // Caret de Expandir/Recolher
         const hasChildren = validChildren.length > 0;
         const caretHtml = hasChildren
-          ? `<span class="ajeito-layer-caret" data-action="toggle-collapse">${
+          ? `<span class="ajeito-layer-caret" data-action="toggle-collapse" role="button" aria-label="${isCollapsed ? 'Expandir' : 'Recolher'}" title="${isCollapsed ? 'Expandir' : 'Recolher'}">${
               isCollapsed ? AjeitoIcons.chevronRight(10) : AjeitoIcons.chevronDown(10)
             }</span>`
           : `<span class="ajeito-layer-caret ajeito-layer-caret--empty"></span>`;
-  
+
         // Ícone Semântico
         let iconSvg = AjeitoIcons.box(12);
         if (componentName) {
@@ -13369,18 +16132,23 @@
         } else if (tagName === 'button' || tagName === 'a' || el.getAttribute('role') === 'button') {
           iconSvg = AjeitoIcons.cursorClick(12);
         }
-  
-        // Role Pill se for componente identificado
+
+        // Papel atômico como inicial discreta (A/M/O/P) se for componente identificado
         const roleBadge = componentName
-          ? `<span class="ajeito-role-pill ajeito-role-pill--${atomicRole}" style="font-size:8px;padding:0 3px;">${atomicRole[0].toUpperCase()}</span>`
+          ? `<span class="ajeito-layer-role" title="${LAYER_ROLE_LABELS[atomicRole] || 'Componente'}">${atomicRole[0].toUpperCase()}</span>`
           : '';
-  
+
         const isHidden = this.hiddenElements.has(el);
         const isLocked = this.lockedElements.has(el);
-  
+
         const eyeIcon = isHidden ? AjeitoIcons.eyeOff(12) : AjeitoIcons.eye(12);
         const lockIcon = isLocked ? AjeitoIcons.lock(12) : AjeitoIcons.unlock(12);
-  
+        const eyeLabel = isHidden ? 'Mostrar' : 'Ocultar';
+        const lockLabel = isLocked ? 'Destravar' : 'Travar';
+        if (isHidden) itemRow.classList.add('ajeito-layer-item--hidden');
+        if (isLocked) itemRow.classList.add('ajeito-layer-item--locked');
+        if (isSelected) itemRow.setAttribute('aria-selected', 'true');
+
         itemRow.innerHTML = `
           ${caretHtml}
           <span class="ajeito-layer-icon">${iconSvg}</span>
@@ -13390,15 +16158,15 @@
             <span class="ajeito-layer-classes">${escapeHtmlLabel(`${idStr}${classStr}`)}</span>
           </div>
           <div class="ajeito-layer-tools">
-            <button class="ajeito-layer-btn ${isHidden ? 'ajeito-layer-btn--active' : ''}" data-action="toggle-visibility" title="Ocultar/Exibir">
+            <button type="button" class="ajeito-layer-btn ${isHidden ? 'ajeito-layer-btn--active' : ''}" data-action="toggle-visibility" aria-label="${eyeLabel}" title="${eyeLabel}" aria-pressed="${isHidden}">
               ${eyeIcon}
             </button>
-            <button class="ajeito-layer-btn ${isLocked ? 'ajeito-layer-btn--active' : ''}" data-action="toggle-lock" title="Travar seleção">
+            <button type="button" class="ajeito-layer-btn ${isLocked ? 'ajeito-layer-btn--active' : ''}" data-action="toggle-lock" aria-label="${lockLabel}" title="${lockLabel}" aria-pressed="${isLocked}">
               ${lockIcon}
             </button>
           </div>
         `;
-  
+
         // Eventos de clique, seleção e hover no item da árvore
         itemRow.addEventListener('click', (e) => {
           const target = e.target;
@@ -13428,34 +16196,34 @@
               return;
             }
           }
-  
+
           e.stopPropagation();
           if (this.lockedElements.has(el)) {
-            this.callbacks.onToast?.(`Elemento <${tagName}> está travado.`, 'warning');
+            this.callbacks.onToast?.('Camada travada. Destrave para selecionar.', 'warning');
             return;
           }
-  
+
           // Multi-seleção com Shift+Click ou Seleção Única
           const isShift = e.shiftKey;
           this.selectionEngine.selectElementProgrammatically(el, isShift);
         });
-  
+
         itemRow.addEventListener('mouseenter', () => {
           itemRow.classList.add('ajeito-layer-item--hovered');
           this.callbacks.onHoverElement?.(el);
         });
-  
+
         itemRow.addEventListener('mouseleave', () => {
           itemRow.classList.remove('ajeito-layer-item--hovered');
           this.callbacks.onHoverElement?.(null);
         });
-  
+
         this.elementToItemMap.set(el, itemRow);
-  
+
         const wrapper = document.createElement('div');
         wrapper.className = 'ajeito-layer-node-wrapper';
         wrapper.appendChild(itemRow);
-  
+
         // Renderiza filhos se não estiver recolhido
         let childMatchedAny = false;
         if (hasChildren && !isCollapsed) {
@@ -13470,14 +16238,14 @@
           }
           wrapper.appendChild(childrenGroup);
         }
-  
+
         if (query && !matchesSearch && !childMatchedAny) {
           return null;
         }
-  
+
         return wrapper;
       };
-  
+
       // Renderiza a partir de document.body
       for (const child of Array.from(document.body.children)) {
         if (child instanceof HTMLElement && !this.shouldIgnoreElement(child)) {
@@ -13487,11 +16255,15 @@
           }
         }
       }
-  
-      this.countEl.textContent = `${totalCount} nós`;
+
+      this.countEl.textContent = `${totalCount}`;
+      this.countEl.title = `${totalCount} ${totalCount === 1 ? 'camada' : 'camadas'}`;
+      const isEmpty = this.treeContainerEl.childElementCount === 0;
+      this.emptyStateEl.hidden = !isEmpty;
+      this.treeContainerEl.hidden = isEmpty;
       this.syncSelection(this.selectionEngine.getSelectedElements(), this.selectionEngine.getSelectedElement());
     }
-  
+
     /**
      * Sincroniza classes visuais de seleção nos itens da árvore e faz scroll até o item ativo.
      */
@@ -13502,81 +16274,81 @@
         itemRow.classList.toggle('ajeito-layer-item--selected', isSelected);
         itemRow.classList.toggle('ajeito-layer-item--primary', isPrimary);
       }
-  
+
+      if (!primary) this.lastRevealedPrimary = null;
+
       if (primary && this.isOpen) {
-        // Expande ancestrais se estiverem recolhidos
-        let curr = primary.parentElement;
-        let needsRefresh = false;
-        while (curr && curr !== document.body) {
-          if (this.collapsedNodes.has(curr)) {
-            this.collapsedNodes.delete(curr);
-            needsRefresh = true;
+        // Expande ancestrais recolhidos só quando a seleção MUDA; refresh/toggle manual não pode
+        // reabrir o galho que o usuário acabou de recolher.
+        if (primary !== this.lastRevealedPrimary) {
+          this.lastRevealedPrimary = primary;
+          let curr = primary.parentElement;
+          let needsRefresh = false;
+          while (curr && curr !== document.body) {
+            if (this.collapsedNodes.has(curr)) {
+              this.collapsedNodes.delete(curr);
+              needsRefresh = true;
+            }
+            curr = curr.parentElement;
           }
-          curr = curr.parentElement;
+          if (needsRefresh) {
+            this.refreshTree();
+          }
         }
-        if (needsRefresh) {
-          this.refreshTree();
-        }
-  
+
         const activeItem = this.elementToItemMap.get(primary);
         if (activeItem) {
           activeItem.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
         }
       }
-  
+
       // Atualiza status no rodapé da gaveta
       if (selectedElements.length === 0) {
         this.footerStatusEl.textContent = 'Nenhum selecionado';
       } else if (selectedElements.length === 1) {
-        const tag = selectedElements[0].tagName.toLowerCase();
-        this.footerStatusEl.textContent = `1 elemento (<${tag}>)`;
+        this.footerStatusEl.textContent = '1 selecionado';
       } else {
-        this.footerStatusEl.textContent = `Multi-seleção (${selectedElements.length} elementos)`;
+        this.footerStatusEl.textContent = `${selectedElements.length} selecionados`;
       }
     }
-  
+
     toggleElementVisibility(el) {
       if (this.hiddenElements.has(el)) {
         const prevDisplay = this.hiddenElements.get(el) || '';
         el.style.display = prevDisplay;
         this.hiddenElements.delete(el);
-        this.callbacks.onToast?.(`Elemento <${el.tagName.toLowerCase()}> exibido.`, 'info');
       } else {
         this.hiddenElements.set(el, el.style.display);
         el.style.display = 'none';
-        this.callbacks.onToast?.(`Elemento <${el.tagName.toLowerCase()}> ocultado.`, 'info');
       }
     }
-  
+
     toggleElementLock(el) {
       if (this.lockedElements.has(el)) {
         this.lockedElements.delete(el);
         el.removeAttribute('data-ajeito-ignore');
-        this.callbacks.onToast?.(`Elemento <${el.tagName.toLowerCase()}> destravado.`, 'info');
       } else {
         this.lockedElements.add(el);
         el.setAttribute('data-ajeito-ignore', 'true');
-        this.callbacks.onToast?.(`Elemento <${el.tagName.toLowerCase()}> travado para edição.`, 'warning');
       }
     }
-  
+
     shouldIgnoreElement(el) {
       if (el.id === 'ajeito-root' || el.hasAttribute('data-ajeito-ignore-internal')) return true;
       if (IGNORED_LAYER_TAGS.has(el.tagName)) return true;
       if (el.tagName.startsWith('ASTRO-') || el.hasAttribute('data-astro-dev-toolbar')) return true;
       return false;
     }
-  
+
     bindHeaderEvents() {
       this.drawerEl.querySelector('#ajeito-layers-btn-refresh')?.addEventListener('click', () => {
         this.refreshTree();
-        this.callbacks.onToast?.('Árvore de camadas atualizada.', 'info');
       });
-  
+
       this.drawerEl.querySelector('#ajeito-layers-btn-close')?.addEventListener('click', () => {
         this.close();
       });
-  
+
       this.searchInput.addEventListener('input', () => {
         this.searchQuery = this.searchInput.value;
         this.refreshTree();
@@ -13596,9 +16368,9 @@
    * 3. Enviar eventos upstream para o servidor via POST /events sem requisições pesadas ou websockets externos
    * 4. Manter reconexão resiliente e atualizar status visual na TopBar
    */
-
-
-
+  
+  
+  
   class AjeitoSSEClient {
     eventSource = null;
     serverUrl;
@@ -13611,29 +16383,29 @@
     onStatusChange;
     pageLifecycleBound = false;
     suspendedByPageHide = false;
-
+  
     constructor(options = {}) {
       const port = options.serverPort || 4747;
       this.serverUrl = options.serverUrl || `http://localhost:${port}`;
       this.role = options.role || 'browser';
       this.onStatusChange = options.onStatusChange;
     }
-
+  
     connect() {
       if (typeof window === 'undefined' || typeof window.EventSource === 'undefined') {
         return;
       }
-
+  
       if (this.eventSource) {
         this.disconnect();
       }
-
+  
       this.bindPageLifecycle();
-
+  
       try {
         const url = `${this.serverUrl}/events?role=${this.role}`;
         this.eventSource = new EventSource(url);
-
+  
         this.eventSource.onopen = () => {
           this.isConnected = true;
           this.reconnectAttempts = 0;
@@ -13641,10 +16413,12 @@
             this.onStatusChange(true, this.clientId);
           }
         };
-
+  
         this.eventSource.onerror = () => {
           const wasConnected = this.isConnected;
           this.isConnected = false;
+          // O id do handshake pertence ao stream que caiu: não reaproveitar no onopen seguinte.
+          this.clientId = null;
           if (wasConnected && this.onStatusChange) {
             this.onStatusChange(false, null);
           }
@@ -13652,7 +16426,7 @@
             this.scheduleReconnect();
           }
         };
-
+  
         // Handshake inicial enviado pelo servidor
         this.registerNativeListener('handshake', (data) => {
           if (data && data.clientId) {
@@ -13662,23 +16436,22 @@
             }
           }
         });
-
+  
         // Heartbeat periódico (ping)
         this.registerNativeListener('ping', () => {
           // Mantém canal ativo
         });
-
-        // Re-anexa quaisquer listeners previamente registrados
+  
+        // Re-anexa quaisquer listeners previamente registrados (inclui 'handshake'/'ping':
+        // os internos acima são separados, então não há duplicação de efeito).
         for (const eventName of this.listeners.keys()) {
-          if (eventName !== 'handshake' && eventName !== 'ping') {
-            this.attachNativeListener(eventName);
-          }
+          this.attachNativeListener(eventName);
         }
       } catch (err) {
         this.scheduleReconnect();
       }
     }
-
+  
     /**
      * bfcache: o Chrome pode congelar a página no back/forward cache com o
      * EventSource ainda aberto, e o servidor segue contando um cliente "fantasma".
@@ -13687,13 +16460,13 @@
     bindPageLifecycle() {
       if (this.pageLifecycleBound || typeof window.addEventListener !== 'function') return;
       this.pageLifecycleBound = true;
-
+  
       window.addEventListener('pagehide', () => {
         if (!this.eventSource && !this.reconnectTimer) return;
         this.disconnect();
         this.suspendedByPageHide = true;
       });
-
+  
       window.addEventListener('pageshow', (e) => {
         if (e && e.persisted && this.suspendedByPageHide) {
           this.suspendedByPageHide = false;
@@ -13701,7 +16474,7 @@
         }
       });
     }
-
+  
     registerNativeListener(eventName, handler) {
       if (!this.eventSource) return;
       this.eventSource.addEventListener(eventName, (e) => {
@@ -13712,7 +16485,7 @@
         handler(data);
       });
     }
-
+  
     attachNativeListener(eventName) {
       if (!this.eventSource) return;
       this.eventSource.addEventListener(eventName, (e) => {
@@ -13732,7 +16505,7 @@
         }
       });
     }
-
+  
     on(eventName, listener) {
       if (!this.listeners.has(eventName)) {
         this.listeners.set(eventName, new Set());
@@ -13743,14 +16516,14 @@
       this.listeners.get(eventName).add(listener);
       return () => this.off(eventName, listener);
     }
-
+  
     off(eventName, listener) {
       const set = this.listeners.get(eventName);
       if (set) {
         set.delete(listener);
       }
     }
-
+  
     /**
      * Envia evento upstream para o servidor via POST /events
      */
@@ -13773,15 +16546,15 @@
         return false;
       }
     }
-
+  
     getConnected() {
       return this.isConnected;
     }
-
+  
     getClientId() {
       return this.clientId;
     }
-
+  
     scheduleReconnect() {
       if (this.reconnectTimer) return;
       const delay = Math.min(1000 * Math.pow(1.5, this.reconnectAttempts), 8000);
@@ -13791,7 +16564,7 @@
         this.connect();
       }, delay);
     }
-
+  
     disconnect() {
       this.suspendedByPageHide = false;
       if (this.reconnectTimer) {
@@ -13802,7 +16575,12 @@
         this.eventSource.close();
         this.eventSource = null;
       }
+      const wasConnected = this.isConnected;
       this.isConnected = false;
+      this.clientId = null;
+      if (wasConnected && this.onStatusChange) {
+        this.onStatusChange(false, null);
+      }
     }
   }
 
@@ -13819,7 +16597,7 @@
    * - `SelectionEngine` (hover/click sem DevTools, Alt+Scroll drill-down e navegação em containers)
    * - `SelectionOverlay` (caixa de seleção estilo Figma + pílula atômica + cor dinâmica + 8 alças)
    * - `FloatingHUD` (inspector contextual Figma UI3 com abas Design/Dev Mode, breadcrumbs e scrubbers)
-   * - `TopBarBridge` (barra superior flutuante e envio via `POST http://localhost:4747/apply`)
+   * - `TopBarBridge` (toolbar flutuante no rodapé e envio via `POST http://localhost:4747/apply`)
    * - Supressão do Astro Dev Toolbar (`<astro-dev-toolbar>`)
    */
 
@@ -13855,19 +16633,17 @@
         onSelectParentShortcut: () => {
           const res = this.selectionEngine.selectParentComponentOrElement();
           if (res) {
-            const typeLabel = res.isComponent ? `componente <${res.name}>` : `container <${res.name}>`;
-            this.shadowHost.showToast(`Subiu para ${typeLabel} (Shift+Enter)`, 'info', 1800);
+            this.shadowHost.showToast(`Pai: ${res.isComponent ? res.name : `<${res.name}>`} (Shift+Enter)`, 'info', 1800);
           } else {
-            this.shadowHost.showToast('Já está no nível superior da hierarquia.', 'info', 1500);
+            this.shadowHost.showToast('Já está no topo da hierarquia.', 'info', 1500);
           }
         },
         onSelectChildShortcut: () => {
           const res = this.selectionEngine.selectChildComponentOrElement();
           if (res) {
-            const typeLabel = res.isComponent ? `componente <${res.name}>` : `elemento <${res.name}>`;
-            this.shadowHost.showToast(`Desceu para ${typeLabel} (Enter)`, 'info', 1800);
+            this.shadowHost.showToast(`Filho: ${res.isComponent ? res.name : `<${res.name}>`} (Enter)`, 'info', 1800);
           } else {
-            this.shadowHost.showToast('Nenhum elemento filho para selecionar.', 'info', 1500);
+            this.shadowHost.showToast('Este elemento não tem filhos.', 'info', 1500);
           }
         },
       });
@@ -13918,15 +16694,13 @@
         () => {
           const res = this.selectionEngine.selectParentComponentOrElement();
           if (res) {
-            const typeLabel = res.isComponent ? `componente <${res.name}>` : `container <${res.name}>`;
-            this.shadowHost.showToast(`Subiu para ${typeLabel} (Shift+Enter)`, 'info', 1800);
+            this.shadowHost.showToast(`Pai: ${res.isComponent ? res.name : `<${res.name}>`} (Shift+Enter)`, 'info', 1800);
           }
         },
         () => {
           const res = this.selectionEngine.selectChildComponentOrElement();
           if (res) {
-            const typeLabel = res.isComponent ? `componente <${res.name}>` : `elemento <${res.name}>`;
-            this.shadowHost.showToast(`Desceu para ${typeLabel} (Enter)`, 'info', 1800);
+            this.shadowHost.showToast(`Filho: ${res.isComponent ? res.name : `<${res.name}>`} (Enter)`, 'info', 1800);
           }
         },
         (msg, variant) => this.shadowHost.showToast(msg, variant)
@@ -13946,9 +16720,15 @@
         },
         onDoubleClickInlineEdit: (el) => {
           this.hud.enableInlineTextEdit(el);
-          this.shadowHost.showToast('✍️ Editando texto (Enter para confirmar, Esc para cancelar)', 'info');
+          this.shadowHost.showToast('Editando texto · Enter confirma, Esc cancela', 'info');
+        },
+        // O pointerdown é cancelado pelo SelectionEngine (suprime o mousedown de compatibilidade),
+        // então o arraste começa aqui e não por um listener de mousedown no DragEngine.
+        onPointerDownOnSelection: (x, y, mods) => {
+          this.dragEngine.startDrag(x, y, mods);
         },
       });
+      this.dragEngine.setInlineEditingProbe(() => this.hud.isInlineEditing());
 
       this.layersDrawer = new LayersDrawer(
         this.shadowHost.getUILayer(),
@@ -13970,13 +16750,13 @@
           onSelectParent: () => {
             const parent = this.selectionEngine.selectParentElement();
             if (!parent) {
-              this.shadowHost.showToast('Já está no elemento raiz da página.', 'info');
+              this.shadowHost.showToast('Já está no elemento raiz.', 'info');
             }
           },
           onUndo: () => this.handleUndo(),
           onRedo: () => this.handleRedo(),
           onClearSession: () => this.handleClearSession(),
-          onToast: (msg, variant) => this.shadowHost.showToast(msg, variant),
+          onToast: (msg, variant, durationMs) => this.shadowHost.showToast(msg, variant, durationMs),
         }
       );
 
@@ -13990,7 +16770,6 @@
       this.sseClient.on('agent-status', (data) => {
         if (data && data.message) {
           this.topbar.setAgentStatus(data.message);
-          this.shadowHost.showToast(`🤖 ${data.message}`, 'info', 3000);
         }
       });
 
@@ -14004,7 +16783,6 @@
         this.overlay.scheduleSync();
         this.gizmos.syncPositions();
         this.hud.refresh();
-        this.shadowHost.showToast('🔄 Canvas sincronizado via SSE.', 'info', 1500);
       });
 
       this.sseClient.on('highlight', (data) => {
@@ -14029,16 +16807,14 @@
       const restored = this.store.restoreFromLocalStorage();
       this.setEditMode(this.store.isEditMode());
       if (restored) {
+        const restoredCount = this.store.getModificationCount();
         this.shadowHost.showToast(
-          `✨ Sessão restaurada do cache local (${this.store.getModificationCount()} elementos).`,
+          `Sessão restaurada · ${restoredCount} ${restoredCount === 1 ? 'elemento' : 'elementos'}`,
           'info',
           3000
         );
       } else {
-        this.shadowHost.showToast(
-          '✨ Bora ajeitar! Clique em qualquer elemento (Shift+Enter ou clique repetido sobe para o Card pai).',
-          'info'
-        );
+        this.shadowHost.showToast('Clique num elemento para editar.', 'info');
       }
     }
 
@@ -14093,11 +16869,6 @@
     toggleLayersDrawer() {
       const isOpen = this.layersDrawer.toggle();
       this.topbar.setLayersOpen(isOpen);
-      this.shadowHost.showToast(
-        isOpen ? '📂 Árvore de Camadas aberta.' : 'Árvore de Camadas fechada.',
-        'info',
-        1500
-      );
     }
 
     handleUndo() {
@@ -14106,7 +16877,6 @@
         this.overlay.scheduleSync();
         this.gizmos.syncPositions();
         this.hud.refresh();
-        this.shadowHost.showToast('↩️ Última alteração desfeita.', 'info');
       } else {
         this.shadowHost.showToast('Nada para desfazer.', 'info');
       }
@@ -14118,7 +16888,6 @@
         this.overlay.scheduleSync();
         this.gizmos.syncPositions();
         this.hud.refresh();
-        this.shadowHost.showToast('🔁 Alteração refeita.', 'info');
       } else {
         this.shadowHost.showToast('Nada para refazer.', 'info');
       }
@@ -14130,7 +16899,7 @@
       this.overlay.scheduleSync();
       this.gizmos.syncPositions();
       this.hud.refresh();
-      this.shadowHost.showToast('Sessão reiniciada e modificações descartadas.', 'info');
+      this.shadowHost.showToast('Alterações descartadas.', 'info');
     }
 
     handleKeyboardNudge(dx, dy, isShiftHeld) {

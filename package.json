@@ -1,6 +1,6 @@
 {
   "name": "ajeito",
-  "version": "1.16.4",
+  "version": "1.17.1",
   "description": "Canvas visual interativo estilo Figma direto no localhost para Agent Skills (Claude Code, Antigravity, Cursor)",
   "type": "module",
   "main": "scripts/ajeito-cli.mjs",

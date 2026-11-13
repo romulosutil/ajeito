@@ -115,11 +115,27 @@ async function startServer(options = {}) {
   process.exit(1);
 }
 
+/** Primeira ocorrência de `token` fora de comentários HTML (`<!-- ... -->`); -1 se não houver. */
+function indexOutsideHtmlComments(content, token) {
+  const comments = [];
+  const re = /<!--[\s\S]*?(?:-->|$)/g;
+  let m;
+  while ((m = re.exec(content)) !== null) comments.push([m.index, m.index + m[0].length]);
+  let from = 0;
+  for (;;) {
+    const idx = content.indexOf(token, from);
+    if (idx === -1) return -1;
+    if (!comments.some(([start, end]) => idx >= start && idx < end)) return idx;
+    from = idx + 1;
+  }
+}
+
 function findProjectEntrypoint(customTarget) {
   const rootDir = process.cwd();
   if (customTarget) {
+    // Alvo explícito: nunca cai na autodetecção (evita modificar outro arquivo sem querer)
     const resolved = path.resolve(rootDir, customTarget);
-    if (fs.existsSync(resolved)) return resolved;
+    return fs.existsSync(resolved) && fs.statSync(resolved).isFile() ? resolved : null;
   }
 
   for (const relPath of ENTRYPOINT_CANDIDATES) {
@@ -152,6 +168,10 @@ function findProjectEntrypoint(customTarget) {
 
 function injectScriptTag(customTarget) {
   const targetFile = findProjectEntrypoint(customTarget);
+  if (!targetFile && customTarget) {
+    console.error(`❌ Arquivo de destino não encontrado: ${customTarget}`);
+    process.exit(1);
+  }
   if (!targetFile) {
     console.error(
       '⚠️ Nenhum arquivo de entrada padrão (layout.tsx, index.html, _document.tsx) encontrado automaticamente.'
@@ -172,19 +192,20 @@ function injectScriptTag(customTarget) {
   const tagToInject = isJsx ? SCRIPT_TAG_JSX : SCRIPT_TAG_HTML;
 
   let updatedContent = content;
+  // Preserva o final de linha dominante do arquivo (CRLF vs LF)
+  const eol = content.includes('\r\n') ? '\r\n' : '\n';
 
-  if (content.includes('</body>')) {
-    const hasOwnLine = /(?:\r?\n)[ \t]*<\/body>/.test(content);
-    const replacement = hasOwnLine ? `  ${tagToInject}\n</body>` : `\n  ${tagToInject}\n</body>`;
-    updatedContent = content.replace('</body>', replacement);
-  } else if (content.includes('</head>')) {
-    const hasOwnLine = /(?:\r?\n)[ \t]*<\/head>/.test(content);
-    const replacement = hasOwnLine ? `  ${tagToInject}\n</head>` : `\n  ${tagToInject}\n</head>`;
-    updatedContent = content.replace('</head>', replacement);
-  } else if (content.includes('</Html>')) {
-    const hasOwnLine = /(?:\r?\n)[ \t]*<\/Html>/.test(content);
-    const replacement = hasOwnLine ? `  ${tagToInject}\n</Html>` : `\n  ${tagToInject}\n</Html>`;
-    updatedContent = content.replace('</Html>', replacement);
+  // Ignora fechamentos que aparecem dentro de comentários HTML (`<!-- </body> -->`)
+  const closer = ['</body>', '</head>', '</Html>']
+    .map((token) => ({ token, index: indexOutsideHtmlComments(content, token) }))
+    .find((c) => c.index !== -1);
+
+  if (closer) {
+    const { index } = closer;
+    const lineStart = Math.max(content.lastIndexOf('\n', index - 1) + 1, 0);
+    const hasOwnLine = lineStart > 0 && /^[ \t]*$/.test(content.slice(lineStart, index));
+    const insertion = hasOwnLine ? `  ${tagToInject}${eol}` : `${eol}  ${tagToInject}${eol}`;
+    updatedContent = content.slice(0, index) + insertion + content.slice(index);
   } else {
     console.error(
       `⚠️ Não foi encontrada uma tag </body> ou </head> em ${path.relative(process.cwd(), targetFile)}.`
@@ -717,16 +738,25 @@ async function handleCheckAst(args = []) {
   const contentIndex = args.indexOf('--content');
   const explicitContent = contentIndex !== -1 && args[contentIndex + 1] ? args[contentIndex + 1] : null;
 
-  // 1. Validação de conteúdo explícito passado via --content
+  // Arquivos posicionais (ignora flags e os valores de --file/--content)
+  const files = args.filter((a, idx) => {
+    if (a.startsWith('-')) return false;
+    if (idx > 0 && (args[idx - 1] === '--file' || args[idx - 1] === '--content')) return false;
+    return true;
+  });
+
+  // 1. Validação de conteúdo explícito passado via --content (e, se houver, também dos arquivos posicionais)
+  let contentInvalid = false;
   if (explicitContent !== null) {
     const targetFile = explicitFile || 'snippet.tsx';
     const res = validateSyntax(explicitContent, targetFile);
     if (!res.valid) {
       console.error(formatErrorReport(res.errors[0], explicitContent, targetFile));
-      process.exit(1);
+      contentInvalid = true;
+    } else {
+      console.log(`✅ [Ajeito AST] Conteúdo sintaticamente válido (${res.language}).`);
     }
-    console.log(`✅ [Ajeito AST] Conteúdo sintaticamente válido (${res.language}).`);
-    process.exit(0);
+    if (files.length === 0) process.exit(contentInvalid ? 1 : 0);
   }
 
   // 2. Validação de conteúdo recebido via stdin (pipe)
@@ -745,19 +775,13 @@ async function handleCheckAst(args = []) {
   }
 
   // 3. Validação de lista de arquivos passados na linha de comando
-  const files = args.filter((a, idx) => {
-    if (a.startsWith('-')) return false;
-    if (idx > 0 && (args[idx - 1] === '--file' || args[idx - 1] === '--content')) return false;
-    return true;
-  });
-
   if (files.length === 0) {
     console.error('⚠️ Uso: npx ajeito check-ast <arquivo1> [arquivo2...]');
     console.error('       npx ajeito check-ast --file <arquivo> --content "<código>"');
     process.exit(1);
   }
 
-  let errorCount = 0;
+  let errorCount = contentInvalid ? 1 : 0;
   for (const f of files) {
     const res = validateFile(f);
     if (res.valid) {
@@ -786,19 +810,27 @@ async function handleSafeWrite(args = []) {
   const contentIndex = args.indexOf('--content');
   let content = contentIndex !== -1 && args[contentIndex + 1] ? args[contentIndex + 1] : null;
 
-  const positionalArgs = args.filter((a, idx) => {
-    if (a.startsWith('-')) return false;
-    if (idx > 0 && args[idx - 1] === '--file') return false;
-    if (idx > 0 && args[idx - 1] === '--content') return false;
-    return true;
-  });
-
-  if (!targetFile && positionalArgs[0]) {
-    targetFile = positionalArgs[0];
+  // Posicionais: o arquivo é o 1º argumento (se não veio por --file); o conteúdo vem logo depois e
+  // pode começar com "-" (ex.: "-1;"). Antes do arquivo, argumentos com "-" são tratados como flags.
+  const fileFromFlag = targetFile !== null;
+  const positionalArgs = [];
+  for (let idx = 0; idx < args.length; idx++) {
+    const a = args[idx];
+    if (a === '--file' || a === '--content') {
+      idx++; // pula o valor da flag
+      continue;
+    }
+    const haveFile = fileFromFlag || positionalArgs.length > 0;
+    if (a.startsWith('-') && (!haveFile || a.startsWith('--'))) continue;
+    positionalArgs.push(a);
   }
 
-  if (content === null && positionalArgs[1]) {
-    content = positionalArgs[1];
+  if (!fileFromFlag && positionalArgs.length > 0) {
+    targetFile = positionalArgs.shift();
+  }
+
+  if (content === null && positionalArgs.length > 0) {
+    content = positionalArgs[0];
   }
 
   if (!targetFile) {
@@ -879,6 +911,11 @@ switch (command) {
   case '-h':
   case 'help':
   default:
+    if (command !== undefined && !['--help', '-h', 'help'].includes(command)) {
+      // Typo em subcomando: mostra a ajuda mas sinaliza erro (help explícito continua com exit 0)
+      console.error(`❌ Comando desconhecido: ${command}`);
+      process.exitCode = 1;
+    }
     console.log(`
 🎨 Ajeito v${PKG_VERSION} — Canvas Visual Interativo no Localhost ("Figma no Localhost")
 

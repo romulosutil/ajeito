@@ -84,14 +84,14 @@ describe('TopBar Bridge & HTTP Communication (Demanda 4 — MVP)', () => {
   });
 
   it('aplica estilos isolados para a TopBar no Shadow DOM', () => {
-    // Posição fixa no topo centralizado, backdrop blur escuro e bordas arredondadas
+    // Posição fixa no rodapé centralizado (redesign Inspector UI3), backdrop blur e bordas arredondadas
     assert.match(shadowHostTs, /\.ajeito-topbar\s*\{[^}]*position:\s*fixed/);
-    assert.match(shadowHostTs, /\.ajeito-topbar\s*\{[^}]*top:\s*12px/);
+    assert.match(shadowHostTs, /\.ajeito-topbar\s*\{[^}]*bottom:\s*12px/);
     assert.match(shadowHostTs, /\.ajeito-topbar\s*\{[^}]*z-index:\s*20/);
     assert.match(shadowHostTs, /\.ajeito-topbar\s*\{[^}]*backdrop-filter:\s*blur/);
 
     assert.match(bundleContent, /\.ajeito-topbar\s*\{[^}]*position:\s*fixed/);
-    assert.match(bundleContent, /\.ajeito-topbar\s*\{[^}]*top:\s*12px/);
+    assert.match(bundleContent, /\.ajeito-topbar\s*\{[^}]*bottom:\s*12px/);
     assert.match(bundleContent, /\.ajeito-topbar\s*\{[^}]*z-index:\s*20/);
   });
 

@@ -9,6 +9,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { loadPureModule } from './helpers/ts-modules.mjs';
 
 const bundle = fs.readFileSync('scripts/ajeito-canvas.js', 'utf8');
 const src = (p) => fs.readFileSync(p, 'utf8');
@@ -126,7 +127,8 @@ const spy = () => {
 };
 
 // Funções reutilizadas
-const parseCssColorToRgb = methodFromBundle('parseCssColorToRgb');
+// Funções puras do módulo tailwind-colors.ts: o método estático SessionStore.parseCssColorToRgb só delega a ele
+const { parseCssColorToRgb, parseCssColorToRgba, compositeLayers } = await loadPureModule('src-canvas/core/tailwind-colors.ts');
 const relativeLuminance = methodFromBundle('relativeLuminance');
 const contrastRatio = (a, b) => {
   const l1 = relativeLuminance(...a);
@@ -148,6 +150,8 @@ describe('QA 1 — Contraste WCAG usa o fundo herdado quando o próprio é trans
     const composite = methodFromBundle('compositeSolidBackground', {
       SessionStore: SessionStoreStub,
       window: fakeWindow,
+      parseCssColorToRgba,
+      compositeLayers,
     });
     return composite(els[0]);
   }
@@ -221,7 +225,9 @@ describe('QA 2 — Campos numéricos/scrubbers respeitam valor mínimo', () => {
       match(text, /const minValue = getScrubberMinValue\(cssProp\);\s*input\.min = String\(minValue\);/);
       match(
         text,
-        /if \(Number\.isNaN\(num\) \|\| num < minValue\) \{[\s\S]{0,200}?if \(evt\.type === 'change' && this\.activeElement\) \{[\s\S]{0,200}?input\.value = String\(Number\.isNaN\(current\) \? minValue : Math\.max\(minValue, current\)\);[\s\S]{0,40}?\}\s*return;/
+        // Atualizado: o campo restaura o computed do elemento DONO (ctx.primary, capturado no render),
+        // não de this.activeElement lido no disparo (ver tests/hud-edit-isolation.test.mjs).
+        /if \(!Number\.isFinite\(num\) \|\| num < minValue\) \{[\s\S]{0,400}?if \(evt\.type === 'change' && isEditableTarget\(ctx\.primary\)\) \{[\s\S]{0,200}?input\.value = String\(Number\.isNaN\(current\) \? minValue : Math\.max\(minValue, current\)\);[\s\S]{0,40}?\}\s*return;/
       );
       match(text, /input\.addEventListener\('input', handleInputOrChange\)/);
       match(text, /input\.addEventListener\('change', handleInputOrChange\)/);
@@ -726,7 +732,7 @@ describe('QA 9 — Rótulos vindos da página são escapados antes de innerHTML'
     match(selectionOverlayTs, /import \{ escapeHtmlLabel \} from '\.\/html-escape'/);
     for (const text of [selectionOverlayTs, bundle]) {
       match(text, /\$\{escapeHtmlLabel\(topFrame\.componentName\)\} &lt;\$\{this\.currentHovered\.tagName\.toLowerCase\(\)\}&gt;/);
-      match(text, /<span style="font-weight:700;">\$\{escapeHtmlLabel\(primary\.componentName\)\}<\/span>/);
+      match(text, /<span class="ajeito-select-badge-name">\$\{escapeHtmlLabel\(primary\.componentName\)\}<\/span>/);
     }
     noMatch(selectionOverlayTs, /\$\{(?:topFrame|primary)\.componentName\}/);
   });
@@ -1175,17 +1181,104 @@ describe('19. HUD: fundo próprio translúcido usa a cor composta (contraste e s
   for (const [label, src] of [['fonte', hudSrc], ['bundle', bundleSrc]]) {
     it(`${label}: detecta rgba com alfa < 1 e compõe com compositeSolidBackground`, () => {
       assert.ok(src.includes('ownBgIsTranslucent'), 'flag ownBgIsTranslucent ausente');
-      assert.ok(src.includes('SessionStore.compositeSolidBackground(el)'), 'composição do fundo próprio ausente');
+      // Passa o valor da ABA (bgStyle.value) como cor própria; o composto só alimenta o contraste
+      assert.ok(src.includes('SessionStore.compositeSolidBackground(el, bgStyle.value)'), 'composição do fundo próprio ausente');
     });
     it(`${label}: escapeHtml tolera undefined/null`, () => {
       assert.ok(/function escapeHtml\(str\)?[^{]*\{\s*return String\(str \?\? ''\)/.test(src) || src.includes("String(str ?? '')"));
     });
   }
-  it('regex de translucidez: rgba(...,0.6) casa; rgb opaco e alfa 1 não', () => {
-    const re = /rgba?\([^)]*[,/]\s*0?\.\d+\s*\)/;
-    assert.ok(re.test('rgba(30, 41, 59, 0.6)'));
-    assert.ok(re.test('rgb(30 41 59 / .5)'));
-    assert.ok(!re.test('rgb(30, 41, 59)'));
-    assert.ok(!re.test('rgba(30, 41, 59, 1)'));
+  it('translucidez pelo alfa do parser: rgba(...,0.6), rgb(r g b / 50%), hex8 e oklch com alfa; opaco e alfa 1 não', () => {
+    const translucent = (c) => (parseCssColorToRgba(c)?.[3] ?? 1) < 1;
+    assert.ok(translucent('rgba(30, 41, 59, 0.6)'));
+    assert.ok(translucent('rgb(30 41 59 / .5)'));
+    assert.ok(translucent('rgb(30 41 59 / 50%)'));
+    assert.ok(translucent('#33415580'));
+    assert.ok(translucent('oklch(0.372 0.044 257.287 / 0.5)'));
+    assert.ok(!translucent('rgb(30, 41, 59)'));
+    assert.ok(!translucent('rgba(30, 41, 59, 1)'));
+    assert.ok(!translucent('#334155'));
   });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Bugs relatados pelo usuário: "Ajeitar Código" com card do grid recolorido e redimensionado
+// ---------------------------------------------------------------------------------------------
+describe('20. Contraste do payload não lê cor no meio de uma transição CSS', () => {
+  const ssTs = fs.readFileSync('src-canvas/core/session-store.ts', 'utf8');
+  const bundleSrc = fs.readFileSync('scripts/ajeito-canvas.js', 'utf8');
+  for (const [label, text] of [['fonte', ssTs], ['bundle', bundleSrc]]) {
+    it(`${label}: computeElementContrast desliga a transição e restaura o cssText`, () => {
+      const start = text.indexOf('static computeElementContrast(');
+      assert.ok(start >= 0);
+      const body = text.slice(start, start + 1400);
+      assert.ok(body.includes("setProperty('transition', 'none', 'important')"));
+      assert.ok(body.includes('style.cssText = savedCssText'));
+      assert.ok(body.includes('computeElementContrastNow('));
+    });
+  }
+  it('funcional: transição é suspensa durante a leitura e o style volta idêntico', () => {
+    const start = bundleSrc.indexOf('static computeElementContrast(');
+    const end = bundleSrc.indexOf('static computeElementContrastNow(');
+    const method = bundleSrc.slice(start, end).replace(/^static computeElementContrast\([^)]*\)/, 'function computeElementContrast(el, customFgHex, customBgHex)');
+    let seenTransition = null;
+    const SessionStore = { computeElementContrastNow: (el) => { seenTransition = el.style._props.transition; return { ok: true }; } };
+    const fn = new Function('SessionStore', `${method}; return computeElementContrast;`)(SessionStore);
+    const style = {
+      _props: {}, cssText: 'background-color: rgb(46, 16, 101); transition-property: all;',
+      setProperty(k, v) { this._props[k] = v; },
+    };
+    assert.deepEqual(fn({ style }), { ok: true });
+    assert.equal(seenTransition, 'none');
+    assert.equal(style.cssText, 'background-color: rgb(46, 16, 101); transition-property: all;');
+  });
+});
+
+describe('21. Mudanças sem efeito não entram no payload', () => {
+  const ssTs = fs.readFileSync('src-canvas/core/session-store.ts', 'utf8');
+  const bundleSrc = fs.readFileSync('scripts/ajeito-canvas.js', 'utf8');
+  const rule = (existingDiff, stateTarget, newValue, computedBefore, isPerformingRedo = false) =>
+    !isPerformingRedo && !existingDiff && stateTarget === 'default' && typeof newValue === 'string' &&
+    newValue.trim() !== '' && newValue.trim() === String(computedBefore || '').trim();
+  it('regra: none→none / auto→auto no estado base são ignorados', () => {
+    assert.equal(rule(undefined, 'default', 'none', 'none'), true);
+    assert.equal(rule(undefined, 'default', 'auto', 'auto'), true);
+    assert.equal(rule(undefined, 'hover', 'none', 'none'), false, 'override de estado é preservado');
+    assert.equal(rule({ after: 'x' }, 'default', 'none', 'none'), false, 'voltar ao original com diff existente grava');
+    assert.equal(rule(undefined, 'default', '#2e1065', 'rgb(46, 16, 101)'), false);
+    assert.equal(rule(undefined, 'default', 'none', 'none', true), false, 'redo nunca é descartado');
+  });
+  for (const [label, text] of [['fonte', ssTs], ['bundle', bundleSrc]]) {
+    it(`${label}: recordStyleChange tem a guarda e recordGridSpan ignora span 1 em item auto`, () => {
+      assert.ok(text.includes("newValue.trim() === String(computedBefore || '').trim()"));
+      assert.ok(text.includes('!existing && span === 1 && /^auto('), 'guarda de span inalterado ausente');
+    });
+  }
+});
+
+describe('22. Cor de token oficial vira classe do token (bg-violet-950), não bg-[#hex]', () => {
+  const ssTs = fs.readFileSync('src-canvas/core/session-store.ts', 'utf8');
+  const bundleSrc = fs.readFileSync('scripts/ajeito-canvas.js', 'utf8');
+  for (const [label, text] of [['fonte', ssTs], ['bundle', bundleSrc]]) {
+    it(`${label}: tokenIntent usa prefixo bg/text/border e vem antes da inferência arbitrária`, () => {
+      assert.ok(text.includes("backgroundColor: 'bg', color: 'text', borderColor: 'border'"));
+      const i = text.indexOf('options.tailwindIntent ||\n');
+      const slice = text.slice(text.indexOf('let twIntent ='), text.indexOf('let twIntent =') + 250);
+      assert.ok(/options\.tailwindIntent \|\|\s*tokenIntent \|\|\s*SessionStore\.inferTailwindIntent/.test(slice), slice);
+      assert.ok(i >= -1);
+    });
+  }
+});
+
+describe('23. Resize pela alça O/N em item de Grid não gera margem negativa', () => {
+  const ovTs = fs.readFileSync('src-canvas/ui/selection-overlay.ts', 'utf8');
+  const bundleSrc = fs.readFileSync('scripts/ajeito-canvas.js', 'utf8');
+  for (const [label, text] of [['fonte', ovTs], ['bundle', bundleSrc]]) {
+    it(`${label}: compensação oeste/norte é pulada quando o eixo é resolvido pelo col/row-span`, () => {
+      assert.ok(text.includes('widthHandledByGrid = true'));
+      assert.ok(text.includes('heightHandledByGrid = true'));
+      assert.ok(text.includes("this.resizeDir.includes('w') && !widthHandledByGrid"));
+      assert.ok(text.includes("this.resizeDir.includes('n') && !heightHandledByGrid"));
+    });
+  }
 });

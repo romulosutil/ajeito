@@ -7,7 +7,7 @@
  * - `SelectionEngine` (hover/click sem DevTools, Alt+Scroll drill-down e navegação em containers)
  * - `SelectionOverlay` (caixa de seleção estilo Figma + pílula atômica + cor dinâmica + 8 alças)
  * - `FloatingHUD` (inspector contextual Figma UI3 com abas Design/Dev Mode, breadcrumbs e scrubbers)
- * - `TopBarBridge` (barra superior flutuante e envio via `POST http://localhost:4747/apply`)
+ * - `TopBarBridge` (toolbar flutuante no rodapé e envio via `POST http://localhost:4747/apply`)
  * - Supressão do Astro Dev Toolbar (`<astro-dev-toolbar>`)
  */
 
@@ -58,19 +58,17 @@ export class AjeitoCanvasApp {
       onSelectParentShortcut: () => {
         const res = this.selectionEngine.selectParentComponentOrElement();
         if (res) {
-          const typeLabel = res.isComponent ? `componente <${res.name}>` : `container <${res.name}>`;
-          this.shadowHost.showToast(`Subiu para ${typeLabel} (Shift+Enter)`, 'info', 1800);
+          this.shadowHost.showToast(`Pai: ${res.isComponent ? res.name : `<${res.name}>`} (Shift+Enter)`, 'info', 1800);
         } else {
-          this.shadowHost.showToast('Já está no nível superior da hierarquia.', 'info', 1500);
+          this.shadowHost.showToast('Já está no topo da hierarquia.', 'info', 1500);
         }
       },
       onSelectChildShortcut: () => {
         const res = this.selectionEngine.selectChildComponentOrElement();
         if (res) {
-          const typeLabel = res.isComponent ? `componente <${res.name}>` : `elemento <${res.name}>`;
-          this.shadowHost.showToast(`Desceu para ${typeLabel} (Enter)`, 'info', 1800);
+          this.shadowHost.showToast(`Filho: ${res.isComponent ? res.name : `<${res.name}>`} (Enter)`, 'info', 1800);
         } else {
-          this.shadowHost.showToast('Nenhum elemento filho para selecionar.', 'info', 1500);
+          this.shadowHost.showToast('Este elemento não tem filhos.', 'info', 1500);
         }
       },
     });
@@ -121,15 +119,13 @@ export class AjeitoCanvasApp {
       () => {
         const res = this.selectionEngine.selectParentComponentOrElement();
         if (res) {
-          const typeLabel = res.isComponent ? `componente <${res.name}>` : `container <${res.name}>`;
-          this.shadowHost.showToast(`Subiu para ${typeLabel} (Shift+Enter)`, 'info', 1800);
+          this.shadowHost.showToast(`Pai: ${res.isComponent ? res.name : `<${res.name}>`} (Shift+Enter)`, 'info', 1800);
         }
       },
       () => {
         const res = this.selectionEngine.selectChildComponentOrElement();
         if (res) {
-          const typeLabel = res.isComponent ? `componente <${res.name}>` : `elemento <${res.name}>`;
-          this.shadowHost.showToast(`Desceu para ${typeLabel} (Enter)`, 'info', 1800);
+          this.shadowHost.showToast(`Filho: ${res.isComponent ? res.name : `<${res.name}>`} (Enter)`, 'info', 1800);
         }
       },
       (msg, variant) => this.shadowHost.showToast(msg, variant)
@@ -149,9 +145,15 @@ export class AjeitoCanvasApp {
       },
       onDoubleClickInlineEdit: (el) => {
         this.hud.enableInlineTextEdit(el);
-        this.shadowHost.showToast('✍️ Editando texto (Enter para confirmar, Esc para cancelar)', 'info');
+        this.shadowHost.showToast('Editando texto · Enter confirma, Esc cancela', 'info');
+      },
+      // O pointerdown é cancelado pelo SelectionEngine (suprime o mousedown de compatibilidade),
+      // então o arraste começa aqui e não por um listener de mousedown no DragEngine.
+      onPointerDownOnSelection: (x, y, mods) => {
+        this.dragEngine.startDrag(x, y, mods);
       },
     });
+    this.dragEngine.setInlineEditingProbe(() => this.hud.isInlineEditing());
 
     this.layersDrawer = new LayersDrawer(
       this.shadowHost.getUILayer(),
@@ -173,13 +175,13 @@ export class AjeitoCanvasApp {
         onSelectParent: () => {
           const parent = this.selectionEngine.selectParentElement();
           if (!parent) {
-            this.shadowHost.showToast('Já está no elemento raiz da página.', 'info');
+            this.shadowHost.showToast('Já está no elemento raiz.', 'info');
           }
         },
         onUndo: () => this.handleUndo(),
         onRedo: () => this.handleRedo(),
         onClearSession: () => this.handleClearSession(),
-        onToast: (msg, variant) => this.shadowHost.showToast(msg, variant),
+        onToast: (msg, variant, durationMs) => this.shadowHost.showToast(msg, variant, durationMs),
       }
     );
 
@@ -193,7 +195,6 @@ export class AjeitoCanvasApp {
     this.sseClient.on('agent-status', (data: any) => {
       if (data && data.message) {
         this.topbar.setAgentStatus(data.message);
-        this.shadowHost.showToast(`🤖 ${data.message}`, 'info', 3000);
       }
     });
 
@@ -207,7 +208,6 @@ export class AjeitoCanvasApp {
       this.overlay.scheduleSync();
       this.gizmos.syncPositions();
       this.hud.refresh();
-      this.shadowHost.showToast('🔄 Canvas sincronizado via SSE.', 'info', 1500);
     });
 
     this.sseClient.on('highlight', (data: any) => {
@@ -232,16 +232,14 @@ export class AjeitoCanvasApp {
     const restored = this.store.restoreFromLocalStorage();
     this.setEditMode(this.store.isEditMode());
     if (restored) {
+      const restoredCount = this.store.getModificationCount();
       this.shadowHost.showToast(
-        `✨ Sessão restaurada do cache local (${this.store.getModificationCount()} elementos).`,
+        `Sessão restaurada · ${restoredCount} ${restoredCount === 1 ? 'elemento' : 'elementos'}`,
         'info',
         3000
       );
     } else {
-      this.shadowHost.showToast(
-        '✨ Bora ajeitar! Clique em qualquer elemento (Shift+Enter ou clique repetido sobe para o Card pai).',
-        'info'
-      );
+      this.shadowHost.showToast('Clique num elemento para editar.', 'info');
     }
   }
 
@@ -296,11 +294,6 @@ export class AjeitoCanvasApp {
   public toggleLayersDrawer(): void {
     const isOpen = this.layersDrawer.toggle();
     this.topbar.setLayersOpen(isOpen);
-    this.shadowHost.showToast(
-      isOpen ? '📂 Árvore de Camadas aberta.' : 'Árvore de Camadas fechada.',
-      'info',
-      1500
-    );
   }
 
   private handleUndo(): void {
@@ -309,7 +302,6 @@ export class AjeitoCanvasApp {
       this.overlay.scheduleSync();
       this.gizmos.syncPositions();
       this.hud.refresh();
-      this.shadowHost.showToast('↩️ Última alteração desfeita.', 'info');
     } else {
       this.shadowHost.showToast('Nada para desfazer.', 'info');
     }
@@ -321,7 +313,6 @@ export class AjeitoCanvasApp {
       this.overlay.scheduleSync();
       this.gizmos.syncPositions();
       this.hud.refresh();
-      this.shadowHost.showToast('🔁 Alteração refeita.', 'info');
     } else {
       this.shadowHost.showToast('Nada para refazer.', 'info');
     }
@@ -333,7 +324,7 @@ export class AjeitoCanvasApp {
     this.overlay.scheduleSync();
     this.gizmos.syncPositions();
     this.hud.refresh();
-    this.shadowHost.showToast('Sessão reiniciada e modificações descartadas.', 'info');
+    this.shadowHost.showToast('Alterações descartadas.', 'info');
   }
 
   private handleKeyboardNudge(dx: number, dy: number, isShiftHeld: boolean): void {

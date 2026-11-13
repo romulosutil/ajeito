@@ -188,6 +188,20 @@ export const AjeitoIcons = {
     );
   },
 
+  info(size = 14): string {
+    return AjeitoIcons.svg(
+      '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
+      size
+    );
+  },
+
+  alertCircle(size = 14): string {
+    return AjeitoIcons.svg(
+      '<circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/>',
+      size
+    );
+  },
+
   x(size = 14): string {
     return AjeitoIcons.svg(
       '<line x1="18" x2="6" y1="6" y2="18"/><line x1="6" x2="18" y1="6" y2="18"/>',
@@ -290,6 +304,97 @@ export const AjeitoIcons = {
   box(size = 14): string {
     return AjeitoIcons.svg(
       '<path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/>',
+      size
+    );
+  },
+
+  refreshCw(size = 14): string {
+    return AjeitoIcons.svg(
+      '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+      size
+    );
+  },
+
+  search(size = 14): string {
+    return AjeitoIcons.svg('<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>', size);
+  },
+
+  messageSquare(size = 14): string {
+    return AjeitoIcons.svg(
+      '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+      size
+    );
+  },
+
+  loader(size = 14): string {
+    return AjeitoIcons.svg('<path d="M21 12a9 9 0 1 1-6.219-8.56"/>', size);
+  },
+
+  bot(size = 14): string {
+    return AjeitoIcons.svg(
+      '<path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/>',
+      size
+    );
+  },
+
+  anchor(size = 14): string {
+    return AjeitoIcons.svg(
+      '<path d="M12 22V8"/><path d="M5 12H2a10 10 0 0 0 20 0h-3"/><circle cx="12" cy="5" r="3"/>',
+      size
+    );
+  },
+
+  // --- HUD: barra de edição inline e prefixos dos fields ---
+  bold(size = 14): string {
+    return AjeitoIcons.svg(
+      '<path d="M6 12h9a4 4 0 0 1 0 8H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h7a4 4 0 0 1 0 8"/>',
+      size
+    );
+  },
+
+  italic(size = 14): string {
+    return AjeitoIcons.svg(
+      '<line x1="19" x2="10" y1="4" y2="4"/><line x1="14" x2="5" y1="20" y2="20"/><line x1="15" x2="9" y1="4" y2="20"/>',
+      size
+    );
+  },
+
+  underline(size = 14): string {
+    return AjeitoIcons.svg('<path d="M6 4v6a6 6 0 0 0 12 0V4"/><line x1="4" x2="20" y1="20" y2="20"/>', size);
+  },
+
+  gap(size = 14): string {
+    return AjeitoIcons.svg(
+      '<rect width="6" height="16" x="3" y="4" rx="1"/><rect width="6" height="16" x="15" y="4" rx="1"/><path d="M12 9v6"/>',
+      size
+    );
+  },
+
+  padding(size = 14): string {
+    return AjeitoIcons.svg(
+      '<rect width="18" height="18" x="3" y="3" rx="2"/><rect width="8" height="8" x="8" y="8" rx="1"/>',
+      size
+    );
+  },
+
+  aLargeSmall(size = 14): string {
+    return AjeitoIcons.svg(
+      '<path d="M21 14h-5"/><path d="M16 16v-3.5a2.5 2.5 0 0 1 5 0V16"/><path d="M4.5 13h6"/><path d="m3 16 4.5-9 4.5 9"/>',
+      size
+    );
+  },
+
+  square(size = 14): string {
+    return AjeitoIcons.svg('<rect width="18" height="18" x="3" y="3" rx="2"/>', size);
+  },
+
+  radius(size = 14): string {
+    return AjeitoIcons.svg('<path d="M4 20v-8a8 8 0 0 1 8-8h8"/>', size);
+  },
+
+  droplet(size = 14): string {
+    return AjeitoIcons.svg(
+      '<path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/>',
       size
     );
   },

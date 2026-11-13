@@ -374,13 +374,16 @@ describe('TopBarBridge & SelectionOverlay — Integração da Multi-seleção e 
   it('FloatingHUD exibe banner de multi-seleção e aplica estilos em lote a todos os elementos selecionados', () => {
     assert.match(floatingHudTs, /allSelectedElements:\s*HTMLElement\[\]/);
     assert.match(floatingHudTs, /ajeito-hud-multi-banner/);
-    assert.match(floatingHudTs, /applyStyleToSelection\(/);
-    assert.match(floatingHudTs, /for\s*\(const target of targets\)/);
+    // Atualizado: a escrita em lote agora usa o snapshot da seleção (applyEdit -> applyStyleToTargets),
+    // não a seleção lida no disparo do evento (ver tests/hud-edit-isolation.test.mjs).
+    assert.match(floatingHudTs, /applyEdit\(/);
+    assert.match(floatingHudTs, /applyStyleToTargets\(\s*ctx\.targets/);
 
     // Bundle
     assert.match(bundleContent, /allSelectedElements/);
     assert.match(bundleContent, /ajeito-hud-multi-banner/);
-    assert.match(bundleContent, /applyStyleToSelection/);
+    assert.match(bundleContent, /applyStyleToTargets/);
+    assert.match(bundleContent, /for \(const el of targets \|\| \[\]\)/);
   });
 });
 

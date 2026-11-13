@@ -177,7 +177,8 @@ describe('Ajeito Server — Canal SSE bidirecional e bundler zero-config', () =>
     assert.equal(browser.res.status, 200);
     assert.match(browser.res.headers.get('content-type'), /^text\/event-stream/);
     assert.match(browser.res.headers.get('cache-control'), /no-cache/);
-    assert.equal(browser.res.headers.get('access-control-allow-origin'), '*');
+    // CORS agora só reflete origens de loopback (sem Origin não há ACAO); nunca "*"
+    assert.notEqual(browser.res.headers.get('access-control-allow-origin'), '*');
 
     const hs = await browser.waitFor('handshake');
     assert.equal(typeof hs.data.clientId, 'string');

@@ -69,6 +69,8 @@ export class AjeitoSSEClient {
       this.eventSource.onerror = () => {
         const wasConnected = this.isConnected;
         this.isConnected = false;
+        // O id do handshake pertence ao stream que caiu: não reaproveitar no onopen seguinte.
+        this.clientId = null;
         if (wasConnected && this.onStatusChange) {
           this.onStatusChange(false, null);
         }
@@ -92,11 +94,10 @@ export class AjeitoSSEClient {
         // Mantém canal ativo
       });
 
-      // Re-anexa quaisquer listeners previamente registrados
+      // Re-anexa quaisquer listeners previamente registrados (inclui 'handshake'/'ping':
+      // os internos acima são separados, então não há duplicação de efeito).
       for (const eventName of this.listeners.keys()) {
-        if (eventName !== 'handshake' && eventName !== 'ping') {
-          this.attachNativeListener(eventName);
-        }
+        this.attachNativeListener(eventName);
       }
     } catch (err) {
       this.scheduleReconnect();
@@ -226,6 +227,11 @@ export class AjeitoSSEClient {
       this.eventSource.close();
       this.eventSource = null;
     }
+    const wasConnected = this.isConnected;
     this.isConnected = false;
+    this.clientId = null;
+    if (wasConnected && this.onStatusChange) {
+      this.onStatusChange(false, null);
+    }
   }
 }

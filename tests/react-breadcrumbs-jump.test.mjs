@@ -337,13 +337,14 @@ describe('Salto entre Componentes React & Navegação Hierárquica (Breadcrumbs)
     it('renderiza botões de ação rápida de salto (Subir Shift+Enter e Descer Enter) na toolbar de breadcrumbs', () => {
       assert.match(floatingHudTs, /id="ajeito-jump-parent"/);
       assert.match(floatingHudTs, /id="ajeito-jump-child"/);
-      assert.match(floatingHudTs, /class="ajeito-mini-kbd">⇧↵<\/kbd>/);
-      assert.match(floatingHudTs, /class="ajeito-mini-kbd">↵<\/kbd>/);
+      // Redesign: os atalhos saíram do botão (kbd) e ficaram no tooltip/aria-label do icon-btn
+      assert.match(floatingHudTs, /id="ajeito-jump-parent"[^>]*title="Selecionar pai \(Shift\+Enter\)"/);
+      assert.match(floatingHudTs, /id="ajeito-jump-child"[^>]*title="Selecionar filho \(Enter\)"/);
 
       assert.match(bundleContent, /id="ajeito-jump-parent"/);
       assert.match(bundleContent, /id="ajeito-jump-child"/);
-      assert.match(bundleContent, /class="ajeito-mini-kbd">⇧↵<\/kbd>/);
-      assert.match(bundleContent, /class="ajeito-mini-kbd">↵<\/kbd>/);
+      assert.match(bundleContent, /id="ajeito-jump-parent"[^>]*title="Selecionar pai \(Shift\+Enter\)"/);
+      assert.match(bundleContent, /id="ajeito-jump-child"[^>]*title="Selecionar filho \(Enter\)"/);
     });
 
     it('conecta os ouvintes de clique das pílulas React e dos botões de salto no HUD', () => {

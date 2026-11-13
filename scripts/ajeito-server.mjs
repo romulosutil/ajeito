@@ -20,7 +20,10 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.AJEITO_PORT || 4747);
-const HOST = process.env.AJEITO_HOST || '0.0.0.0';
+// Por padrão escuta só em loopback: /apply, /events e /shutdown não devem ficar expostos na LAN.
+// Para WSL/Docker/outra máquina, defina AJEITO_HOST explicitamente (ex.: AJEITO_HOST=0.0.0.0).
+const HOST = process.env.AJEITO_HOST || '127.0.0.1';
+const APPLY_BODY_LIMIT = 10 * 1024 * 1024; // 10MB
 
 const CANVAS_BUNDLE_PATH = path.join(__dirname, 'ajeito-canvas.js');
 const LAST_PAYLOAD_FILE = path.join(process.cwd(), '.ajeito-last-payload.json');
@@ -294,15 +297,123 @@ function shutdown(exitCode = 0) {
 }
 
 /**
- * Aplica cabeçalhos CORS amplos para permitir que qualquer localhost (3000, 5173, 8080, etc.)
- * carregue o script e envie o POST /apply sem bloqueio de Private Network Access ou CORS.
+ * Origem de loopback (http(s)://localhost, 127.x.x.x ou [::1], qualquer porta). O canvas é injetado
+ * em apps localhost de qualquer porta, então todas as origens de loopback são confiáveis.
  */
-function setCorsHeaders(res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
+function isLoopbackOrigin(origin) {
+  if (typeof origin !== 'string') return false;
+  try {
+    const u = new URL(origin);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
+    const h = u.hostname;
+    return h === 'localhost' || h === '[::1]' || /^127(?:\.\d{1,3}){3}$/.test(h);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Requisições sem `Origin` (curl, agentes) passam; com `Origin` só as de loopback. Sem `Origin`,
+ * `Sec-Fetch-Site: cross-site` também é recusado (cobre <img>/<script> de sites externos).
+ */
+function isRequestAllowed(req) {
+  const origin = req.headers.origin;
+  if (origin !== undefined) return isLoopbackOrigin(origin);
+  return req.headers['sec-fetch-site'] !== 'cross-site';
+}
+
+/**
+ * CORS: reflete apenas origens de loopback (nunca `*`), para que o canvas em qualquer porta de
+ * localhost carregue o script e envie o POST /apply, mas sites externos não leiam nem escrevam.
+ */
+function setCorsHeaders(req, res) {
+  const origin = req.headers.origin;
+  if (origin !== undefined && isLoopbackOrigin(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+  }
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Accept, X-Requested-With');
   res.setHeader('Access-Control-Allow-Private-Network', 'true');
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+}
+
+/** Responde JSON sem nunca lançar (rede de proteção do handler). */
+function sendJsonSafe(res, status, obj, extraHeaders = {}) {
+  try {
+    if (res.headersSent) {
+      res.end();
+      return;
+    }
+    res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', ...extraHeaders });
+    res.end(JSON.stringify(obj));
+  } catch {
+    try {
+      res.destroy();
+    } catch {}
+  }
+}
+
+/** Remove comentários `//` e `/* *\/` de código JS/TS preservando o conteúdo de strings. */
+function stripJsComments(src) {
+  let out = '';
+  let i = 0;
+  while (i < src.length) {
+    const c = src[i];
+    const n = src[i + 1];
+    if (c === '"' || c === "'" || c === '`') {
+      let j = i + 1;
+      while (j < src.length && src[j] !== c) j += src[j] === '\\' ? 2 : 1;
+      out += src.slice(i, j + 1);
+      i = j + 1;
+    } else if (c === '/' && n === '/') {
+      while (i < src.length && src[i] !== '\n') i++;
+    } else if (c === '/' && n === '*') {
+      const end = src.indexOf('*/', i + 2);
+      i = end === -1 ? src.length : end + 2;
+      out += ' ';
+    } else {
+      out += c;
+      i++;
+    }
+  }
+  return out;
+}
+
+/**
+ * Extrai cores literais de um tailwind.config. Cores soltas mantêm o formato achatado
+ * (`brand: '#123'` -> `brand`); cores aninhadas preservam a família (`primary: { 500: '#111' }` ->
+ * `primary-500`; `DEFAULT` -> `primary`), evitando colisão entre famílias com o mesmo tom.
+ */
+function extractTailwindColors(content) {
+  const WRAPPERS = new Set(['content', 'plugins', 'extend', 'theme']);
+  const tokenRe =
+    /\{|\}|(?:(['"])([^'"\n]+)\1|([A-Za-z0-9_$-]+))\s*:\s*(?:(\{)|(['"])(#[0-9a-fA-F]{3,8}|rgba?\([^)]*\)|hsla?\([^)]*\))\5)/g;
+  const stack = []; // chave de cada `{` aberto (null para objetos sem chave)
+  const colors = {};
+  const text = stripJsComments(content);
+  let m;
+  while ((m = tokenRe.exec(text)) !== null) {
+    if (m[0] === '}') {
+      stack.pop();
+      continue;
+    }
+    if (m[0] === '{') {
+      stack.push(null);
+      continue;
+    }
+    const key = m[2] !== undefined ? m[2] : m[3];
+    if (m[4]) {
+      stack.push(key);
+      continue;
+    }
+    if (WRAPPERS.has(key)) continue;
+    const colorsIdx = stack.lastIndexOf('colors');
+    const family = colorsIdx === -1 ? [] : stack.slice(colorsIdx + 1).filter((k) => k !== null);
+    const name = key === 'DEFAULT' && family.length > 0 ? family.join('-') : [...family, key].join('-');
+    colors[name] = m[6];
+  }
+  return colors;
 }
 
 /**
@@ -319,17 +430,40 @@ function getFallbackBootstrapScript() {
 `.trim();
 }
 
-const server = http.createServer((req, res) => {
-  setCorsHeaders(res);
+function handleRequest(req, res) {
+  setCorsHeaders(req, res);
 
   if (req.method === 'OPTIONS') {
+    if (req.headers.origin !== undefined && !isLoopbackOrigin(req.headers.origin)) {
+      sendJsonSafe(res, 403, { ok: false, error: 'Origem não permitida.' });
+      return;
+    }
     res.writeHead(204);
     res.end();
     return;
   }
 
-  const parsedUrl = new URL(req.url || '/', `http://${HOST}:${PORT}`);
+  // Alvo malformado (ex.: `//`, `//host/path`, `*`): `new URL` lançaria e derrubaria o daemon
+  const rawUrl = req.url || '/';
+  if (rawUrl[0] !== '/' || rawUrl[1] === '/') {
+    sendJsonSafe(res, 400, { ok: false, error: 'Alvo de requisição inválido.' });
+    return;
+  }
+  let parsedUrl;
+  try {
+    parsedUrl = new URL(rawUrl, 'http://localhost');
+  } catch {
+    sendJsonSafe(res, 400, { ok: false, error: 'URL inválida.' });
+    return;
+  }
   const pathname = parsedUrl.pathname;
+
+  // Origem externa (CSRF): só healthcheck e o bundle público são liberados
+  const isPublicRoute = req.method === 'GET' && (pathname === '/health' || pathname === '/ajeito-canvas.js');
+  if (!isPublicRoute && !isRequestAllowed(req)) {
+    sendJsonSafe(res, 403, { ok: false, error: 'Origem não permitida: o Ajeito Server só aceita localhost.' });
+    return;
+  }
 
   // 1. Healthcheck do daemon
   if (req.method === 'GET' && pathname === '/health') {
@@ -371,15 +505,7 @@ const server = http.createServer((req, res) => {
         detectedConfig = candidate;
         try {
           const content = fs.readFileSync(fullPath, 'utf8');
-          const colorRegex = /(['"]?([a-zA-Z0-9_-]+)['"]?)\s*:\s*(['"](#(?:[0-9a-fA-F]{3,8})|rgb\([^)]+\)|hsl\([^)]+\))['"])/g;
-          let match;
-          while ((match = colorRegex.exec(content)) !== null) {
-            const key = match[2];
-            const val = match[3].replace(/['"]/g, '');
-            if (!['content', 'plugins', 'extend', 'theme'].includes(key)) {
-              customColors[key] = val;
-            }
-          }
+          Object.assign(customColors, extractTailwindColors(content));
         } catch {}
         break;
       }
@@ -416,7 +542,8 @@ const server = http.createServer((req, res) => {
         }
         res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8' });
         res.end(code && code.length > 0 ? code : getFallbackBootstrapScript());
-      });
+      })
+      .catch((err) => sendJsonSafe(res, 500, { ok: false, error: String(err && err.message ? err.message : err) }));
     return;
   }
 
@@ -499,26 +626,37 @@ const server = http.createServer((req, res) => {
       });
 
       sendJson(200, { ok: true, delivered, event: eventName, target });
-    });
+    }).catch((err) => sendJsonSafe(res, 500, { ok: false, error: String(err && err.message ? err.message : err) }));
     return;
   }
 
   // 3. Receber o Payload JSON quando o usuário clica em "Ajeitar Código" no navegador
   if (req.method === 'POST' && pathname === '/apply') {
-    let rawBody = '';
-    req.setEncoding('utf8');
+    readRequestBody(req, APPLY_BODY_LIMIT)
+      .then(({ body, tooLarge }) => {
+        if (tooLarge) {
+          // O excedente continua sendo drenado (readRequestBody o ignora); a conexão fecha ao final
+          sendJsonSafe(res, 413, { ok: false, error: 'Payload maior que 10MB enviado para /apply' }, { Connection: 'close' });
+          return;
+        }
+        if (body === null) return; // conexão interrompida pelo cliente
 
-    req.on('data', (chunk) => {
-      rawBody += chunk;
-      // Limite de segurança de 10MB para payloads grandes
-      if (rawBody.length > 10 * 1024 * 1024) {
-        req.destroy();
-      }
-    });
+        let payload;
+        try {
+          payload = JSON.parse(body);
+        } catch (err) {
+          sendJsonSafe(res, 400, {
+            ok: false,
+            error: 'JSON inválido enviado para /apply',
+            details: err instanceof Error ? err.message : String(err),
+          });
+          return;
+        }
 
-    req.on('end', () => {
-      try {
-        const payload = JSON.parse(rawBody);
+        if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+          sendJsonSafe(res, 400, { ok: false, error: 'Payload de /apply deve ser um objeto JSON.' });
+          return;
+        }
 
         // Salva backup em disco para inspeção ou fallback da CLI
         try {
@@ -528,12 +666,14 @@ const server = http.createServer((req, res) => {
         }
 
         // Se houver agentes aguardando em /wait, entrega imediatamente para todos
+        let deliveredToListeners = 0;
         if (waitingClients.size > 0) {
           const serialized = JSON.stringify(payload);
           for (const clientRes of waitingClients) {
             try {
               clientRes.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
               clientRes.end(serialized);
+              deliveredToListeners++;
             } catch {
               // Ignora cliente desconectado
             }
@@ -547,35 +687,18 @@ const server = http.createServer((req, res) => {
         }
 
         // Notifica o canal SSE: resumo para CLI/agente e confirmação para o navegador
-        const isObj = payload && typeof payload === 'object';
         const summary = {
-          sessionId: isObj && payload.sessionId ? payload.sessionId : null,
-          modificationsCount: isObj && Array.isArray(payload.modifications) ? payload.modifications.length : 0,
+          sessionId: payload.sessionId ? payload.sessionId : null,
+          modificationsCount: Array.isArray(payload.modifications) ? payload.modifications.length : 0,
           receivedAt: Date.now(),
         };
         broadcastSSE('apply', summary, { target: 'cli' });
         broadcastSSE('apply', summary, { target: 'agent' });
         broadcastSSE('apply-ack', { ...summary, ok: true }, { target: 'browser' });
 
-        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-        res.end(
-          JSON.stringify({
-            ok: true,
-            deliveredToListeners: waitingClients.size,
-            savedToFile: LAST_PAYLOAD_FILE,
-          })
-        );
-      } catch (err) {
-        res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
-        res.end(
-          JSON.stringify({
-            ok: false,
-            error: 'JSON inválido enviado para /apply',
-            details: err instanceof Error ? err.message : String(err),
-          })
-        );
-      }
-    });
+        sendJsonSafe(res, 200, { ok: true, deliveredToListeners, savedToFile: LAST_PAYLOAD_FILE });
+      })
+      .catch((err) => sendJsonSafe(res, 500, { ok: false, error: String(err && err.message ? err.message : err) }));
     return;
   }
 
@@ -610,6 +733,19 @@ const server = http.createServer((req, res) => {
 
   res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
   res.end(JSON.stringify({ error: 'Rota não encontrada no Ajeito Server.' }));
+}
+
+const server = http.createServer((req, res) => {
+  try {
+    handleRequest(req, res);
+  } catch (err) {
+    // Exceção síncrona em qualquer rota nunca pode derrubar o daemon
+    sendJsonSafe(res, 500, {
+      ok: false,
+      error: 'Erro interno no Ajeito Server.',
+      details: err instanceof Error ? err.message : String(err),
+    });
+  }
 });
 
 server.on('error', (err) => {

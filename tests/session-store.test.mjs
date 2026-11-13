@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { loadPureModule } from './helpers/ts-modules.mjs';
 
 const bundleContent = fs.readFileSync('scripts/ajeito-canvas.js', 'utf8');
 
@@ -15,10 +16,8 @@ const isNonGridPixelValue = new Function(
   `${isNonGridMatch[0].replace(/static isNonGridPixelValue\s*\([^)]*\)/, 'function isNonGridPixelValue(val)')}; return isNonGridPixelValue;`
 )();
 
-const parseCssColorMatch = bundleContent.match(/static parseCssColorToRgb\([^)]*\)\s*\{[\s\S]*?\n    \}/);
-const parseCssColorToRgb = new Function(
-  `${parseCssColorMatch[0].replace(/static parseCssColorToRgb\([^)]*\)/, 'function parseCssColorToRgb(cssColor, ignoreTransparent = false)')}; return parseCssColorToRgb;`
-)();
+// parseCssColorToRgb vive no módulo puro tailwind-colors.ts (o método estático do SessionStore só delega)
+const { parseCssColorToRgb } = await loadPureModule('src-canvas/core/tailwind-colors.ts');
 
 const rgbToHexMatch = bundleContent.match(/static rgbToHex\([^)]*\)\s*\{[\s\S]*?\n    \}/);
 const rgbToHex = new Function(

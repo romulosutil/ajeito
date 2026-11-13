@@ -24,6 +24,48 @@ A cada novo lançamento, o assistente atualiza:
 
 ---
 
+## [1.17.1] - 2026-11-12
+
+### 🐛 Correções: drag and drop e Fundo/Texto por estado
+- **Drag and drop voltou a funcionar:** o `pointerdown` cancelado pela seleção suprimia o `mousedown` que o drag usava, então o arrasto nunca começava. O drag agora inicia pelo próprio `pointerdown` da seleção e move/solta por `pointermove`/`pointerup`/`pointercancel`. Apertar num elemento não selecionado já seleciona e arrasta (estilo Figma).
+- **Seleção do pai só no clique:** apertar sobre o selecionado (ou filho) e arrastar ≥ 6px move o selecionado sem perder a seleção; só um clique sem movimento sobe para o pai. Duplo clique mantém a edição inline.
+- **Drag mais robusto:** ignora `contenteditable` e edição inline, não depende mais de `elementFromPoint`, cancela com Esc, `pointercancel`, blur, troca de seleção e `disable()` (restaurando a opacidade) e não empilha listeners. Novo módulo puro `core/pointer-gesture.ts`.
+- **Fundo/Texto corretos em cada aba de estado:** o preload das classes ignorava sufixo de opacidade (`bg-slate-700/50`, `hover:bg-white/10`, `/[.3]`), então o campo caía no `getComputedStyle` do estado real (hover/foco vazando, cor composta como `#212C40`). Agora o valor vem do override da aba, senão do base autoral (lido de um clone sem estado), e o chip mostra token + alfa (`slate-700/50`). A cor composta só alimenta o contraste.
+- **Preview de estado sem efeitos colaterais:** `background-image` e `style` autoral são restaurados ao voltar para Padrão; a folha de preview só emite as regras da aba em edição; trocar de elemento ou desselecionar libera o preview (`releaseStatePreview`) e zera o estado ativo.
+- **Cores:** valores arbitrários inválidos (`bg-[url(...)]`, `bg-[var(--x)]`) não viram cor; parser com `oklch`/`oklab`/`lab`/`lch`/`color()`/`color-mix`, alfa em hex8/hsl e nomes CSS corretos. Nova lógica pura em `core/tailwind-colors.ts`.
+- **Testes:** `drag-gesture`, `tailwind-colors` e `state-preview` (executam o código real, incluindo o botão "Cancelar" do `demo.html`), mais helper `tests/helpers/ts-modules.mjs`.
+- **Edição não "infecta" mais outro componente:** escolher uma cor no seletor nativo e clicar em outro elemento aplicava a cor ao novo elemento, porque o `change` tardio do controle lia `activeElement` no momento do evento. Todos os handlers do HUD (cor de fundo/texto/borda, opacidade, tamanho de fonte, padding, gap, raio, espessura de borda, menus de peso/cursor/transição, direção flex, centralizar, paleta Tailwind, EyeDropper e scrubber arrastado) passam a gravar no alvo capturado no render. Trocar a seleção fecha menus, cancela scrub em andamento e invalida controles órfãos; a aba de estado vem do que o controle exibia. Entradas inválidas (`''`, `NaN`, `Infinity`, `#GGG`) não são gravadas e elementos nulos ou removidos do DOM não criam registro fantasma. O resize do overlay também captura o alvo no início do arraste. Novo módulo puro `core/edit-target.ts`.
+- **Testes de isolamento:** `tests/hud-edit-isolation.test.mjs` (270 testes) roda o HUD real em DOM falso: 21 ações × 10 cenários (troca A→B, multi-seleção, aba Hover, deselecionar, elemento removido, `change` duplicado, undo/redo), 6 seeds determinísticas × 500 passos entre 4 elementos e invariantes de fonte (nenhuma escrita resolve o alvo por `this.activeElement`).
+- **Conhecido/pendente:** o HUD não tem controle de família tipográfica (coberto: tamanho e peso); snapshot de classes é feito uma vez por elemento (HMR que mude `className` não recalcula); `focus-within:`, prefixo `!` e cores customizadas do `tailwind.config` ainda não são lidos no preload; Esc durante o arrasto não reverte nudges de margem já gravados.
+
+---
+
+## [1.17.0] - 2026-11-12
+
+### 🎨 Redesign "Inspector UI3": canvas minimalista, agrupado e com copy objetiva
+- **Design system:** tokens `--ajeito-*` completos em `:host` (superfícies opacas, texto em 4 níveis, acento único azul, violeta só para escopo global, semânticos, escala 10/11/12px, espaço base 4, raios, sombras, durações, z-index). Primitivos únicos reutilizados em toda a UI: `.ajeito-icon-btn`, `.ajeito-btn`, `.ajeito-segmented`, `.ajeito-field`, `.ajeito-menu`, `.ajeito-badge`. Um só estilo de "ativo"; sem gradientes, glows, pulses, uppercase ou emojis. Seleção de texto, caret, scrollbars e foco (`:focus-visible`) temados; `prefers-reduced-motion` respeitado.
+- **Floating HUD reorganizado:**
+  - Header enxuto: papel, nome e arquivo; abas "Design | Código"; trilha de uma linha com botões ícone para pai e filho.
+  - Contexto compacto: "Aplicar em" (Esta tela / Componente / Design system) e "Estado", com ponto nos estados existentes e chip de breakpoint. O aviso de impacto cabe em uma linha.
+  - Seções na ordem **Layout · Cor · Texto · Borda · Aparência · Transição**, com campos de 24px em grade de 2 colunas.
+  - Os campos têm scrubber no prefixo e **menu de presets** (teclado ↑↓/Enter/Esc), que substitui as fileiras de chips. Peso, Cursor e Transição viraram dropdowns.
+  - Saíram as duplicações: status de estado repetido 4×, autofix duplicado, badge "Base" em cada seção e chips multicoloridos.
+  - O chip de cor mostra o nome do token quando existe; o hex vai para o tooltip.
+- **Toolbar no rodapé central** (estilo Figma UI3), só ícones com `aria-label`/tooltip, em grupos: marca com status do agente, modo, fidelidade, camadas, pai, desfazer, refazer, descartar (pede confirmação no 2º clique), nota e "Ajeitar código" com contador. O status do agente aparece acima da cápsula.
+- **Gaveta de camadas:** fica à esquerda, com busca "Buscar camada", estado vazio, ícone de recarregar próprio, tooltips que alternam (Travar/Destravar, Ocultar/Mostrar) e `role=tree`.
+- **Overlay:**
+  - Hover de 1px e seleção de 1,5px, em violeta para componente/design system.
+  - Badge de seleção numa linha (nome, interativo e pai) e pílula de dimensão mono "W × H".
+  - Gizmos com labels pt-BR.
+- **UX writing:** sentence case e pt-BR (Desfazer/Refazer, Desativado, Horizontal/Vertical). Toasts ficam no rodapé central, curtos, sem emoji, com variante `error`. Saíram os toasts que só repetiam um estado já visível (trocar modo, abrir camadas, desfazer, ocultar etc.).
+- **Correções no caminho:**
+  - Transições aplicam à multi-seleção.
+  - "Copiar Props" volta ao rótulo original.
+  - Direção/Centralizar mostram o estado real.
+  - O HUD não cobre mais a toolbar.
+  - O badge de contraste trunca em vez de arredondar ("Falha 4.4", não "4.5").
+- **Testes:** 4 asserções que fixavam o desenho antigo foram atualizadas: posição `bottom: 12px` da toolbar, `title` dos botões pai/filho, nome sem estilo inline no badge e ícone de âncora no lugar de ⚓. Nenhum teste de comportamento mudou; 526/526 passam.
+
 ## [1.16.4] - 2026-11-12
 
 ### 🐛 Correções (rodada de QA exploratório no demo `localhost:3000`, com testes de regressão em `tests/qa-regressions.test.mjs`)
@@ -45,6 +87,11 @@ A cada novo lançamento, o assistente atualiza:
 - **Preview de transições:** `transition-colors` gerava CSS inválido, `transition` virava `all` e o shorthand só animava a última propriedade.
 - **Testes:** `tests/prototype-qa.test.mjs` rodava `ajeito-cli clean` na porta padrão e derrubava o Ajeito Server do usuário (:4747) a cada `npm test`; agora usa porta isolada.
 - **Demo:** header do `demo.html` transbordava em 390px.
+- **Payload do "Ajeitar Código" (caso real: card do grid recolorido e redimensionado):**
+  - O contraste gravado no payload era lido no meio da transição CSS (`transition-all`): ia `FAIL 1.24` contra `#e9d5ff` com a cor final `#2e1065` (AAA). A leitura agora suspende a transição.
+  - Cor que bate com token oficial gerava `bg-[#2e1065]`; agora `bg-violet-950`.
+  - Mudanças sem efeito (`backgroundImage none → none`, `gridColumn auto → auto` / `col-auto`) não entram mais no payload.
+  - Alça Oeste/Norte em item de Grid gerava `margin-left: -164px` (compensação calculada sobre uma largura que o col-span descartou), que só esticava o card por cima do vizinho.
 
 ## [1.16.3] - 2026-11-12
 
