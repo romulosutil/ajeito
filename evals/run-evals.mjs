@@ -81,7 +81,7 @@ const ENUMS = {
   preservedChildType: ['icon', 'badge', 'interpolation', 'element'],
 };
 
-const KNOWN_KEYS = {
+export const KNOWN_KEYS = {
   // colorScheme / boundaryContext: opcionais 1.19+ (schema.ts).
   payload: ['sessionId', 'timestamp', 'url', 'viewport', 'designFidelity', 'userNotes', 'colorScheme', 'modifications'],
   record: [
@@ -642,6 +642,69 @@ export function fillCommand(template, vars) {
   return template.replace(/\{(payload|workdir|skill|case|casedir|repo)\}/g, (_, k) => shellQuote(vars[k]));
 }
 
+/** Grava `before.*` nos caminhos do payload + `ajeito-payload.json` em `workdir`; devolve o caminho do payload. */
+export function prepareWorkdir(c, workdir) {
+  for (const f of c.meta.files) {
+    const dest = path.join(workdir, f.workPath);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.writeFileSync(dest, f.__beforeContent);
+  }
+  const payloadPath = path.join(workdir, 'ajeito-payload.json');
+  fs.writeFileSync(payloadPath, JSON.stringify(c.payload, null, 2));
+  return payloadPath;
+}
+
+/** Corrige o estado final de `workdir` contra os critérios do caso (+ sintaxe dos arquivos editados). */
+export function gradeWorkdir(c, workdir, output, validateSyntax) {
+  const files = {};
+  for (const f of c.meta.files) {
+    const p = path.join(workdir, f.workPath);
+    if (fs.existsSync(p)) files[f.workPath] = fs.readFileSync(p, 'utf8');
+  }
+  const checks = evaluateCriteria(c.meta, files, output);
+  for (const f of c.meta.files) {
+    if (files[f.workPath] === undefined) continue;
+    const res = validateSyntax(files[f.workPath], `snippet${path.extname(f.workPath)}`);
+    checks.push({ kind: 'syntax', crit: f.workPath, target: f.workPath, pass: res.valid, error: res.valid ? undefined : res.errors[0]?.message });
+  }
+  return checks;
+}
+
+/** Modo assistido (agente fora do runner, ex.: subagentes): monta `<outDir>/<caso>/` para cada caso válido. */
+export async function prepareAssisted({ casesDir = DEFAULT_CASES_DIR, only = null, outDir }) {
+  const offline = await runOffline({ casesDir, only });
+  const prepared = [];
+  for (const c of offline.cases) {
+    if (c.errors.length > 0) continue;
+    const workdir = path.join(outDir, c.id);
+    fs.rmSync(workdir, { recursive: true, force: true });
+    fs.mkdirSync(workdir, { recursive: true });
+    prepareWorkdir(c, workdir);
+    prepared.push({ id: c.id, workdir, payload: path.join(workdir, 'ajeito-payload.json') });
+  }
+  return prepared;
+}
+
+/** Corrige os workdirs de `prepareAssisted`; a saída do agente (resumo do Passo 4) vem de `<caso>/agent-output.txt`. */
+export async function gradeAssisted({ casesDir = DEFAULT_CASES_DIR, only = null, outDir }) {
+  const offline = await runOffline({ casesDir, only });
+  const validateSyntax = await getValidateSyntax();
+  const results = [];
+  for (const c of offline.cases) {
+    const workdir = path.join(outDir, c.id);
+    if (c.errors.length > 0 || !fs.existsSync(workdir)) {
+      results.push({ id: c.id, pass: false, error: c.errors[0] ? `caso inválido: ${c.errors[0]}` : 'workdir ausente (rode --prepare)', checks: [] });
+      continue;
+    }
+    const outFile = path.join(workdir, 'agent-output.txt');
+    const output = fs.existsSync(outFile) ? fs.readFileSync(outFile, 'utf8') : '';
+    const checks = gradeWorkdir(c, workdir, output, validateSyntax);
+    results.push({ id: c.id, rules: c.meta.rules, pass: checks.every((r) => r.pass), checks });
+  }
+  const passed = results.filter((r) => r.pass).length;
+  return { mode: 'agent', ok: results.length > 0 && passed === results.length, passed, total: results.length, results, cases: offline.cases, filtered: offline.filtered };
+}
+
 export async function runAgent({ casesDir = DEFAULT_CASES_DIR, only = null, agentCmd, timeoutMs = 300000, keep = false } = {}) {
   const offline = await runOffline({ casesDir, only });
   const validateSyntax = await getValidateSyntax();
@@ -653,13 +716,7 @@ export async function runAgent({ casesDir = DEFAULT_CASES_DIR, only = null, agen
     }
     const workdir = fs.mkdtempSync(path.join(os.tmpdir(), `ajeito-eval-${c.id}-`));
     try {
-      for (const f of c.meta.files) {
-        const dest = path.join(workdir, f.workPath);
-        fs.mkdirSync(path.dirname(dest), { recursive: true });
-        fs.writeFileSync(dest, f.__beforeContent);
-      }
-      const payloadPath = path.join(workdir, 'ajeito-payload.json');
-      fs.writeFileSync(payloadPath, JSON.stringify(c.payload, null, 2));
+      const payloadPath = prepareWorkdir(c, workdir);
       const vars = { payload: payloadPath, workdir, skill: SKILL_PATH, case: c.id, casedir: c.caseDir, repo: REPO_ROOT };
       const cmd = fillCommand(agentCmd, vars);
       const started = Date.now();
@@ -672,17 +729,7 @@ export async function runAgent({ casesDir = DEFAULT_CASES_DIR, only = null, agen
         env: { ...process.env, AJEITO_EVAL_PAYLOAD: payloadPath, AJEITO_EVAL_WORKDIR: workdir, AJEITO_EVAL_CASE: c.id },
       });
       const output = `${proc.stdout || ''}\n${proc.stderr || ''}`;
-      const files = {};
-      for (const f of c.meta.files) {
-        const p = path.join(workdir, f.workPath);
-        if (fs.existsSync(p)) files[f.workPath] = fs.readFileSync(p, 'utf8');
-      }
-      const checks = evaluateCriteria(c.meta, files, output);
-      for (const f of c.meta.files) {
-        if (files[f.workPath] === undefined) continue;
-        const res = validateSyntax(files[f.workPath], `snippet${path.extname(f.workPath)}`);
-        checks.push({ kind: 'syntax', crit: f.workPath, target: f.workPath, pass: res.valid, error: res.valid ? undefined : res.errors[0]?.message });
-      }
+      const checks = gradeWorkdir(c, workdir, output, validateSyntax);
       const timedOut = proc.error && proc.error.code === 'ETIMEDOUT';
       results.push({
         id: c.id,
@@ -805,6 +852,8 @@ export function parseArgs(argv) {
     else if (a === '-h' || a === '--help') opts.help = true;
     else if (a === '--agent-cmd') opts.agentCmd = argv[++i];
     else if (a === '--timeout') opts.timeoutMs = Number(argv[++i]);
+    else if (a === '--prepare') opts.prepare = path.resolve(argv[++i]);
+    else if (a === '--grade') opts.grade = path.resolve(argv[++i]);
     else if (a === '--cases-dir') opts.casesDir = path.resolve(argv[++i]);
     else if (a === '--case') opts.only = [...(opts.only || []), ...String(argv[++i]).split(',').filter(Boolean)];
     else throw new Error(`opção desconhecida: ${a}`);
@@ -815,6 +864,8 @@ export function parseArgs(argv) {
 const HELP = `Uso:
   node evals/run-evals.mjs [--json] [--case <id>]
   node evals/run-evals.mjs --agent-cmd "<comando>" [--timeout <ms>] [--keep] [--json] [--case <id>]
+  node evals/run-evals.mjs --prepare <dir> [--case <id>]   # modo assistido: monta <dir>/<caso>/ (agente externo edita)
+  node evals/run-evals.mjs --grade <dir> [--json]          # corrige; resumo do Passo 4 em <dir>/<caso>/agent-output.txt
 
 Placeholders do comando: {payload} {workdir} {skill} {case} {casedir} {repo}
 (o comando roda com cwd = workdir temporário; use {repo} para caminhos do repositório)
@@ -833,7 +884,14 @@ async function main() {
     console.log(HELP);
     return;
   }
-  const res = opts.agentCmd
+  if (opts.prepare) {
+    const prepared = await prepareAssisted({ casesDir: opts.casesDir, only: opts.only, outDir: opts.prepare });
+    console.log(JSON.stringify(prepared, null, 2));
+    return;
+  }
+  const res = opts.grade
+    ? await gradeAssisted({ casesDir: opts.casesDir, only: opts.only, outDir: opts.grade })
+    : opts.agentCmd
     ? await runAgent({ casesDir: opts.casesDir, only: opts.only, agentCmd: opts.agentCmd, timeoutMs: opts.timeoutMs, keep: opts.keep })
     : await runOffline({ casesDir: opts.casesDir, only: opts.only });
   if (opts.json) console.log(JSON.stringify(toJson(res), null, 2));

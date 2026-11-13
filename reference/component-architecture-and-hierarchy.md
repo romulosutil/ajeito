@@ -103,7 +103,7 @@ export const buttonVariants = cva(
 ```
 
 #### Diretrizes Cirúrgicas para Editar `cva`:
-1. **Identifique a Variante Alvo:** Se o botão na tela possuía `variant="secondary"`, altere exclusivamente a string da variante `secondary`. **NÃO altere `default` nem adicione classes no bloco comum de classes base**, a menos que o usuário tenha pedido para alterar o estilo de todos os botões indistintamente.
+1. **Edite a classe onde ela já vive (sem mover):** compare `originalClasses` com o `cva`. Se a classe antiga está na **string base comum** (ex.: `rounded-md` em `cva("... rounded-md ...")`), troque-a ali mesmo, no lugar (`rounded-full`): é a definição global e todas as instâncias herdam. Nunca a retire da base para enfiá-la em variantes. Se a classe vive numa **variante**, identifique a variante alvo pelas `props` da instância (ex.: `variant="secondary"`) e altere exclusivamente a string dela: **NÃO altere `default` nem adicione ao bloco base** uma classe que só existe nessa variante, a menos que o usuário tenha pedido para alterar o estilo de todos os botões indistintamente.
 2. **Preserve Modificadores de Estado e Opacidade:** Observe que `bg-secondary hover:bg-secondary/80` possui um modificador `hover:`. Se o fundo mudou para `bg-amber-500`, atualize também o hover correspondente: `hover:bg-amber-600` ou `hover:bg-amber-500/90`.
 3. **Mantenha a Sintaxe Válida do Objeto:** Não remova vírgulas ou aspas que delimitam as chaves do `cva`.
 
@@ -282,7 +282,7 @@ O usuário quer destacar especificamente **o segundo card** da tela (ex: tornand
 | **Componente possui prop `variant="outline"`** | Injetar `className="border border-slate-300 bg-white"`. | Cria classes concorrentes com as variantes internas do componente. | Usar a prop nativa do componente: `<Button variant="outline">`. |
 | **Edição no segundo card de uma lista estática** | Duplicar o JSX fora do `.map()` criando um card hardcoded. | Código espaguete, duplicação massiva e quebra da iteração. | Atualizar a propriedade no item de índice 1 no array `const plans = [...]`. |
 | **Mudar cor de 4 parágrafos no mesmo card** | Injetar `text-slate-400` em cada um dos 4 parágrafos. | Poluição de classes e dificuldade de manutenção futura. | Aplicar `text-slate-400` no container pai do card. |
-| **Alteração em componente base com `cva`** | Adicionar a classe nova na string de classes base comuns. | Altera inesperadamente todas as outras variantes do app (`ghost`, `link`, etc.). | Editar especificamente a chave da variante selecionada dentro do objeto `variants`. |
+| **Alteração em componente base com `cva`** | Adicionar a classe nova na base comum quando a classe antiga vive só numa variante, ou mover uma classe da base para as variantes. | Altera inesperadamente as outras variantes (`ghost`, `link`, etc.) ou muda o escopo da regra. | Trocar a classe onde ela já vive: base se estava na base; chave da variante selecionada se estava na variante. |
 | **Texto renderizado com variável `{user.name}`** | Substituir a expressão JSX por `"Olá, Usuário Mockado"`. | Destrói a dinâmica de dados da aplicação em produção. | Preservar a interpolação dinâmica `{user.name}` intacta. |
 
 ---

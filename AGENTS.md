@@ -24,12 +24,24 @@ npm run sync:check                  # só verifica
 ```
 Após mudar `src-canvas/`, rode `build`, `typecheck`, `npm test` e, se tocou em interação (drag, seleção, HUD, edição), `npm run test:e2e`.
 
-Ao mudar regras do Fluxo B em `SKILL.md`/`reference/`, rode `npm run evals` (com agente real: `node evals/run-evals.mjs --agent-cmd "<cmd>"`, veja `evals/README.md`). Os evals têm uma cópia das chaves do schema em `evals/run-evals.mjs` (`KNOWN_KEYS`): atualize-a junto com `src-canvas/types/schema.ts`.
+Ao mudar regras do Fluxo B em `SKILL.md`/`reference/`, rode `npm run evals` (com agente real: `node evals/run-evals.mjs --agent-cmd "<cmd>"`, veja `evals/README.md`). Os evals têm uma cópia das chaves do schema em `evals/run-evals.mjs` (`KNOWN_KEYS`): atualize-a junto com `src-canvas/types/schema.ts`; `tests/evals-known-keys.test.mjs` falha se as duas divergirem.
 
 ## Convenções
 - Sem novas dependências de runtime.
 - Mudanças em `SKILL.md`/`reference/` na raiz: rode `npm run sync` (copia para `.claude/skills/ajeito/`); `tests/version-sync.test.mjs` falha se divergir.
-- Atualize o topo do `CHANGELOG.md` e a versão em `package.json` ao lançar mudanças, depois `npm run sync` (grava a versão no `SKILL.md` e no badge do README).
+- Ao lançar mudanças, siga **Versionamento (mantenedores)** abaixo.
 - Nenhum arquivo de `src-canvas/` deve passar de ~900 linhas: divida por responsabilidade (padrão em `core/session-store/`, `ui/floating-hud/`, `ui/shadow-host/`). Módulo só de tipos é ignorado pelo bundler na ordenação: coloque tipos num módulo com código.
 - Specs Playwright ficam em `e2e/` (fora de `tests/`, para o `npm test` não pegá-los).
 - Nunca commitar `.env*`, logs, PDFs ou `prototype/`.
+
+## Versionamento (mantenedores)
+A cada melhoria, refatoração, correção ou recurso no Ajeito, defina a versão sozinho (SemVer 2.0.0):
+- **MAJOR** (`1.1.0` → `2.0.0`): quebra de compatibilidade; mudança estrutural no contrato do payload JSON (`/apply`, `/wait`); mudança/remoção incompatível de comando da CLI.
+- **MINOR** (`1.0.0` → `1.1.0`): recurso novo retrocompatível; comando ou flag nova na CLI (ex.: `install`, `update --force`); nova interação no canvas (alças, estados `hover:`/`focus:`, abas no HUD); suporte a framework, biblioteca (Radix, Lucide) ou agente novo.
+- **PATCH** (`1.1.0` → `1.1.1`): correção de bug/regressão; refinamento visual ou de layout CSS; performance e mais testes; documentação.
+
+Rotina de registro, a cada ciclo finalizado:
+1. Atualize `"version"` no `package.json`.
+2. Adicione entrada no topo do `CHANGELOG.md` com a data e seções `✨ Adicionado`, `🔄 Modificado`, `🐛 Corrigido`.
+3. Rode `npm run sync`: grava a versão no cabeçalho do `SKILL.md` e no badge do `README.md` (não edite à mão).
+4. Commits em Conventional Commits (`feat:`, `fix:`, `chore(release):`).

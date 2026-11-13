@@ -24,6 +24,22 @@ A cada novo lançamento, o assistente atualiza:
 
 ---
 
+## [1.19.1] - 2026-11-13
+
+### ✂️ `SKILL.md` mais barato de ativar
+- `SKILL.md` de 372 linhas / 35,0 KB para 251 linhas / 23,8 KB (abaixo da 1.18.0: 342 / 32,0 KB). O Fluxo E (versionamento de mantenedor) saiu para a seção "Versionamento (mantenedores)" do `AGENTS.md`; os Passos 2.5 a 2.8 ganharam o texto integral em `reference/flow-b-advanced-rules.md`, com a regra essencial e um ponteiro no `SKILL.md`. Guardrails (Passos 0, 0.5, 2, 4, guard de produção, checkpoint) continuam inline.
+
+### 🧪 Evals com prova e menos drift
+- `tests/evals-known-keys.test.mjs`: `KNOWN_KEYS` de `evals/run-evals.mjs` passa a ser comparado com `src-canvas/types/schema.ts` (falha listando as chaves faltando/sobrando; havia 0 divergência hoje).
+- Modo assistido do runner (`--prepare <dir>` / `--grade <dir>`) para agentes que não são comando de shell, com `tests/evals-assisted.test.mjs`. Baseline medido: Haiku 19/19 e Sonnet 7/7 (amostra) — ver `evals/README.md`.
+- E2E (Playwright) reexecutado: 39/39.
+
+### 🐛 Regras conciliadas
+- `cva`/`tv` (`SKILL.md` Passo 1.2 e `reference/component-architecture-and-hierarchy.md`): antes o `SKILL.md` mandava editar a "variante base/default" e o reference mandava nunca tocar a base. Regra única: trocar a classe onde ela já vive (base ou variante da instância), sem mover classes entre elas. Achado pelo baseline com Haiku (caso 11).
+- Prefixo `!` (`reference/css-cascade-and-layout-physics.md` §1.4): proibido introduzir, mas preservar quando o `tailwindIntent` já chega com `!` (alinha com o Passo 4 e o caso 19).
+
+---
+
 ## [1.19.0] - 2026-11-13
 
 ### 🧭 A skill além do canvas: avaliação, verificação e robustez do handoff

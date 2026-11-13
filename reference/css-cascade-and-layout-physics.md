@@ -56,7 +56,7 @@ export function Card({ className, ...props }: React.HTMLAttributes<HTMLDivElemen
   3. Ou remova a classe base conflitante se a edição for direta no JSX local.
 
 ### 1.4 Proibição Absoluta do Prefixo `!` (`!important`)
-É **terminantemente proibido** utilizar o prefixo de especificidade do Tailwind (`!p-8`, `!w-full`, `!bg-red-500`) ou `!important` no CSS puro:
+É **terminantemente proibido INTRODUZIR** o prefixo de especificidade do Tailwind (`!p-8`, `!w-full`, `!bg-red-500`) ou `!important` no CSS puro. **Exceção única (preservar, não introduzir):** se o `tailwindIntent` já chega com `!` (ex.: `!bg-emerald-500`, `hover:!bg-blue-500`), a classe original do projeto já era importante: mantenha o `!` (ou o sufixo `!` do Tailwind v4, se for o padrão do projeto) e não o remova nem o espalhe para outras classes (Passo 4 do `SKILL.md`).
 
 * **Por que LLMs usam:** É a saída preguiçosa para vencer conflitos de especificidade sem investigar a hierarquia do CSS.
 * **Por que é destrutivo:** O `!important` polui a cascata, impede que estados interativos (`hover:`, `focus:`) funcionem corretamente, quebra modificadores de tema escuro (`dark:`) e impede customizações futuras via variantes de componentes (`cva`).

@@ -29,6 +29,20 @@ Para cada caso, o runner copia `before.*` para um diretório temporário (`os.tm
 
 Placeholders: `{payload}`, `{workdir}`, `{skill}` (SKILL.md da raiz), `{case}`, `{casedir}`, `{repo}`. Também vão como variáveis de ambiente: `AJEITO_EVAL_PAYLOAD`, `AJEITO_EVAL_WORKDIR`, `AJEITO_EVAL_CASE`. Opções: `--keep` (não apaga o workdir, para inspeção) e `--timeout <ms>` (padrão 300000).
 
+### Modo assistido (agente fora do runner)
+
+Quando o agente não é um comando de shell (subagentes do Claude Code, outro app, `claude -p` sem autenticação no ambiente aninhado), monte os workdirs, deixe o agente editá-los e depois corrija:
+
+```bash
+node evals/run-evals.mjs --prepare <dir> [--case <id>]   # cria <dir>/<caso>/ com before.* e ajeito-payload.json
+# o agente lê {repo}/SKILL.md, aplica o Fluxo B em <dir>/<caso>/ e grava o resumo do Passo 4 em <dir>/<caso>/agent-output.txt
+node evals/run-evals.mjs --grade <dir> [--case <id>] [--json]
+```
+
+Dê ao agente só `SKILL.md`/`reference/` e o workdir: ele não deve ler `evals/` (gabarito).
+
+**Baseline (1.19.1, `SKILL.md` de ~250 linhas, subagentes do Claude Code, sem CLI/servidor):** Haiku 18/19 na primeira rodada; o único erro (caso 11, `cva`) revelou uma contradição entre `SKILL.md` e `reference/component-architecture-and-hierarchy.md`, corrigida (regra: trocar a classe onde ela já vive); Haiku 19/19 após a correção (caso 11 reexecutado) e Sonnet 7/7 numa amostra dos casos mais delicados (05, 09, 10, 11, 14, 16, 17). Um agente por caso, uma execução cada: é uma medida pontual, não uma taxa estável.
+
 Para aferir o próprio runner, use o oráculo (copia `expected.*`), que deve passar 100%:
 
 ```bash
