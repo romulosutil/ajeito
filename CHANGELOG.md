@@ -24,6 +24,13 @@ A cada novo lançamento, o assistente atualiza:
 
 ---
 
+## [1.19.7] - 2026-11-15
+
+### ✨ Adicionado
+- **Baseline estável multi-modelo do Fluxo B (`evals/baselines/1.19.7.json` e `evals/README.md`):** bateria assistida (`--prepare` / `--grade --json`) sobre todos os 21 casos (`01` a `21`, incluindo os 2 casos de segurança de payload não confiável), com 3 execuções independentes por caso em 2 modelos (`126` execuções com subagentes isolados sem acesso a `evals/`): `Gemini 3.8 Flash` (`flash`) atingiu `63/63` (`100%`) e `Gemini 4 Argon` (`pro`) atingiu `63/63` (`100%`), com `0` casos instáveis e `100%` nas 24 regras da matriz.
+
+---
+
 ## [1.19.6] - 2026-11-15
 
 ### ✨ Adicionado
