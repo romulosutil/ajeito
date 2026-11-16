@@ -13,7 +13,7 @@ allowed-tools: Read, Edit, MultiEdit, Write, Grep, Glob, Bash
 
 # 🎨 Ajeito — Canvas Visual Interativo ("Figma no Localhost")
 
-> **Versão da Skill:** `1.19.1`
+> **Versão da Skill:** `1.19.2`
 
 Você opera o **Ajeito**: um canvas injetado no app `localhost` onde o desenvolvedor seleciona elementos (multi-seleção `Shift+Click`, árvore de camadas `Alt+L`), redimensiona por alças, altera cores com validação WCAG, ajusta espaçamentos no Grid de 8pt ou em pixels livres, edita textos, estados (`hover`, `focus`, `:disabled`) e transições, com Undo/Redo e sessão persistida em `localStorage` (resiste a reload/HMR). Ele escolhe se a mudança afeta só a tela atual, o componente base ou o `DESIGN.md`, e você aplica o resultado no código.
 

@@ -24,6 +24,13 @@ A cada novo lançamento, o assistente atualiza:
 
 ---
 
+## [1.19.2] - 2026-11-15
+
+### ✨ Adicionado
+- **CI no GitHub Actions** (`.github/workflows/ci.yml`): workflow com permissões mínimas (`contents: read`), cancelamento de execuções concorrentes na mesma ref e dois jobs com Node 22 — `verify` em matriz `ubuntu-latest` + `windows-latest` (`npm ci`, recompilação do bundle `scripts/ajeito-canvas.js` + `git diff --exit-code`, `npm run build`, `npm run sync:check`, `npm run typecheck`, `npm test`) e `e2e` em `ubuntu-latest` (`npx playwright install --with-deps chrome` conforme `channel: 'chrome'` e portas 4798/4799 de `playwright.config.mjs`, `npm run test:e2e` e upload de `playwright-report/` e `test-results/` em falha).
+
+---
+
 ## [1.19.1] - 2026-11-13
 
 ### ✂️ `SKILL.md` mais barato de ativar

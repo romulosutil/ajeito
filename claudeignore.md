@@ -52,6 +52,7 @@ Pipeline: `src-canvas/*.ts` → bundle `scripts/ajeito-canvas.js` → injetado n
 | `docs/especifica_o_sdd_e_demandas_ajeito_100_agent_skill.md` (~23 KB) | Só para consultar requisito/demanda específica de produto (SDD). Use `Grep` pelo ID/termo. |
 | `docs/master_prompt_para_gerar_documenta_o_t_cnica_e_guardrails.md` (~9 KB) | Prompt de geração de docs; leia só se for regenerar `reference/`. |
 | `docs/prompt_detalhado_design_system_ajeito_ui_pro_figma_ui3_linear_dark.md` (~10 KB) | Só para decisões de design system/visual do HUD (tokens, tema dark). |
+| `docs/plano-robustez.md` (~15 KB) | Plano de robustez em 6 etapas, com um prompt autossuficiente por etapa. Leia só a seção da etapa em execução. |
 | `CHANGELOG.md` (~30 KB) | Leia **apenas o topo** (última versão) com `Read limit=60`. Nunca o arquivo inteiro. |
 | `README.md` (~25 KB) | Documentação para humanos (instalação, FAQ). Para comportamento, `SKILL.md` é mais fiel. |
 

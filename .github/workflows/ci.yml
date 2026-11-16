@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Verify (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Recompilar bundle do canvas
+        run: node scripts/ajeito-cli.mjs build
+
+      - name: Verificar se o bundle está em sincronia com o versionado
+        run: git diff --exit-code scripts/ajeito-canvas.js
+
+      - name: Validar integridade do build
+        run: npm run build
+
+      - name: Verificar sincronia da skill (.claude/skills/ajeito)
+        run: npm run sync:check
+
+      - name: Verificar tipos (TypeScript)
+        run: npm run typecheck
+
+      - name: Executar testes unitários e de integração
+        run: npm test
+
+  e2e:
+    name: E2E Playwright (ubuntu-latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Instalar navegador Chrome do Playwright
+        run: npx playwright install --with-deps chrome
+
+      - name: Executar suíte E2E (portas 4798/4799)
+        run: npm run test:e2e
+
+      - name: Publicar artefatos do Playwright em falha
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-artifacts
+          path: |
+            playwright-report/
+            test-results/
+          if-no-files-found: ignore
