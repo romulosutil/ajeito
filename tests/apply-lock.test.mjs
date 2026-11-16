@@ -9,11 +9,6 @@ import assert from 'node:assert/strict';
 import { bundleStyleCode } from './helpers/ts-modules.mjs';
 import { createFakeDom, FakeNode } from './helpers/fake-dom.mjs';
 
-const SCOPE_LABELS = {
-  'instance-only': 'Esta tela',
-  'component-definition': 'Componente',
-  'design-system-and-docs': 'Design system',
-};
 
 class FakeStorage {
   constructor() {
@@ -46,7 +41,8 @@ function makeEnv() {
     window: dom.window,
     document: dom.document,
     sessionStorage: storage,
-    SCOPE_LABELS,
+    // hud-helpers.ts real (SCOPE_LABELS, isSingleListItem); ícones só são usados dentro de funções.
+    AjeitoIcons: {},
     setTimeout: (fn, ms) => {
       const t = { fn, ms, kind: 'timeout', cleared: false };
       timers.push(t);
@@ -63,6 +59,7 @@ function makeEnv() {
   const mods = loadModules(
     [
       'src-canvas/ui/html-escape.ts',
+      'src-canvas/ui/floating-hud/hud-helpers.ts',
       'src-canvas/ui/apply-plan.ts',
       'src-canvas/core/interaction-lock.ts',
       'src-canvas/ui/apply-lock.ts',
@@ -355,6 +352,21 @@ describe('Plano de aplicação (apply-plan)', () => {
     const html = env.renderApplyPlanHtml(plan);
     assert.equal((html.match(/ajeito-apply-plan-item"/g) || []).length, 6);
     assert.match(html, /e mais 2/);
+  });
+
+  it('"Lista → Só este" em Esta tela não anuncia as instâncias iguais', () => {
+    const single = { isLikelyListItem: true, listScope: 'single-item', siblingCount: 3, itemIndex: 1 };
+    const instances = { count: 3, matchStrategy: 'classes' };
+    const plan = env.buildApplyPlan(
+      payload([
+        mod({ id: 'a', pageInstances: instances, listContext: single }),
+        mod({ id: 'b', pageInstances: instances, listContext: { ...single, listScope: 'all-items' } }),
+        mod({ id: 'c', pageInstances: instances, listContext: single, targetScope: 'component-definition' }),
+      ])
+    );
+    assert.equal(plan.items[0].instances, null, 'Só este: só o item escolhido');
+    assert.equal(plan.items[1].instances, '3 instâncias iguais');
+    assert.equal(plan.items[2].instances, '3 instâncias iguais', 'Componente vale para o produto todo');
   });
 
   it('escapa nome de componente, arquivo e mudanças vindos da página', () => {

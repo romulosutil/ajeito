@@ -24,6 +24,14 @@ A cada novo lançamento, o assistente atualiza:
 
 ---
 
+## [1.22.1] - 2026-11-16
+
+### 🐛 Corrigido
+- **"Lista → Só este" não anuncia mais as instâncias iguais:** com "Só este" ativo em Esta tela, o botão de escopo mostrava "Esta tela · N" (title "Altera as N instâncias iguais…"), a página seguia contornando as outras instâncias e o plano de aplicação dizia "N instâncias iguais", embora o agente altere só o item escolhido (a lista tem precedência). Agora o rótulo volta a "Esta tela" com title "Altera só este item nesta página", os contornos somem e o plano omite as instâncias. Em Componente/Design system nada muda. Helper `isSingleListItem` em `ui/floating-hud/hud-helpers.ts`; o clique em Lista passa a recalcular os contornos.
+
+### 🔄 Modificado
+- `tests/apply-lock.test.mjs` carrega o `hud-helpers.ts` real (em vez de uma cópia de `SCOPE_LABELS`) e cobre "Só este" no plano; novo e2e em `e2e/07-apply.spec.mjs` para rótulo, title e contornos.
+
 ## [1.22.0] - 2026-11-16
 
 ### ✨ Adicionado

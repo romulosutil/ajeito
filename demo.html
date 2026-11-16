@@ -17,13 +17,15 @@
               600: '#4f46e5',
               700: '#4338ca',
             }
+          },
+          borderRadius: {
+            card: '160px',
           }
         }
       }
     }
   </script>
   <!-- Injeção do Ajeito Canvas -->
-  <script src="http://127.0.0.1:4747/ajeito-canvas.js" defer data-ajeito="true"></script>
 </head>
 <body class="bg-slate-900 text-slate-100 min-h-screen flex flex-col font-sans antialiased">
   <!-- Navbar -->
@@ -59,44 +61,8 @@
       </p>
     </div>
 
-    <!-- Cards Grid -->
-    <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
-      <!-- Card 1 -->
-      <div class="p-6 rounded-2xl bg-slate-800/60 border border-slate-700/60 hover:border-indigo-500/50 transition-all shadow-xl group min-h-[308px]">
-        <div class="w-12 h-12 rounded-xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400 text-2xl mb-4 group-hover:scale-110 transition-transform">
-          🎯
-        </div>
-        <h2 class="text-lg font-bold text-white mb-2">Seleção Visual Precisa</h2>
-        <p class="text-sm text-slate-400 leading-relaxed">
-          Selecione qualquer elemento sem abrir as DevTools. Suporta multiseleção com Shift+Click e navegação em camadas.
-        </p>
-      </div>
-
-      <!-- Card 2 -->
-      <div class="p-6 rounded-2xl bg-slate-800/60 border border-slate-700/60 hover:border-purple-500/50 transition-all shadow-xl group">
-        <div class="w-12 h-12 rounded-xl bg-purple-500/10 border border-purple-500/20 flex items-center justify-center text-purple-400 text-2xl mb-4 group-hover:scale-110 transition-transform">
-          🎨
-        </div>
-        <h2 class="text-lg font-bold text-white mb-2">Paleta Tailwind Oficial</h2>
-        <p class="text-sm text-slate-400 leading-relaxed">
-          Paleta completa com 22 famílias e tons 50-950 integrados diretamente ao color picker e ao FloatingHUD.
-        </p>
-      </div>
-
-      <!-- Card 3 -->
-      <div class="p-6 rounded-2xl bg-slate-800/60 border border-slate-700/60 hover:border-emerald-500/50 transition-all shadow-xl group">
-        <div class="w-12 h-12 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400 text-2xl mb-4 group-hover:scale-110 transition-transform">
-          ⚡
-        </div>
-        <h2 class="text-lg font-bold text-white mb-2">Undo / Redo e Sessão</h2>
-        <p class="text-sm text-slate-400 leading-relaxed">
-          Histórico bidirecional (Ctrl+Z / Ctrl+Shift+Z), persistência no localStorage e aplicação direta no código.
-        </p>
-      </div>
-    </div>
-
     <!-- Interactive Component Box -->
-    <div class="p-8 rounded-2xl bg-gradient-to-r from-slate-800/80 to-slate-800/40 border border-slate-700 flex flex-col sm:flex-row items-center justify-between gap-6 shadow-2xl">
+    <div class="p-8 rounded-2xl bg-gradient-to-r from-slate-800/80 to-slate-800/40 border border-slate-700 flex flex-col sm:flex-row items-center justify-between gap-6 shadow-2xl min-h-20">
       <div class="space-y-1">
         <span class="text-xs uppercase tracking-wider font-semibold text-indigo-400">Componente Interativo</span>
         <h3 class="text-2xl font-bold text-white">Experimente ajeitar este botão ou texto</h3>
@@ -111,6 +77,43 @@
         </button>
       </div>
     </div>
+
+    <!-- Cards Grid -->
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+      <!-- Card 2 -->
+      <div class="p-6 rounded-card overflow-hidden bg-slate-800/60 border border-slate-700/60 hover:border-purple-500/50 transition-all shadow-xl group">
+        <div class="w-12 h-12 rounded-xl bg-purple-500/10 border border-purple-500/20 flex items-center justify-center text-purple-400 text-2xl mb-4 group-hover:scale-110 transition-transform">
+          🎨
+        </div>
+        <h2 class="text-lg font-bold text-white mb-2">Paleta Tailwind Oficial</h2>
+        <p class="text-sm text-slate-400 leading-relaxed">
+          Paleta completa com 22 famílias e tons 50-950 integrados diretamente ao color picker e ao FloatingHUD.
+        </p>
+      </div>
+
+      <!-- Card 3 -->
+      <div class="p-6 rounded-card overflow-hidden bg-slate-800/60 border border-slate-700/60 hover:border-emerald-500/50 transition-all shadow-xl group">
+        <div class="w-12 h-12 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400 text-2xl mb-4 group-hover:scale-110 transition-transform">
+          ⚡
+        </div>
+        <h2 class="text-lg font-bold text-white mb-2">Undo / Redo e Sessão</h2>
+        <p class="text-sm text-slate-400 leading-relaxed">
+          Histórico bidirecional (Ctrl+Z / Ctrl+Shift+Z), persistência no localStorage e aplicação direta no código.
+        </p>
+      </div>
+
+      <!-- Card 1 -->
+      <div class="p-6 rounded-card overflow-hidden bg-slate-800/60 border border-slate-700/60 hover:border-indigo-500/50 transition-all shadow-xl group min-h-[308px]">
+        <div class="w-12 h-12 rounded-xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400 text-2xl mb-4 group-hover:scale-110 transition-transform">
+          🎯
+        </div>
+        <h2 class="text-lg font-bold text-white mb-2">Seleção Visual Precisa</h2>
+        <p class="text-sm text-slate-400 leading-relaxed">
+          Selecione qualquer elemento sem abrir as DevTools. Suporta multiseleção com Shift+Click e navegação em camadas.
+        </p>
+      </div>
+    </div>
+
   </main>
 
   <footer class="border-t border-slate-800 py-6 text-center text-sm text-slate-500">

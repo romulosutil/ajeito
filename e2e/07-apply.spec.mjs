@@ -177,6 +177,31 @@ test.describe('fluxo de aplicar (Ajeitar código)', () => {
     await expect(page.locator('.ajeito-instance-outline:visible')).toHaveCount(2);
   });
 
+  test('Lista → Só este restringe Esta tela ao item: sem "· N" e sem contornos', async ({ page }) => {
+    await openCanvas(page);
+    await page.evaluate(() =>
+      window.__AJEITO_INSTANCE__.getSelectionEngine().selectElementProgrammatically(document.getElementById('card-2'))
+    );
+    const scopeBtn = page.locator('button[data-scope="instance-only"]');
+    await expect(scopeBtn).toHaveText('Esta tela · 3');
+    await expect(page.locator('.ajeito-instance-outline:visible')).toHaveCount(2);
+
+    await page.locator('button[data-list-scope="single-item"]').click();
+    await expect(scopeBtn).toHaveText('Esta tela');
+    await expect(scopeBtn).toHaveAttribute('title', 'Altera só este item nesta página');
+    await expect(page.locator('.ajeito-instance-outline:visible')).toHaveCount(0);
+
+    // Componente vale para o produto todo: os contornos voltam mesmo com "Só este".
+    await page.locator('button[data-scope="component-definition"]').click();
+    await expect(page.locator('.ajeito-instance-outline:visible')).toHaveCount(2);
+    await page.locator('button[data-scope="instance-only"]').click();
+    await expect(page.locator('.ajeito-instance-outline:visible')).toHaveCount(0);
+
+    await page.locator('button[data-list-scope="all-items"]').click();
+    await expect(scopeBtn).toHaveText('Esta tela · 3');
+    await expect(page.locator('.ajeito-instance-outline:visible')).toHaveCount(2);
+  });
+
   test('aplicar sem nenhuma edição não envia nada ao servidor', async ({ page }) => {
     await openCanvas(page);
     const requests = [];

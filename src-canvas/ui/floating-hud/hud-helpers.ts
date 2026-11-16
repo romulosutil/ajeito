@@ -34,6 +34,15 @@ export const SCOPE_LABELS: Record<string, string> = {
   'design-system-and-docs': 'Design system',
 };
 
+/**
+ * "Lista → Só este" num item de lista: a lista tem precedência sobre as instâncias iguais da página,
+ * então "Esta tela" altera só o item escolhido (HUD, contornos e plano não anunciam as outras).
+ */
+export function isSingleListItem(rec: Pick<ElementModificationRecord, 'listContext'> | null | undefined): boolean {
+  const ctx = rec?.listContext;
+  return !!ctx && ctx.isLikelyListItem === true && ctx.listScope === 'single-item';
+}
+
 export const FONT_WEIGHT_LABELS: Record<string, string> = {
   '100': 'Fino',
   '200': 'Extraleve',

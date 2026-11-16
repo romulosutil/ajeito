@@ -30,6 +30,7 @@ import { describeSelectionBoundary } from './core/dom-boundaries';
 import { buildDeterministicSelector } from './core/fiber-inspector';
 import { InteractionLock } from './core/interaction-lock';
 import { findPageInstances } from './core/page-instances';
+import { isSingleListItem } from './ui/floating-hud/hud-helpers';
 import { ApplyLock } from './ui/apply-lock';
 
 declare global {
@@ -144,6 +145,7 @@ export class AjeitoCanvasApp {
       this.store,
       this.shield,
       () => {
+        this.refreshInstanceOutlines();
         this.overlay.scheduleSync();
         this.gizmos.syncPositions();
       },
@@ -323,6 +325,9 @@ export class AjeitoCanvasApp {
    * por elemento, o que NÃO é editável com segurança.
    */
   private lastBoundaryNotified: HTMLElement | null = null;
+  /** Selecionado cujas instâncias iguais estão contornadas, e as outras instâncias (sem ele). */
+  private instanceOutlineOwner: HTMLElement | null = null;
+  private instanceOutlineOthers: HTMLElement[] = [];
 
   private notifySelectionBoundary(el: HTMLElement | null): void {
     if (!el) {
@@ -348,6 +353,8 @@ export class AjeitoCanvasApp {
    * HUD mostrar "Esta tela · N" e contorna as outras na página. Roda antes do HUD desenhar.
    */
   private syncPageInstances(el: HTMLElement | null, listCtx?: Parameters<FloatingHUD['showForElement']>[1]): void {
+    this.instanceOutlineOwner = el;
+    this.instanceOutlineOthers = [];
     if (!el) {
       this.overlay.setPageInstances([]);
       return;
@@ -356,10 +363,22 @@ export class AjeitoCanvasApp {
       const rec = this.store.ensureRecord(el, listCtx ?? null);
       const res = findPageInstances(el, { originalClasses: rec.originalClasses });
       rec.pageInstances = { count: res.count, matchStrategy: res.matchStrategy };
-      this.overlay.setPageInstances(res.elements.filter((other) => other !== el));
+      this.instanceOutlineOthers = res.elements.filter((other) => other !== el);
     } catch {
-      this.overlay.setPageInstances([]);
+      this.instanceOutlineOthers = [];
     }
+    this.refreshInstanceOutlines();
+  }
+
+  /**
+   * Contorna as outras instâncias iguais do selecionado, sem recontar. Com "Lista → Só este" em
+   * Esta tela, a mudança vale só para o item escolhido: os contornos somem.
+   */
+  private refreshInstanceOutlines(): void {
+    const el = this.instanceOutlineOwner;
+    const rec = el ? this.store.getRecord(el) : undefined;
+    const hide = !el || (rec?.targetScope === 'instance-only' && isSingleListItem(rec));
+    this.overlay.setPageInstances(hide ? [] : this.instanceOutlineOthers);
   }
 
   /** Carrega as cores do tema do projeto-alvo e atualiza o HUD se algo mudou. */

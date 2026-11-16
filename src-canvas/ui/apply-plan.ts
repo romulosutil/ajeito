@@ -6,7 +6,7 @@
  */
 
 import type { AjeitoPayload, ElementModificationRecord, StyleValueDiff } from '../types/schema';
-import { SCOPE_LABELS } from './floating-hud/hud-helpers';
+import { isSingleListItem, SCOPE_LABELS } from './floating-hud/hud-helpers';
 import { escapeHtmlLabel } from './html-escape';
 
 export interface ApplyPlanItem {
@@ -119,6 +119,8 @@ function shortFile(rec: ElementModificationRecord): string | null {
 
 function instancesLabel(rec: ElementModificationRecord): string | null {
   if (rec.targetScope !== 'instance-only' && rec.targetScope !== 'component-definition') return null;
+  // "Só este" restringe "Esta tela" ao item escolhido: não anuncia as instâncias iguais.
+  if (rec.targetScope === 'instance-only' && isSingleListItem(rec)) return null;
   const n = rec.pageInstances?.count;
   if (typeof n !== 'number' || !(n > 1)) return null;
   return `${n} instâncias iguais`;

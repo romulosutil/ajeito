@@ -257,6 +257,8 @@ export function bindDragAndCascadeContext(this: FloatingHUD, b: HudBindContext):
       const listScope = btn.dataset.listScope as ListScopeMode;
       this.store.setElementListScope(el, listScope);
       this.renderContent();
+      // Recalcula os contornos das instâncias iguais ("Só este" os esconde em Esta tela).
+      this.onUpdateOverlay();
     });
   });
 

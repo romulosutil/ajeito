@@ -4,7 +4,7 @@
  */
 
 import { AjeitoIcons } from '../icons';
-import { escapeHtml, summarizeImpactNote } from './hud-helpers';
+import { escapeHtml, isSingleListItem, summarizeImpactNote } from './hud-helpers';
 import type { HudViewModel } from './view-model';
 import { renderLayoutSection, renderColorsSection, renderTypographySection, renderBordersSection, renderAppearanceSection, renderTransitionSection } from './render-design-sections';
 import type { FloatingHUD } from '../floating-hud';
@@ -14,11 +14,15 @@ export function renderHudContextSection(this: FloatingHUD, v: HudViewModel): str
   const {
     record, activeTarget, winW, bpName, hasFocusState, stateDot, stateTitle, statePressed, impactNotes,
   } = v;
-  // Instâncias iguais na página (contadas na seleção): "Esta tela" altera todas elas.
-  const instances = record.pageInstances && record.pageInstances.count > 1 ? record.pageInstances.count : 0;
-  const instanceTitle = instances
-    ? `Altera as ${instances} instâncias iguais nesta página`
-    : 'Altera só nesta página';
+  // Instâncias iguais na página (contadas na seleção): "Esta tela" altera todas elas,
+  // exceto com "Lista → Só este", que tem precedência e restringe ao item escolhido.
+  const singleItem = isSingleListItem(record);
+  const instances = !singleItem && record.pageInstances && record.pageInstances.count > 1 ? record.pageInstances.count : 0;
+  const instanceTitle = singleItem
+    ? 'Altera só este item nesta página'
+    : instances
+      ? `Altera as ${instances} instâncias iguais nesta página`
+      : 'Altera só nesta página';
   const instanceLabel = instances ? `Esta tela · ${instances}` : 'Esta tela';
   return `<!-- A. Contexto: onde aplicar, lista e estado da cascata -->
       <div class="ajeito-section ajeito-section--behaviors ajeito-hud-context">

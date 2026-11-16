@@ -8568,6 +8568,15 @@
     'design-system-and-docs': 'Design system',
   };
   
+  /**
+   * "Lista → Só este" num item de lista: a lista tem precedência sobre as instâncias iguais da página,
+   * então "Esta tela" altera só o item escolhido (HUD, contornos e plano não anunciam as outras).
+   */
+  function isSingleListItem(rec) {
+    const ctx = rec?.listContext;
+    return !!ctx && ctx.isLikelyListItem === true && ctx.listScope === 'single-item';
+  }
+  
   const FONT_WEIGHT_LABELS = {
     '100': 'Fino',
     '200': 'Extraleve',
@@ -10758,11 +10767,15 @@
     const {
       record, activeTarget, winW, bpName, hasFocusState, stateDot, stateTitle, statePressed, impactNotes,
     } = v;
-    // Instâncias iguais na página (contadas na seleção): "Esta tela" altera todas elas.
-    const instances = record.pageInstances && record.pageInstances.count > 1 ? record.pageInstances.count : 0;
-    const instanceTitle = instances
-      ? `Altera as ${instances} instâncias iguais nesta página`
-      : 'Altera só nesta página';
+    // Instâncias iguais na página (contadas na seleção): "Esta tela" altera todas elas,
+    // exceto com "Lista → Só este", que tem precedência e restringe ao item escolhido.
+    const singleItem = isSingleListItem(record);
+    const instances = !singleItem && record.pageInstances && record.pageInstances.count > 1 ? record.pageInstances.count : 0;
+    const instanceTitle = singleItem
+      ? 'Altera só este item nesta página'
+      : instances
+        ? `Altera as ${instances} instâncias iguais nesta página`
+        : 'Altera só nesta página';
     const instanceLabel = instances ? `Esta tela · ${instances}` : 'Esta tela';
     return `<!-- A. Contexto: onde aplicar, lista e estado da cascata -->
         <div class="ajeito-section ajeito-section--behaviors ajeito-hud-context">
@@ -11122,6 +11135,8 @@
         const listScope = btn.dataset.listScope;
         this.store.setElementListScope(el, listScope);
         this.renderContent();
+        // Recalcula os contornos das instâncias iguais ("Só este" os esconde em Esta tela).
+        this.onUpdateOverlay();
       });
     });
   
@@ -19921,6 +19936,8 @@
 
   function instancesLabel(rec) {
     if (rec.targetScope !== 'instance-only' && rec.targetScope !== 'component-definition') return null;
+    // "Só este" restringe "Esta tela" ao item escolhido: não anuncia as instâncias iguais.
+    if (rec.targetScope === 'instance-only' && isSingleListItem(rec)) return null;
     const n = rec.pageInstances?.count;
     if (typeof n !== 'number' || !(n > 1)) return null;
     return `${n} instâncias iguais`;
@@ -20436,6 +20453,7 @@
         this.store,
         this.shield,
         () => {
+          this.refreshInstanceOutlines();
           this.overlay.scheduleSync();
           this.gizmos.syncPositions();
         },
@@ -20615,6 +20633,9 @@
      * por elemento, o que NÃO é editável com segurança.
      */
     lastBoundaryNotified = null;
+    /** Selecionado cujas instâncias iguais estão contornadas, e as outras instâncias (sem ele). */
+    instanceOutlineOwner = null;
+    instanceOutlineOthers = [];
 
     notifySelectionBoundary(el) {
       if (!el) {
@@ -20640,6 +20661,8 @@
      * HUD mostrar "Esta tela · N" e contorna as outras na página. Roda antes do HUD desenhar.
      */
     syncPageInstances(el, listCtx) {
+      this.instanceOutlineOwner = el;
+      this.instanceOutlineOthers = [];
       if (!el) {
         this.overlay.setPageInstances([]);
         return;
@@ -20648,10 +20671,22 @@
         const rec = this.store.ensureRecord(el, listCtx ?? null);
         const res = findPageInstances(el, { originalClasses: rec.originalClasses });
         rec.pageInstances = { count: res.count, matchStrategy: res.matchStrategy };
-        this.overlay.setPageInstances(res.elements.filter((other) => other !== el));
+        this.instanceOutlineOthers = res.elements.filter((other) => other !== el);
       } catch {
-        this.overlay.setPageInstances([]);
+        this.instanceOutlineOthers = [];
       }
+      this.refreshInstanceOutlines();
+    }
+
+    /**
+     * Contorna as outras instâncias iguais do selecionado, sem recontar. Com "Lista → Só este" em
+     * Esta tela, a mudança vale só para o item escolhido: os contornos somem.
+     */
+    refreshInstanceOutlines() {
+      const el = this.instanceOutlineOwner;
+      const rec = el ? this.store.getRecord(el) : undefined;
+      const hide = !el || (rec?.targetScope === 'instance-only' && isSingleListItem(rec));
+      this.overlay.setPageInstances(hide ? [] : this.instanceOutlineOthers);
     }
 
     /** Carrega as cores do tema do projeto-alvo e atualiza o HUD se algo mudou. */
