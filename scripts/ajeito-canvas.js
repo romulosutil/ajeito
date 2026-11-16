@@ -3486,14 +3486,35 @@
     return out;
   }
 
-  /** Token custom cuja cor opaca é exatamente `hex` (ex.: "brand-500"), ou null. */
-  function findCustomTailwindToken(hex) {
+
+  const TAILWIND_SPECIAL_TOKEN_SEGMENTS = ['selection', 'caret', 'scrollbar', 'placeholder'];
+  const TAILWIND_PROPERTY_AFFINITY = {
+    color: ['text', 'foreground', 'fg', 'ink', 'content', 'heading', 'body'],
+    backgroundColor: ['bg', 'background', 'surface', 'page', 'card', 'canvas', 'base'],
+    borderColor: ['border', 'line', 'divider', 'outline', 'stroke'],
+  };
+  /**
+   * Token custom de cor opaca igual a `hex` (ex.: "brand-500"), ou null. Token com segmento (`-._`/camelCase) especial
+   * (selection/caret/scrollbar/placeholder) nunca casa: gerava `text-selection-text` num <main>. Com `property` vence a maior
+   * afinidade: +2 se um segmento é dela, -1 se é de outra; o último (papel em `card-foreground`) +1/-2. Sem ela, no empate: ordem.
+   */
+  function findCustomTailwindToken(hex, property) {
     const target = String(hex || '').trim().toLowerCase();
     if (!target) return null;
+    const aff = TAILWIND_PROPERTY_AFFINITY;
+    const own = (property && Object.prototype.hasOwnProperty.call(aff, property) && aff[property]) || null;
+    const other = (s) => Object.values(aff).some((list) => list !== own && list.includes(s));
+    let best = null, bestScore = -Infinity;
     for (const [name, entry] of Object.entries(TAILWIND_CUSTOM_COLORS)) {
-      if (entry.hex === target) return name;
+      if (entry.hex !== target) continue;
+      const segs = name.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase().split(/[-._]+/);
+      if (segs.some((s) => TAILWIND_SPECIAL_TOKEN_SEGMENTS.includes(s))) continue;
+      if (!own) return name;
+      const last = segs[segs.length - 1];
+      const score = (segs.some((s) => own.includes(s)) ? 2 : 0) - (segs.some(other) ? 1 : 0) + (own.includes(last) ? 1 : other(last) ? -2 : 0);
+      if (score > bestScore) (best = name), (bestScore = score);
     }
-    return null;
+    return best;
   }
 
   /**
@@ -4281,6 +4302,8 @@
     /**
      * Resolve a amostragem de fundo do elemento analisando hierarquia DOM,
      * CSS gradients (linear, radial, conic), URLs de imagem de fundo e tags <img> sobrepostas.
+     * A subida pelos ancestrais para no primeiro background-color opaco: o que fica acima dele
+     * (gradiente, imagem ou <img> de um ancestral mais externo) está coberto e não conta.
      */
     static resolveBackgroundSampling(el, customBgHex) {
       if (customBgHex) {
@@ -4344,6 +4367,15 @@
           }
   
           if (foundGradientStr || foundImageUrl || foundImageEl) {
+            break;
+          }
+  
+          // Barreira opaca: um background-color sólido (alfa 1) cobre tudo o que está atrás dele.
+          // Gradiente/url()/<img> de ancestrais ACIMA (ex.: seção com gradiente em volta de um card
+          // branco) não aparecem sob o texto; o fallback sólido compõe até esta camada. O gradiente
+          // ou a imagem do PRÓPRIO elemento opaco já foram tratados acima (estão por cima da cor).
+          const ownRgba = parseCssColorToRgba(comp.backgroundColor || '');
+          if (ownRgba && ownRgba[3] >= 1) {
             break;
           }
         }
@@ -4754,6 +4786,7 @@
   
   
   
+  
   /**
    * Pilhas padrão de `font-sans` / `font-serif` / `font-mono` (iguais no Tailwind v3 e v4). A
    * comparação ignora aspas, caixa e espaços; `sans` aceita também a pilha sem as fontes de emoji.
@@ -4853,16 +4886,18 @@
     }
   
     /**
-     * Identifica se uma cor hexadecimal corresponde a um token oficial do Tailwind CSS.
+     * Identifica se uma cor hexadecimal corresponde a um token oficial do Tailwind CSS. `property` (opcional)
+     * desempata tokens do tema com o mesmo hex pela afinidade do nome (ver `findCustomTailwindToken`); tokens
+     * de propósito especial (`selection-*`, `caret`...) nunca casam e caem para a paleta oficial / hex.
      */
-    static findTailwindToken(hex) {
+    static findTailwindToken(hex, property) {
       if (!hex) return null;
       const lower = hex.toLowerCase().trim();
       if (lower === '#ffffff') return { family: 'base', shade: 'white', token: 'white', hex: '#ffffff' };
       if (lower === '#000000') return { family: 'base', shade: 'black', token: 'black', hex: '#000000' };
   
       // Tema do projeto primeiro: é autoritativo (um `brand-500` vale mais que um `blue-500` igual)
-      const customToken = findCustomTailwindToken(lower);
+      const customToken = findCustomTailwindToken(lower, property);
       if (customToken) {
         const dash = customToken.lastIndexOf('-');
         return {
@@ -5806,10 +5841,50 @@
      */
     getModificationCount() {
       let n = 0;
-      for (const rec of this.records.values()) {
+      for (const [el, rec] of this.records.entries()) {
+        // Elemento que saiu do DOM (HMR/remount) não vai no payload: também não conta no botão.
+        if (el.isConnected === false) continue;
         if (SessionStoreRecords.hasModifications(rec)) n++;
       }
       return n;
+    }
+  
+    /**
+     * O elemento tem um nó de texto DIRETO não-vazio (não conta texto só dos descendentes)?
+     * Container que só embrulha outros elementos (ex.: div com padding editado) responde false.
+     */
+    static hasDirectTextNode(el) {
+      const nodes = el?.childNodes;
+      if (!nodes) return false;
+      for (let i = 0; i < nodes.length; i++) {
+        const node = nodes[i];
+        if (node && node.nodeType === 3 && String(node.textContent || '').trim() !== '') return true;
+      }
+      return false;
+    }
+  
+    /**
+     * O diff do registro toca alguma propriedade que muda o contraste do elemento ou do texto dentro
+     * dele (cor, fundo, gradiente, opacidade), em qualquer estado (`hover:color` conta)?
+     */
+    static touchesContrastProps(rec) {
+      const contrastProps = ['color', 'backgroundColor', 'backgroundImage', 'opacity'];
+      for (const key of Object.keys(rec.styleDiff || {})) {
+        const prop = key.includes(':') ? key.split(':').pop(): key;
+        if (contrastProps.includes(prop)) return true;
+      }
+      return false;
+    }
+  
+    /**
+     * Função pura do alerta de contraste: a modificação só conta no toast/alerta quando o FAIL é
+     * relevante, isto é, o elemento tem texto direto OU o diff mexe em cor/fundo/opacidade.
+     * Um container sem texto e com só espaçamento editado tem "contraste" sem sentido (lê a cor
+     * herdada sobre um fundo qualquer) e gerava falso alarme.
+     */
+    static isContrastAlertRelevant(rec, hasDirectText) {
+      if (!rec.accessibilityCheck || rec.accessibilityCheck.wcagLevel !== 'FAIL') return false;
+      return hasDirectText || SessionStoreRecords.touchesContrastProps(rec);
     }
   
     static hasModifications(rec) {
@@ -6654,7 +6729,7 @@
         options.tokenName ||
         ((cssProperty === 'backgroundColor' || cssProperty === 'color' || cssProperty === 'borderColor') &&
         newValue.startsWith('#')
-          ? SessionStoreTailwind.findTailwindToken(newValue)?.token
+          ? SessionStoreTailwind.findTailwindToken(newValue, cssProperty)?.token
           : undefined);
 
       const isExact =
@@ -7783,6 +7858,37 @@
     }
   
     /**
+     * Chamado depois que o `POST /apply` foi aceito: as modificações enviadas viram responsabilidade
+     * do agente. Esquece os registros em memória e as pilhas de Undo/Redo (senão o próximo envio
+     * reenviava tudo, com o `accessibilityCheck` antigo) e limpa o storage, como um reload faria.
+     *
+     * NÃO reverte o DOM: as prévias inline continuam visíveis até o agente aplicar e o HMR chegar.
+     * Antes de esquecer, cada elemento é solto do preview de estado (volta ao nível default, sem
+     * atributos de edição, com todas as regras :hover/:focus na `#ajeito-preview-sheet`): sem
+     * registro, ninguém mais conseguiria tirar um inline de Hover forçado do elemento.
+     * As regras da folha de preview (`_previewCssMap`) e o style original (`originalStyleAttrs`)
+     * são mantidos de propósito: as prévias de estado seguem ativas e um "Limpar"/Undo total
+     * posterior ainda devolve o inline autoral verdadeiro.
+     */
+    markPayloadSent() {
+      for (const el of Array.from(this.records.keys())) {
+        if (el.isConnected === false) continue;
+        try {
+          this.releaseStatePreview(el);
+        } catch {
+          // Elemento em estado inesperado não pode impedir o esquecimento dos demais
+        }
+      }
+      this.records.clear();
+      this.undoStack = [];
+      this.redoStack = [];
+      // A nota foi junto no payload: mantê-la a reenviaria no próximo "Ajeitar código"
+      this.userNotes = '';
+      this.clearLocalStorage();
+      this.emitChange();
+    }
+  
+    /**
      * Limpa todas as modificações da sessão atual e remove dados persistidos no localStorage.
      * Se resetDom for true, desfaz as alterações visuais aplicadas nos elementos DOM da página.
      */
@@ -7827,9 +7933,17 @@
      * Exporta o payload completo da sessão para enviar via `POST /apply` ao servidor do Ajeito.
      */
     buildPayload() {
-      const activeModifications = Array.from(this.records.values()).filter((rec) =>
-        SessionStore.hasModifications(rec)
-      );
+      const activeModifications = [];
+      for (const [el, rec] of this.records.entries()) {
+        if (!SessionStore.hasModifications(rec)) continue;
+        // Elemento que saiu do DOM (HMR/remount): a prévia sumiu junto e o seletor pode apontar
+        // para outro nó; não vai para o agente.
+        if (el.isConnected === false) continue;
+        // O instantâneo da última edição pode estar velho (outra edição mudou o fundo de um
+        // ancestral, HMR trocou classes): recalcula agora, sobre o DOM atual, no estado default.
+        rec.accessibilityCheck = this.computeContrastInDefaultState(el, rec);
+        activeModifications.push(rec);
+      }
   
       return {
         sessionId: this.sessionId,
@@ -7845,6 +7959,42 @@
         ...(SessionStore.detectPageColorScheme().scheme === 'dark' ? { colorScheme: 'dark'} : {}),
         modifications: activeModifications.map((rec) => SessionStore.slimRecordForPayload(rec)),
       };
+    }
+  
+    /**
+     * Contraste do elemento no nível default da cascata. Se o HUD está mostrando outra aba
+     * (Hover/Foco...), o inline do preview tem os valores desse estado: troca para default só
+     * durante a leitura e devolve exatamente o mesmo estado de preview em seguida.
+     */
+    computeContrastInDefaultState(el, rec) {
+      const active = rec.behaviorContext?.activeStateTarget || 'default';
+      const previewing =
+        active !== 'default' &&
+        typeof el.getAttribute === 'function' &&
+        el.getAttribute('data-ajeito-state-target') === active;
+      if (!previewing) return this.computeContrast(el);
+      try {
+        this.applyStatePreview(el, 'default');
+        return this.computeContrast(el);
+      } finally {
+        this.applyStatePreview(el, active);
+      }
+    }
+  
+    /**
+     * Quantas modificações do payload têm contraste abaixo do WCAG AA que vale alertar (ver
+     * `isContrastAlertRelevant`): container sem texto direto e sem diff de cor/fundo/opacidade não
+     * conta. O `accessibilityCheck` continua no payload; só o alerta da barra é filtrado.
+     */
+    countContrastAlerts(payload) {
+      const byId = new Map();
+      for (const [el, rec] of this.records.entries()) byId.set(rec.id, el);
+      let n = 0;
+      for (const mod of payload.modifications) {
+        const el = byId.get(mod.id);
+        if (SessionStore.isContrastAlertRelevant(mod, SessionStore.hasDirectTextNode(el))) n++;
+      }
+      return n;
     }
   
     /**
@@ -9977,9 +10127,10 @@
     this.fieldMenus.clear();
   
     // Reconhecimento de Tokens Oficiais da Paleta Tailwind CSS (tailwind.config)
-    const bgToken = SessionStore.findTailwindToken(bgOwnHex);
-    const fgToken = SessionStore.findTailwindToken(fgHex);
-    const borderToken = SessionStore.findTailwindToken(borderHex);
+    // A propriedade desempata tokens de mesmo hex (`ink` no Texto, `page` no Fundo; nunca `selection-text`)
+    const bgToken = SessionStore.findTailwindToken(bgOwnHex, 'backgroundColor');
+    const fgToken = SessionStore.findTailwindToken(fgHex, 'color');
+    const borderToken = SessionStore.findTailwindToken(borderHex, 'borderColor');
   
     const palette = SessionStore.getTailwindPalette();
     // Cores do tema sem família/tom (`primary`, `brand`) não cabem na grade `família-tom`: ganham o grupo "Projeto".
@@ -16506,12 +16657,13 @@
         return;
       }
 
-      const hasAccessibilityWarnings = payload.modifications.some(
-        (m) => m.accessibilityCheck && m.accessibilityCheck.wcagLevel === 'FAIL'
-      );
-      if (hasAccessibilityWarnings) {
+      // Só conta FAIL relevante: elemento com texto direto ou com diff de cor/fundo/opacidade.
+      const contrastFailures = this.store.countContrastAlerts(payload);
+      if (contrastFailures > 0) {
         this.callbacks.onToast(
-          'Contraste abaixo do WCAG AA em alguns elementos. O agente recebe o alerta.',
+          `Contraste abaixo do WCAG AA em ${contrastFailures} ${
+            contrastFailures === 1 ? 'elemento' : 'elementos'
+          }. O agente recebe o alerta.`,
           'warning',
           4000
         );
@@ -16560,7 +16712,9 @@
             `Enviado ao agente · ${n} ${n === 1 ? 'elemento' : 'elementos'}`,
             'success'
           );
-          this.store.clearLocalStorage();
+          // Entregue: esquece registros e Undo/Redo (sem reverter as prévias) e limpa o storage,
+          // senão o próximo clique reenviava tudo com o contraste antigo.
+          this.store.markPayloadSent();
         }
       } finally {
         this.isSubmitting = false;

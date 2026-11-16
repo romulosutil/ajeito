@@ -22,10 +22,53 @@ export class SessionStoreRecords extends SessionStoreBase {
    */
   public getModificationCount(): number {
     let n = 0;
-    for (const rec of this.records.values()) {
+    for (const [el, rec] of this.records.entries()) {
+      // Elemento que saiu do DOM (HMR/remount) não vai no payload: também não conta no botão.
+      if (el.isConnected === false) continue;
       if (SessionStoreRecords.hasModifications(rec)) n++;
     }
     return n;
+  }
+
+  /**
+   * O elemento tem um nó de texto DIRETO não-vazio (não conta texto só dos descendentes)?
+   * Container que só embrulha outros elementos (ex.: div com padding editado) responde false.
+   */
+  public static hasDirectTextNode(el: HTMLElement | null | undefined): boolean {
+    const nodes = el?.childNodes;
+    if (!nodes) return false;
+    for (let i = 0; i < nodes.length; i++) {
+      const node = nodes[i];
+      if (node && node.nodeType === 3 && String(node.textContent || '').trim() !== '') return true;
+    }
+    return false;
+  }
+
+  /**
+   * O diff do registro toca alguma propriedade que muda o contraste do elemento ou do texto dentro
+   * dele (cor, fundo, gradiente, opacidade), em qualquer estado (`hover:color` conta)?
+   */
+  public static touchesContrastProps(rec: Pick<ElementModificationRecord, 'styleDiff'>): boolean {
+    const contrastProps = ['color', 'backgroundColor', 'backgroundImage', 'opacity'];
+    for (const key of Object.keys(rec.styleDiff || {})) {
+      const prop = key.includes(':') ? key.split(':').pop()! : key;
+      if (contrastProps.includes(prop)) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Função pura do alerta de contraste: a modificação só conta no toast/alerta quando o FAIL é
+   * relevante, isto é, o elemento tem texto direto OU o diff mexe em cor/fundo/opacidade.
+   * Um container sem texto e com só espaçamento editado tem "contraste" sem sentido (lê a cor
+   * herdada sobre um fundo qualquer) e gerava falso alarme.
+   */
+  public static isContrastAlertRelevant(
+    rec: Pick<ElementModificationRecord, 'styleDiff' | 'accessibilityCheck'>,
+    hasDirectText: boolean
+  ): boolean {
+    if (!rec.accessibilityCheck || rec.accessibilityCheck.wcagLevel !== 'FAIL') return false;
+    return hasDirectText || SessionStoreRecords.touchesContrastProps(rec);
   }
 
   protected static hasModifications(rec: ElementModificationRecord): boolean {

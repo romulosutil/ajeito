@@ -16,6 +16,7 @@ import {
   getCustomTailwindPalette,
   resolveTailwindColor,
 } from '../tailwind-colors';
+import type { TailwindColorProperty } from '../tailwind-colors';
 import { SessionStoreContrast } from './contrast';
 
 /**
@@ -117,10 +118,13 @@ export class SessionStoreTailwind extends SessionStoreContrast {
   }
 
   /**
-   * Identifica se uma cor hexadecimal corresponde a um token oficial do Tailwind CSS.
+   * Identifica se uma cor hexadecimal corresponde a um token oficial do Tailwind CSS. `property` (opcional)
+   * desempata tokens do tema com o mesmo hex pela afinidade do nome (ver `findCustomTailwindToken`); tokens
+   * de propósito especial (`selection-*`, `caret`...) nunca casam e caem para a paleta oficial / hex.
    */
   public static findTailwindToken(
-    hex: string
+    hex: string,
+    property?: TailwindColorProperty
   ): { family: string; shade: string; token: string; hex: string } | null {
     if (!hex) return null;
     const lower = hex.toLowerCase().trim();
@@ -128,7 +132,7 @@ export class SessionStoreTailwind extends SessionStoreContrast {
     if (lower === '#000000') return { family: 'base', shade: 'black', token: 'black', hex: '#000000' };
 
     // Tema do projeto primeiro: é autoritativo (um `brand-500` vale mais que um `blue-500` igual)
-    const customToken = findCustomTailwindToken(lower);
+    const customToken = findCustomTailwindToken(lower, property);
     if (customToken) {
       const dash = customToken.lastIndexOf('-');
       return {

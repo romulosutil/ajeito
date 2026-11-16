@@ -136,7 +136,7 @@ export class SessionStoreStyleRecords extends SessionStoreStatePreview {
       options.tokenName ||
       ((cssProperty === 'backgroundColor' || cssProperty === 'color' || cssProperty === 'borderColor') &&
       newValue.startsWith('#')
-        ? SessionStoreTailwind.findTailwindToken(newValue)?.token
+        ? SessionStoreTailwind.findTailwindToken(newValue, cssProperty)?.token
         : undefined);
 
     const isExact =

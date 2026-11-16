@@ -79,9 +79,10 @@ describe('TopBar Bridge & HTTP Communication (Demanda 4 — MVP)', () => {
     assert.match(bundleContent, /Faça pelo menos 1 ajuste visual/);
   });
 
-  it('adiciona aviso consultivo de acessibilidade quando algum elemento tiver WCAG FAIL', () => {
-    assert.match(topbarTs, /m\.accessibilityCheck && m\.accessibilityCheck\.wcagLevel === 'FAIL'/);
-    assert.match(bundleContent, /m\.accessibilityCheck && m\.accessibilityCheck\.wcagLevel === 'FAIL'/);
+  it('adiciona aviso consultivo de acessibilidade só para FAIL relevante (filtro no store)', () => {
+    assert.match(topbarTs, /const contrastFailures = this\.store\.countContrastAlerts\(payload\)/);
+    assert.match(bundleContent, /const contrastFailures = this\.store\.countContrastAlerts\(payload\)/);
+    assert.match(topbarTs, /Contraste abaixo do WCAG AA em \$\{contrastFailures\}/);
   });
 
   it('aplica estilos isolados para a TopBar no Shadow DOM', () => {
@@ -113,8 +114,8 @@ describe('TopBar Bridge & HTTP Communication (Demanda 4 — MVP)', () => {
     assert.match(bundleContent, /this\.store\.setDesignFidelity/);
   });
 
-  it('limpa cache do localStorage após envio bem-sucedido via POST /apply', () => {
-    assert.match(topbarTs, /this\.store\.clearLocalStorage\(\)/);
-    assert.match(bundleContent, /this\.store\.clearLocalStorage\(\)/);
+  it('esquece o que foi enviado (registros, Undo/Redo e localStorage) após envio bem-sucedido via POST /apply', () => {
+    assert.match(topbarTs, /this\.store\.markPayloadSent\(\)/);
+    assert.match(bundleContent, /this\.store\.markPayloadSent\(\)/);
   });
 });

@@ -17,9 +17,17 @@ export class SessionStore extends SessionStorePersistence {
    * Exporta o payload completo da sessão para enviar via `POST /apply` ao servidor do Ajeito.
    */
   public buildPayload(): AjeitoPayload {
-    const activeModifications = Array.from(this.records.values()).filter((rec) =>
-      SessionStore.hasModifications(rec)
-    );
+    const activeModifications: ElementModificationRecord[] = [];
+    for (const [el, rec] of this.records.entries()) {
+      if (!SessionStore.hasModifications(rec)) continue;
+      // Elemento que saiu do DOM (HMR/remount): a prévia sumiu junto e o seletor pode apontar
+      // para outro nó; não vai para o agente.
+      if (el.isConnected === false) continue;
+      // O instantâneo da última edição pode estar velho (outra edição mudou o fundo de um
+      // ancestral, HMR trocou classes): recalcula agora, sobre o DOM atual, no estado default.
+      rec.accessibilityCheck = this.computeContrastInDefaultState(el, rec);
+      activeModifications.push(rec);
+    }
 
     return {
       sessionId: this.sessionId,
@@ -35,6 +43,45 @@ export class SessionStore extends SessionStorePersistence {
       ...(SessionStore.detectPageColorScheme().scheme === 'dark' ? { colorScheme: 'dark' as const } : {}),
       modifications: activeModifications.map((rec) => SessionStore.slimRecordForPayload(rec)),
     };
+  }
+
+  /**
+   * Contraste do elemento no nível default da cascata. Se o HUD está mostrando outra aba
+   * (Hover/Foco...), o inline do preview tem os valores desse estado: troca para default só
+   * durante a leitura e devolve exatamente o mesmo estado de preview em seguida.
+   */
+  private computeContrastInDefaultState(
+    el: HTMLElement,
+    rec: ElementModificationRecord
+  ): ElementModificationRecord['accessibilityCheck'] {
+    const active = rec.behaviorContext?.activeStateTarget || 'default';
+    const previewing =
+      active !== 'default' &&
+      typeof el.getAttribute === 'function' &&
+      el.getAttribute('data-ajeito-state-target') === active;
+    if (!previewing) return this.computeContrast(el);
+    try {
+      this.applyStatePreview(el, 'default');
+      return this.computeContrast(el);
+    } finally {
+      this.applyStatePreview(el, active);
+    }
+  }
+
+  /**
+   * Quantas modificações do payload têm contraste abaixo do WCAG AA que vale alertar (ver
+   * `isContrastAlertRelevant`): container sem texto direto e sem diff de cor/fundo/opacidade não
+   * conta. O `accessibilityCheck` continua no payload; só o alerta da barra é filtrado.
+   */
+  public countContrastAlerts(payload: AjeitoPayload): number {
+    const byId = new Map<string, HTMLElement>();
+    for (const [el, rec] of this.records.entries()) byId.set(rec.id, el);
+    let n = 0;
+    for (const mod of payload.modifications) {
+      const el = byId.get(mod.id);
+      if (SessionStore.isContrastAlertRelevant(mod, SessionStore.hasDirectTextNode(el))) n++;
+    }
+    return n;
   }
 
   /**

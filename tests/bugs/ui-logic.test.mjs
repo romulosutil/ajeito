@@ -1515,6 +1515,8 @@ function loadTopbar({ fetchImpl, clipboard } = {}) {
     onChange: (cb) => changeCbs.push(cb),
     buildPayload: () => ({ modifications: state.mods ? [{ id: 1 }] : [] }),
     clearLocalStorage: () => storeCalls.push('clearLocalStorage'),
+    markPayloadSent: () => storeCalls.push('markPayloadSent'),
+    countContrastAlerts: () => state.contrastFails || 0,
     clearSession: () => storeCalls.push('clearSession'),
   };
   const toasts = [];
@@ -1563,21 +1565,21 @@ describe('TopBarBridge', () => {
     assert.equal(fetched, 2);
   });
 
-  it('sucesso: toast de sucesso, limpa localStorage e libera o botão', async () => {
+  it('sucesso: toast de sucesso, esquece o que foi enviado (markPayloadSent) e libera o botão', async () => {
     const t = loadTopbar();
     await t.bar.submitPayloadToAgent();
     assert.ok(t.toasts.some(([m, v]) => v === 'success' && /Enviado/.test(m)));
-    assert.deepEqual(t.storeCalls, ['clearLocalStorage']);
+    assert.deepEqual(t.storeCalls, ['markPayloadSent']);
     assert.equal(t.bar.isSubmitting, false);
   });
 
   const applyResponse = (body) => async () => ({ ok: true, status: 200, json: async () => body });
 
-  it('deliveredToListeners > 0: sucesso "Enviado ao agente" e limpa o localStorage', async () => {
+  it('deliveredToListeners > 0: sucesso "Enviado ao agente" e esquece o que foi enviado', async () => {
     const t = loadTopbar({ fetchImpl: applyResponse({ ok: true, deliveredToListeners: 2 }) });
     await t.bar.submitPayloadToAgent();
     assert.ok(t.toasts.some(([m, v]) => v === 'success' && /^Enviado ao agente · 1 elemento$/.test(m)));
-    assert.deepEqual(t.storeCalls, ['clearLocalStorage']);
+    assert.deepEqual(t.storeCalls, ['markPayloadSent']);
     assert.equal(t.written.length, 0, 'não deve copiar quando o agente recebeu');
   });
 
@@ -1618,7 +1620,7 @@ describe('TopBarBridge', () => {
     const old = loadTopbar({ fetchImpl: applyResponse({ ok: true }) });
     await old.bar.submitPayloadToAgent();
     assert.ok(old.toasts.some(([m, v]) => v === 'success' && /Enviado/.test(m)));
-    assert.deepEqual(old.storeCalls, ['clearLocalStorage']);
+    assert.deepEqual(old.storeCalls, ['markPayloadSent']);
 
     const broken = loadTopbar({
       fetchImpl: async () => ({
@@ -1631,7 +1633,7 @@ describe('TopBarBridge', () => {
     });
     await broken.bar.submitPayloadToAgent();
     assert.ok(broken.toasts.some(([m, v]) => v === 'success' && /Enviado/.test(m)));
-    assert.deepEqual(broken.storeCalls, ['clearLocalStorage']);
+    assert.deepEqual(broken.storeCalls, ['markPayloadSent']);
   });
 
   it('erro HTTP do /apply cai no fallback offline (copia) sem limpar o localStorage', async () => {
@@ -1676,6 +1678,24 @@ describe('TopBarBridge', () => {
     // Valores inválidos viram "desconhecido"
     t.bar.setAgentListeners(-1);
     assert.equal(t.bar.getBrandLabel(), 'Ajeito · conectado ao servidor');
+  });
+
+  it('alerta de contraste cita quantos elementos falharam (singular/plural) e some sem falhas', async () => {
+    const t = loadTopbar();
+    const contrastToasts = () => t.toasts.filter(([m]) => /Contraste abaixo do WCAG AA/.test(m));
+
+    t.state.contrastFails = 0;
+    await t.bar.submitPayloadToAgent();
+    assert.equal(contrastToasts().length, 0);
+
+    t.state.contrastFails = 1;
+    await t.bar.submitPayloadToAgent();
+    assert.equal(contrastToasts().at(-1)[0], 'Contraste abaixo do WCAG AA em 1 elemento. O agente recebe o alerta.');
+    assert.equal(contrastToasts().at(-1)[1], 'warning');
+
+    t.state.contrastFails = 2;
+    await t.bar.submitPayloadToAgent();
+    assert.equal(contrastToasts().at(-1)[0], 'Contraste abaixo do WCAG AA em 2 elementos. O agente recebe o alerta.');
   });
 
   it('envio concorrente é ignorado enquanto um está em andamento', async () => {

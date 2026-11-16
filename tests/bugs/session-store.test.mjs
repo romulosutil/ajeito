@@ -776,3 +776,151 @@ describe('rollbackToUndoDepth: reverte e descarta (sem redo)', () => {
     assert.equal(a.style.color, '');
   });
 });
+
+// ------------------------------------------------------------------------------------------
+describe('Envio ao agente: markPayloadSent, buildPayload e alerta de contraste', () => {
+  beforeEach(() =>
+    setup({ base: { color: 'rgb(0, 0, 0)', backgroundColor: 'rgb(255, 255, 255)' }, persist: true })
+  );
+
+  const textNode = (text) => ({ nodeType: 3, textContent: text });
+  const elementNode = () => ({ nodeType: 1, textContent: 'filho' });
+
+  it('markPayloadSent zera registros e Undo/Redo sem tocar no inline do preview', () => {
+    const a = mk('a');
+    store.recordStyleChange(a, 'color', '#ff0000');
+    store.recordStyleChange(a, 'paddingTop', '24px');
+    store.setUserNotes('deixe mais escuro');
+    const colorBefore = a.style.color;
+    const paddingBefore = a.style.paddingTop;
+    assert.ok(colorBefore, 'pré-condição: o preview escreveu a cor inline');
+    assert.ok(storage.getItem(store.getStorageKey()), 'pré-condição: sessão persistida');
+    let emits = 0;
+    store.onChange(() => emits++);
+
+    store.markPayloadSent();
+
+    assert.equal(a.style.color, colorBefore);
+    assert.equal(a.style.paddingTop, paddingBefore);
+    assert.equal(store.getModificationCount(), 0);
+    assert.equal(payloadMods().length, 0);
+    assert.equal(store.canUndo(), false);
+    assert.equal(store.canRedo(), false);
+    assert.equal(store.getRecordForElement(a), undefined);
+    assert.equal(storage.getItem(store.getStorageKey()), null);
+    assert.ok(emits >= 1, 'o contador do botão precisa ser notificado');
+    assert.equal(store.getUserNotes(), '', 'a nota enviada não pode ir de novo no próximo envio');
+    // Undo depois do envio não reverte o que o agente já recebeu.
+    assert.equal(store.undoLastAction(), null);
+    assert.equal(a.style.color, colorBefore);
+  });
+
+  it('markPayloadSent solta o preview de Hover forçado (sem registro ninguém mais o tiraria)', () => {
+    const a = mk('a');
+    store.recordStyleChange(a, 'color', '#ff0000');
+    store.setElementStateTarget(a, 'default');
+    const defaultColor = a.style.color;
+    store.recordStyleChange(a, 'color', '#0000ff', { stateTarget: 'hover' });
+    store.setElementStateTarget(a, 'hover');
+    assert.equal(a.getAttribute('data-ajeito-state-target'), 'hover');
+    assert.notEqual(a.style.color, defaultColor, 'pré-condição: inline do Hover forçado');
+
+    store.markPayloadSent();
+
+    assert.equal(a.getAttribute('data-ajeito-state-target'), null);
+    assert.equal(a.getAttribute('data-ajeito-editing-base'), null);
+    assert.equal(a.style.color, defaultColor, 'volta ao preview do nível default, não ao original');
+  });
+
+  it('buildPayload ignora registros de elementos desconectados', () => {
+    const a = mk('a');
+    const b = mk('b');
+    store.recordStyleChange(a, 'color', '#ff0000');
+    store.recordStyleChange(b, 'color', '#00ff00');
+    b.isConnected = false;
+    const mods = payloadMods();
+    assert.deepEqual(mods.map((m) => m.selectorPath), ['#a']);
+    assert.equal(store.getModificationCount(), 1);
+  });
+
+  it('buildPayload recalcula o accessibilityCheck sobre o DOM atual (não usa o instantâneo da edição)', () => {
+    const a = mk('a');
+    store.recordStyleChange(a, 'paddingTop', '24px');
+    assert.equal(store.getRecordForElement(a).accessibilityCheck.wcagLevel, 'AAA');
+
+    // O fundo mudou depois da edição (outro elemento, HMR...): o payload tem de refletir agora.
+    let calls = 0;
+    SessionStore.computeElementContrast = () => (calls++, { contrastRatio: 2.1, wcagLevel: 'FAIL' });
+    const mods = payloadMods();
+    assert.equal(calls, 1);
+    assert.equal(mods[0].accessibilityCheck.wcagLevel, 'FAIL');
+    assert.equal(mods[0].accessibilityCheck.contrastRatio, 2.1);
+  });
+
+  it('buildPayload mede o contraste no estado default e devolve o mesmo estado de preview', () => {
+    const a = mk('a');
+    store.recordStyleChange(a, 'color', '#ff0000');
+    store.recordStyleChange(a, 'color', '#0000ff', { stateTarget: 'hover' });
+    store.setElementStateTarget(a, 'hover');
+    const hoverColor = a.style.color;
+    const seen = [];
+    SessionStore.computeElementContrast = (el) => {
+      seen.push([el.style.color, el.getAttribute('data-ajeito-state-target')]);
+      return { contrastRatio: 21, wcagLevel: 'AAA' };
+    };
+
+    payloadMods();
+
+    assert.equal(seen.length, 1);
+    assert.notEqual(seen[0][0], hoverColor, 'a medição não pode usar o inline do Hover');
+    assert.equal(seen[0][1], null);
+    assert.equal(a.style.color, hoverColor, 'o preview de Hover volta intacto');
+    assert.equal(a.getAttribute('data-ajeito-state-target'), 'hover');
+    assert.equal(store.getRecordForElement(a).behaviorContext.activeStateTarget, 'hover');
+  });
+
+  it('isContrastAlertRelevant: container sem texto e sem diff de cor não alerta', () => {
+    const fail = { wcagLevel: 'FAIL', contrastRatio: 1.2 };
+    const padOnly = { styleDiff: { paddingTop: { before: '0px', after: '24px' } }, accessibilityCheck: fail };
+    assert.equal(SessionStore.isContrastAlertRelevant(padOnly, false), false);
+    assert.equal(SessionStore.isContrastAlertRelevant(padOnly, true), true);
+    for (const key of ['color', 'backgroundColor', 'opacity', 'hover:color']) {
+      const rec = { styleDiff: { [key]: { before: 'a', after: 'b' } }, accessibilityCheck: fail };
+      assert.equal(SessionStore.isContrastAlertRelevant(rec, false), true, key);
+    }
+    const ok = { styleDiff: { color: { before: 'a', after: 'b' } }, accessibilityCheck: { wcagLevel: 'AA' } };
+    assert.equal(SessionStore.isContrastAlertRelevant(ok, true), false);
+    assert.equal(SessionStore.isContrastAlertRelevant({ styleDiff: { color: {} } }, true), false);
+  });
+
+  it('hasDirectTextNode só considera nó de texto direto não-vazio', () => {
+    const el = mk('t');
+    el.childNodes = [textNode('  \n '), elementNode()];
+    assert.equal(SessionStore.hasDirectTextNode(el), false);
+    el.childNodes = [elementNode(), textNode('Comprar')];
+    assert.equal(SessionStore.hasDirectTextNode(el), true);
+    assert.equal(SessionStore.hasDirectTextNode(undefined), false);
+    assert.equal(SessionStore.hasDirectTextNode(mk('sem-filhos')), false);
+  });
+
+  it('countContrastAlerts conta só FAIL relevante (ignora container só com padding)', () => {
+    const card = mk('card');
+    card.childNodes = [elementNode()];
+    const label = mk('label');
+    label.childNodes = [textNode('Total')];
+    const tinted = mk('tinted');
+    tinted.childNodes = [elementNode()];
+    store.recordStyleChange(card, 'paddingTop', '24px');
+    store.recordStyleChange(label, 'paddingTop', '8px');
+    store.recordStyleChange(tinted, 'backgroundColor', '#111111');
+    SessionStore.computeElementContrast = () => ({ contrastRatio: 1.1, wcagLevel: 'FAIL' });
+
+    const payload = store.buildPayload();
+
+    assert.equal(payload.modifications.length, 3);
+    // O accessibilityCheck continua no payload de todos (contrato inalterado)...
+    assert.ok(payload.modifications.every((m) => m.accessibilityCheck?.wcagLevel === 'FAIL'));
+    // ...mas o alerta só conta o texto (label) e quem mexeu no fundo (tinted).
+    assert.equal(store.countContrastAlerts(payload), 2);
+  });
+});

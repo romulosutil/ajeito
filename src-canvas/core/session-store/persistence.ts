@@ -185,6 +185,37 @@ export class SessionStorePersistence extends SessionStoreUndoRedo {
   }
 
   /**
+   * Chamado depois que o `POST /apply` foi aceito: as modificações enviadas viram responsabilidade
+   * do agente. Esquece os registros em memória e as pilhas de Undo/Redo (senão o próximo envio
+   * reenviava tudo, com o `accessibilityCheck` antigo) e limpa o storage, como um reload faria.
+   *
+   * NÃO reverte o DOM: as prévias inline continuam visíveis até o agente aplicar e o HMR chegar.
+   * Antes de esquecer, cada elemento é solto do preview de estado (volta ao nível default, sem
+   * atributos de edição, com todas as regras :hover/:focus na `#ajeito-preview-sheet`): sem
+   * registro, ninguém mais conseguiria tirar um inline de Hover forçado do elemento.
+   * As regras da folha de preview (`_previewCssMap`) e o style original (`originalStyleAttrs`)
+   * são mantidos de propósito: as prévias de estado seguem ativas e um "Limpar"/Undo total
+   * posterior ainda devolve o inline autoral verdadeiro.
+   */
+  public markPayloadSent(): void {
+    for (const el of Array.from(this.records.keys())) {
+      if (el.isConnected === false) continue;
+      try {
+        this.releaseStatePreview(el);
+      } catch {
+        // Elemento em estado inesperado não pode impedir o esquecimento dos demais
+      }
+    }
+    this.records.clear();
+    this.undoStack = [];
+    this.redoStack = [];
+    // A nota foi junto no payload: mantê-la a reenviaria no próximo "Ajeitar código"
+    this.userNotes = '';
+    this.clearLocalStorage();
+    this.emitChange();
+  }
+
+  /**
    * Limpa todas as modificações da sessão atual e remove dados persistidos no localStorage.
    * Se resetDom for true, desfaz as alterações visuais aplicadas nos elementos DOM da página.
    */

@@ -81,9 +81,10 @@ export function buildHudViewModel(this: FloatingHUD, el: HTMLElement) {
   this.fieldMenus.clear();
 
   // Reconhecimento de Tokens Oficiais da Paleta Tailwind CSS (tailwind.config)
-  const bgToken = SessionStore.findTailwindToken(bgOwnHex);
-  const fgToken = SessionStore.findTailwindToken(fgHex);
-  const borderToken = SessionStore.findTailwindToken(borderHex);
+  // A propriedade desempata tokens de mesmo hex (`ink` no Texto, `page` no Fundo; nunca `selection-text`)
+  const bgToken = SessionStore.findTailwindToken(bgOwnHex, 'backgroundColor');
+  const fgToken = SessionStore.findTailwindToken(fgHex, 'color');
+  const borderToken = SessionStore.findTailwindToken(borderHex, 'borderColor');
 
   const palette = SessionStore.getTailwindPalette();
   // Cores do tema sem família/tom (`primary`, `brand`) não cabem na grade `família-tom`: ganham o grupo "Projeto".

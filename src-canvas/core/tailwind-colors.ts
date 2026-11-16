@@ -186,14 +186,35 @@ export function getCustomTailwindColors(): Record<string, string> {
   return out;
 }
 
-/** Token custom cuja cor opaca é exatamente `hex` (ex.: "brand-500"), ou null. */
-export function findCustomTailwindToken(hex: string): string | null {
+export type TailwindColorProperty = 'color' | 'backgroundColor' | 'borderColor';
+const TAILWIND_SPECIAL_TOKEN_SEGMENTS = ['selection', 'caret', 'scrollbar', 'placeholder'];
+const TAILWIND_PROPERTY_AFFINITY: Record<TailwindColorProperty, string[]> = {
+  color: ['text', 'foreground', 'fg', 'ink', 'content', 'heading', 'body'],
+  backgroundColor: ['bg', 'background', 'surface', 'page', 'card', 'canvas', 'base'],
+  borderColor: ['border', 'line', 'divider', 'outline', 'stroke'],
+};
+/**
+ * Token custom de cor opaca igual a `hex` (ex.: "brand-500"), ou null. Token com segmento (`-._`/camelCase) especial
+ * (selection/caret/scrollbar/placeholder) nunca casa: gerava `text-selection-text` num <main>. Com `property` vence a maior
+ * afinidade: +2 se um segmento é dela, -1 se é de outra; o último (papel em `card-foreground`) +1/-2. Sem ela, no empate: ordem.
+ */
+export function findCustomTailwindToken(hex: string, property?: TailwindColorProperty): string | null {
   const target = String(hex || '').trim().toLowerCase();
   if (!target) return null;
+  const aff = TAILWIND_PROPERTY_AFFINITY;
+  const own = (property && Object.prototype.hasOwnProperty.call(aff, property) && aff[property]) || null;
+  const other = (s: string) => Object.values(aff).some((list) => list !== own && list.includes(s));
+  let best: string | null = null, bestScore = -Infinity;
   for (const [name, entry] of Object.entries(TAILWIND_CUSTOM_COLORS)) {
-    if (entry.hex === target) return name;
+    if (entry.hex !== target) continue;
+    const segs = name.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase().split(/[-._]+/);
+    if (segs.some((s) => TAILWIND_SPECIAL_TOKEN_SEGMENTS.includes(s))) continue;
+    if (!own) return name;
+    const last = segs[segs.length - 1];
+    const score = (segs.some((s) => own.includes(s)) ? 2 : 0) - (segs.some(other) ? 1 : 0) + (own.includes(last) ? 1 : other(last) ? -2 : 0);
+    if (score > bestScore) (best = name), (bestScore = score);
   }
-  return null;
+  return best;
 }
 
 /**

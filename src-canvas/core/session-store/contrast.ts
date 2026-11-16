@@ -118,6 +118,8 @@ export class SessionStoreContrast {
   /**
    * Resolve a amostragem de fundo do elemento analisando hierarquia DOM,
    * CSS gradients (linear, radial, conic), URLs de imagem de fundo e tags <img> sobrepostas.
+   * A subida pelos ancestrais para no primeiro background-color opaco: o que fica acima dele
+   * (gradiente, imagem ou <img> de um ancestral mais externo) está coberto e não conta.
    */
   public static resolveBackgroundSampling(
     el: HTMLElement,
@@ -190,6 +192,15 @@ export class SessionStoreContrast {
         }
 
         if (foundGradientStr || foundImageUrl || foundImageEl) {
+          break;
+        }
+
+        // Barreira opaca: um background-color sólido (alfa 1) cobre tudo o que está atrás dele.
+        // Gradiente/url()/<img> de ancestrais ACIMA (ex.: seção com gradiente em volta de um card
+        // branco) não aparecem sob o texto; o fallback sólido compõe até esta camada. O gradiente
+        // ou a imagem do PRÓPRIO elemento opaco já foram tratados acima (estão por cima da cor).
+        const ownRgba = parseCssColorToRgba(comp.backgroundColor || '');
+        if (ownRgba && ownRgba[3] >= 1) {
           break;
         }
       }

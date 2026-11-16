@@ -17,6 +17,7 @@ import {
   compositeLayers,
   contrastRatio,
 } from './helpers/qa-regressions-harness.mjs';
+import { loadSessionStoreClass } from './helpers/ts-modules.mjs';
 
 describe('QA 1 — Contraste WCAG usa o fundo herdado quando o próprio é transparente', () => {
   const SessionStoreStub = { parseCssColorToRgb };
@@ -202,4 +203,89 @@ describe('22. Cor de token oficial vira classe do token (bg-violet-950), não bg
       assert.ok(i >= -1);
     });
   }
+});
+
+describe('23. Fundo sólido opaco mais próximo encerra a busca (gradiente/imagem de ancestral acima não conta)', () => {
+  // Executa o SessionStore REAL compilado de src-canvas (sem regex no bundle).
+  class FakeHTMLElement {}
+  function node({ bg = 'rgba(0, 0, 0, 0)', bgImage = 'none', parent = null, img = null } = {}) {
+    const n = new FakeHTMLElement();
+    n.cs = { backgroundColor: bg, backgroundImage: bgImage, color: 'rgb(15, 23, 42)', fontSize: '16px', fontWeight: '400' };
+    n.parentElement = parent;
+    n.querySelector = () => img;
+    n.getBoundingClientRect = () => ({ left: 10, right: 110, top: 10, bottom: 40, width: 100, height: 30 });
+    return n;
+  }
+  function loadStore() {
+    const window = {
+      innerWidth: 1280,
+      innerHeight: 800,
+      location: { href: 'http://localhost/', pathname: '/' },
+      getComputedStyle: (el) => el.cs,
+    };
+    return loadSessionStoreClass({ window, document: {}, extra: { HTMLElement: FakeHTMLElement } });
+  }
+  const GRADIENT = 'linear-gradient(90deg, rgb(124, 58, 237), rgb(219, 39, 119))';
+
+  it('card branco opaco dentro de seção com gradiente → sólido do card (não o gradiente)', () => {
+    const SessionStore = loadStore();
+    const section = node({ bg: 'rgb(15, 23, 42)', bgImage: GRADIENT });
+    const card = node({ bg: 'rgb(255, 255, 255)', parent: section });
+    const text = node({ parent: card });
+    const out = SessionStore.resolveBackgroundSampling(text);
+    assert.equal(out.backgroundType, 'solid');
+    assert.deepEqual(out.sampledBackgrounds, ['#ffffff']);
+    // Texto escuro sobre o card branco: AAA (era FAIL medido contra o gradiente da seção).
+    assert.equal(SessionStore.computeElementContrast(text).wcagLevel, 'AAA');
+  });
+
+  it('o próprio elemento opaco também é barreira', () => {
+    const SessionStore = loadStore();
+    const section = node({ bgImage: GRADIENT });
+    const badge = node({ bg: 'rgb(30, 41, 59)', parent: section });
+    const out = SessionStore.resolveBackgroundSampling(badge);
+    assert.equal(out.backgroundType, 'solid');
+    assert.deepEqual(out.sampledBackgrounds, ['#1e293b']);
+  });
+
+  it('gradiente no PRÓPRIO elemento opaco continua valendo (fica por cima da cor)', () => {
+    const SessionStore = loadStore();
+    const card = node({ bg: 'rgb(255, 255, 255)', bgImage: GRADIENT });
+    const text = node({ parent: card });
+    const out = SessionStore.resolveBackgroundSampling(text);
+    assert.equal(out.backgroundType, 'gradient');
+    assert.ok(out.sampledBackgrounds.includes('#7c3aed'), out.sampledBackgrounds.join(','));
+  });
+
+  it('card translúcido não é barreira: o gradiente da seção atrás continua contando', () => {
+    const SessionStore = loadStore();
+    const section = node({ bgImage: GRADIENT });
+    const card = node({ bg: 'rgba(255, 255, 255, 0.1)', parent: section });
+    const text = node({ parent: card });
+    assert.equal(SessionStore.resolveBackgroundSampling(text).backgroundType, 'gradient');
+  });
+
+  it('<img> de um ancestral acima do card opaco não vira fundo; url() acima também não', () => {
+    const SessionStore = loadStore();
+    const heroImg = new FakeHTMLElement();
+    heroImg.contains = () => false;
+    heroImg.getBoundingClientRect = () => ({ left: 0, right: 1000, top: 0, bottom: 600, width: 1000, height: 600 });
+    const hero = node({ bgImage: 'url("hero.jpg")', img: heroImg });
+    const card = node({ bg: 'rgb(255, 255, 255)', parent: hero });
+    const text = node({ parent: card });
+    const out = SessionStore.resolveBackgroundSampling(text);
+    assert.equal(out.backgroundType, 'solid');
+    assert.deepEqual(out.sampledBackgrounds, ['#ffffff']);
+  });
+
+  it('composição alfa mantida: camada translúcida sobre o card opaco', () => {
+    const SessionStore = loadStore();
+    const section = node({ bgImage: GRADIENT });
+    const card = node({ bg: 'rgb(255, 255, 255)', parent: section });
+    const overlay = node({ bg: 'rgba(0, 0, 0, 0.5)', parent: card });
+    const text = node({ parent: overlay });
+    const out = SessionStore.resolveBackgroundSampling(text);
+    assert.equal(out.backgroundType, 'solid');
+    assert.deepEqual(out.sampledBackgrounds, ['#808080']);
+  });
 });

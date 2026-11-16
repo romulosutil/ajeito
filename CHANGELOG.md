@@ -24,6 +24,21 @@ A cada novo lançamento, o assistente atualiza:
 
 ---
 
+## [1.21.1] - 2026-11-16
+
+### ✨ Adicionado
+- **Contagem no alerta de contraste:** o toast passa a dizer quantos elementos falharam ("Contraste abaixo do WCAG AA em 2 elementos. O agente recebe o alerta.").
+
+### 🔄 Modificado
+- **Casamento hex → token sensível à propriedade:** `findCustomTailwindToken(hex, property?)` e `findTailwindToken(hex, property?)` desempatam tokens do tema de mesmo hex pela afinidade do nome (`ink`/`text`/`foreground` no Texto, `page`/`bg`/`surface` no Fundo, `border`/`line` na Borda; o último segmento, papel em `card-foreground`, pesa mais). O HUD (`view-model.ts`) e a intenção do payload (`style-records.ts`) passam a propriedade. Sem propriedade, o comportamento é o anterior.
+- **Alerta de contraste só quando é relevante:** conta apenas elementos com texto direto ou com diff de `color`/`backgroundColor`/`backgroundImage`/`opacity`. O `accessibilityCheck` continua no payload para todas as modificações (contrato inalterado).
+
+### 🐛 Corrigido
+- **Toast de WCAG repetido e reenvio do que já foi enviado:** após `POST /apply` entregue, só o localStorage era limpo; registros, Undo/Redo e a nota ficavam em memória e iam de novo no próximo "Ajeitar código", com o contraste antigo. O novo `markPayloadSent()` esquece tudo isso sem reverter as prévias no DOM (solta antes o preview de estado forçado).
+- **FAIL de contraste com o HUD mostrando AAA:** `buildPayload` recalcula o `accessibilityCheck` na hora, no estado default (restaura o preview de Hover/Foco), e ignora elementos desconectados por HMR (o contador do botão também).
+- **Fundo opaco do próprio elemento ignorado:** em `resolveBackgroundSampling`, gradiente, `url()` ou `<img>` de ancestral ganhava do `background-color` opaco mais próximo. Agora um fundo opaco encerra a busca; gradiente/imagem no próprio elemento continua valendo.
+- **Token `selection-text` no campo Texto:** tokens de propósito especial (segmento `selection`, `caret`, `scrollbar` ou `placeholder`) não casam mais automaticamente; antes um `<main>` herdando `#0C042D` mostrava `selection-text` e gerava `text-selection-text`. A escolha explícita pela paleta continua valendo.
+
 ## [1.21.0] - 2026-11-16
 
 ### ✨ Adicionado

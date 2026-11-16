@@ -377,12 +377,13 @@ export class TopBarBridge {
       return;
     }
 
-    const hasAccessibilityWarnings = payload.modifications.some(
-      (m) => m.accessibilityCheck && m.accessibilityCheck.wcagLevel === 'FAIL'
-    );
-    if (hasAccessibilityWarnings) {
+    // Só conta FAIL relevante: elemento com texto direto ou com diff de cor/fundo/opacidade.
+    const contrastFailures = this.store.countContrastAlerts(payload);
+    if (contrastFailures > 0) {
       this.callbacks.onToast(
-        'Contraste abaixo do WCAG AA em alguns elementos. O agente recebe o alerta.',
+        `Contraste abaixo do WCAG AA em ${contrastFailures} ${
+          contrastFailures === 1 ? 'elemento' : 'elementos'
+        }. O agente recebe o alerta.`,
         'warning',
         4000
       );
@@ -431,7 +432,9 @@ export class TopBarBridge {
           `Enviado ao agente · ${n} ${n === 1 ? 'elemento' : 'elementos'}`,
           'success'
         );
-        this.store.clearLocalStorage();
+        // Entregue: esquece registros e Undo/Redo (sem reverter as prévias) e limpa o storage,
+        // senão o próximo clique reenviava tudo com o contraste antigo.
+        this.store.markPayloadSent();
       }
     } finally {
       this.isSubmitting = false;

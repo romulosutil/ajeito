@@ -156,6 +156,79 @@ describe('registro de cores custom (tailwind-colors)', () => {
   });
 });
 
+describe('casamento reverso hex -> token sensível à propriedade', () => {
+  beforeEach(() => setup());
+
+  it('selection-text e ink com o mesmo hex: "color" devolve ink (nunca o token de seleção)', () => {
+    colors.setCustomTailwindColors('config', { selection: { text: '#0c042d' }, ink: '#0C042D' });
+    assert.equal(colors.findCustomTailwindToken('#0c042d', 'color'), 'ink');
+    assert.equal(SessionStore.findTailwindToken('#0C042D', 'color').token, 'ink');
+    assert.equal(colors.findCustomTailwindToken('#0c042d'), 'ink', 'sem contexto: também pula o especial');
+  });
+
+  it('só sobra token especial: custom devolve null e cai para a paleta oficial / hex', () => {
+    colors.setCustomTailwindColors('css', { 'selection-text': '#0c042d', caretColor: '#3b82f6', 'scrollbar.thumb': '#123456', placeholder_muted: '#654321' });
+    for (const prop of [undefined, 'color', 'backgroundColor', 'borderColor']) {
+      assert.equal(colors.findCustomTailwindToken('#0c042d', prop), null, String(prop));
+      assert.equal(SessionStore.findTailwindToken('#0c042d', prop), null, 'sem token oficial: fica o hex');
+      assert.equal(colors.findCustomTailwindToken('#123456', prop), null, 'scrollbar.thumb');
+      assert.equal(colors.findCustomTailwindToken('#654321', prop), null, 'placeholder_muted');
+    }
+    assert.equal(colors.findCustomTailwindToken('#3b82f6', 'color'), null, 'caretColor (camelCase)');
+    assert.equal(SessionStore.findTailwindToken('#3b82f6', 'color').token, 'blue-500', 'cai na paleta oficial');
+    // a resolução direta do nome continua funcionando (só o casamento automático muda)
+    assert.equal(colors.resolveTailwindColor('selection-text'), '#0c042d');
+  });
+
+  it('page e text com o mesmo hex: fundo devolve page, texto devolve text', () => {
+    colors.setCustomTailwindColors('config', { page: '#f5f0e8', text: '#f5f0e8' });
+    assert.equal(colors.findCustomTailwindToken('#f5f0e8', 'backgroundColor'), 'page');
+    assert.equal(colors.findCustomTailwindToken('#f5f0e8', 'color'), 'text');
+    assert.equal(SessionStore.findTailwindToken('#f5f0e8', 'backgroundColor').token, 'page');
+    assert.equal(SessionStore.findTailwindToken('#f5f0e8', 'color').token, 'text');
+  });
+
+  it('o último segmento define o papel (card x card-foreground, base-100 x base-content) e borda prefere border/line', () => {
+    colors.setCustomTailwindColors('css', {
+      'card-foreground': '#222222', card: '#222222', 'base-content': '#333333', 'base-100': '#333333',
+      primary: '#444444', 'surface-border': '#444444',
+    });
+    assert.equal(colors.findCustomTailwindToken('#222222', 'backgroundColor'), 'card');
+    assert.equal(colors.findCustomTailwindToken('#222222', 'color'), 'card-foreground');
+    assert.equal(colors.findCustomTailwindToken('#333333', 'backgroundColor'), 'base-100');
+    assert.equal(colors.findCustomTailwindToken('#333333', 'color'), 'base-content');
+    assert.equal(colors.findCustomTailwindToken('#444444', 'borderColor'), 'surface-border');
+    assert.equal(colors.findCustomTailwindToken('#444444', 'backgroundColor'), 'primary', 'surface-border termina em papel de borda');
+  });
+
+  it('sem contexto (ou propriedade desconhecida) preserva o primeiro elegível; empate mantém a ordem de inserção', () => {
+    colors.setCustomTailwindColors('config', { 'selection-text': '#101010', brand: '#101010', ink: '#101010', primary: '#202020', accent: '#202020' });
+    assert.equal(colors.findCustomTailwindToken('#101010'), 'brand');
+    assert.equal(colors.findCustomTailwindToken('#101010', 'constructor'), 'brand');
+    assert.equal(SessionStore.findTailwindToken('#101010').token, 'brand');
+    assert.equal(colors.findCustomTailwindToken('#202020', 'color'), 'primary', 'empate: ordem de inserção');
+    assert.equal(colors.findCustomTailwindToken('#202020', 'borderColor'), 'primary');
+  });
+
+  it('recordStyleChange: a intenção usa o token da propriedade (text-ink, bg-page), nunca text-selection-text', () => {
+    colors.setCustomTailwindColors('config', { selection: { text: '#0c042d' }, page: '#0c042d', ink: '#0c042d' });
+    const el = new FakeEl({ className: '' });
+    store.recordStyleChange(el, 'color', '#0c042d', {});
+    store.recordStyleChange(el, 'backgroundColor', '#0c042d', {});
+    const diff = store.buildPayload().modifications[0].styleDiff;
+    assert.equal(diff.color.tailwindIntent, 'text-ink');
+    assert.equal(diff.backgroundColor.tailwindIntent, 'bg-page');
+  });
+
+  it('escolha explícita do usuário (tokenName) continua valendo, mesmo para token especial', () => {
+    colors.setCustomTailwindColors('config', { 'selection-text': '#0c042d', ink: '#0c042d' });
+    const el = new FakeEl({ className: '' });
+    store.recordStyleChange(el, 'color', '#0c042d', { tokenName: 'selection-text' });
+    const diff = store.buildPayload().modifications[0].styleDiff;
+    assert.equal(diff.color.tailwindIntent, 'text-selection-text');
+  });
+});
+
 describe('integração com o store: pré-carga, token, intent', () => {
   beforeEach(() => setup());
 
