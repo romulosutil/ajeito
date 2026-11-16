@@ -93,7 +93,28 @@ const TAILWIND_PALETTE = {
 const waitChannel = createWaitChannel({
   queueTtlMs: (Number(process.env.AJEITO_QUEUE_TTL) > 0 ? Number(process.env.AJEITO_QUEUE_TTL) : 900) * 1000,
   onListenersChange: (listeners) => broadcastSSE('agent-listening', { listeners }, { target: 'browser' }),
+  // Payload que estava na fila (sem agente na hora do clique) acabou de ser retirado por um `wait`
+  onQueuedDelivered: (payload) =>
+    emitApplyStatus('delivered', describeDelivery(payload), payload && payload.sessionId ? payload.sessionId : null),
 });
+
+/** sessionId do último `/apply` aceito: usado quando o agente reporta progresso sem informar a sessão. */
+let lastApplySessionId = null;
+
+/**
+ * Progresso do "Ajeitar Código" para o navegador (overlay do canvas).
+ * Contrato: `apply-status` { phase: queued|delivered|working|done|failed, message?, sessionId?, at }.
+ */
+function emitApplyStatus(phase, message, sessionId) {
+  const data = { phase, sessionId: sessionId === undefined ? lastApplySessionId : sessionId, at: Date.now() };
+  if (typeof message === 'string' && message.trim()) data.message = message.trim();
+  return broadcastSSE('apply-status', data, { target: 'browser' });
+}
+
+function describeDelivery(payload) {
+  const n = payload && Array.isArray(payload.modifications) ? payload.modifications.length : 0;
+  return `Agente recebeu ${n} ajuste(s)`;
+}
 
 /**
  * Clientes conectados ao canal SSE (`GET /events`).
@@ -854,6 +875,18 @@ function handleRequest(req, res) {
         excludeClientId: typeof message.clientId === 'string' ? message.clientId : null,
       });
 
+      // Compatibilidade: agentes que só usam `emit agent-status` também alimentam o overlay do canvas.
+      // `relay: false` (enviado pelo comando `status`, que já emite `apply-status`) evita duplicar.
+      if (eventName === 'agent-status' && (target === 'browser' || target === 'all')) {
+        const d = message.data;
+        const relay = !(d && typeof d === 'object' && d.relay === false);
+        if (relay) {
+          const text = d && typeof d === 'object' && typeof d.message === 'string' ? d.message : typeof d === 'string' ? d : undefined;
+          const sid = d && typeof d === 'object' && typeof d.sessionId === 'string' ? d.sessionId : undefined;
+          emitApplyStatus('working', text, sid);
+        }
+      }
+
       sendJson(200, { ok: true, delivered, event: eventName, target });
     }).catch((err) => sendJsonSafe(res, 500, { ok: false, error: String(err && err.message ? err.message : err) }));
     return;
@@ -913,6 +946,9 @@ function handleRequest(req, res) {
         broadcastSSE('apply', summary, { target: 'cli' });
         broadcastSSE('apply', summary, { target: 'agent' });
         broadcastSSE('apply-ack', { ...summary, ok: true }, { target: 'browser' });
+        lastApplySessionId = summary.sessionId;
+        if (deliveredToListeners > 0) emitApplyStatus('delivered', describeDelivery(payload), summary.sessionId);
+        else emitApplyStatus('queued', 'Nenhum agente em escuta', summary.sessionId);
 
         sendJsonSafe(res, 200, { ok: true, deliveredToListeners, savedToFile: LAST_PAYLOAD_FILE });
       })

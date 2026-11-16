@@ -6,6 +6,7 @@ import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { PORT, PKG_VERSION, SERVER_SCRIPT } from './config.mjs';
 import { parseFlagValue } from './args.mjs';
+import { autoCheckpoint, formatCheckpointLines } from './checkpoint.mjs';
 
 export function checkServerHealth() {
   return new Promise((resolve) => {
@@ -87,8 +88,9 @@ export function resolveWaitTimeout(args = [], env = process.env) {
 }
 
 /**
- * `ajeito wait [--timeout <s>]`: stdout recebe SOMENTE uma linha JSON.
- *  - exit 0: payload do navegador;
+ * `ajeito wait [--timeout <s>] [--no-checkpoint]`: stdout recebe SOMENTE uma linha JSON.
+ *  - exit 0: payload do navegador; antes, grava o checkpoint do novo ciclo (= `checkpoint --force`,
+ *    salvo com `--no-checkpoint`) e informa no STDERR em linhas `AJEITO_CHECKPOINT ...`;
  *  - exit 3: `{"status":"timeout","retry":true,...}` (rode `wait` de novo; payload enfileirado não se perde);
  *  - exit 1: erro (mensagem no stderr).
  */
@@ -109,7 +111,10 @@ export async function waitForBrowserApply(args = []) {
   const qs = new URLSearchParams({ heartbeat: String(WAIT_HEARTBEAT_SEC) });
   if (seconds > 0) qs.set('timeout', String(seconds));
 
+  let finished = false;
   const finish = (code, text) => {
+    if (finished) return;
+    finished = true;
     process.stdout.write(text.trim() + '\n', () => process.exit(code));
   };
   const timeoutLine = () =>
@@ -135,8 +140,17 @@ export async function waitForBrowserApply(args = []) {
         const parsed = JSON.parse(text);
         isTimeout = parsed && parsed.status === 'timeout' && parsed.retry === true;
       } catch {}
-      // Imprime exclusivamente o JSON puro no stdout para o Agente consumir
-      finish(isTimeout ? WAIT_EXIT.TIMEOUT : WAIT_EXIT.OK, text);
+      if (isTimeout) return finish(WAIT_EXIT.TIMEOUT, text);
+      // Novo ciclo de edições: checkpoint automático (= `checkpoint --force`). Info só no stderr
+      // (linhas AJEITO_CHECKPOINT); nunca derruba o wait.
+      const checkpoint = args.includes('--no-checkpoint') ? Promise.resolve(null) : autoCheckpoint(process.cwd());
+      checkpoint
+        .then((r) => {
+          for (const line of formatCheckpointLines(r)) process.stderr.write(line + '\n');
+        })
+        .catch(() => {})
+        // Imprime exclusivamente o JSON puro no stdout para o Agente consumir
+        .then(() => finish(WAIT_EXIT.OK, text));
     });
     res.on('aborted', () => {
       console.error('[Ajeito Wait Error]: conexão com o servidor interrompida (clean/stop?).');

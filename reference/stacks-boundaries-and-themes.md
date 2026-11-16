@@ -13,19 +13,19 @@ O `tailwindIntent` é só uma **descrição da intenção** (propriedade + valor
 
 * Edite o **template literal** (`` styled.button`...` ``) ou o **objeto de estilo** (`css({...})`, prop `sx`/`css`) do componente. **Nunca converta para Tailwind** nem adicione `className` utilitário.
 * Classes geradas (`sc-abc123`, `css-1x2y3z`) não existem no código: use `componentStack[0].fileName`/`lineNumber` ou `Grep` pelo nome do componente (`const Button = styled`).
-* `instance-only`: use a prop do componente, um wrapper `styled(Button)` ou o `css` prop no call-site. `component-definition`: edite a definição `styled`.
+* `instance-only` (Esta tela): use a prop do componente, um wrapper `styled(Button)` local da página ou o `css` prop em **todos** os call-sites iguais da página. `component-definition`: edite a definição `styled` e remova o override do call-site atual que a anule.
 * Preserve interpolações (`${props => props.$primary && ...}`, `${theme.colors.x}`): altere só o literal ao redor. Se o valor mapeia para um token do `theme`, use o token.
 
 ## 3. SCSS / Sass
 
 * Edite a **regra ou a variável** no `.scss` (`$brand`, `--brand`, `@include`), respeitando **aninhamento** (`&:hover`, `&--primary`) e **mixins/funções** existentes.
-* Se o valor vem de uma variável Sass (`$space-4`), altere a variável só para `design-system-and-docs`; nos demais escopos, mexa na regra.
+* Se o valor vem de uma variável Sass (`$space-4`), altere a variável só para `design-system-and-docs` (e confira que a regra do componente a usa); nos demais escopos, mexa na regra.
 * Não achate seletores aninhados nem duplique a regra no final do arquivo. Para estado (`stateTarget: "hover"`), edite o bloco `&:hover` existente.
 
 ## 4. CSS Modules
 
 * A classe no DOM vem com hash (`Button_primary__x7Yz`): mapeie para o nome original em `styles.primary` e edite `Component.module.css`.
-* `instance-only`: crie/ajuste uma classe local no módulo do **pai** (composição com `composes:` quando já usado no projeto), em vez de alterar a regra compartilhada.
+* `instance-only`: crie/ajuste uma classe local no módulo do **pai** (composição com `composes:` quando já usado no projeto) aplicada a todas as instâncias da página, em vez de alterar a regra compartilhada.
 * O JSX continua com `className={styles.x}`: não troque por strings.
 
 ## 5. vanilla-extract, UnoCSS, Panda CSS, Bootstrap (orientação curta)

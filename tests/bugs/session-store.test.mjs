@@ -843,6 +843,26 @@ describe('Envio ao agente: markPayloadSent, buildPayload e alerta de contraste',
     assert.equal(store.getModificationCount(), 1);
   });
 
+  it('buildPayload leva pageInstances (contador injetado, recalculado a cada envio) sem quebrar se ele falhar', () => {
+    const a = mk('a');
+    store.recordStyleChange(a, 'color', '#ff0000');
+    assert.equal('pageInstances' in payloadMods()[0], false, 'sem contador: campo opcional ausente (retrocompatível)');
+
+    let n = 3;
+    const seen = [];
+    store.setPageInstanceCounter((el, rec) => (seen.push([el, rec.id]), { count: n, matchStrategy: 'classes' }));
+    assert.deepEqual(payloadMods()[0].pageInstances, { count: 3, matchStrategy: 'classes' });
+    assert.equal(seen[0][0], a);
+    n = 8;
+    assert.deepEqual(payloadMods()[0].pageInstances, { count: 8, matchStrategy: 'classes' }, 'recontado no envio');
+
+    store.setPageInstanceCounter(() => {
+      throw new Error('boom');
+    });
+    assert.equal(payloadMods().length, 1, 'falha na contagem não bloqueia o envio');
+    store.setPageInstanceCounter(null);
+  });
+
   it('buildPayload recalcula o accessibilityCheck sobre o DOM atual (não usa o instantâneo da edição)', () => {
     const a = mk('a');
     store.recordStyleChange(a, 'paddingTop', '24px');

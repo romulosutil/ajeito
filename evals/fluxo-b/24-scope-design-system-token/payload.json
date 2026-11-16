@@ -1,0 +1,90 @@
+{
+  "sessionId": "eval-fluxo-b-24",
+  "timestamp": "2026-11-16T12:24:00.000Z",
+  "url": "http://localhost:3000/",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "designFidelity": "snap-to-system",
+  "modifications": [
+    {
+      "id": "ajeito-1",
+      "tagName": "div",
+      "selectorPath": "main > div.border",
+      "componentStack": [
+        {
+          "componentName": "Card",
+          "fileName": "src/components/ui/card.tsx",
+          "lineNumber": 4,
+          "columnNumber": 10,
+          "isDesignSystemPrimitive": true,
+          "atomicRole": "molecule",
+          "props": {
+            "children": "[ReactNode x2]"
+          }
+        },
+        {
+          "componentName": "RootLayout",
+          "fileName": null,
+          "lineNumber": null,
+          "columnNumber": null,
+          "isDesignSystemPrimitive": false,
+          "atomicRole": "page",
+          "isServerComponent": true,
+          "renderEnv": "server",
+          "rscReason": "Frame sem fileName (Server Component)"
+        }
+      ],
+      "targetScope": "design-system-and-docs",
+      "listContext": {
+        "isLikelyListItem": false,
+        "siblingCount": 0,
+        "itemIndex": 0,
+        "listScope": "all-items"
+      },
+      "behaviorContext": {
+        "hasBehaviors": false,
+        "isInteractive": false,
+        "types": [],
+        "eventHandlers": [],
+        "detectedStates": [],
+        "stateAttributes": {},
+        "behavioralClasses": [],
+        "hasStateHooks": false,
+        "activeStateTarget": "default",
+        "cssImpactNotes": []
+      },
+      "originalClasses": "rounded-xl border bg-white p-6 shadow-sm",
+      "computedContext": {
+        "parentDisplay": "block",
+        "activeBreakpointWidth": 1440
+      },
+      "canvasActions": [
+        "corner-radius-dragged"
+      ],
+      "styleDiff": {
+        "borderRadius": {
+          "before": "12px",
+          "after": "16px",
+          "inheritedFromBase": false,
+          "isPreloaded": false,
+          "tailwindIntent": "rounded-2xl",
+          "exactValueRequested": false
+        }
+      },
+      "cascadeDiffs": {
+        "default": {
+          "borderRadius": {
+            "before": "12px",
+            "after": "16px",
+            "inheritedFromBase": false,
+            "isPreloaded": false,
+            "tailwindIntent": "rounded-2xl",
+            "exactValueRequested": false
+          }
+        }
+      }
+    }
+  ]
+}

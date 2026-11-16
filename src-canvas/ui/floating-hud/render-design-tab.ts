@@ -14,14 +14,20 @@ export function renderHudContextSection(this: FloatingHUD, v: HudViewModel): str
   const {
     record, activeTarget, winW, bpName, hasFocusState, stateDot, stateTitle, statePressed, impactNotes,
   } = v;
+  // Instâncias iguais na página (contadas na seleção): "Esta tela" altera todas elas.
+  const instances = record.pageInstances && record.pageInstances.count > 1 ? record.pageInstances.count : 0;
+  const instanceTitle = instances
+    ? `Altera as ${instances} instâncias iguais nesta página`
+    : 'Altera só nesta página';
+  const instanceLabel = instances ? `Esta tela · ${instances}` : 'Esta tela';
   return `<!-- A. Contexto: onde aplicar, lista e estado da cascata -->
       <div class="ajeito-section ajeito-section--behaviors ajeito-hud-context">
         <div class="ajeito-context-group">
           <span class="ajeito-context-label">Aplicar em</span>
           <div class="ajeito-segmented ajeito-hud-scope" role="group" aria-label="Aplicar em">
-            <button type="button" class="ajeito-seg-btn ${record.targetScope === 'instance-only' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${record.targetScope === 'instance-only' ? 'true' : 'false'}" data-scope="instance-only" title="Só nesta página">Esta tela</button>
-            <button type="button" class="ajeito-seg-btn ${record.targetScope === 'component-definition' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${record.targetScope === 'component-definition' ? 'true' : 'false'}" data-scope="component-definition" title="Altera o componente em todo o app">Componente</button>
-            <button type="button" class="ajeito-seg-btn ${record.targetScope === 'design-system-and-docs' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${record.targetScope === 'design-system-and-docs' ? 'true' : 'false'}" data-scope="design-system-and-docs" title="Atualiza componente, tokens e DESIGN.md">Design system</button>
+            <button type="button" class="ajeito-seg-btn ${record.targetScope === 'instance-only' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${record.targetScope === 'instance-only' ? 'true' : 'false'}" data-scope="instance-only" title="${instanceTitle}">${instanceLabel}</button>
+            <button type="button" class="ajeito-seg-btn ${record.targetScope === 'component-definition' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${record.targetScope === 'component-definition' ? 'true' : 'false'}" data-scope="component-definition" title="Altera o componente em todo o produto (inclui esta tela)">Componente</button>
+            <button type="button" class="ajeito-seg-btn ${record.targetScope === 'design-system-and-docs' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${record.targetScope === 'design-system-and-docs' ? 'true' : 'false'}" data-scope="design-system-and-docs" title="Altera tokens, componente e esta tela, e atualiza o DESIGN.md">Design system</button>
           </div>
         </div>
 

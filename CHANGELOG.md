@@ -24,6 +24,25 @@ A cada novo lançamento, o assistente atualiza:
 
 ---
 
+## [1.22.0] - 2026-11-16
+
+### ✨ Adicionado
+- **Overlay "aplicando" que trava a tela:** ao clicar em "Ajeitar código" (entregue ou na fila), o canvas cobre o localhost e bloqueia ponteiro, roda e teclado (página e canvas, inclusive Ctrl+Z/Alt+L) até o agente terminar. Mostra fase, cronômetro, última mensagem do agente e o **plano montado no cliente** (componente · escopo · arquivo:linha · mudanças), sem esperar o LLM. Botão "Liberar tela", timeout de 10 min e restauração após reload/HMR (`sessionStorage` `ajeito-apply-lock`). Módulos `ui/apply-lock.ts`, `ui/apply-plan.ts`, `core/interaction-lock.ts`.
+- **Evento SSE `apply-status`** (`queued` → `delivered` → `working` → `done`/`failed`): emitido pelo servidor no `/apply`, quando um `wait` retira o payload da fila, ao retransmitir `agent-status` e pelo `verify` (AST ok destrava a tela).
+- **Comando `status`:** `status "<msg>"` (working), `status --done ["msg"]` e `status --fail "msg"`. Nunca falha (servidor off = aviso no stderr); `--json`.
+- **Instâncias iguais na tela:** campo opcional `modifications[].pageInstances` (`{ count, matchStrategy: 'component' | 'classes' }`), contagem no botão "Esta tela · N" do HUD e contorno tracejado das outras instâncias enquanto o elemento está selecionado.
+- **Evals 22–24** (um por escopo; o de Design system falha se só a documentação mudar).
+
+### 🔄 Modificado
+- **Escopos em cascata (Esta tela ⊂ Componente ⊂ Design system):** Esta tela altera todas as instâncias iguais da página; Componente altera a base e remove overrides do call-site que impediriam a mudança de aparecer; Design system altera token + componente + tela e sincroniza o `DESIGN.md`. Invariante: o elemento editado tem de renderizar com o valor do canvas; editar só documentação é proibido.
+- **Fluxo B no caminho rápido:** `status` com o plano → janela do arquivo → `Edit` → `verify`. `check-ast` avulso, `git diff --check`, `review` e recarregar o navegador ficam sob demanda; relatório de até ~8 linhas; volta a `wait` logo após cada ciclo.
+- **`wait` grava o checkpoint sozinho** ao receber o payload (linhas `AJEITO_CHECKPOINT` no stderr; stdout continua uma linha JSON). `--no-checkpoint` desliga.
+- **`verify --json`** ganha `applyStatus`.
+- Bundle: 768 KB → 812.6 KB (orçamento de 850 KB mantido).
+
+### 🐛 Corrigido
+- Escopo Design system podia terminar editando só o `DESIGN.md`, sem mudar o componente nem o elemento na tela.
+
 ## [1.21.1] - 2026-11-16
 
 ### ✨ Adicionado

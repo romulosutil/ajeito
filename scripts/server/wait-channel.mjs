@@ -9,6 +9,8 @@
  * - Cliente que fecha a conexão sai do conjunto de ouvintes (sem timers vazados).
  * - Opcional: `onListenersChange(count)` é chamado sempre que o número de ouvintes muda
  *   (o servidor usa para avisar o navegador se há agente escutando).
+ * - Opcional: `onQueuedDelivered(payload)` é chamado quando um `GET /wait` retira da FILA um payload
+ *   que tinha chegado sem ouvintes (o servidor usa para emitir `apply-status` `delivered`).
  */
 
 /** Sentinela estável devolvido quando o `/wait` expira sem payload. */
@@ -37,7 +39,7 @@ export function parseWaitParams(searchParams) {
   };
 }
 
-export function createWaitChannel({ queueTtlMs = 900_000, onListenersChange = null } = {}) {
+export function createWaitChannel({ queueTtlMs = 900_000, onListenersChange = null, onQueuedDelivered = null } = {}) {
   /** @type {Set<{ res: import('node:http').ServerResponse, timer: any, hb: any }>} */
   const waiters = new Set();
   let queued = null;
@@ -111,6 +113,11 @@ export function createWaitChannel({ queueTtlMs = 900_000, onListenersChange = nu
       if (pending) {
         res.writeHead(200, JSON_HEADERS);
         res.end(JSON.stringify(pending));
+        if (typeof onQueuedDelivered === 'function') {
+          try {
+            onQueuedDelivered(pending);
+          } catch {}
+        }
         return;
       }
 

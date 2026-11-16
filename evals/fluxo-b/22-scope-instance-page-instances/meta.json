@@ -1,0 +1,49 @@
+{
+  "id": "22-scope-instance-page-instances",
+  "title": "Esta tela com pageInstances.count 3: p-6 nos 3 call-sites da página, componente intocado",
+  "skillRule": "Passo 1.1: \"instance-only (Esta tela) muda todas as instâncias iguais nesta página (pageInstances.count > 1 → todas)... cada call-site no arquivo da página. Nunca o componente base compartilhado.\"",
+  "rules": [
+    "scope-instance-only",
+    "preserve-merge-helper",
+    "dedupe-shorthand"
+  ],
+  "files": [
+    {
+      "workPath": "src/app/dashboard/page.tsx",
+      "before": "before.page.tsx",
+      "expected": "expected.page.tsx"
+    },
+    {
+      "workPath": "src/components/stat-card.tsx",
+      "before": "before.card.tsx",
+      "unchanged": true
+    }
+  ],
+  "mustContain": [
+    {
+      "anyOf": [
+        {
+          "regex": "(<StatCard[^>]*\\bclassName=\"[^\"]*\\bp-6\\b[^\"]*\"[^>]*/>[\\s\\S]*){3}"
+        },
+        {
+          "regex": "\\.map\\([\\s\\S]*<StatCard[^>]*\\bclassName=\"[^\"]*\\bp-6\\b"
+        }
+      ],
+      "why": "as 3 instâncias da página (pageInstances.count 3) com o novo padding"
+    }
+  ],
+  "mustNotContain": [
+    {
+      "regex": "<StatCard(?![^>]*\\bp-6\\b)[^>]*/>",
+      "why": "instância da página sem o novo padding (Esta tela altera todas)"
+    },
+    {
+      "token": "p-6",
+      "file": "src/components/stat-card.tsx",
+      "why": "componente base alterado em escopo Esta tela"
+    },
+    {
+      "regex": "style=\\{\\{"
+    }
+  ]
+}

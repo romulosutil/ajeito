@@ -1,4 +1,4 @@
-import { test, expect, openCanvas, pressAt, SERVER } from './helpers.mjs';
+import { test, expect, openCanvas, pressAt, centerOf, selectedId, SERVER } from './helpers.mjs';
 
 const ajeitoKeys = (page) =>
   page.evaluate(() => Object.keys(localStorage).filter((k) => /ajeito/i.test(k)).length);
@@ -30,6 +30,8 @@ function assertPayload(payload) {
   expect(mod.styleDiff.backgroundColor).toBeTruthy();
   expect(mod.styleDiff.backgroundColor.after).toMatch(/#ff0000|rgb\(255, 0, 0\)/i);
   expect(mod.canvasActions.length).toBeGreaterThan(0);
+  // #cta-btn: sem fiber e sem classe => só ele (campo opcional pageInstances, 1.22+)
+  expect(mod.pageInstances).toEqual({ count: 1, matchStrategy: 'classes' });
 }
 
 test.describe('fluxo de aplicar (Ajeitar código)', () => {
@@ -98,6 +100,81 @@ test.describe('fluxo de aplicar (Ajeitar código)', () => {
     expect(wait.status()).toBe(200);
     assertPayload(await wait.json());
     expect(errors).toEqual([]);
+  });
+
+  test('overlay de aplicando: trava a tela, sobrevive ao reload e fecha no apply-status done', async ({
+    page,
+    request,
+    errors,
+  }) => {
+    await openCanvas(page);
+    const waitPromise = request.get(`${SERVER}/wait`, { timeout: 20_000 });
+    await expect(page.locator('#ajeito-sse-status')).toHaveAttribute('aria-label', 'Ajeito · agente escutando');
+
+    await editCta(page);
+    await Promise.all([
+      page.waitForResponse((r) => r.url().endsWith('/apply') && r.request().method() === 'POST'),
+      page.locator('#ajeito-btn-apply').click(),
+    ]);
+    expect((await waitPromise).status()).toBe(200);
+
+    // Abre na hora, com o plano montado no cliente (sem esperar o agente)
+    const lock = page.locator('.ajeito-apply-lock');
+    await expect(lock).toBeVisible();
+    await expect(page.locator('.ajeito-apply-lock-card')).toHaveAttribute('role', 'dialog');
+    await expect(page.locator('.ajeito-apply-lock-card')).toHaveAttribute('aria-modal', 'true');
+    await expect(page.locator('.ajeito-apply-lock-title')).toHaveText(/Agente recebeu · preparando|Aplicando no código/);
+    await expect(page.locator('.ajeito-apply-plan-item')).toHaveCount(1);
+    await expect(page.locator('.ajeito-apply-plan-item')).toContainText('fundo');
+    await expect(page.locator('#ajeito-apply-lock-release')).toBeVisible();
+    await expect(page.locator('#ajeito-btn-apply')).toHaveAttribute('disabled', '');
+
+    // Clique e atalho na página não chegam a ninguém (nem à captura do document)
+    const before = await selectedId(page);
+    await page.evaluate(() => {
+      window.__ajeitoE2eClicks = 0;
+      document.addEventListener('click', () => window.__ajeitoE2eClicks++, true);
+    });
+    // Ponto fora do cartão central do overlay (a marca no cabeçalho, canto superior esquerdo)
+    const { x, y } = await centerOf(page, 'header .brand');
+    await page.mouse.click(x, y);
+    await page.mouse.wheel(0, 400);
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    await page.keyboard.press('Alt+L');
+    expect(await page.evaluate(() => window.__ajeitoE2eClicks)).toBe(0);
+    expect(await selectedId(page)).toBe(before);
+    await expect(page.locator('.ajeito-layers-drawer--open')).toHaveCount(0);
+
+    // Reload (HMR do agente) no meio: o overlay volta até o done
+    await page.reload();
+    await page.waitForSelector('#ajeito-root', { state: 'attached' });
+    await expect(lock).toBeVisible();
+
+    await request.post(`${SERVER}/events`, {
+      data: { event: 'apply-status', target: 'browser', data: { phase: 'working', message: 'Editando index.html', at: Date.now() } },
+    });
+    await expect(page.locator('.ajeito-apply-lock-title')).toHaveText('Aplicando no código');
+    await expect(page.locator('.ajeito-apply-lock-status')).toHaveText('Editando index.html');
+
+    await request.post(`${SERVER}/events`, {
+      data: { event: 'apply-status', target: 'browser', data: { phase: 'done', message: 'Pronto: 1 arquivo.', at: Date.now() } },
+    });
+    await expect(lock).toHaveCount(0);
+    await expect(page.locator('#ajeito-root').locator('.ajeito-toast').filter({ hasText: 'Pronto: 1 arquivo.' })).toHaveCount(1);
+    await expect(page.locator('#ajeito-btn-apply')).not.toHaveAttribute('disabled', '');
+    expect(await page.evaluate(() => sessionStorage.getItem('ajeito-apply-lock'))).toBeNull();
+    expect(errors).toEqual([]);
+  });
+
+  test('Esta tela conta as instâncias iguais e contorna as outras na página', async ({ page }) => {
+    await openCanvas(page);
+    await page.evaluate(() =>
+      window.__AJEITO_INSTANCE__.getSelectionEngine().selectElementProgrammatically(document.getElementById('card-1'))
+    );
+    const scopeBtn = page.locator('button[data-scope="instance-only"]');
+    await expect(scopeBtn).toHaveText('Esta tela · 3');
+    await expect(scopeBtn).toHaveAttribute('title', 'Altera as 3 instâncias iguais nesta página');
+    await expect(page.locator('.ajeito-instance-outline:visible')).toHaveCount(2);
   });
 
   test('aplicar sem nenhuma edição não envia nada ao servidor', async ({ page }) => {

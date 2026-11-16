@@ -1,0 +1,111 @@
+{
+  "sessionId": "eval-fluxo-b-23",
+  "timestamp": "2026-11-16T12:23:00.000Z",
+  "url": "http://localhost:3000/",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "designFidelity": "snap-to-system",
+  "modifications": [
+    {
+      "id": "ajeito-1",
+      "tagName": "button",
+      "selectorPath": "main > button",
+      "componentStack": [
+        {
+          "componentName": "Button",
+          "fileName": "src/components/ui/button.tsx",
+          "lineNumber": 27,
+          "columnNumber": 7,
+          "isDesignSystemPrimitive": true,
+          "atomicRole": "atom",
+          "props": {
+            "size": "lg",
+            "className": "rounded-lg",
+            "children": "Assinar agora"
+          }
+        },
+        {
+          "componentName": "CheckoutPage",
+          "fileName": "src/app/checkout/page.tsx",
+          "lineNumber": 6,
+          "columnNumber": 7,
+          "isDesignSystemPrimitive": false,
+          "atomicRole": "page"
+        }
+      ],
+      "targetScope": "component-definition",
+      "listContext": {
+        "isLikelyListItem": false,
+        "siblingCount": 0,
+        "itemIndex": 0,
+        "listScope": "all-items"
+      },
+      "behaviorContext": {
+        "hasBehaviors": true,
+        "isInteractive": true,
+        "types": [
+          "clickable",
+          "hoverable",
+          "focusable",
+          "animated"
+        ],
+        "eventHandlers": [],
+        "detectedStates": [
+          "hover",
+          "focus",
+          "disabled"
+        ],
+        "stateAttributes": {},
+        "behavioralClasses": [
+          "hover:bg-slate-800",
+          "focus-visible:outline-none",
+          "focus-visible:ring-2",
+          "disabled:opacity-50",
+          "transition-colors"
+        ],
+        "hasStateHooks": false,
+        "activeStateTarget": "default",
+        "cssImpactNotes": [
+          "Elemento com hover:bg-slate-800: harmonize o hover se o fundo base mudar."
+        ],
+        "componentProps": {
+          "type": "button"
+        }
+      },
+      "originalClasses": "inline-flex items-center justify-center gap-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 disabled:opacity-50 bg-slate-900 text-white hover:bg-slate-800 h-11 px-8 rounded-lg",
+      "computedContext": {
+        "parentDisplay": "flex",
+        "activeBreakpointWidth": 1440,
+        "parentAlignItems": "center",
+        "parentJustifyContent": "center"
+      },
+      "canvasActions": [
+        "corner-radius-dragged"
+      ],
+      "styleDiff": {
+        "borderRadius": {
+          "before": "8px",
+          "after": "9999px",
+          "inheritedFromBase": false,
+          "isPreloaded": false,
+          "tailwindIntent": "rounded-full",
+          "exactValueRequested": false
+        }
+      },
+      "cascadeDiffs": {
+        "default": {
+          "borderRadius": {
+            "before": "8px",
+            "after": "9999px",
+            "inheritedFromBase": false,
+            "isPreloaded": false,
+            "tailwindIntent": "rounded-full",
+            "exactValueRequested": false
+          }
+        }
+      }
+    }
+  ]
+}

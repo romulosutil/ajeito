@@ -89,12 +89,24 @@
    * Fronteira do elemento selecionado (opcional, 1.19+): `<iframe>` (caixa opaca, conteúdo não editável)
    * ou elemento dentro de Shadow DOM aberto (selectorPath relativo à shadow root).
    */
-                                           
+                                          
+  
+  /** Como as instâncias iguais da página foram reconhecidas (ver `ElementModificationRecord.pageInstances`). */
+       
   
   /**
    * Eventos trafegados no Canal SSE Bidirecional entre Navegador, Servidor e Agente
    */
   
+  
+  /** Fase do ciclo de aplicação de um payload (`POST /apply` -> agente -> código). */
+  
+  
+  /**
+   * Evento SSE `apply-status` (1.22+): progresso da aplicação do último payload, emitido pelo servidor
+   * (`queued`/`delivered` ao receber o `/apply`) e pelo agente (`working`/`done`/`failed`).
+   */
+    
   
   /**
    * Detalhes de um erro de sintaxe AST identificado antes da gravação em disco.
@@ -7928,7 +7940,17 @@
   
   
   
+  /** Conta as instâncias iguais de um elemento na página (injetado pelo bootstrap; ver core/page-instances). */
+  
+  
   class SessionStore extends SessionStorePersistence {
+    pageInstanceCounter = null;
+  
+    /** Liga a contagem de instâncias iguais (`pageInstances`) recalculada a cada `buildPayload`. */
+    setPageInstanceCounter(counter) {
+      this.pageInstanceCounter = counter;
+    }
+  
     /**
      * Exporta o payload completo da sessão para enviar via `POST /apply` ao servidor do Ajeito.
      */
@@ -7942,6 +7964,15 @@
         // O instantâneo da última edição pode estar velho (outra edição mudou o fundo de um
         // ancestral, HMR trocou classes): recalcula agora, sobre o DOM atual, no estado default.
         rec.accessibilityCheck = this.computeContrastInDefaultState(el, rec);
+        // Quantas instâncias iguais a página tem agora ("Esta tela" altera todas); falha não bloqueia o envio.
+        if (this.pageInstanceCounter) {
+          try {
+            const info = this.pageInstanceCounter(el, rec);
+            if (info) rec.pageInstances = info;
+          } catch {
+            // contagem é informativa
+          }
+        }
         activeModifications.push(rec);
       }
   
@@ -10727,14 +10758,20 @@
     const {
       record, activeTarget, winW, bpName, hasFocusState, stateDot, stateTitle, statePressed, impactNotes,
     } = v;
+    // Instâncias iguais na página (contadas na seleção): "Esta tela" altera todas elas.
+    const instances = record.pageInstances && record.pageInstances.count > 1 ? record.pageInstances.count : 0;
+    const instanceTitle = instances
+      ? `Altera as ${instances} instâncias iguais nesta página`
+      : 'Altera só nesta página';
+    const instanceLabel = instances ? `Esta tela · ${instances}` : 'Esta tela';
     return `<!-- A. Contexto: onde aplicar, lista e estado da cascata -->
         <div class="ajeito-section ajeito-section--behaviors ajeito-hud-context">
           <div class="ajeito-context-group">
             <span class="ajeito-context-label">Aplicar em</span>
             <div class="ajeito-segmented ajeito-hud-scope" role="group" aria-label="Aplicar em">
-              <button type="button" class="ajeito-seg-btn ${record.targetScope === 'instance-only' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${record.targetScope === 'instance-only' ? 'true' : 'false'}" data-scope="instance-only" title="Só nesta página">Esta tela</button>
-              <button type="button" class="ajeito-seg-btn ${record.targetScope === 'component-definition' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${record.targetScope === 'component-definition' ? 'true' : 'false'}" data-scope="component-definition" title="Altera o componente em todo o app">Componente</button>
-              <button type="button" class="ajeito-seg-btn ${record.targetScope === 'design-system-and-docs' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${record.targetScope === 'design-system-and-docs' ? 'true' : 'false'}" data-scope="design-system-and-docs" title="Atualiza componente, tokens e DESIGN.md">Design system</button>
+              <button type="button" class="ajeito-seg-btn ${record.targetScope === 'instance-only' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${record.targetScope === 'instance-only' ? 'true' : 'false'}" data-scope="instance-only" title="${instanceTitle}">${instanceLabel}</button>
+              <button type="button" class="ajeito-seg-btn ${record.targetScope === 'component-definition' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${record.targetScope === 'component-definition' ? 'true' : 'false'}" data-scope="component-definition" title="Altera o componente em todo o produto (inclui esta tela)">Componente</button>
+              <button type="button" class="ajeito-seg-btn ${record.targetScope === 'design-system-and-docs' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${record.targetScope === 'design-system-and-docs' ? 'true' : 'false'}" data-scope="design-system-and-docs" title="Altera tokens, componente e esta tela, e atualiza o DESIGN.md">Design system</button>
             </div>
           </div>
 
@@ -12360,6 +12397,72 @@
   }
 
   // ============================================================================
+  // MÓDULO: src-canvas/ui/instance-outlines.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Contorno das instâncias iguais (alcance do escopo "Esta tela")
+   * Enquanto um elemento está selecionado, as OUTRAS instâncias iguais na página ganham uma borda
+   * tracejada leve, desenhada no Shadow DOM (nada é escrito no DOM do app). Reposiciona junto com o
+   * sync da `SelectionOverlay` (scroll/resize/edições) e só desenha o que está na viewport.
+   */
+
+  /** Máximo de contornos desenhados ao mesmo tempo (o resto fica sem caixa, mas conta no HUD). */
+  const MAX_INSTANCE_OUTLINES = 120;
+
+  class InstanceOutlines {
+    layer;
+    elements = [];
+    boxes = [];
+
+    constructor(layer) {
+      this.layer = layer;
+    }
+
+    /** Define as outras instâncias (sem o elemento selecionado). Lista vazia apaga os contornos. */
+    setElements(elements) {
+      this.elements = elements.slice(0, 500);
+      this.sync();
+    }
+
+    getElements() {
+      return this.elements;
+    }
+
+    sync() {
+      const vw = typeof window !== 'undefined' ? window.innerWidth : 0;
+      const vh = typeof window !== 'undefined' ? window.innerHeight : 0;
+      let used = 0;
+      for (const el of this.elements) {
+        if (used >= MAX_INSTANCE_OUTLINES) break;
+        if (!el || el.isConnected === false || typeof el.getBoundingClientRect !== 'function') continue;
+        const r = el.getBoundingClientRect();
+        if (r.width <= 0 && r.height <= 0) continue;
+        if (vw && vh && (r.bottom < 0 || r.right < 0 || r.top > vh || r.left > vw)) continue;
+        const box = this.boxAt(used++);
+        box.style.display = 'block';
+        box.style.top = `${r.top}px`;
+        box.style.left = `${r.left}px`;
+        box.style.width = `${r.width}px`;
+        box.style.height = `${r.height}px`;
+      }
+      for (let i = used; i < this.boxes.length; i++) this.boxes[i].style.display = 'none';
+    }
+
+    boxAt(i) {
+      let box = this.boxes[i];
+      if (!box) {
+        box = document.createElement('div');
+        box.className = 'ajeito-instance-outline';
+        box.setAttribute('aria-hidden', 'true');
+        this.layer.appendChild(box);
+        this.boxes[i] = box;
+      }
+      return box;
+    }
+  }
+
+  // ============================================================================
   // MÓDULO: src-canvas/ui/selection-overlay.ts
   // ============================================================================
 
@@ -12387,6 +12490,8 @@
     dimPill;
     multiBadge;
     secondarySelectBoxes = [];
+    /** Contornos tracejados das outras instâncias iguais do selecionado (alcance de "Esta tela"). */
+    instanceOutlines;
   
     currentHovered = null;
     currentSelected = null;
@@ -12442,6 +12547,7 @@
       this.store = store;
       this.onAfterResize = onAfterResize;
       this.onSelectAncestor = onSelectAncestor;
+      this.instanceOutlines = new InstanceOutlines(overlayLayer);
   
       // 1. Constrói Hover Box
       this.hoverBox = document.createElement('div');
@@ -12510,6 +12616,11 @@
       this.scheduleSync();
     }
   
+    /** Outras instâncias iguais do elemento selecionado (sem ele); lista vazia apaga os contornos. */
+    setPageInstances(others) {
+      this.instanceOutlines.setElements(others);
+    }
+  
     toggleAspectRatioLock() {
       this.isAspectRatioLocked = !this.isAspectRatioLocked;
       if (this.currentSelected) {
@@ -12540,6 +12651,8 @@
     }
   
     renderBoxes() {
+      this.instanceOutlines.sync();
+  
       // Atualiza Hover Box
       if (this.currentHovered && document.body.contains(this.currentHovered)) {
         const rect = this.currentHovered.getBoundingClientRect();
@@ -13221,6 +13334,7 @@
           --ajeito-z-toolbar: 20;
           --ajeito-z-drawer: 22;
           --ajeito-z-overlay: 25;
+          --ajeito-z-lock: 28; /* overlay de "aplicando": acima de todo o canvas; só os toasts passam por cima */
           --ajeito-z-toast: 30;
 
           font-family: var(--ajeito-font-sans);
@@ -16125,13 +16239,193 @@
   `;
 
   // ============================================================================
+  // MÓDULO: src-canvas/ui/shadow-host/styles-apply-lock.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Shadow DOM Host: CSS do overlay "aplicando no código" e dos contornos de instâncias iguais.
+   * Fragmento verbatim da folha de estilos isolada; a ordem de composição está em ./styles.ts.
+   */
+
+  const APPLY_LOCK_STYLES = `
+        /* =========================================================================
+           OVERLAY "APLICANDO NO CÓDIGO" (ApplyLock) — trava a tela até o agente terminar
+           ========================================================================= */
+        .ajeito-apply-lock {
+          position: fixed;
+          inset: 0;
+          z-index: var(--ajeito-z-lock);
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          padding: var(--ajeito-space-4);
+          background: rgba(10, 10, 10, 0.55);
+          pointer-events: auto;
+          cursor: progress;
+          overscroll-behavior: contain;
+          touch-action: none;
+        }
+        .ajeito-apply-lock-card {
+          display: flex;
+          flex-direction: column;
+          gap: var(--ajeito-space-3);
+          width: min(400px, 100%);
+          max-height: calc(100vh - 32px);
+          padding: var(--ajeito-space-4);
+          background: var(--ajeito-bg-surface);
+          color: var(--ajeito-text-primary);
+          border-radius: var(--ajeito-radius-lg);
+          box-shadow: var(--ajeito-shadow-elevation);
+          cursor: default;
+          outline: none;
+        }
+        .ajeito-apply-lock-card:focus-visible {
+          box-shadow: var(--ajeito-shadow-elevation), 0 0 0 2px var(--ajeito-border-focus);
+        }
+        .ajeito-apply-lock-head {
+          display: flex;
+          align-items: center;
+          gap: var(--ajeito-space-2);
+        }
+        .ajeito-apply-lock-spinner {
+          flex-shrink: 0;
+          width: 16px;
+          height: 16px;
+          border: 2px solid var(--ajeito-border-default);
+          border-top-color: var(--ajeito-accent-glow);
+          border-radius: 50%;
+          animation: ajeito-spin 0.8s linear infinite;
+        }
+        .ajeito-apply-lock[data-phase="queued"] .ajeito-apply-lock-spinner {
+          border-top-color: var(--ajeito-warning);
+        }
+        .ajeito-apply-lock-title {
+          flex: 1;
+          min-width: 0;
+          margin: 0;
+          font-size: var(--ajeito-text-md);
+          font-weight: var(--ajeito-weight-strong);
+          line-height: 1.3;
+        }
+        .ajeito-apply-lock-timer {
+          flex-shrink: 0;
+          font-family: var(--ajeito-font-mono);
+          font-size: var(--ajeito-text-sm);
+          color: var(--ajeito-text-tertiary);
+          font-variant-numeric: tabular-nums;
+        }
+        .ajeito-apply-lock-status {
+          margin: 0;
+          font-size: var(--ajeito-text-sm);
+          line-height: 1.45;
+          color: var(--ajeito-text-secondary);
+          overflow-wrap: anywhere;
+        }
+        .ajeito-apply-lock-plan {
+          display: flex;
+          flex-direction: column;
+          gap: var(--ajeito-space-1);
+          min-height: 0;
+        }
+        .ajeito-apply-lock-plan-label {
+          font-size: var(--ajeito-text-xs);
+          font-weight: var(--ajeito-weight-medium);
+          color: var(--ajeito-text-tertiary);
+          text-transform: uppercase;
+          letter-spacing: 0.04em;
+        }
+        .ajeito-apply-plan-list {
+          display: flex;
+          flex-direction: column;
+          gap: var(--ajeito-space-1);
+          margin: 0;
+          padding: 0;
+          list-style: none;
+          max-height: 240px;
+          overflow-y: auto;
+          overscroll-behavior: contain;
+        }
+        .ajeito-apply-plan-item {
+          display: flex;
+          flex-direction: column;
+          gap: 2px;
+          padding: var(--ajeito-space-2);
+          background: var(--ajeito-bg-control);
+          border-radius: var(--ajeito-radius-sm);
+        }
+        .ajeito-apply-plan-head {
+          display: flex;
+          align-items: baseline;
+          gap: var(--ajeito-space-2);
+          min-width: 0;
+        }
+        .ajeito-apply-plan-name {
+          flex-shrink: 0;
+          max-width: 50%;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+          font-weight: var(--ajeito-weight-medium);
+        }
+        .ajeito-apply-plan-meta {
+          min-width: 0;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+          font-size: var(--ajeito-text-xs);
+          color: var(--ajeito-text-tertiary);
+        }
+        .ajeito-apply-plan-changes {
+          font-family: var(--ajeito-font-mono);
+          font-size: var(--ajeito-text-xs);
+          color: var(--ajeito-text-secondary);
+          overflow-wrap: anywhere;
+        }
+        .ajeito-apply-plan-more {
+          padding: 0 var(--ajeito-space-2);
+          font-size: var(--ajeito-text-xs);
+          color: var(--ajeito-text-tertiary);
+        }
+        .ajeito-apply-lock-help {
+          margin: 0;
+          font-size: var(--ajeito-text-xs);
+          line-height: 1.45;
+          color: var(--ajeito-text-tertiary);
+        }
+        .ajeito-apply-lock[data-phase="queued"] .ajeito-apply-lock-help {
+          color: var(--ajeito-warning);
+        }
+        .ajeito-apply-lock-actions {
+          display: flex;
+          justify-content: flex-end;
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .ajeito-apply-lock-spinner {
+            animation: none;
+            border-color: var(--ajeito-accent-glow);
+            opacity: 0.7;
+          }
+        }
+
+        /* Contorno tracejado das outras instâncias iguais do selecionado (alcance de "Esta tela") */
+        .ajeito-instance-outline {
+          position: fixed;
+          display: none;
+          pointer-events: none;
+          border: 1px dashed rgba(96, 165, 250, 0.55);
+          border-radius: 2px;
+          z-index: 14;
+        }
+  `;
+
+  // ============================================================================
   // MÓDULO: src-canvas/ui/shadow-host/styles.ts
   // ============================================================================
 
   /**
    * Ajeito — Shadow DOM Host: composição da folha de estilos isolada.
    * A ORDEM dos fragmentos importa (cascata CSS): tokens/base -> overlays/HUD -> accordions/paleta
-   * -> Dev Mode/toolbar/toasts -> ferramentas do canvas.
+   * -> Dev Mode/toolbar/toasts -> ferramentas do canvas -> overlay de "aplicando".
    */
 
 
@@ -16143,6 +16437,7 @@
       ACCORDIONS_PALETTE_STYLES,
       DEVMODE_TOOLBAR_TOASTS_STYLES,
       CANVAS_TOOLS_STYLES,
+      APPLY_LOCK_STYLES,
     ];
     return '\n' + parts.map((part) => part.slice(1)).join('') + '    ';
   }
@@ -16309,7 +16604,8 @@
 
 
 
-
+     
+       
 
   /** Janela (ms) para o segundo clique confirmar o descarte das alterações. */
   const CLEAR_CONFIRM_WINDOW_MS = 3000;
@@ -16325,6 +16621,8 @@
     editModeEnabled = true;
     layersDrawerOpen = false;
     isSubmitting = false;
+    /** Overlay de "aplicando" aberto: o Ajeitar código fica desabilitado até destravar. */
+    applyLocked = false;
     sseConnected = false;
     /** Agentes aguardando em `GET /wait` (evento SSE `agent-listening`); `null` = desconhecido (servidor antigo). */
     agentListeners = null;
@@ -16399,6 +16697,17 @@
       brand.setAttribute('aria-label', label);
     }
 
+    /** Tela travada pelo overlay de "aplicando" (ApplyLock): desabilita o Ajeitar código. */
+    setApplyLocked(locked) {
+      if (this.applyLocked === locked) return;
+      this.applyLocked = locked;
+      this.render();
+    }
+
+    isApplyLocked() {
+      return this.applyLocked;
+    }
+
     setAgentStatus(msg) {
       this.agentStatusMsg = msg;
       this.renderAgentStatus();
@@ -16446,7 +16755,9 @@
         ? 'Clique de novo para descartar'
         : 'Limpar todas as alterações e resetar sessão';
       const applyEmpty = modCount === 0;
-      const applyTitle = applyEmpty
+      const applyTitle = this.applyLocked
+        ? 'Ajeitar código · aguarde o agente terminar de aplicar'
+        : applyEmpty
         ? 'Ajeitar código · faça um ajuste visual primeiro'
         : `Ajeitar código · enviar ${modCount} ${modCount === 1 ? 'elemento' : 'elementos'} ao agente`;
 
@@ -16511,7 +16822,7 @@
           type="button"
           class="ajeito-btn ajeito-btn--lg ajeito-btn--primary ajeito-topbar-apply"
           id="ajeito-btn-apply"
-          ${this.isSubmitting ? 'disabled aria-busy="true"' : ''}
+          ${this.isSubmitting ? 'disabled aria-busy="true"' : this.applyLocked ? 'disabled' : ''}
           ${applyEmpty && !this.isSubmitting ? 'aria-disabled="true"' : ''}
           title="${applyTitle}"
         >
@@ -16646,7 +16957,7 @@
      * payload fica na fila do servidor: avisa (sem "Enviado"), copia como reserva e mantém o localStorage.
      */
     async submitPayloadToAgent() {
-      if (this.isSubmitting) return;
+      if (this.isSubmitting || this.applyLocked) return;
       const payload = this.store.buildPayload();
 
       if (payload.modifications.length === 0) {
@@ -16705,6 +17016,7 @@
           // localStorage fica, para o usuário não perder os ajustes se a fila expirar.
           this.setAgentListeners(0);
           await this.copyPayloadToClipboard(payload, 'queued');
+          this.callbacks.onApplyAccepted?.(payload, 0);
         } else {
           // `delivered > 0`, ou servidor antigo sem o campo / corpo ilegível: sucesso como antes.
           const n = payload.modifications.length;
@@ -16715,6 +17027,7 @@
           // Entregue: esquece registros e Undo/Redo (sem reverter as prévias) e limpa o storage,
           // senão o próximo clique reenviava tudo com o contraste antigo.
           this.store.markPayloadSent();
+          this.callbacks.onApplyAccepted?.(payload, delivered);
         }
       } finally {
         this.isSubmitting = false;
@@ -19171,6 +19484,832 @@
   }
 
   // ============================================================================
+  // MÓDULO: src-canvas/core/interaction-lock.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Trava global de interação ("tela travada" enquanto o agente aplica o payload)
+   * Registra, UMA vez e ANTES de todos os outros módulos do canvas (EventShield, SelectionEngine,
+   * DragEngine, HUD...), ouvintes na fase de captura do `window`. Com a trava ligada eles param
+   * qualquer ponteiro, roda, toque e teclado fora da raiz permitida (o cartão do overlay), tanto na
+   * página quanto no próprio canvas: como rodam primeiro, `stopImmediatePropagation` impede que
+   * seleção, gizmos, HUD e atalhos (Ctrl+Z, Alt+L, setas, Esc) vejam o evento. Desligada, não faz nada.
+   */
+
+  const POINTER_EVENTS = [
+    'pointerdown',
+    'pointerup',
+    'pointermove',
+    'mousedown',
+    'mouseup',
+    'mousemove',
+    'mouseover',
+    'click',
+    'dblclick',
+    'auxclick',
+    'contextmenu',
+    'touchstart',
+    'touchmove',
+    'touchend',
+    'dragstart',
+    'drop',
+    'selectstart',
+    'submit',
+  ];
+  const KEY_EVENTS = ['keydown', 'keyup', 'keypress'];
+
+  const FOCUSABLE_SELECTOR = 'button, [href], input, [tabindex]';
+
+  class InteractionLock {
+    locked = false;
+    allowRoot = null;
+    win;
+    onPointer = (e) => this.handlePointer(e);
+    onWheel = (e) => this.handleWheel(e);
+    onKey = (e) => this.handleKey(e);
+    onFocusIn = (e) => this.handleFocusIn(e);
+
+    constructor(win = typeof window !== 'undefined' ? window : null) {
+      this.win = win;
+      if (!win || typeof win.addEventListener !== 'function') return;
+      const opts = { capture: true, passive: false };
+      for (const name of POINTER_EVENTS) win.addEventListener(name, this.onPointer, opts);
+      win.addEventListener('wheel', this.onWheel, opts);
+      for (const name of KEY_EVENTS) win.addEventListener(name, this.onKey, true);
+      win.addEventListener('focusin', this.onFocusIn, true);
+    }
+
+    /** Liga a trava. `allowRoot`: única subárvore que continua recebendo ponteiro e foco. */
+    lock(allowRoot) {
+      this.locked = true;
+      this.allowRoot = allowRoot;
+    }
+
+    unlock() {
+      this.locked = false;
+      this.allowRoot = null;
+    }
+
+    isLocked() {
+      return this.locked;
+    }
+
+    /** O evento nasceu dentro da raiz permitida? (composedPath enxerga através do Shadow DOM.) */
+    isInsideAllowed(e) {
+      const root = this.allowRoot;
+      if (!root) return false;
+      if (typeof e.composedPath === 'function') {
+        const path = e.composedPath();
+        if (path && path.length > 0) return path.includes(root);
+      }
+      const target = e.target;
+      return Boolean(target && typeof root.contains === 'function' && root.contains(target));
+    }
+
+    block(e, preventDefault = true) {
+      if (preventDefault && e.cancelable !== false) e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+    }
+
+    handlePointer(e) {
+      if (!this.locked || this.isInsideAllowed(e)) return;
+      this.block(e);
+    }
+
+    /** A roda nunca rola a página; dentro do cartão rola só a lista marcada com `data-ajeito-scroll`. */
+    handleWheel(e) {
+      if (!this.locked) return;
+      if (this.isInsideAllowed(e) && typeof e.composedPath === 'function') {
+        const scroller = e.composedPath().find(
+          (n) => (n)?.hasAttribute?.('data-ajeito-scroll')
+        );
+        if (scroller) scroller.scrollTop += Number(e.deltaY) || 0;
+      }
+      this.block(e);
+    }
+
+    focusables() {
+      const root = this.allowRoot;
+      if (!root || typeof root.querySelectorAll !== 'function') return [];
+      return (Array.from(root.querySelectorAll(FOCUSABLE_SELECTOR))).filter(
+        (el) => !(el).disabled && el.getAttribute('tabindex') !== '-1' && !el.hasAttribute('disabled')
+      );
+    }
+
+    /**
+     * Teclado: ninguém além do overlay vê a tecla (stopImmediatePropagation sempre). O padrão do
+     * navegador só passa para ativar o botão focado (Enter/Espaço) e para atalhos do próprio navegador
+     * (F5, Ctrl+R, zoom, DevTools); rolagem por teclado e o resto ficam bloqueados. Tab circula no cartão.
+     */
+    handleKey(e) {
+      if (!this.locked) return;
+      const inside = this.isInsideAllowed(e);
+      const key = typeof e.key === 'string' ? e.key : '';
+      if (e.type === 'keydown' && key === 'Tab') {
+        this.block(e);
+        this.cycleFocus(e.shiftKey);
+        return;
+      }
+      const activation = inside && (key === 'Enter' || key === ' ' || key === 'Spacebar');
+      const browserShortcut =
+        /^F\d{1,2}$/.test(key) || ((e.ctrlKey || e.metaKey) && !['z', 'y', 'a'].includes(key.toLowerCase()));
+      this.block(e, !(activation || browserShortcut));
+    }
+
+    cycleFocus(backwards) {
+      const list = this.focusables();
+      const root = this.allowRoot;
+      if (list.length === 0) {
+        root?.focus?.({ preventScroll: true });
+        return;
+      }
+      const active = this.activeInside();
+      const idx = active ? list.indexOf(active) : -1;
+      const next = backwards
+        ? list[idx <= 0 ? list.length - 1 : idx - 1]
+        : list[idx < 0 || idx >= list.length - 1 ? 0 : idx + 1];
+      next.focus?.({ preventScroll: true });
+    }
+
+    activeInside() {
+      const root = this.allowRoot;
+      if (!root) return null;
+      const rootNode = typeof root.getRootNode === 'function' ? (root.getRootNode()) : null;
+      const active = (rootNode && (rootNode).activeElement);
+      return active && typeof root.contains === 'function' && root.contains(active) ? active : null;
+    }
+
+    /** Foco que escapa do cartão (clique programático, autofocus da página) volta para ele. */
+    handleFocusIn(e) {
+      if (!this.locked || this.isInsideAllowed(e)) return;
+      e.stopImmediatePropagation();
+      this.allowRoot?.focus?.({ preventScroll: true });
+    }
+
+    /** Remove os ouvintes (testes / desmontagem). */
+    destroy() {
+      const win = this.win;
+      this.unlock();
+      if (!win || typeof win.removeEventListener !== 'function') return;
+      for (const name of POINTER_EVENTS) win.removeEventListener(name, this.onPointer, true);
+      win.removeEventListener('wheel', this.onWheel, true);
+      for (const name of KEY_EVENTS) win.removeEventListener(name, this.onKey, true);
+      win.removeEventListener('focusin', this.onFocusIn, true);
+    }
+  }
+
+  // ============================================================================
+  // MÓDULO: src-canvas/core/page-instances.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Instâncias iguais na página
+   * Regra de produto: "Esta tela" altera TODAS as instâncias iguais do elemento editado na página atual
+   * (ex.: todos os itens de uma lista). Este módulo conta essas instâncias e devolve os elementos, para o
+   * HUD mostrar o alcance ("Esta tela · 8"), a seleção contornar as outras e o payload levar
+   * `pageInstances` ao agente.
+   *
+   * Estratégias:
+   * - `component` (com React Fiber no elemento): mesma tag + mesmo componente dono (nome + arquivo, como o
+   *   frame primário do `componentStack`) + mesmo local do JSX quando o Fiber o expõe (`_debugSource` no
+   *   React <= 18, `_debugStack` no 19), para não somar elementos diferentes do mesmo componente.
+   * - `classes` (sem Fiber): mesma tag + mesma lista de classes do atributo `class` original, ordenada.
+   *   Elemento sem classe não tem assinatura confiável: conta só ele.
+   */
+
+
+
+  /** Teto de instâncias contadas (a contagem para aqui para não travar a página). */
+  const PAGE_INSTANCES_MAX_MATCHES = 500;
+  /** Teto de candidatos examinados (mesma tag) por varredura. */
+  const PAGE_INSTANCES_MAX_SCAN = 6000;
+
+    
+
+  /** Fiber do PRÓPRIO elemento (não sobe para ancestrais como `findReactFiberOnElement`). */
+  function ownFiber(el) {
+    let keys;
+    try {
+      keys = Object.keys(el);
+    } catch {
+      return null;
+    }
+    for (const key of keys) {
+      if (key.startsWith('__reactFiber$') || key.startsWith('__reactInternalInstance$')) {
+        return (el)[key] || null;
+      }
+    }
+    return null;
+  }
+
+  function sourceOf(fiber) {
+    const src = fiber && fiber._debugSource;
+    if (src && src.fileName) {
+      return `${normalizeSourceFilePath(src.fileName) || ''}:${typeof src.lineNumber === 'number' ? src.lineNumber : ''}`;
+    }
+    const stack = fiber && fiber._debugStack;
+    if (stack && typeof stack.stack === 'string') {
+      const parsed = parseReact19DebugStack(stack.stack);
+      if (parsed.fileName) return `${parsed.fileName}:${parsed.lineNumber ?? ''}`;
+    }
+    return '';
+  }
+
+  function componentFileOf(fiber) {
+    const src = fiber._debugSource || fiber._debugOwner?._debugSource;
+    if (src && src.fileName) return normalizeSourceFilePath(src.fileName) || '';
+    const stack = fiber._debugStack;
+    if (stack && typeof stack.stack === 'string') return parseReact19DebugStack(stack.stack).fileName || '';
+    return '';
+  }
+
+  /** Classes do atributo `class`, sem as do próprio Ajeito, ordenadas e sem repetição. */
+  function normalizeClassList(value) {
+    const list = String(value || '')
+      .split(/\s+/)
+      .filter((c) => c && !c.startsWith('ajeito-'));
+    return [...new Set(list)].sort().join(' ');
+  }
+
+  function classAttrOf(el) {
+    if (typeof el.getAttribute === 'function') {
+      const attr = el.getAttribute('class');
+      if (attr !== null && attr !== undefined) return attr;
+    }
+    return typeof el.className === 'string' ? el.className : '';
+  }
+
+  function signatureOf(el, originalClasses) {
+    const tag = String(el.tagName || '').toLowerCase();
+    const host = ownFiber(el);
+    if (host) {
+      let curr = host.return;
+      let guard = 0;
+      while (curr && guard++ < 200) {
+        const name = getFiberComponentName(curr);
+        if (name && !isFrameworkInternalComponent(name)) {
+          return { strategy: 'component', key: `${tag}|${name}|${componentFileOf(curr)}|${sourceOf(host)}` };
+        }
+        curr = curr.return;
+      }
+    }
+    const classes = normalizeClassList(originalClasses ?? classAttrOf(el));
+    return { strategy: 'classes', key: classes ? `${tag}|${classes}` : null };
+  }
+
+  /** Nó do próprio canvas (shadow host `#ajeito-root` ou marcado `data-ajeito-ignore`)? */
+  function isCanvasNode(el) {
+    try {
+      return Boolean(typeof el.closest === 'function' && el.closest('#ajeito-root, [data-ajeito-ignore]'));
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Encontra as instâncias iguais de `el` no documento atual (inclui o próprio `el`).
+   * `originalClasses`: classes do elemento antes de qualquer prévia (do registro do store), quando houver.
+   */
+  function findPageInstances(el, options = {}) {
+    const self = { count: 1, matchStrategy: 'classes', elements: [el] };
+    if (!el || !el.tagName) return self;
+    const sig = signatureOf(el, options.originalClasses);
+    self.matchStrategy = sig.strategy;
+    if (!sig.key) return self;
+
+    const doc = options.root ?? (typeof document !== 'undefined' ? document : null);
+    if (!doc || typeof doc.querySelectorAll !== 'function') return self;
+
+    let candidates;
+    try {
+      candidates = doc.querySelectorAll(String(el.tagName).toLowerCase());
+    } catch {
+      return self;
+    }
+
+    const elements = [];
+    let sawSelf = false;
+    const limit = Math.min(candidates.length, PAGE_INSTANCES_MAX_SCAN);
+    for (let i = 0; i < limit && elements.length < PAGE_INSTANCES_MAX_MATCHES; i++) {
+      const cand = candidates[i];
+      if (cand === el) {
+        sawSelf = true;
+        elements.push(el);
+        continue;
+      }
+      if (isCanvasNode(cand)) continue;
+      const other = signatureOf(cand);
+      if (other.strategy === sig.strategy && other.key === sig.key) elements.push(cand);
+    }
+    // O próprio elemento sempre conta (pode estar fora da janela varrida ou num Shadow DOM).
+    if (!sawSelf) {
+      if (elements.length >= PAGE_INSTANCES_MAX_MATCHES) elements.pop();
+      elements.unshift(el);
+    }
+    return { count: elements.length, matchStrategy: sig.strategy, elements };
+  }
+
+  // ============================================================================
+  // MÓDULO: src-canvas/ui/apply-plan.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Plano de aplicação (montado no cliente, na hora do clique em "Ajeitar código")
+   * Resume o `AjeitoPayload` enviado em até 6 itens legíveis: componente, escopo, arquivo:linha, as
+   * mudanças ("padding 16→24px, fundo #fff→#111") e quantas instâncias iguais a tela tem. Mostrado no
+   * overlay de "aplicando" sem esperar o agente (LLM) responder.
+   */
+
+
+
+   
+
+  /** Máximo de itens exibidos no plano. */
+  const APPLY_PLAN_MAX_ITEMS = 6;
+  const MAX_CHANGES_PER_ITEM = 3;
+
+  const PROP_LABELS = {
+    backgroundColor: 'fundo',
+    color: 'cor',
+    borderColor: 'cor da borda',
+    fontSize: 'fonte',
+    fontWeight: 'peso',
+    fontFamily: 'família',
+    lineHeight: 'entrelinha',
+    letterSpacing: 'espaço entre letras',
+    borderRadius: 'raio',
+    borderWidth: 'borda',
+    opacity: 'opacidade',
+    width: 'largura',
+    height: 'altura',
+    textAlign: 'alinhamento',
+  };
+
+  const STATE_LABELS = {
+    hover: 'hover',
+    focus: 'foco',
+    active: 'ativo',
+    open: 'aberto',
+    disabled: 'desativado',
+  };
+
+  function kebab(prop) {
+    return prop.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+  }
+
+  function toHex(n) {
+    return Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0');
+  }
+
+  /** Valor curto para leitura: `rgb(255, 0, 0)` -> `#ff0000`, espaços colapsados, no máximo 18 caracteres. */
+  function compactCssValue(value) {
+    let v = String(value ?? '').trim().replace(/\s+/g, ' ');
+    const rgb = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/i.exec(v);
+    if (rgb) {
+      const alpha = rgb[4];
+      const a = alpha === undefined ? 1 : alpha.endsWith('%') ? parseFloat(alpha) / 100 : parseFloat(alpha);
+      v = `#${toHex(+rgb[1])}${toHex(+rgb[2])}${toHex(+rgb[3])}${a < 1 ? toHex(a * 255) : ''}`;
+    }
+    if (!v) return '—';
+    return v.length > 18 ? `${v.slice(0, 17)}…` : v;
+  }
+
+  function describeDiff(prop, diff, statePrefix = '') {
+    if (!diff || diff.isPreloaded) return null;
+    const before = String(diff.before ?? '');
+    const after = String(diff.after ?? '');
+    if (before === after) return null;
+    const label = `${statePrefix}${PROP_LABELS[prop] || kebab(prop)}`;
+    const px = /^(-?[\d.]+)px$/;
+    const b = px.exec(before.trim());
+    const a = px.exec(after.trim());
+    if (b && a) return `${label} ${b[1]}→${a[1]}px`;
+    return `${label} ${compactCssValue(before)}→${compactCssValue(after)}`;
+  }
+
+  /** Resumo curto das mudanças de um registro (no máximo 3, depois "+N"). */
+  function summarizeRecordChanges(rec) {
+    const parts = [];
+    for (const [prop, diff] of Object.entries(rec.styleDiff || {})) {
+      const d = describeDiff(prop, diff);
+      if (d) parts.push(d);
+    }
+    for (const [state, branch] of Object.entries(rec.cascadeDiffs || {})) {
+      if (state === 'default' || !branch) continue;
+      for (const [prop, diff] of Object.entries(branch)) {
+        const d = describeDiff(prop, diff, `${STATE_LABELS[state] || state}: `);
+        if (d) parts.push(d);
+      }
+    }
+    if (rec.textDiff?.changed) {
+      const text = String(rec.textDiff.current || '').trim().replace(/\s+/g, ' ');
+      parts.push(`texto "${text.length > 24 ? `${text.slice(0, 23)}…` : text}"`);
+    }
+    if (rec.layoutAction?.type === 'reorder-in-parent') parts.push('nova ordem');
+    if (parts.length === 0) return 'ajustes visuais';
+    const shown = parts.slice(0, MAX_CHANGES_PER_ITEM).join(', ');
+    return parts.length > MAX_CHANGES_PER_ITEM ? `${shown} +${parts.length - MAX_CHANGES_PER_ITEM}` : shown;
+  }
+
+  function shortFile(rec) {
+    const frame = rec.componentStack && rec.componentStack[0];
+    if (!frame || !frame.fileName) return null;
+    const base = String(frame.fileName).split(/[\\/]/).pop() || String(frame.fileName);
+    return frame.lineNumber ? `${base}:${frame.lineNumber}` : base;
+  }
+
+  function instancesLabel(rec) {
+    if (rec.targetScope !== 'instance-only' && rec.targetScope !== 'component-definition') return null;
+    const n = rec.pageInstances?.count;
+    if (typeof n !== 'number' || !(n > 1)) return null;
+    return `${n} instâncias iguais`;
+  }
+
+  /** Monta o plano a partir do payload enviado (sem DOM, sem rede). */
+  function buildApplyPlan(payload) {
+    const mods = Array.isArray(payload?.modifications) ? payload.modifications : [];
+    const items = mods.slice(0, APPLY_PLAN_MAX_ITEMS).map((rec) => {
+      const frame = rec.componentStack && rec.componentStack[0];
+      return {
+        component: (frame && frame.componentName) || `<${rec.tagName || 'elemento'}>`,
+        scope: SCOPE_LABELS[rec.targetScope] || SCOPE_LABELS['instance-only'],
+        file: shortFile(rec),
+        changes: summarizeRecordChanges(rec),
+        instances: instancesLabel(rec),
+      };
+    });
+    return { items, more: Math.max(0, mods.length - items.length) };
+  }
+
+  /** Plano válido vindo do sessionStorage (dados de terceiros: valida formato antes de usar). */
+  function sanitizeApplyPlan(raw) {
+    const plan = raw;
+    const str = (v) => (typeof v === 'string' ? v : null);
+    const items = Array.isArray(plan?.items)
+      ? plan.items.slice(0, APPLY_PLAN_MAX_ITEMS).map((it) => ({
+          component: str(it?.component) || 'elemento',
+          scope: str(it?.scope) || SCOPE_LABELS['instance-only'],
+          file: str(it?.file),
+          changes: str(it?.changes) || 'ajustes visuais',
+          instances: str(it?.instances),
+        }))
+      : [];
+    const more = typeof plan?.more === 'number' && plan.more > 0 ? Math.floor(plan.more) : 0;
+    return { items, more };
+  }
+
+  /** HTML do plano (tudo escapado: nomes de componente e arquivos vêm da página do usuário). */
+  function renderApplyPlanHtml(plan) {
+    if (!plan.items.length) return '';
+    const lis = plan.items
+      .map((it) => {
+        const meta = [it.scope, it.file, it.instances].filter(Boolean).map((m) => escapeHtmlLabel(m)).join(' · ');
+        return `<li class="ajeito-apply-plan-item"><div class="ajeito-apply-plan-head"><span class="ajeito-apply-plan-name">${escapeHtmlLabel(
+          it.component
+        )}</span><span class="ajeito-apply-plan-meta">${meta}</span></div><div class="ajeito-apply-plan-changes">${escapeHtmlLabel(
+          it.changes
+        )}</div></li>`;
+      })
+      .join('');
+    const more = plan.more > 0 ? `<li class="ajeito-apply-plan-more">e mais ${plan.more}</li>` : '';
+    return lis + more;
+  }
+
+  // ============================================================================
+  // MÓDULO: src-canvas/ui/apply-lock.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Overlay "aplicando no código" (trava a tela enquanto o agente aplica o payload)
+   * Abre logo depois que `POST /apply` responde OK (entregue a um agente ou na fila) e fica até o
+   * `apply-status` `done`/`failed` (SSE), o timeout de segurança (10 min) ou o botão "Liberar tela".
+   * Mostra a fase, a última mensagem do agente, o tempo decorrido e o PLANO (montado no cliente a partir
+   * do payload, sem esperar o LLM). Enquanto aberto, a `InteractionLock` bloqueia ponteiro, roda e
+   * teclado na página e no canvas. O estado vive em `sessionStorage` (`ajeito-apply-lock`): o agente
+   * edita arquivos, o HMR/reload remonta o canvas e o overlay reaparece até o `done`.
+   */
+
+
+
+  const APPLY_LOCK_STORAGE_KEY = 'ajeito-apply-lock';
+  /** Sem `done`/`failed` em 10 min, a tela destrava sozinha (com aviso). */
+  const APPLY_LOCK_TIMEOUT_MS = 10 * 60 * 1000;
+  /** `apply-status` que chega até 5 s ANTES da resposta do `/apply` (corrida do SSE) ainda vale. */
+  const EARLY_STATUS_WINDOW_MS = 5000;
+
+   
+
+  const PHASE_TITLES = {
+    queued: 'Na fila: aguardando o agente',
+    delivered: 'Agente recebeu · preparando',
+    working: 'Aplicando no código',
+  };
+
+  const PHASE_DEFAULT_STATUS = {
+    queued: 'O pedido está guardado no servidor até um agente pegar.',
+    delivered: 'O agente está lendo o pedido.',
+    working: 'O agente está editando os arquivos.',
+  };
+
+  const HELP_QUEUED = 'Nenhum agente em escuta. Peça no chat: aplica o ajeito.';
+  const HELP_DEFAULT = 'A tela fica travada para nada mudar no meio. Liberar não desfaz nada.';
+
+  /** mm:ss (minutos podem passar de 59). */
+  function formatElapsed(ms) {
+    const total = Math.max(0, Math.floor(ms / 1000));
+    const m = Math.floor(total / 60);
+    const s = total % 60;
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  }
+
+  function storage() {
+    try {
+      return typeof sessionStorage !== 'undefined' ? sessionStorage : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function isLockPhase(v) {
+    return v === 'queued' || v === 'delivered' || v === 'working';
+  }
+
+  class ApplyLock {
+    container;
+    deps;
+    state = null;
+    rootEl = null;
+    cardEl = null;
+    tickTimer = null;
+    deadlineTimer = null;
+    previousFocus = null;
+    /** Último `apply-status` recebido com a tela livre (pode chegar antes da resposta do `/apply`). */
+    earlyStatus = null;
+
+    constructor(container, deps) {
+      this.container = container;
+      this.deps = deps;
+    }
+
+    now() {
+      return this.deps.now ? this.deps.now() : Date.now();
+    }
+
+    isLocked() {
+      return this.state !== null;
+    }
+
+    getState() {
+      return this.state ? { ...this.state, plan: { ...this.state.plan, items: [...this.state.plan.items] } } : null;
+    }
+
+    /**
+     * Abre o overlay para o payload aceito pelo servidor. `delivered`: `deliveredToListeners` do `/apply`
+     * (0 = fila; `undefined` = servidor antigo, tratado como entregue).
+     */
+    open(payload, delivered) {
+      const phase = delivered === 0 ? 'queued' : 'delivered';
+      this.start({
+        sessionId: typeof payload?.sessionId === 'string' ? payload.sessionId : null,
+        startedAt: this.now(),
+        phase,
+        lastMessage: null,
+        plan: buildApplyPlan(payload),
+      });
+      const early = this.earlyStatus;
+      this.earlyStatus = null;
+      if (early && this.now() - early.at <= EARLY_STATUS_WINDOW_MS && isLockPhase(early.evt.phase)) {
+        this.handleApplyStatus(early.evt);
+      }
+    }
+
+    /** Restaura o overlay salvo (reload/HMR no meio da aplicação). Devolve true se reabriu. */
+    restore() {
+      const store = storage();
+      if (!store) return false;
+      let raw = null;
+      try {
+        raw = store.getItem(APPLY_LOCK_STORAGE_KEY);
+      } catch {
+        return false;
+      }
+      if (!raw) return false;
+      let data = null;
+      try {
+        data = JSON.parse(raw);
+      } catch {
+        data = null;
+      }
+      const startedAt = data && typeof data.startedAt === 'number' ? data.startedAt : NaN;
+      const age = this.now() - startedAt;
+      if (!data || !Number.isFinite(startedAt) || age < 0 || age >= APPLY_LOCK_TIMEOUT_MS || !isLockPhase(data.phase)) {
+        this.clearStorage();
+        return false;
+      }
+      this.start({
+        sessionId: typeof data.sessionId === 'string' ? data.sessionId : null,
+        startedAt,
+        phase: data.phase,
+        lastMessage: typeof data.lastMessage === 'string' ? data.lastMessage : null,
+        plan: sanitizeApplyPlan(data.plan),
+      });
+      return true;
+    }
+
+    /** Evento SSE `apply-status`. */
+    handleApplyStatus(evt) {
+      if (!evt || typeof evt !== 'object') return;
+      const phase = evt.phase;
+      const message = typeof evt.message === 'string' && evt.message.trim() ? evt.message.trim() : null;
+      if (!this.state) {
+        if (isLockPhase(phase)) this.earlyStatus = { evt, at: this.now() };
+        return;
+      }
+      // Status de outra sessão (outra aba) não mexe neste overlay.
+      if (evt.sessionId && this.state.sessionId && evt.sessionId !== this.state.sessionId) return;
+      if (phase === 'done') {
+        this.release('done', message);
+        return;
+      }
+      if (phase === 'failed') {
+        this.release('failed', message);
+        return;
+      }
+      if (!isLockPhase(phase)) return;
+      // `queued`/`delivered` atrasados não fazem a fase voltar depois que o agente começou a trabalhar.
+      if (!(this.state.phase === 'working' && phase !== 'working')) this.state.phase = phase;
+      if (message) this.state.lastMessage = message;
+      this.persist();
+      this.renderState();
+    }
+
+    /** Evento legado `agent-status {message}`: só atualiza a linha de status. */
+    handleAgentStatus(message) {
+      if (!this.state || typeof message !== 'string' || !message.trim()) return;
+      this.state.lastMessage = message.trim();
+      this.persist();
+      this.renderState();
+    }
+
+    /** Toast legado `kind: 'applied'` (verify antigo): vale como `done`. O toast já foi exibido. */
+    handleLegacyApplied() {
+      if (this.state) this.release('done', null, false);
+    }
+
+    /** Destrava (o que já foi aplicado fica; nada é desfeito). */
+    release(reason, message = null, toast = true) {
+      if (!this.state) return;
+      this.state = null;
+      this.clearTimers();
+      this.clearStorage();
+      this.deps.guard.unlock();
+      this.rootEl?.remove();
+      this.rootEl = null;
+      this.cardEl = null;
+      this.restoreFocus();
+      this.deps.onLockChange?.(false);
+      if (!toast) return;
+      if (reason === 'done') this.deps.onToast(message || 'Código atualizado.', 'success', 4000);
+      else if (reason === 'failed') this.deps.onToast(message || 'O agente não conseguiu aplicar.', 'error', 6000);
+      else if (reason === 'timeout')
+        this.deps.onToast('O agente não respondeu em 10 min. Tela liberada.', 'warning', 6000);
+      else this.deps.onToast('Tela liberada. O agente pode continuar aplicando.', 'info', 3500);
+    }
+
+    start(state) {
+      if (this.state) this.release('user', null, false);
+      this.state = state;
+      this.persist();
+      this.mount();
+      this.renderState();
+      this.scheduleTimers();
+      this.deps.onLockChange?.(true);
+    }
+
+    mount() {
+      const doc = typeof document !== 'undefined' ? document : null;
+      if (!doc) return;
+      const root = doc.createElement('div');
+      root.className = 'ajeito-apply-lock';
+      root.setAttribute('data-ajeito-ignore', 'true');
+      root.innerHTML = `
+        <div class="ajeito-apply-lock-card" role="dialog" aria-modal="true" aria-labelledby="ajeito-apply-lock-title" aria-describedby="ajeito-apply-lock-status" tabindex="-1">
+          <div class="ajeito-apply-lock-head">
+            <span class="ajeito-apply-lock-spinner" aria-hidden="true"></span>
+            <h2 class="ajeito-apply-lock-title" id="ajeito-apply-lock-title"></h2>
+            <span class="ajeito-apply-lock-timer" role="timer" aria-label="Tempo decorrido">00:00</span>
+          </div>
+          <p class="ajeito-apply-lock-status" id="ajeito-apply-lock-status" aria-live="polite"></p>
+          <div class="ajeito-apply-lock-plan">
+            <div class="ajeito-apply-lock-plan-label">O que vai mudar</div>
+            <ul class="ajeito-apply-plan-list" data-ajeito-scroll="true"></ul>
+          </div>
+          <p class="ajeito-apply-lock-help"></p>
+          <div class="ajeito-apply-lock-actions">
+            <button type="button" class="ajeito-btn ajeito-btn--lg ajeito-apply-lock-release" id="ajeito-apply-lock-release">Liberar tela</button>
+          </div>
+        </div>`;
+      this.container.appendChild(root);
+      this.rootEl = root;
+      this.cardEl = root.querySelector('.ajeito-apply-lock-card');
+
+      const list = root.querySelector('.ajeito-apply-plan-list');
+      const planHtml = this.state ? renderApplyPlanHtml(this.state.plan) : '';
+      if (list) list.innerHTML = planHtml;
+      const planBox = root.querySelector('.ajeito-apply-lock-plan');
+      if (planBox && !planHtml) planBox.hidden = true;
+
+      root.querySelector('#ajeito-apply-lock-release')?.addEventListener('click', () => this.release('user'));
+
+      if (this.cardEl) {
+        this.deps.guard.lock(this.cardEl);
+        this.previousFocus = this.findActiveElement();
+        this.cardEl.focus?.({ preventScroll: true });
+      }
+    }
+
+    findActiveElement() {
+      const docActive = (typeof document !== 'undefined' ? document.activeElement : null);
+      const shadowActive = (this.container).activeElement;
+      return shadowActive || docActive || null;
+    }
+
+    restoreFocus() {
+      const prev = this.previousFocus;
+      this.previousFocus = null;
+      try {
+        if (prev && prev.isConnected !== false && typeof prev.focus === 'function') prev.focus({ preventScroll: true });
+      } catch {
+        // foco anterior sumiu: ignora
+      }
+    }
+
+    renderState() {
+      const s = this.state;
+      const root = this.rootEl;
+      if (!s || !root) return;
+      root.setAttribute('data-phase', s.phase);
+      const title = root.querySelector('.ajeito-apply-lock-title');
+      if (title) title.textContent = PHASE_TITLES[s.phase];
+      const status = root.querySelector('.ajeito-apply-lock-status');
+      const statusText = s.lastMessage || PHASE_DEFAULT_STATUS[s.phase];
+      if (status && status.textContent !== statusText) status.textContent = statusText;
+      const help = root.querySelector('.ajeito-apply-lock-help');
+      if (help) help.textContent = s.phase === 'queued' ? HELP_QUEUED : HELP_DEFAULT;
+      this.renderTimer();
+    }
+
+    renderTimer() {
+      if (!this.state || !this.rootEl) return;
+      const timer = this.rootEl.querySelector('.ajeito-apply-lock-timer');
+      if (timer) timer.textContent = formatElapsed(this.now() - this.state.startedAt);
+    }
+
+    scheduleTimers() {
+      this.clearTimers();
+      if (!this.state) return;
+      const remaining = Math.max(0, APPLY_LOCK_TIMEOUT_MS - (this.now() - this.state.startedAt));
+      this.deadlineTimer = setTimeout(() => this.release('timeout'), remaining);
+      this.tickTimer = setInterval(() => {
+        if (!this.state) return;
+        if (this.now() - this.state.startedAt >= APPLY_LOCK_TIMEOUT_MS) {
+          this.release('timeout');
+          return;
+        }
+        this.renderTimer();
+      }, 1000);
+    }
+
+    clearTimers() {
+      if (this.tickTimer !== null) clearInterval(this.tickTimer);
+      if (this.deadlineTimer !== null) clearTimeout(this.deadlineTimer);
+      this.tickTimer = null;
+      this.deadlineTimer = null;
+    }
+
+    persist() {
+      const store = storage();
+      if (!store || !this.state) return;
+      try {
+        store.setItem(APPLY_LOCK_STORAGE_KEY, JSON.stringify(this.state));
+      } catch {
+        // quota/modo privado: o overlay só não sobrevive ao reload
+      }
+    }
+
+    clearStorage() {
+      const store = storage();
+      if (!store) return;
+      try {
+        store.removeItem(APPLY_LOCK_STORAGE_KEY);
+      } catch {
+        // ignora
+      }
+    }
+  }
+
+  // ============================================================================
   // MÓDULO: src-canvas/index.ts
   // ============================================================================
 
@@ -19184,6 +20323,7 @@
    * - `SelectionOverlay` (caixa de seleção estilo Figma + pílula atômica + cor dinâmica + 8 alças)
    * - `FloatingHUD` (inspector contextual Figma UI3 com abas Design/Dev Mode, breadcrumbs e scrubbers)
    * - `TopBarBridge` (toolbar flutuante no rodapé e envio via `POST http://localhost:4747/apply`)
+   * - `ApplyLock` + `InteractionLock` (overlay "aplicando no código" que trava a tela até o `apply-status` done)
    * - Supressão do Astro Dev Toolbar (`<astro-dev-toolbar>`)
    */
 
@@ -19207,6 +20347,8 @@
     topbar;
     layersDrawer;
     sseClient;
+    interactionLock;
+    applyLock;
     /** true quando o guard de produção bloqueou a montagem (instância inerte: sem UI, SSE ou fetch). */
     blockedByRuntimeGuard = false;
 
@@ -19222,6 +20364,10 @@
         }
         return;
       }
+
+      // Trava global de interação: registra os ouvintes de captura ANTES de todos os outros módulos,
+      // para o overlay de "aplicando" barrar seleção, HUD, gizmos e atalhos (eles nem veem o evento).
+      this.interactionLock = new InteractionLock(window);
 
       // 0. Supressão transparente do Astro Dev Toolbar para não interferir na interface do Ajeito
       AjeitoCanvasApp.suppressAstroDevToolbar();
@@ -19318,6 +20464,7 @@
         onSelectChange: (el, listCtx, allSelected) => {
           const selectionList = allSelected && allSelected.length > 0 ? allSelected : (el ? [el] : []);
           this.notifySelectionBoundary(el);
+          this.syncPageInstances(el, listCtx);
           this.overlay.setSelectedElement(el, selectionList);
           this.gizmos.setSelectedElement(el);
           this.dragEngine.setSelectedElement(el);
@@ -19363,8 +20510,22 @@
           onRedo: () => this.handleRedo(),
           onClearSession: () => this.handleClearSession(),
           onToast: (msg, variant, durationMs) => this.shadowHost.showToast(msg, variant, durationMs),
+          onApplyAccepted: (payload, delivered) => this.applyLock.open(payload, delivered),
         }
       );
+
+      // Overlay de "aplicando no código": abre quando o /apply é aceito e fecha no apply-status done/failed
+      this.applyLock = new ApplyLock(this.shadowHost.getShadowRoot(), {
+        guard: this.interactionLock,
+        onToast: (msg, variant, durationMs) => this.shadowHost.showToast(msg, variant, durationMs),
+        onLockChange: (locked) => this.topbar.setApplyLocked(locked),
+      });
+
+      // Instâncias iguais na página (pageInstances do payload): recontadas a cada envio
+      this.store.setPageInstanceCounter((el, rec) => {
+        const res = findPageInstances(el, { originalClasses: rec.originalClasses });
+        return { count: res.count, matchStrategy: res.matchStrategy };
+      });
 
       // Inicializa canal SSE bidirecional com o servidor local
       this.sseClient = new AjeitoSSEClient({
@@ -19381,13 +20542,21 @@
       this.sseClient.on('agent-status', (data) => {
         if (data && data.message) {
           this.topbar.setAgentStatus(data.message);
+          this.applyLock.handleAgentStatus(data.message);
         }
+      });
+
+      // Progresso da aplicação do payload (queued -> delivered -> working -> done/failed)
+      this.sseClient.on('apply-status', (data) => {
+        this.applyLock.handleApplyStatus(data);
       });
 
       this.sseClient.on('toast', (data) => {
         if (data && data.message) {
           this.shadowHost.showToast(data.message, data.type || 'info', data.durationMs || 2500);
         }
+        // `ajeito verify` antigo avisa a conclusão só por toast: vale como `done` do overlay.
+        if (data && data.kind === 'applied') this.applyLock.handleLegacyApplied();
       });
 
       this.sseClient.on('reload', () => {
@@ -19422,6 +20591,9 @@
       // redesenha e o pré-carregamento das classes dos elementos já selecionados é recalculado.
       this.loadProjectTheme();
       window.addEventListener('load', () => this.loadProjectTheme(false), { once: true });
+
+      // Reload/HMR no meio da aplicação (o agente editou arquivos): o overlay volta até o done.
+      this.applyLock.restore();
 
       const restored = this.store.restoreFromLocalStorage();
       this.setEditMode(this.store.isEditMode());
@@ -19461,6 +20633,25 @@
       this.lastBoundaryNotified = el;
       this.shadowHost.showToast(boundary.warning, boundary.kind === 'iframe' ? 'warning' : 'info', 4500);
       console.info(`[Ajeito] ${boundary.warning}`);
+    }
+
+    /**
+     * Conta as instâncias iguais do selecionado ("Esta tela" altera todas): grava no registro para o
+     * HUD mostrar "Esta tela · N" e contorna as outras na página. Roda antes do HUD desenhar.
+     */
+    syncPageInstances(el, listCtx) {
+      if (!el) {
+        this.overlay.setPageInstances([]);
+        return;
+      }
+      try {
+        const rec = this.store.ensureRecord(el, listCtx ?? null);
+        const res = findPageInstances(el, { originalClasses: rec.originalClasses });
+        rec.pageInstances = { count: res.count, matchStrategy: res.matchStrategy };
+        this.overlay.setPageInstances(res.elements.filter((other) => other !== el));
+      } catch {
+        this.overlay.setPageInstances([]);
+      }
     }
 
     /** Carrega as cores do tema do projeto-alvo e atualiza o HUD se algo mudou. */

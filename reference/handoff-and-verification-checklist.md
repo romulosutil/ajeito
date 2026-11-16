@@ -2,25 +2,28 @@
 
 > **Protocolo de Validação Rápida da Skill Ajeito**  
 > **Nível de Aplicação:** Obrigatório antes de cada finalização de resposta e commit.  
-> **Tempo de Execução Mental Esperado:** Menos de 5 segundos (mais os comandos da seção 1.1).  
+> **Tempo de Execução Mental Esperado:** Menos de 5 segundos (mais os comandos da seção 1.1, que no caminho rápido são só `status` e `verify`).  
 > **Objetivo:** Blindar o código contra regressões responsivas, classes conflitantes, quebra de acessibilidade e corrupção de nós JSX.
 
 ---
 
 ## 1.1 Itens Executáveis (não são só mentais)
 
-Além dos 5 pontos abaixo, o fechamento roda comandos reais (`CLI` = caminho resolvido no `SKILL.md`):
+Além dos 5 pontos abaixo, o ciclo roda poucos comandos reais (`CLI` = caminho resolvido no `SKILL.md`). Caminho rápido: `status` → ler a janela do arquivo → `Edit` → `verify`.
 
 | # | Item | Comando / ação | Critério de pronto |
 | :--- | :--- | :--- | :--- |
-| E1 | Checkpoint registrado antes de editar | `node "$CLI" checkpoint` | Aviso de árvore suja repassado ao usuário |
-| E2 | Sintaxe AST e estado do ambiente | `node "$CLI" verify --files <arquivos editados>` | exit 0; `/health` ok, tag presente, toast `applied` enviado (`--no-toast` para pular) |
-| E3 | Conferência visual | Recarregar a página com Chrome/Playwright/DevTools MCP, se disponível | Resultado igual ao que o usuário viu no canvas; sem ferramenta, informar que ficou com o usuário |
-| E4 | Escopo do que mudou | `node "$CLI" review` (`--diff` sob demanda) | Só os arquivos esperados (`novo`/`misto`/`commitado` coerentes) |
-| E5 | Tag fora do commit | `node "$CLI" clean` antes de commitar | Tag removida (o `clean` confirma); `.ajeito-checkpoint.json` permanece e não deve ser commitado |
+| E1 | Checkpoint | Automático no `wait` (stderr: `AJEITO_CHECKPOINT created … dirty=<N>`, `dirty-files [...]`, `skipped` ou `failed`); `checkpoint --force` à mão só se o payload veio colado no chat ou de `.ajeito-last-payload.json` | Com `dirty > 0` ou `failed`, aviso repassado em 1 linha |
+| E2 | Plano no overlay | `node "$CLI" status "<componente · escopo (N) · mudança · arquivo:linha>"` como primeira ação | Usuário vê o plano enquanto a tela está bloqueada |
+| E3 | Invariante de escopo | Conferir o diff contra o payload | O elemento editado renderiza com o valor do canvas: Esta tela = todas as instâncias da página; Componente = base + sem override no call-site; Design system = token + componente + tela + `DESIGN.md` (nunca só doc) |
+| E4 | Sintaxe AST, ambiente e destravar a tela | `node "$CLI" verify --files <arquivos editados>` | exit 0; `/health` ok, tag presente, toast `applied` enviado e tela destravada (sem `--no-toast`, que desliga o destravamento) |
+| E5 | Ciclo sem edição ou com erro | `status --done "Sem mudança: …"` / `status --fail "<motivo>"` | Tela destravada e motivo explicado ao usuário |
 | E6 | Campos opcionais tratados | Conferir `colorScheme` / `boundaryContext` do payload | `dark:` gravado na variante escura; iframes não editados por dentro (ver `stacks-boundaries-and-themes.md`) |
+| E7 | Tag fora do commit | Lembrar `node "$CLI" clean` antes de commitar | Tag removida (o `clean` confirma); `.ajeito-checkpoint.json` permanece e não deve ser commitado |
 
-`verify` retorna **exit 1** se algum arquivo de `--files` falhar no `check-ast`: corrija e rode de novo antes de relatar. `--json` devolve `{ok,status,server,tag,toast,ast,checklist[]}` para automação.
+**Sob demanda (só se o usuário pedir ou o `verify` falhar):** `node "$CLI" review` (`--diff`), `check-ast` avulso para diagnóstico, `git diff`, recarregar a página com Chrome/Playwright/DevTools MCP e comparar com o canvas. Fora disso, não rode: cada chamada extra atrasa o usuário, que está com a tela bloqueada.
+
+`verify` retorna **exit 1** se algum arquivo de `--files` falhar na validação AST: corrija e rode de novo antes de relatar. `--json` devolve `{ok,status,server,tag,toast,ast,checklist[]}` para automação. Depois do fechamento, volte a `wait`.
 
 ---
 
@@ -47,7 +50,7 @@ Antes de declarar que as edições do Ajeito foram aplicadas no código-fonte, o
    Se NÃO estiver válido: Corrija a sintaxe na memória; NUNCA grave código corrompido no disco!
 
 [5. FORMATO DE RESPOSTA CONCISO]
- ↳ O relatório para o desenvolvedor tem menos de 10 linhas, com escopo e alertas WCAG?
+ ↳ O relatório para o desenvolvedor tem até ~8 linhas, com escopo (e nº de instâncias) e alertas WCAG?
    Se SIM: Pronto para entregar!
 ```
 
@@ -87,15 +90,13 @@ Antes de declarar que as edições do Ajeito foram aplicadas no código-fonte, o
   - Remoção acidental de nós filhos ou propriedades semânticas durante a edição (`<Icon />` apagado, `key={item.id}` perdido, callback `onClick` truncado).
 * **Por que falha:** Gravar código com sintaxe quebrada corrompe o arquivo no disco, derruba o servidor de desenvolvimento (Vite, Next.js, Remix), quebra o Hot Module Replacement (HMR) e exige intervenção manual do usuário para reverter o arquivo.
 * **Ação Corretiva:**
-  - Execute a validação mental ou via CLI antes de qualquer gravação no disco:
+  - Faça a validação mental antes de gravar; o `verify --files` do fechamento roda o AST nos arquivos editados. Para regravar um arquivo inteiro com bloqueio se inválido:
     ```bash
-    node scripts/ajeito-cli.mjs check-ast <arquivo>
-    # ou validação na memória antes de escrever:
     node scripts/ajeito-cli.mjs safe-write <arquivo> "<novo-conteúdo>"
     ```
   - Se a validação AST reportar qualquer erro, a gravação em disco é BLOQUEADA. Corrija imediatamente a sintaxe ou restaure a estrutura original do AST antes de persistir o arquivo.
 
-### Ponto 5: Resposta Concisa e Padronizada (< 10 linhas)
+### Ponto 5: Resposta Concisa e Padronizada (até ~8 linhas)
 O desenvolvedor está em ritmo de fluxo com a janela do navegador aberta. Ele não quer ler uma dissertação acadêmica da IA; ele precisa de confirmação imediata do que foi gravado e avisos críticos.
 
 ---
@@ -107,18 +108,10 @@ A resposta final da skill ao aplicar um payload deve seguir estritamente o model
 ```markdown
 ✨ **Ajeito aplicado com sucesso!**
 
-- **`src/app/pricing/page.tsx:48`** (`📍 Só na Tela`):
-  - `Button`: `bg-slate-900 text-white` $\rightarrow$ `bg-blue-600 hover:bg-blue-700 text-white`
-  - `Card`: `w-[320px]` $\rightarrow$ `col-span-2` *(adaptado para o grid)*
-- **`src/components/ui/badge.tsx:16`** (`🧩 Comp. Base`):
-  - `badgeVariants`: `px-2 py-0.5` $\rightarrow$ `px-3 py-1`
-
-🛡️ **Integridade do Código:**
-- ✅ Validação AST: 100% aprovada (JSX/TSX íntegro antes da gravação no disco).
-
-⚠️ **Avisos de Guardrail:**
-- ℹ️ Contraste WCAG AA: `4.6:1` (Aprovado).
-- ℹ️ Valor arbitrário `p-[13px]` mantido por solicitação de pixel exato.
+- **`src/app/pricing/page.tsx:48`** (`📍 Esta tela (3)`): `Button` `bg-slate-900` $\rightarrow$ `bg-blue-600 hover:bg-blue-700` nos 3 cards do `.map()`
+- **`src/components/ui/badge.tsx:16`** (`🧩 Componente`): `badgeVariants` `px-2 py-0.5` $\rightarrow$ `px-3 py-1`; override `px-2` removido do call-site
+- 🛡️ `verify`: AST ok, tela destravada.
+- ⚠️ Valor arbitrário `p-[13px]` mantido por solicitação de pixel exato.
 ```
 
 ---
@@ -138,4 +131,6 @@ A resposta final da skill ao aplicar um payload deve seguir estritamente o model
 | **Tag `<script data-ajeito="true">` permaneceu no arquivo após clean** | Executar rotina de limpeza de strings residuais. | Arquivo raiz 100% limpo. |
 | **`verify` saiu com exit 1 (AST)** | Corrigir o arquivo apontado e rodar `verify --files` de novo. | exit 0 |
 | **Edição feita no tema escuro gravada na classe base** | Mover para a variante `dark:` (ou para a variável no bloco `.dark`). | `dark:bg-slate-900` |
-| **`review` mostra arquivo que não é do payload** | Conferir se já estava sujo (`misto`/`novo`) antes de relatar. | Relatório só com o que foi do Ajeito |
+| **`review` (sob demanda) mostra arquivo que não é do payload** | Conferir se já estava sujo (`misto`/`novo`) antes de relatar. | Relatório só com o que foi do Ajeito |
+| **Design system: só o `DESIGN.md` foi editado ("o CSS já atendia")** | Comparar `before`/`after` do payload; havendo diff, editar token + componente (+ override do call-site). | Elemento editado com o valor do canvas e doc sincronizada |
+| **Ciclo encerrado sem `verify` nem `status --done/--fail`** | Rodar o comando de fechamento correspondente. | Tela do usuário destravada |

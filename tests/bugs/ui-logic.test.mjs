@@ -1201,7 +1201,7 @@ function loadOverlay(winExtra = {}) {
   const win = makeWindow(winExtra);
   const doc = makeDocument();
   const { SelectionOverlay } = load(
-    ['src-canvas/ui/html-escape.ts', 'src-canvas/ui/selection-overlay.ts'],
+    ['src-canvas/ui/html-escape.ts', 'src-canvas/ui/instance-outlines.ts', 'src-canvas/ui/selection-overlay.ts'],
     {
       ...baseGlobals(win, doc),
       extractComponentStack: () => [],
@@ -1521,6 +1521,7 @@ function loadTopbar({ fetchImpl, clipboard } = {}) {
   };
   const toasts = [];
   const cleared = [];
+  const accepted = [];
   const bar = new TopBarBridge(
     new FakeEl('div'),
     store,
@@ -1531,12 +1532,13 @@ function loadTopbar({ fetchImpl, clipboard } = {}) {
       onRedo: () => {},
       onClearSession: () => cleared.push(1),
       onToast: (m, v) => toasts.push([m, v]),
+      onApplyAccepted: (p, d) => accepted.push([p, d]),
     },
     4747
   );
   const pending = () => timers.filter((t) => !t.cleared);
   const click = (sel) => bar.barEl.querySelector(sel).listeners.click[0]();
-  return { bar, doc, state, toasts, cleared, written, timers, pending, storeCalls, click, TopBarBridge };
+  return { bar, doc, state, toasts, cleared, written, timers, pending, storeCalls, click, accepted, TopBarBridge };
 }
 
 describe('TopBarBridge', () => {
@@ -1634,6 +1636,44 @@ describe('TopBarBridge', () => {
     await broken.bar.submitPayloadToAgent();
     assert.ok(broken.toasts.some(([m, v]) => v === 'success' && /Enviado/.test(m)));
     assert.deepEqual(broken.storeCalls, ['markPayloadSent']);
+  });
+
+  it('overlay de aplicando: onApplyAccepted abre na entrega (>0, servidor antigo) e na fila (0), nunca offline', async () => {
+    const delivered = loadTopbar({ fetchImpl: applyResponse({ ok: true, deliveredToListeners: 2 }) });
+    await delivered.bar.submitPayloadToAgent();
+    assert.equal(delivered.accepted.length, 1);
+    assert.equal(delivered.accepted[0][1], 2);
+    assert.deepEqual(delivered.accepted[0][0].modifications, [{ id: 1 }], 'recebe o payload enviado (para o plano)');
+
+    const queued = loadTopbar({ fetchImpl: applyResponse({ ok: true, deliveredToListeners: 0 }) });
+    await queued.bar.submitPayloadToAgent();
+    assert.deepEqual(queued.accepted.map(([, d]) => d), [0]);
+
+    const old = loadTopbar({ fetchImpl: applyResponse({ ok: true }) });
+    await old.bar.submitPayloadToAgent();
+    assert.deepEqual(old.accepted.map(([, d]) => d), [undefined]);
+
+    const offline = loadTopbar({ fetchImpl: async () => { throw new Error('ECONNREFUSED'); } });
+    await offline.bar.submitPayloadToAgent();
+    assert.equal(offline.accepted.length, 0, 'offline (área de transferência) não trava a tela');
+    const httpError = loadTopbar({ fetchImpl: async () => ({ ok: false, status: 400 }) });
+    await httpError.bar.submitPayloadToAgent();
+    assert.equal(httpError.accepted.length, 0);
+  });
+
+  it('tela travada (setApplyLocked): Ajeitar código desabilitado e clique não envia', async () => {
+    let fetched = 0;
+    const t = loadTopbar({ fetchImpl: async () => (fetched++, { ok: true }) });
+    t.bar.setApplyLocked(true);
+    assert.equal(t.bar.isApplyLocked(), true);
+    assert.match(t.bar.barEl.innerHTML, /id="ajeito-btn-apply"\s+disabled/);
+    assert.match(t.bar.barEl.innerHTML, /aguarde o agente terminar de aplicar/);
+    await t.bar.submitPayloadToAgent();
+    assert.equal(fetched, 0);
+    t.bar.setApplyLocked(false);
+    assert.doesNotMatch(t.bar.barEl.innerHTML, /id="ajeito-btn-apply"\s+disabled/);
+    await t.bar.submitPayloadToAgent();
+    assert.equal(fetched, 1);
   });
 
   it('erro HTTP do /apply cai no fallback offline (copia) sem limpar o localStorage', async () => {

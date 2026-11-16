@@ -135,7 +135,8 @@ describe('wait: timeout, heartbeat e fila', () => {
     assert.equal(r.code, 0, r.stderr);
     assert.equal(r.stdout.trim().split('\n').length, 1);
     assert.deepEqual(JSON.parse(r.stdout), payload);
-    assert.equal(r.stderr, '', 'nada além do JSON deve ser emitido');
+    // stderr só pode trazer as linhas do checkpoint automático (cwd temporário: normalmente "skipped")
+    for (const line of r.stderr.split(/\r?\n/).filter(Boolean)) assert.match(line, /^AJEITO_CHECKPOINT /);
   });
 
   it('payload enviado entre duas chamadas de wait (após um timeout) não se perde', async () => {

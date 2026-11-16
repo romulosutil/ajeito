@@ -1,7 +1,7 @@
 {
   "id": "10-scope-instance-only-primitive",
   "title": "instance-only em primitivo: className no call-site, button.tsx intocado",
-  "skillRule": "Passo 1.1: \"NÃO edite o arquivo base em src/components/ui/... se o elemento for um primitivo. Percorra componentStack até a Página... aplique className adicional na chamada.\"",
+  "skillRule": "Passo 1.1: \"instance-only (Esta tela): nunca o componente base compartilhado (isDesignSystemPrimitive: true); suba o componentStack até a Página e use prop nativa ou className no call-site.\"",
   "rules": [
     "scope-instance-only",
     "preserve-merge-helper"

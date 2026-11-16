@@ -114,31 +114,17 @@ async function runCheckpoint({ cwd, repoRoot, opts, out }) {
     return out.finish(0, { ok: true, gitRepo: true, created: false, reason: 'exists', file: CHECKPOINT_FILE, createdAt: when });
   }
 
-  const snap = await snapshotDirty(repoRoot);
-  if (!snap.ok) {
-    out.warn(`❌ [Ajeito] Não foi possível ler o status do git: ${snap.error}`);
-    return out.finish(1, { ok: false, error: 'git-status-failed', detail: snap.error });
+  const written = await writeCheckpointFile(file, repoRoot);
+  if (!written.ok) {
+    out.warn(
+      written.error === 'git-status-failed'
+        ? `❌ [Ajeito] Não foi possível ler o status do git: ${written.detail}`
+        : `❌ [Ajeito] Não foi possível gravar ${CHECKPOINT_FILE}: ${written.detail}`
+    );
+    return out.finish(1, { ok: false, error: written.error, detail: written.detail });
   }
-
-  const head = await getHead(repoRoot);
-  const branch = await getBranch(repoRoot);
-  const data = {
-    schema: SCHEMA,
-    ajeito: PKG_VERSION,
-    createdAt: new Date().toISOString(),
-    repoRoot,
-    head,
-    branch,
-    dirty: snap.files.length > 0,
-    dirtyFiles: snap.files,
-  };
-
-  try {
-    fs.writeFileSync(file, JSON.stringify(data, null, 2) + '\n', 'utf8');
-  } catch (err) {
-    out.warn(`❌ [Ajeito] Não foi possível gravar ${CHECKPOINT_FILE}: ${err.message}`);
-    return out.finish(1, { ok: false, error: 'write-failed', detail: err.message });
-  }
+  const { data, head, branch, files } = written;
+  const snap = { files };
 
   out.log(`📌 [Ajeito] Checkpoint gravado em ${CHECKPOINT_FILE}`);
   out.log(`   HEAD: ${head ? head.slice(0, 10) : '(sem commits)'}   branch: ${branch || '(HEAD destacado)'}`);
@@ -162,6 +148,60 @@ async function runCheckpoint({ cwd, repoRoot, opts, out }) {
     dirty: data.dirty,
     dirtyFiles: snap.files.map((f) => ({ path: f.path, status: f.status })),
   });
+}
+
+/** Grava o retrato do repo em `file` (sem logs). Resolve `{ ok, data, head, branch, files }` ou `{ ok:false, error, detail }`. */
+async function writeCheckpointFile(file, repoRoot) {
+  const snap = await snapshotDirty(repoRoot);
+  if (!snap.ok) return { ok: false, error: 'git-status-failed', detail: snap.error };
+
+  const head = await getHead(repoRoot);
+  const branch = await getBranch(repoRoot);
+  const data = {
+    schema: SCHEMA,
+    ajeito: PKG_VERSION,
+    createdAt: new Date().toISOString(),
+    repoRoot,
+    head,
+    branch,
+    dirty: snap.files.length > 0,
+    dirtyFiles: snap.files,
+  };
+  try {
+    fs.writeFileSync(file, JSON.stringify(data, null, 2) + '\n', 'utf8');
+  } catch (err) {
+    return { ok: false, error: 'write-failed', detail: err.message };
+  }
+  return { ok: true, data, head, branch, files: snap.files };
+}
+
+/**
+ * Checkpoint automático de um novo ciclo (usado pelo `wait` ao receber um payload): equivale a
+ * `checkpoint --force`, mas nunca lança nem escreve em stdout. Resolve um resumo:
+ * `{ ok:true, created:true, head, branch, dirtyFiles[] }` | `{ ok:true, created:false, reason }` | `{ ok:false, error, detail? }`.
+ */
+export async function autoCheckpoint(cwd = process.cwd()) {
+  try {
+    if (!checkGitInstalled()) return { ok: true, created: false, reason: 'git-not-found' };
+    const repoRoot = await getRepoRoot(cwd);
+    if (!repoRoot) return { ok: true, created: false, reason: 'not-a-git-repo' };
+    const written = await writeCheckpointFile(path.join(cwd, CHECKPOINT_FILE), repoRoot);
+    if (!written.ok) return { ok: false, error: written.error, detail: written.detail };
+    return { ok: true, created: true, file: CHECKPOINT_FILE, head: written.head, branch: written.branch, dirtyFiles: written.files.map((f) => f.path) };
+  } catch (err) {
+    return { ok: false, error: 'unexpected', detail: String(err && err.message ? err.message : err) };
+  }
+}
+
+/** Linhas `AJEITO_CHECKPOINT ...` (stderr do `wait`) a partir do resumo de `autoCheckpoint`. */
+export function formatCheckpointLines(r, maxFiles = 20) {
+  if (!r) return [];
+  if (!r.ok) return [`AJEITO_CHECKPOINT failed reason=${r.error}${r.detail ? ` detail=${JSON.stringify(String(r.detail).split(/\r?\n/)[0])}` : ''}`];
+  if (!r.created) return [`AJEITO_CHECKPOINT skipped reason=${r.reason}`];
+  const dirty = r.dirtyFiles.length;
+  const lines = [`AJEITO_CHECKPOINT created file=${r.file} head=${r.head ? r.head.slice(0, 10) : 'none'} dirty=${dirty}`];
+  if (dirty > 0) lines.push(`AJEITO_CHECKPOINT dirty-files ${JSON.stringify(r.dirtyFiles.slice(0, maxFiles))}${dirty > maxFiles ? ` +${dirty - maxFiles}` : ''}`);
+  return lines;
 }
 
 function readCheckpoint(file) {

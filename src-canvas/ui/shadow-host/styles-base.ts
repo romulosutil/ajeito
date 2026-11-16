@@ -117,6 +117,7 @@ export const BASE_STYLES = `
         --ajeito-z-toolbar: 20;
         --ajeito-z-drawer: 22;
         --ajeito-z-overlay: 25;
+        --ajeito-z-lock: 28; /* overlay de "aplicando": acima de todo o canvas; só os toasts passam por cima */
         --ajeito-z-toast: 30;
 
         font-family: var(--ajeito-font-sans);

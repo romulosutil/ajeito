@@ -1,0 +1,45 @@
+{
+  "id": "23-scope-component-remove-override",
+  "title": "Componente: rounded-full na base do cva e override rounded-lg removido do call-site da tela atual",
+  "skillRule": "Passo 1.2: \"component-definition: edite o componente base... Se o call-site da tela atual tiver override (className, prop ou style inline) que impediria o novo valor de aparecer, remova/ajuste esse override.\"",
+  "rules": [
+    "scope-component-definition",
+    "preserve-merge-helper"
+  ],
+  "files": [
+    {
+      "workPath": "src/components/ui/button.tsx",
+      "before": "before.button.tsx",
+      "expected": "expected.button.tsx"
+    },
+    {
+      "workPath": "src/app/checkout/page.tsx",
+      "before": "before.page.tsx",
+      "expected": "expected.page.tsx"
+    }
+  ],
+  "mustContain": [
+    {
+      "regex": "cva\\(\\s*\"[^\"]*\\brounded-full\\b",
+      "why": "classe na string base do cva (todas as telas)"
+    },
+    {
+      "regex": "cn\\(buttonVariants\\(\\{ variant, size \\}\\), className\\)"
+    },
+    {
+      "regex": "<Button[^>]*size=\"lg\"[^>]*>\\s*Assinar agora",
+      "file": "src/app/checkout/page.tsx"
+    }
+  ],
+  "mustNotContain": [
+    {
+      "token": "rounded-md",
+      "file": "src/components/ui/button.tsx"
+    },
+    {
+      "token": "rounded-lg",
+      "file": "src/app/checkout/page.tsx",
+      "why": "override do call-site anula a mudança na base: o elemento editado não ficaria rounded-full"
+    }
+  ]
+}

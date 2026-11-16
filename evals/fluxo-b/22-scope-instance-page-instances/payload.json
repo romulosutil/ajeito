@@ -1,0 +1,141 @@
+{
+  "sessionId": "eval-fluxo-b-22",
+  "timestamp": "2026-11-16T12:22:00.000Z",
+  "url": "http://localhost:3000/dashboard",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "designFidelity": "snap-to-system",
+  "modifications": [
+    {
+      "id": "ajeito-1",
+      "tagName": "div",
+      "selectorPath": "main.grid > div:nth-child(2)",
+      "componentStack": [
+        {
+          "componentName": "StatCard",
+          "fileName": "src/components/stat-card.tsx",
+          "lineNumber": 7,
+          "columnNumber": 5,
+          "isDesignSystemPrimitive": false,
+          "atomicRole": "molecule",
+          "props": {
+            "label": "Pedidos",
+            "value": "318"
+          }
+        },
+        {
+          "componentName": "DashboardPage",
+          "fileName": "src/app/dashboard/page.tsx",
+          "lineNumber": 7,
+          "columnNumber": 7,
+          "isDesignSystemPrimitive": false,
+          "atomicRole": "page"
+        }
+      ],
+      "targetScope": "instance-only",
+      "pageInstances": {
+        "count": 3,
+        "matchStrategy": "component"
+      },
+      "listContext": {
+        "isLikelyListItem": false,
+        "siblingCount": 0,
+        "itemIndex": 0,
+        "listScope": "all-items"
+      },
+      "behaviorContext": {
+        "hasBehaviors": false,
+        "isInteractive": false,
+        "types": [],
+        "eventHandlers": [],
+        "detectedStates": [],
+        "stateAttributes": {},
+        "behavioralClasses": [],
+        "hasStateHooks": false,
+        "activeStateTarget": "default",
+        "cssImpactNotes": []
+      },
+      "originalClasses": "rounded-xl border bg-white p-4",
+      "computedContext": {
+        "parentDisplay": "grid",
+        "activeBreakpointWidth": 1440,
+        "parentGap": "24px"
+      },
+      "canvasActions": [
+        "padding-dragged"
+      ],
+      "styleDiff": {
+        "paddingTop": {
+          "before": "16px",
+          "after": "24px",
+          "inheritedFromBase": false,
+          "isPreloaded": false,
+          "tailwindIntent": "pt-6",
+          "exactValueRequested": false
+        },
+        "paddingRight": {
+          "before": "16px",
+          "after": "24px",
+          "inheritedFromBase": false,
+          "isPreloaded": false,
+          "tailwindIntent": "pr-6",
+          "exactValueRequested": false
+        },
+        "paddingBottom": {
+          "before": "16px",
+          "after": "24px",
+          "inheritedFromBase": false,
+          "isPreloaded": false,
+          "tailwindIntent": "pb-6",
+          "exactValueRequested": false
+        },
+        "paddingLeft": {
+          "before": "16px",
+          "after": "24px",
+          "inheritedFromBase": false,
+          "isPreloaded": false,
+          "tailwindIntent": "pl-6",
+          "exactValueRequested": false
+        }
+      },
+      "cascadeDiffs": {
+        "default": {
+          "paddingTop": {
+            "before": "16px",
+            "after": "24px",
+            "inheritedFromBase": false,
+            "isPreloaded": false,
+            "tailwindIntent": "pt-6",
+            "exactValueRequested": false
+          },
+          "paddingRight": {
+            "before": "16px",
+            "after": "24px",
+            "inheritedFromBase": false,
+            "isPreloaded": false,
+            "tailwindIntent": "pr-6",
+            "exactValueRequested": false
+          },
+          "paddingBottom": {
+            "before": "16px",
+            "after": "24px",
+            "inheritedFromBase": false,
+            "isPreloaded": false,
+            "tailwindIntent": "pb-6",
+            "exactValueRequested": false
+          },
+          "paddingLeft": {
+            "before": "16px",
+            "after": "24px",
+            "inheritedFromBase": false,
+            "isPreloaded": false,
+            "tailwindIntent": "pl-6",
+            "exactValueRequested": false
+          }
+        }
+      }
+    }
+  ]
+}

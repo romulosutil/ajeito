@@ -24,6 +24,12 @@ export interface TopBarCallbacks {
   onRedo: () => void;
   onClearSession?: () => void;
   onToast: (msg: string, variant?: TopBarToastVariant, durationMs?: number) => void;
+  /**
+   * `POST /apply` aceito pelo servidor (entregue a um agente ou na fila): abre o overlay de "aplicando".
+   * `delivered`: `deliveredToListeners` da resposta (0 = fila; `undefined` = servidor antigo). Não é
+   * chamado no fallback offline (área de transferência).
+   */
+  onApplyAccepted?: (payload: AjeitoPayload, delivered: number | undefined) => void;
 }
 
 /** Janela (ms) para o segundo clique confirmar o descarte das alterações. */
@@ -40,6 +46,8 @@ export class TopBarBridge {
   private editModeEnabled = true;
   private layersDrawerOpen = false;
   private isSubmitting = false;
+  /** Overlay de "aplicando" aberto: o Ajeitar código fica desabilitado até destravar. */
+  private applyLocked = false;
   private sseConnected = false;
   /** Agentes aguardando em `GET /wait` (evento SSE `agent-listening`); `null` = desconhecido (servidor antigo). */
   private agentListeners: number | null = null;
@@ -119,6 +127,17 @@ export class TopBarBridge {
     brand.setAttribute('aria-label', label);
   }
 
+  /** Tela travada pelo overlay de "aplicando" (ApplyLock): desabilita o Ajeitar código. */
+  public setApplyLocked(locked: boolean): void {
+    if (this.applyLocked === locked) return;
+    this.applyLocked = locked;
+    this.render();
+  }
+
+  public isApplyLocked(): boolean {
+    return this.applyLocked;
+  }
+
   public setAgentStatus(msg: string | null): void {
     this.agentStatusMsg = msg;
     this.renderAgentStatus();
@@ -166,7 +185,9 @@ export class TopBarBridge {
       ? 'Clique de novo para descartar'
       : 'Limpar todas as alterações e resetar sessão';
     const applyEmpty = modCount === 0;
-    const applyTitle = applyEmpty
+    const applyTitle = this.applyLocked
+      ? 'Ajeitar código · aguarde o agente terminar de aplicar'
+      : applyEmpty
       ? 'Ajeitar código · faça um ajuste visual primeiro'
       : `Ajeitar código · enviar ${modCount} ${modCount === 1 ? 'elemento' : 'elementos'} ao agente`;
 
@@ -231,7 +252,7 @@ export class TopBarBridge {
         type="button"
         class="ajeito-btn ajeito-btn--lg ajeito-btn--primary ajeito-topbar-apply"
         id="ajeito-btn-apply"
-        ${this.isSubmitting ? 'disabled aria-busy="true"' : ''}
+        ${this.isSubmitting ? 'disabled aria-busy="true"' : this.applyLocked ? 'disabled' : ''}
         ${applyEmpty && !this.isSubmitting ? 'aria-disabled="true"' : ''}
         title="${applyTitle}"
       >
@@ -366,7 +387,7 @@ export class TopBarBridge {
    * payload fica na fila do servidor: avisa (sem "Enviado"), copia como reserva e mantém o localStorage.
    */
   public async submitPayloadToAgent(): Promise<void> {
-    if (this.isSubmitting) return;
+    if (this.isSubmitting || this.applyLocked) return;
     const payload = this.store.buildPayload();
 
     if (payload.modifications.length === 0) {
@@ -425,6 +446,7 @@ export class TopBarBridge {
         // localStorage fica, para o usuário não perder os ajustes se a fila expirar.
         this.setAgentListeners(0);
         await this.copyPayloadToClipboard(payload, 'queued');
+        this.callbacks.onApplyAccepted?.(payload, 0);
       } else {
         // `delivered > 0`, ou servidor antigo sem o campo / corpo ilegível: sucesso como antes.
         const n = payload.modifications.length;
@@ -435,6 +457,7 @@ export class TopBarBridge {
         // Entregue: esquece registros e Undo/Redo (sem reverter as prévias) e limpa o storage,
         // senão o próximo clique reenviava tudo com o contraste antigo.
         this.store.markPayloadSent();
+        this.callbacks.onApplyAccepted?.(payload, delivered);
       }
     } finally {
       this.isSubmitting = false;

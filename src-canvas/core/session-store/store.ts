@@ -12,7 +12,20 @@ import type {
 } from '../../types/schema';
 import { SessionStorePersistence } from './persistence';
 
+/** Conta as instâncias iguais de um elemento na página (injetado pelo bootstrap; ver core/page-instances). */
+export type PageInstanceCounter = (
+  el: HTMLElement,
+  rec: ElementModificationRecord
+) => ElementModificationRecord['pageInstances'] | null;
+
 export class SessionStore extends SessionStorePersistence {
+  private pageInstanceCounter: PageInstanceCounter | null = null;
+
+  /** Liga a contagem de instâncias iguais (`pageInstances`) recalculada a cada `buildPayload`. */
+  public setPageInstanceCounter(counter: PageInstanceCounter | null): void {
+    this.pageInstanceCounter = counter;
+  }
+
   /**
    * Exporta o payload completo da sessão para enviar via `POST /apply` ao servidor do Ajeito.
    */
@@ -26,6 +39,15 @@ export class SessionStore extends SessionStorePersistence {
       // O instantâneo da última edição pode estar velho (outra edição mudou o fundo de um
       // ancestral, HMR trocou classes): recalcula agora, sobre o DOM atual, no estado default.
       rec.accessibilityCheck = this.computeContrastInDefaultState(el, rec);
+      // Quantas instâncias iguais a página tem agora ("Esta tela" altera todas); falha não bloqueia o envio.
+      if (this.pageInstanceCounter) {
+        try {
+          const info = this.pageInstanceCounter(el, rec);
+          if (info) rec.pageInstances = info;
+        } catch {
+          // contagem é informativa
+        }
+      }
       activeModifications.push(rec);
     }
 

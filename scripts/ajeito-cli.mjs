@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Ajeito — CLI Orquestradora para Agent Skills (`start`, `inject`, `app`, `wait`, `verify`, `checkpoint`, `review`, `clean`, `build`, `emit`)
+ * Ajeito — CLI Orquestradora para Agent Skills (`start`, `inject`, `app`, `wait`, `status`, `verify`, `checkpoint`, `review`, `clean`, `build`, `emit`)
  * Chamada automaticamente pelo Claude Code / Cursor quando o usuário diz "bora ajeitar".
  *
  * Entrada fina: apenas roteia o subcomando. A implementação vive em `scripts/cli/`.
@@ -14,6 +14,7 @@ import { handleVerify } from './cli/verify.mjs';
 import { handleCheckpoint } from './cli/checkpoint.mjs';
 import { handleBuild } from './cli/build.mjs';
 import { handleEmit } from './cli/emit.mjs';
+import { handleStatus } from './cli/status.mjs';
 import { handleInstall } from './cli/install.mjs';
 import { handleUpdate } from './cli/update.mjs';
 import { handleCheckAst, handleSafeWrite } from './cli/ast.mjs';
@@ -62,6 +63,9 @@ switch (command) {
     break;
   case 'wait':
     await waitForBrowserApply(rawArgs);
+    break;
+  case 'status':
+    await handleStatus(rawArgs);
     break;
   case 'verify':
     await handleVerify(rawArgs);

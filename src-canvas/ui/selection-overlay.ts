@@ -9,6 +9,7 @@ import { detectComponentBehaviors, extractComponentStack } from '../core/fiber-i
 import { SessionStore } from '../core/session-store';
 import { AjeitoIcons } from './icons';
 import { escapeHtmlLabel } from './html-escape';
+import { InstanceOutlines } from './instance-outlines';
 
 type ResizeDirection = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
 
@@ -26,6 +27,8 @@ export class SelectionOverlay {
   private dimPill: HTMLElement;
   private multiBadge: HTMLElement;
   private secondarySelectBoxes: HTMLElement[] = [];
+  /** Contornos tracejados das outras instâncias iguais do selecionado (alcance de "Esta tela"). */
+  private instanceOutlines: InstanceOutlines;
 
   private currentHovered: HTMLElement | null = null;
   private currentSelected: HTMLElement | null = null;
@@ -86,6 +89,7 @@ export class SelectionOverlay {
     this.store = store;
     this.onAfterResize = onAfterResize;
     this.onSelectAncestor = onSelectAncestor;
+    this.instanceOutlines = new InstanceOutlines(overlayLayer);
 
     // 1. Constrói Hover Box
     this.hoverBox = document.createElement('div');
@@ -154,6 +158,11 @@ export class SelectionOverlay {
     this.scheduleSync();
   }
 
+  /** Outras instâncias iguais do elemento selecionado (sem ele); lista vazia apaga os contornos. */
+  public setPageInstances(others: HTMLElement[]): void {
+    this.instanceOutlines.setElements(others);
+  }
+
   public toggleAspectRatioLock(): boolean {
     this.isAspectRatioLocked = !this.isAspectRatioLocked;
     if (this.currentSelected) {
@@ -184,6 +193,8 @@ export class SelectionOverlay {
   }
 
   private renderBoxes(): void {
+    this.instanceOutlines.sync();
+
     // Atualiza Hover Box
     if (this.currentHovered && document.body.contains(this.currentHovered)) {
       const rect = this.currentHovered.getBoundingClientRect();

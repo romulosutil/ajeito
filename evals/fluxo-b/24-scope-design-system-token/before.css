@@ -1,0 +1,6 @@
+@import "tailwindcss";
+
+@theme {
+  --color-brand-500: #2563eb;
+  --radius-card: 12px;
+}

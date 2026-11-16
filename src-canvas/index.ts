@@ -8,10 +8,11 @@
  * - `SelectionOverlay` (caixa de seleção estilo Figma + pílula atômica + cor dinâmica + 8 alças)
  * - `FloatingHUD` (inspector contextual Figma UI3 com abas Design/Dev Mode, breadcrumbs e scrubbers)
  * - `TopBarBridge` (toolbar flutuante no rodapé e envio via `POST http://localhost:4747/apply`)
+ * - `ApplyLock` + `InteractionLock` (overlay "aplicando no código" que trava a tela até o `apply-status` done)
  * - Supressão do Astro Dev Toolbar (`<astro-dev-toolbar>`)
  */
 
-import type { AgentStatusEvent, ToastNotificationEvent } from './types/schema';
+import type { AgentStatusEvent, ApplyStatusEvent, ToastNotificationEvent } from './types/schema';
 import { EventShield } from './core/event-shield';
 import { SelectionEngine } from './core/selection-engine';
 import { SessionStore } from './core/session-store';
@@ -27,6 +28,9 @@ import { loadServerTailwindTheme, loadTailwindV4ThemeColors } from './core/tailw
 import { buildRuntimeGuardWarning, checkRuntimeEnvironment, findAjeitoScriptTag } from './core/runtime-guard';
 import { describeSelectionBoundary } from './core/dom-boundaries';
 import { buildDeterministicSelector } from './core/fiber-inspector';
+import { InteractionLock } from './core/interaction-lock';
+import { findPageInstances } from './core/page-instances';
+import { ApplyLock } from './ui/apply-lock';
 
 declare global {
   interface Window {
@@ -51,6 +55,8 @@ export class AjeitoCanvasApp {
   private topbar!: TopBarBridge;
   private layersDrawer!: LayersDrawer;
   private sseClient!: AjeitoSSEClient;
+  private interactionLock!: InteractionLock;
+  private applyLock!: ApplyLock;
   /** true quando o guard de produção bloqueou a montagem (instância inerte: sem UI, SSE ou fetch). */
   public readonly blockedByRuntimeGuard: boolean = false;
 
@@ -66,6 +72,10 @@ export class AjeitoCanvasApp {
       }
       return;
     }
+
+    // Trava global de interação: registra os ouvintes de captura ANTES de todos os outros módulos,
+    // para o overlay de "aplicando" barrar seleção, HUD, gizmos e atalhos (eles nem veem o evento).
+    this.interactionLock = new InteractionLock(window);
 
     // 0. Supressão transparente do Astro Dev Toolbar para não interferir na interface do Ajeito
     AjeitoCanvasApp.suppressAstroDevToolbar();
@@ -162,6 +172,7 @@ export class AjeitoCanvasApp {
       onSelectChange: (el, listCtx, allSelected) => {
         const selectionList = allSelected && allSelected.length > 0 ? allSelected : (el ? [el] : []);
         this.notifySelectionBoundary(el);
+        this.syncPageInstances(el, listCtx);
         this.overlay.setSelectedElement(el, selectionList);
         this.gizmos.setSelectedElement(el);
         this.dragEngine.setSelectedElement(el);
@@ -207,8 +218,22 @@ export class AjeitoCanvasApp {
         onRedo: () => this.handleRedo(),
         onClearSession: () => this.handleClearSession(),
         onToast: (msg, variant, durationMs) => this.shadowHost.showToast(msg, variant, durationMs),
+        onApplyAccepted: (payload, delivered) => this.applyLock.open(payload, delivered),
       }
     );
+
+    // Overlay de "aplicando no código": abre quando o /apply é aceito e fecha no apply-status done/failed
+    this.applyLock = new ApplyLock(this.shadowHost.getShadowRoot(), {
+      guard: this.interactionLock,
+      onToast: (msg, variant, durationMs) => this.shadowHost.showToast(msg, variant, durationMs),
+      onLockChange: (locked) => this.topbar.setApplyLocked(locked),
+    });
+
+    // Instâncias iguais na página (pageInstances do payload): recontadas a cada envio
+    this.store.setPageInstanceCounter((el, rec) => {
+      const res = findPageInstances(el, { originalClasses: rec.originalClasses });
+      return { count: res.count, matchStrategy: res.matchStrategy };
+    });
 
     // Inicializa canal SSE bidirecional com o servidor local
     this.sseClient = new AjeitoSSEClient({
@@ -225,13 +250,21 @@ export class AjeitoCanvasApp {
     this.sseClient.on('agent-status', (data: Partial<AgentStatusEvent>) => {
       if (data && data.message) {
         this.topbar.setAgentStatus(data.message);
+        this.applyLock.handleAgentStatus(data.message);
       }
+    });
+
+    // Progresso da aplicação do payload (queued -> delivered -> working -> done/failed)
+    this.sseClient.on('apply-status', (data: Partial<ApplyStatusEvent>) => {
+      this.applyLock.handleApplyStatus(data);
     });
 
     this.sseClient.on('toast', (data: Partial<ToastNotificationEvent>) => {
       if (data && data.message) {
         this.shadowHost.showToast(data.message, data.type || 'info', data.durationMs || 2500);
       }
+      // `ajeito verify` antigo avisa a conclusão só por toast: vale como `done` do overlay.
+      if (data && data.kind === 'applied') this.applyLock.handleLegacyApplied();
     });
 
     this.sseClient.on('reload', () => {
@@ -266,6 +299,9 @@ export class AjeitoCanvasApp {
     // redesenha e o pré-carregamento das classes dos elementos já selecionados é recalculado.
     this.loadProjectTheme();
     window.addEventListener('load', () => this.loadProjectTheme(false), { once: true });
+
+    // Reload/HMR no meio da aplicação (o agente editou arquivos): o overlay volta até o done.
+    this.applyLock.restore();
 
     const restored = this.store.restoreFromLocalStorage();
     this.setEditMode(this.store.isEditMode());
@@ -305,6 +341,25 @@ export class AjeitoCanvasApp {
     this.lastBoundaryNotified = el;
     this.shadowHost.showToast(boundary.warning, boundary.kind === 'iframe' ? 'warning' : 'info', 4500);
     console.info(`[Ajeito] ${boundary.warning}`);
+  }
+
+  /**
+   * Conta as instâncias iguais do selecionado ("Esta tela" altera todas): grava no registro para o
+   * HUD mostrar "Esta tela · N" e contorna as outras na página. Roda antes do HUD desenhar.
+   */
+  private syncPageInstances(el: HTMLElement | null, listCtx?: Parameters<FloatingHUD['showForElement']>[1]): void {
+    if (!el) {
+      this.overlay.setPageInstances([]);
+      return;
+    }
+    try {
+      const rec = this.store.ensureRecord(el, listCtx ?? null);
+      const res = findPageInstances(el, { originalClasses: rec.originalClasses });
+      rec.pageInstances = { count: res.count, matchStrategy: res.matchStrategy };
+      this.overlay.setPageInstances(res.elements.filter((other) => other !== el));
+    } catch {
+      this.overlay.setPageInstances([]);
+    }
   }
 
   /** Carrega as cores do tema do projeto-alvo e atualiza o HUD se algo mudou. */

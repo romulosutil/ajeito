@@ -4,13 +4,15 @@
  *
  *  - confere /health do servidor (NÃO sobe o servidor; offline não é erro);
  *  - confere se a tag do canvas ainda está injetada (e em qual arquivo);
- *  - emite um toast `applied` ao navegador via SSE (falha silenciosa se o servidor estiver off);
+ *  - emite um toast `applied` ao navegador via SSE (falha silenciosa se o servidor estiver off) e o
+ *    `apply-status` do overlay: `done` (AST ok) ou `working` "Validação AST falhou: corrigindo…";
+ *    `--no-toast` desliga os dois;
  *  - com `--files`, roda a validação AST nos arquivos editados;
  *  - imprime um checklist curto do que conferir após o HMR.
  *
  * Saída `--json` (estável, uma única linha no stdout):
  *   { ok, status: "ok"|"attention", server: {up, pid, browserClients}, tag: {injected, files[]},
- *     toast: {sent, delivered, reason?}, ast: null | {checked, failed[], results[]}, checklist[] }
+ *     toast: {sent, delivered, reason?}, applyStatus: {sent, phase, delivered, reason?}, ast: null | {checked, failed[], results[]}, checklist[] }
  * Exit code: 0 (inclui servidor off); 1 se algum arquivo de `--files` falhar na validação AST.
  */
 
@@ -35,6 +37,16 @@ export function parseVerifyFiles(args = []) {
     }
   }
   return files;
+}
+
+/** sessionId do último payload recebido (`.ajeito-last-payload.json`), se houver. */
+function readLastSessionId() {
+  try {
+    const payload = JSON.parse(fs.readFileSync(LAST_PAYLOAD_FILE, 'utf8'));
+    return payload && typeof payload.sessionId === 'string' ? payload.sessionId : null;
+  } catch {
+    return null;
+  }
 }
 
 function findInjectedFiles(rootDir) {
@@ -85,14 +97,20 @@ export async function handleVerify(rawArgs = []) {
   const injectedFiles = findInjectedFiles(rootDir);
   const tag = { injected: injectedFiles.length > 0, files: injectedFiles };
 
-  // Toast `applied` no navegador: nunca falha o comando
+  const ast = files.length > 0 ? checkAst(files) : null;
+  const astOk = !ast || ast.failed.length === 0;
+
+  // Toast `applied` + `apply-status` (overlay do canvas) no navegador: nunca falham o comando
   let toast = { sent: false, delivered: 0 };
+  let applyStatus = { sent: false, phase: astOk ? 'done' : 'working', delivered: 0 };
+  const message = customMessage || (files.length ? `Ajeito: ${files.length} arquivo(s) aplicado(s). Verificando...` : 'Ajeito: alterações aplicadas. Verificando...');
   if (rawArgs.includes('--no-toast')) {
     toast.reason = 'disabled';
+    applyStatus.reason = 'disabled';
   } else if (!server.up) {
     toast.reason = 'server-off';
+    applyStatus.reason = 'server-off';
   } else {
-    const message = customMessage || (files.length ? `Ajeito: ${files.length} arquivo(s) aplicado(s). Verificando...` : 'Ajeito: alterações aplicadas. Verificando...');
     const res = await postEvent('toast', { message, type: 'success', durationMs: 3500, kind: 'applied' }, 'browser');
     if (res && !res.error && res.json && res.json.ok) {
       toast = { sent: true, delivered: Number(res.json.delivered) || 0 };
@@ -100,9 +118,14 @@ export async function handleVerify(rawArgs = []) {
     } else {
       toast.reason = (res && res.error) || 'emit-failed';
     }
+    const statusMessage = astOk ? message : 'Validação AST falhou: corrigindo…';
+    const sres = await postEvent('apply-status', { phase: applyStatus.phase, message: statusMessage, sessionId: readLastSessionId(), at: Date.now() }, 'browser');
+    if (sres && !sres.error && sres.json && sres.json.ok) {
+      applyStatus = { sent: true, phase: applyStatus.phase, delivered: Number(sres.json.delivered) || 0 };
+    } else {
+      applyStatus.reason = (sres && sres.error) || 'emit-failed';
+    }
   }
-
-  const ast = files.length > 0 ? checkAst(files) : null;
 
   const lastPayload = path.relative(rootDir, LAST_PAYLOAD_FILE) || '.ajeito-last-payload.json';
   const checklist = [];
@@ -120,13 +143,13 @@ export async function handleVerify(rawArgs = []) {
   }
   if (tag.injected) checklist.push(`Antes de commitar: \`npx ajeito clean\` (tag ainda presente em ${injectedFiles.join(', ')}).`);
 
-  const astOk = !ast || ast.failed.length === 0;
   const result = {
     ok: astOk,
     status: astOk && server.up ? 'ok' : 'attention',
     server,
     tag,
     toast,
+    applyStatus,
     ast,
     checklist,
   };
@@ -137,6 +160,7 @@ export async function handleVerify(rawArgs = []) {
     console.log(`🔎 Ajeito verify — servidor: ${server.up ? `ativo (PID ${server.pid}, ${server.browserClients} navegador(es))` : 'offline'}`);
     console.log(`   Tag no projeto: ${tag.injected ? injectedFiles.join(', ') : 'não encontrada'}`);
     console.log(`   Toast "applied": ${toast.sent ? `enviado a ${toast.delivered} cliente(s)` : `não enviado (${toast.reason})`}`);
+    console.log(`   apply-status "${applyStatus.phase}": ${applyStatus.sent ? `enviado a ${applyStatus.delivered} cliente(s)` : `não enviado (${applyStatus.reason})`}`);
     if (ast) {
       for (const r of ast.results) console.log(`   AST ${r.valid ? '✅' : '❌'} ${r.file}${r.language ? ` (${r.language})` : ''}`);
       for (const f of ast.failed) for (const e of f.errors) console.log(`      ${f.file}:${e.line ?? '?'}:${e.column ?? '?'} ${e.message}`);

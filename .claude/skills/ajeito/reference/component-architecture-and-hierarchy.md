@@ -40,7 +40,10 @@ Os frames também carregam `props` (de `memoizedProps`, higienizadas), `isServer
 * `renderEnv: "server"` impede hooks, event handlers e APIs do navegador no arquivo; extraia um componente `"use client"` quando precisar de interatividade.
 
 ### 1.2 A Armadilha do Wrapper e a Prioridade da API de Props
-Quando `targetScope === "instance-only"`, o objetivo do usuário é alterar a aparência **apenas naquela tela**, sem alterar o comportamento global do botão em outras páginas do aplicativo.
+Quando `targetScope === "instance-only"` (📍 **Esta tela**), o objetivo do usuário é alterar a aparência de **todas as instâncias iguais daquele componente naquela página** (ex.: todos os itens de uma lista), sem alterar o componente base nem as outras páginas do aplicativo.
+
+* `pageInstances.count` (quando presente) diz quantas instâncias iguais a página tem, contando a editada. Com `count > 1`, edite **onde a página as renderiza**: o JSX dentro do `.map()` (uma edição cobre todas), **cada** call-site repetido no arquivo da página/rota, ou um wrapper local da página. Nunca resolva editando o componente base compartilhado.
+* `listContext.listScope === "single-item"` ("Só este") tem precedência: só aquele item muda, mesmo em Esta tela (seção 3.2, Caso B).
 
 #### Regra de Prioridade:
 1. **1º Lugar — Props Semânticas Nativas do Componente:**  
@@ -67,7 +70,9 @@ Quando `targetScope === "instance-only"`, o objetivo do usuário é alterar a ap
    ```
 
 ### 1.3 Edição Segura em Definições de Componentes (`targetScope === "component-definition"`)
-Quando o usuário seleciona explicitamente o modo `🧩 Componente Base` no HUD do Ajeito, a alteração deve ser gravada no arquivo base (`componentStack[0].fileName`).
+Quando o usuário seleciona explicitamente o modo `🧩 Componente` no HUD do Ajeito, a alteração deve ser gravada no arquivo base (`componentStack[0].fileName`): todas as telas herdam, inclusive a atual.
+
+**Override no call-site:** se a tela atual passa ao componente um `className`, prop ou `style` inline do mesmo grupo (ex.: `<Button className="rounded-md">` com `cn(..., className)`, que vence a base), a mudança na base não apareceria no elemento editado. Remova ou ajuste esse override para o elemento ficar com o valor novo. Em `design-system-and-docs` (🎨 Design system) valem as mesmas garantias, mais o token do tema e o `DESIGN.md`; nunca só a documentação.
 
 No ecossistema moderno, a maioria dos componentes primitivos utiliza `cva` (*Class Variance Authority*) ou `tailwind-variants` (`tv`):
 
@@ -234,6 +239,8 @@ Quando o elemento inspecionado faz parte de uma coleção repetida no DOM (ex: i
 }
 ```
 
+`listScope` tem precedência sobre `pageInstances`: em Esta tela, `all-items` (ou `pageInstances.count > 1` sem `listContext`) altera o template do `.map()`; `single-item` altera só o item clicado.
+
 #### Caso A: `listScope === "all-items"` (Edição Global do Template da Lista)
 O usuário deseja que a mudança de espaçamento, cor ou tamanho seja aplicada a **todos os itens** da lista.
 * **Ação do Agente:** Edite o template JSX retornado de dentro da função `.map()`:
@@ -282,6 +289,8 @@ O usuário quer destacar especificamente **o segundo card** da tela (ex: tornand
 | **Componente possui prop `variant="outline"`** | Injetar `className="border border-slate-300 bg-white"`. | Cria classes concorrentes com as variantes internas do componente. | Usar a prop nativa do componente: `<Button variant="outline">`. |
 | **Edição no segundo card de uma lista estática** | Duplicar o JSX fora do `.map()` criando um card hardcoded. | Código espaguete, duplicação massiva e quebra da iteração. | Atualizar a propriedade no item de índice 1 no array `const plans = [...]`. |
 | **Mudar cor de 4 parágrafos no mesmo card** | Injetar `text-slate-400` em cada um dos 4 parágrafos. | Poluição de classes e dificuldade de manutenção futura. | Aplicar `text-slate-400` no container pai do card. |
+| **Esta tela com `pageInstances.count: 8` em itens de um `.map()`** | Adicionar a classe só no elemento clicado (`index === n`) ou editar o componente base compartilhado. | Só um item muda, ou todas as telas mudam sem o usuário pedir. | Editar o JSX dentro do `.map()` (ou cada call-site da página). |
+| **Componente com `className="rounded-md"` no call-site da tela atual** | Editar só a base do `cva`. | O override do call-site vence e o elemento editado não muda. | Editar a base e remover/ajustar o override do call-site. |
 | **Alteração em componente base com `cva`** | Adicionar a classe nova na base comum quando a classe antiga vive só numa variante, ou mover uma classe da base para as variantes. | Altera inesperadamente as outras variantes (`ghost`, `link`, etc.) ou muda o escopo da regra. | Trocar a classe onde ela já vive: base se estava na base; chave da variante selecionada se estava na variante. |
 | **Texto renderizado com variável `{user.name}`** | Substituir a expressão JSX por `"Olá, Usuário Mockado"`. | Destrói a dinâmica de dados da aplicação em produção. | Preservar a interpolação dinâmica `{user.name}` intacta. |
 

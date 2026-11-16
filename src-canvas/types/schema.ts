@@ -314,7 +314,17 @@ export interface ElementModificationRecord {
   accessibilityCheck?: AccessibilityContrastCheck;
   textDiff?: TextContentDiff;
   boundaryContext?: SelectionBoundaryContext; // Opcional: iframe / Shadow DOM (ver SelectionBoundaryContext)
+  // Opcional (1.22+): quantas instâncias iguais deste elemento existem na página atual (inclui o próprio).
+  // 'component' = mesmo componente (nome + arquivo) via React Fiber; 'classes' = mesma tag + mesmas classes.
+  // "Esta tela" altera TODAS essas instâncias; "Componente" altera o componente no produto inteiro.
+  pageInstances?: {
+    count: number;
+    matchStrategy: PageInstanceMatchStrategy;
+  };
 }
+
+/** Como as instâncias iguais da página foram reconhecidas (ver `ElementModificationRecord.pageInstances`). */
+export type PageInstanceMatchStrategy = 'component' | 'classes';
 
 export interface AjeitoPayload {
   sessionId: string;
@@ -339,6 +349,7 @@ export type SSEEventName =
   | 'apply'
   | 'apply-ack'
   | 'agent-status'
+  | 'apply-status'
   | 'agent-listening'
   | 'toast'
   | 'reload'
@@ -360,10 +371,26 @@ export interface AgentStatusEvent {
   phase?: 'analyzing' | 'editing' | 'verifying' | 'done' | 'error';
 }
 
+/** Fase do ciclo de aplicação de um payload (`POST /apply` -> agente -> código). */
+export type ApplyStatusPhase = 'queued' | 'delivered' | 'working' | 'done' | 'failed';
+
+/**
+ * Evento SSE `apply-status` (1.22+): progresso da aplicação do último payload, emitido pelo servidor
+ * (`queued`/`delivered` ao receber o `/apply`) e pelo agente (`working`/`done`/`failed`).
+ */
+export interface ApplyStatusEvent {
+  phase: ApplyStatusPhase;
+  message?: string;
+  sessionId?: string | null;
+  at: number;
+}
+
 export interface ToastNotificationEvent {
   message: string;
   type?: 'info' | 'success' | 'warning' | 'error';
   durationMs?: number;
+  /** `'applied'`: enviado pelo `ajeito verify` antigo ao concluir a aplicação (vale como `done`). */
+  kind?: string;
 }
 
 /**

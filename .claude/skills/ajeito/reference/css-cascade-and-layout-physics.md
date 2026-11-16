@@ -54,6 +54,7 @@ export function Card({ className, ...props }: React.HTMLAttributes<HTMLDivElemen
   1. Avalie se a alteração deve ser feita via props semânticas do componente.
   2. Ou altere na definição base se o escopo for global (`component-definition`).
   3. Ou remova a classe base conflitante se a edição for direta no JSX local.
+* **Consequência para `component-definition` / `design-system-and-docs`:** como o `className` do call-site vence a base no `cn()`, um override do mesmo grupo utilitário na tela atual (`<Card className="p-6">`) anula a mudança feita na definição. Remova ou ajuste esse override para o elemento editado ficar com o valor novo.
 
 ### 1.4 Proibição Absoluta do Prefixo `!` (`!important`)
 É **terminantemente proibido INTRODUZIR** o prefixo de especificidade do Tailwind (`!p-8`, `!w-full`, `!bg-red-500`) ou `!important` no CSS puro. **Exceção única (preservar, não introduzir):** se o `tailwindIntent` já chega com `!` (ex.: `!bg-emerald-500`, `hover:!bg-blue-500`), a classe original do projeto já era importante: mantenha o `!` (ou o sufixo `!` do Tailwind v4, se for o padrão do projeto) e não o remova nem o espalhe para outras classes (Passo 4 do `SKILL.md`).

@@ -49,7 +49,7 @@ export const RULES = {
   'grid-col-span': 'Passo 2.6.4: resize em grid vira col-span-*, não px',
   'molecule-min-height': 'Passo 1.4 / 2.6.3: altura de molécula como min-h',
   'server-component': 'Passo 2.5.1.2: Server Component sem onClick/"use client"',
-  'locate-without-filename': 'Passo 0.2 / 2.5.1.4: fileName null -> localizar por nome/classe',
+  'locate-without-filename': 'Passo 0 item 5 / 2.5.1.4: fileName null -> localizar por nome/classe',
   'css-bem-tokens': 'Passo 2.8: CSS puro/BEM com var(--token)',
   'preserve-merge-helper': 'Passo 3.3: preservar cn()/twMerge()',
   'important-intent': 'Passo 4: intent com ! mantém o !',
@@ -84,7 +84,7 @@ const ENUMS = {
 };
 
 export const KNOWN_KEYS = {
-  // colorScheme / boundaryContext: opcionais 1.19+ (schema.ts).
+  // colorScheme / boundaryContext: opcionais 1.19+; pageInstances: opcional 1.22+ (schema.ts).
   payload: ['sessionId', 'timestamp', 'url', 'viewport', 'designFidelity', 'userNotes', 'colorScheme', 'modifications'],
   record: [
     'id',
@@ -104,6 +104,7 @@ export const KNOWN_KEYS = {
     'accessibilityCheck',
     'textDiff',
     'boundaryContext',
+    'pageInstances',
   ],
   frame: [
     'componentName',
@@ -356,6 +357,12 @@ export function validatePayload(payload) {
       c.oneOf(`${p}.boundaryContext.kind`, m.boundaryContext.kind, ['iframe', 'shadow-dom']);
       c.type(`${p}.boundaryContext.contentEditable`, m.boundaryContext.contentEditable, 'boolean');
       c.type(`${p}.boundaryContext.warning`, m.boundaryContext.warning, 'string');
+    }
+
+    if (m.pageInstances !== undefined && c.type(`${p}.pageInstances`, m.pageInstances, 'object')) {
+      c.keys(`${p}.pageInstances`, m.pageInstances, ['count', 'matchStrategy']);
+      c.type(`${p}.pageInstances.count`, m.pageInstances.count, 'number');
+      c.oneOf(`${p}.pageInstances.matchStrategy`, m.pageInstances.matchStrategy, ['component', 'classes']);
     }
 
     if (m.textDiff !== undefined && c.type(`${p}.textDiff`, m.textDiff, 'object')) {

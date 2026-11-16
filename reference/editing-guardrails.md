@@ -15,7 +15,7 @@ O **Ajeito** é uma Agent Skill que conecta o navegador do desenvolvedor diretam
 │     NAVEGADOR (Main World)      │           │      AGENTE (Claude / Cursor)   │
 │ ┌─────────────────────────────┐ │  HTTP     │ ┌─────────────────────────────┐ │
 │ │ Canvas Visual (Shadow DOM)  │ │  /apply   │ │ Skill Ajeito (SKILL.md)     │ │
-│ │ - Gizmo Handles             │ ├──────────►│ │ - Fast-Path / Deep-Path     │ │
+│ │ - Gizmo Handles             │ ├──────────►│ │ - Caminho rápido / Escopo   │ │
 │ │ - Floating HUD Pro          │ │  Payload  │ │ - Leitura Cirúrgica AST/JSX │ │
 │ │ - TopBar Bridge             │ │           │ │ - Guardrails de Engenharia  │ │
 │ └─────────────────────────────┘ │           │ └──────────────┬──────────────┘ │
@@ -40,9 +40,9 @@ O agente nunca edita o código "às cegas". Cada elemento modificado no Canvas g
 
 ---
 
-## 2. Matriz dos 3 Escopos de Aplicação (`targetScope`)
+## 2. Matriz dos 3 Escopos de Aplicação (`targetScope`), em cascata
 
-A decisão mais crítica que o agente toma é **onde gravar a alteração**:
+A decisão mais crítica que o agente toma é **onde gravar a alteração**. Os escopos são **em cascata**: cada um inclui as garantias do anterior.
 
 ```
                                   [targetScope]
@@ -50,33 +50,40 @@ A decisão mais crítica que o agente toma é **onde gravar a alteração**:
         ┌───────────────────────────────┼───────────────────────────────┐
         ▼                               ▼                               ▼
   instance-only                component-definition           design-system-and-docs
- 📍 Só nesta tela               🧩 Comp. Base Global           🎨 DS + Tokens + Docs
+ 📍 Esta tela                   🧩 Componente                  🎨 Design system
         │                               │                               │
-Edita o Call-Site no           Edita o arquivo primitivo       Edita o componente base,
-arquivo da página ou           em `src/components/ui/`         atualiza tokens globais
-organismo pai via              (afeta todas as instâncias      em `globals.css` ou
-`className` ou props.          do aplicativo inteiro).         `tailwind.config` E atualiza
-                                                               tabelas no `DESIGN.md`.
+Todas as instâncias iguais     Componente base (todas as      Token/variável do tema
+NESTA página: `.map()`,        telas) + remove override do     + componente base + tela
+cada call-site do arquivo      call-site da tela atual que     atual + sincroniza o
+da rota ou wrapper local.      impediria o novo valor.         `DESIGN.md`.
 ```
 
-### 2.1 `instance-only` (📍 Só nesta tela — Padrão de Segurança)
-* **Comportamento:** O usuário quer testar ou ajustar apenas aquela instância na página atual.
-* **Ação do Agente:**
-  - NUNCA edite o arquivo base em `src/components/ui/` se o elemento for um primitivo reutilizável.
-  - Suba a pilha `componentStack` até o arquivo da página (`src/app/...`) ou componente consumidor.
-  - Altere a chamada passando classes adicionais ou ajustando props semânticas.
+> 🎯 **Invariante de todos os escopos:** depois de aplicar, o elemento que o usuário editou **renderiza com o valor que ele viu no canvas**. Se a análise concluir "já atende", compare o valor atual (`before`/computado) com o `after` do payload: havendo diff, o código **tem** de mudar. No-op real: não edite nada (nem documentação), rode `status --done "Sem mudança: <motivo>"` e explique ao usuário.
 
-### 2.2 `component-definition` (🧩 Componente Base Global)
-* **Comportamento:** O usuário escolheu padronizar o visual do componente para todo o produto.
+`pageInstances` (opcional, `{ count, matchStrategy: "component" | "classes" }`) informa quantas instâncias iguais existem na página, incluindo a editada. `listContext.listScope` tem precedência para itens de lista: `single-item` ("Só este") altera só aquele item, mesmo em Esta tela.
+
+### 2.1 `instance-only` (📍 Esta tela — padrão de segurança)
+* **Comportamento:** o usuário quer mudar **todas as instâncias iguais daquele componente nesta página** (ex.: todos os itens de uma lista de conversas), sem afetar outras telas.
+* **Ação do Agente:**
+  - NUNCA edite o componente base compartilhado (`src/components/ui/`, `isDesignSystemPrimitive: true` ou reutilizado em outras rotas).
+  - Suba a pilha `componentStack` até o arquivo da página (`src/app/...`) ou o organismo local que renderiza as instâncias.
+  - `pageInstances.count > 1`: altere **todas**: o JSX dentro do `.map()` (uma edição cobre todas), **cada** call-site repetido no arquivo da página, ou um wrapper local da página. `matchStrategy: "classes"` = elementos com as mesmas classes, sem componente: mesmo procedimento.
+  - Prefira props semânticas (`size`, `variant`); sem prop equivalente, `className` no call-site.
+
+### 2.2 `component-definition` (🧩 Componente)
+* **Comportamento:** o usuário padroniza o visual do componente para todo o produto; a tela atual muda como consequência.
 * **Ação do Agente:**
   - Abra o arquivo de definição do componente (`componentStack[0].fileName`).
-  - Se o componente utilizar `cva` ou `tailwind-variants`, edite exclusivamente as classes da variante correspondente.
+  - Se o componente utilizar `cva` ou `tailwind-variants`, troque a classe onde ela já vive (base ou chave da variante selecionada).
+  - Se a tela atual tiver **override no call-site** (`className`, prop ou `style` inline) do mesmo grupo utilitário/propriedade, ele vence a base e a mudança não apareceria: remova ou ajuste esse override para o elemento editado ficar com o valor novo.
 
-### 2.3 `design-system-and-docs` (🎨 Design System + `DESIGN.md`)
-* **Comportamento:** A alteração representa uma nova decisão de Design System.
+### 2.3 `design-system-and-docs` (🎨 Design system)
+* **Comportamento:** a alteração é uma nova decisão de Design System: estrutura + componente + tela + documentação.
 * **Ação do Agente:**
-  - Atualize a definição do componente e o arquivo de tokens central (`globals.css`, `tokens.css` ou `tailwind.config`).
-  - Localize o arquivo `DESIGN.md` (ou `docs/design-system.md`) e sincronize as tabelas de tokens, raios e cores para manter a documentação viva e verdadeira.
+  - Atualize o token/variável no tema central (`globals.css`/`@theme`, `:root`, `tokens.css` ou `tailwind.config`). Se o componente usava valor literal, crie/ajuste o token e faça o componente consumi-lo.
+  - Garanta o componente base e a tela atual com as mesmas garantias de 2.1/2.2 (sem override anulando o novo valor).
+  - Sincronize o `DESIGN.md` (ou `docs/design-system.md`) na tabela de tokens/componente afetada.
+  - **Nunca entregue só documentação:** editar só o `DESIGN.md` não muda a tela e viola o invariante.
 
 ---
 
@@ -116,9 +123,9 @@ O Ajeito resolve a tensão clássica entre a rigidez dos Design Systems e a libe
   - O Ajeito marca a mutação com `exactValueRequested: false` e preenche o campo `tokenName` (ex: `"blue-500"`, `"slate-900"`, `"emerald-600"`).
   - O Agente traduz a cor diretamente para a classe utilitária canônica do Tailwind (`bg-blue-500`, `text-slate-900`, `border-emerald-600`) sugerida em `tailwindIntent`.
   - O escopo selecionado (`targetScope`) direciona a aplicação:
-    * **`instance-only` (📍 Só na Tela):** Chamada local no JSX da página ou organismo.
-    * **`component-definition` (🧩 Comp. Base):** Objeto de variantes do componente (`cva`/`tv` ou props padrão).
-    * **`design-system-and-docs` (🎨 Tokens DS + Docs):** Mapeamento do token no `tailwind.config.{js,ts}` ou variáveis CSS `:root` e sincronização da tabela correspondente no `DESIGN.md`.
+    * **`instance-only` (📍 Esta tela):** Instâncias JSX da página ou organismo local (todas as iguais na tela).
+    * **`component-definition` (🧩 Componente):** Objeto de variantes do componente (`cva`/`tv` ou props padrão), sem override no call-site.
+    * **`design-system-and-docs` (🎨 Design system):** Token no `tailwind.config.{js,ts}`/`@theme` ou variáveis CSS `:root`, componente que o consome e sincronização da tabela correspondente no `DESIGN.md`.
 * **Comportamento sob `exact-pixel`:**
   - Se o usuário estiver no modo `exact-pixel` e aplicar um hexadecimal customizado no input livre, o Agente respeita o valor arbitrário pontual (ex: `bg-[#2563eb]`).
 
@@ -166,9 +173,9 @@ Quando o projeto não utiliza Tailwind CSS, mas sim folhas de estilo nativas com
 1. **Mapeamento de Tokens:** Identifique se o valor editado no Canvas coincide com uma variável existente no `:root`. Prefira utilizar `var(--pen)` a hexadecimais hardcoded `#2340c8`.
 2. **Respeito aos Seletores BEM:** Atualize a regra correspondente ao bloco (`.card`), elemento (`.card__title`) ou modificador (`.card--featured`).
 3. **Escopo por Alvo:**
-   - `instance-only`: Aplique via atributo `style="..."` no elemento ou adicione classe de variação existente.
-   - `component-definition`: Edite o arquivo do componente (ex: `css/components.css`).
-   - `design-system-and-docs`: Edite a definição da variável em `css/tokens.css`.
+   - `instance-only`: Adicione classe de variação existente ou regra local da página que cubra todas as instâncias da tela (`style="..."` inline só se houver uma instância).
+   - `component-definition`: Edite o arquivo do componente (ex: `css/components.css`) e remova override local que anule a regra.
+   - `design-system-and-docs`: Edite a definição da variável em `css/tokens.css`, faça a regra base usá-la e sincronize `design-system.html`/`DESIGN.md`.
 
 ---
 
@@ -187,7 +194,7 @@ Quando um componente é identificado como interativo (`hasBehaviors: true`):
 
 ---
 
-## 8. Validação de Sintaxe AST e Gravação Segura em Disco (Handoff & Fast-Path)
+## 8. Validação de Sintaxe AST e Gravação Segura em Disco (Handoff & Caminho Rápido)
 
 Antes de qualquer modificação ser persistida no disco pelo agente de IA (via `Edit`, `Write` ou `MultiEdit`), deve ser realizada uma validação estrutural da sintaxe AST:
 
@@ -219,11 +226,11 @@ Antes de qualquer modificação ser persistida no disco pelo agente de IA (via `
 1. **Blindagem Contra Corrupção de Disco:**
    - O disco nunca deve receber arquivos com fechamento de tag incorreto (`</Button>` fechando `<div>`), delimitadores órfãos em callbacks (`onClick={() => { ...` sem fechar) ou declarações CSS truncadas.
 2. **Uso da CLI para Validação e Escrita Segura:**
-   - Para verificar arquivos ou trechos antes da gravação:
+   - No fechamento, `verify --files <arquivos>` já roda a validação AST (não rode `check-ast` separado no caminho rápido). Para regravar um arquivo inteiro com bloqueio se inválido:
      ```bash
-     node scripts/ajeito-cli.mjs check-ast <arquivo>
-     # ou gravar de forma atômica com bloqueio se inválido:
      node scripts/ajeito-cli.mjs safe-write <arquivo> "<novo-conteúdo>"
+     # diagnóstico avulso (só quando o verify falhar):
+     node scripts/ajeito-cli.mjs check-ast <arquivo>
      ```
    - Em caso de falha de validação, a CLI emite um relatório com a linha, coluna e trecho de código formatado com cursor `^`, bloqueando a escrita com código de saída `1`.
 

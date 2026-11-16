@@ -63,7 +63,7 @@ A comparação é normalizada: espaços e quebras de linha colapsados, CRLF→LF
 ## Adicionar um caso
 
 1. Crie `fluxo-b/NN-nome/` com `payload.json`, `before.<ext>`, `expected.<ext>` e `meta.json` (copie um caso parecido como base).
-2. `componentStack[].fileName`/`lineNumber` devem apontar para o `workPath` e a linha certa. Use `fileName: null` só quando o caso testa o Deep-Path.
+2. `componentStack[].fileName`/`lineNumber` devem apontar para o `workPath` e a linha certa. Use `fileName: null` só quando o caso testa a localização sem `fileName` (Passo 0, item 5, do Fluxo B).
 3. Use em `rules` uma chave de `RULES` (`run-evals.mjs`). Se a regra for nova, registre-a lá.
 4. Prefira `token`/`regex` a substrings longas e cubra o erro típico em `mustNotContain` (shorthand duplicado, hover órfão, hex no lugar de token…).
 5. Rode `node evals/run-evals.mjs` e `node --test tests/evals-fixtures.test.mjs`.

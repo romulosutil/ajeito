@@ -18,6 +18,7 @@ Comandos principais:
   inject [arquivo]    Injeta a tag do canvas no layout/HTML do projeto (--json para saída estruturada)
   app [--wait s]      Descobre a URL do dev server do APP e confere se está de pé (aliases: url, app-url)
   wait [--timeout s]  Aguarda o clique em "Ajeitar Código" (stdout = só o JSON do payload)
+  status "<msg>"      Mostra o progresso no overlay do canvas (--done [msg] conclui, --fail <msg> falha)
   verify [--files ..] Confere servidor/tag, avisa o navegador (toast) e valida AST dos arquivos editados
   checkpoint [--force] Registra o HEAD do git (.ajeito-checkpoint.json) e avisa se a árvore está suja
   review [--diff]     O que mudou desde o último checkpoint (git diff --stat; --diff inclui o diff)
@@ -34,6 +35,15 @@ Contrato do wait (npx ajeito wait [--timeout <s>]):
   exit 3              Timeout: {"status":"timeout","retry":true,"waitedSeconds":N,...} -> rode wait de novo
                       (payload enviado entre duas chamadas fica na fila do servidor por 15 min, entregue 1x)
   exit 1              Erro (mensagem no stderr)
+  --no-checkpoint     Não grava o checkpoint automático do novo ciclo (padrão: grava, como checkpoint --force)
+  stderr              Linhas AJEITO_CHECKPOINT created file=<f> head=<sha|none> dirty=<N>
+                      [+ AJEITO_CHECKPOINT dirty-files ["a","b"]] | skipped reason=<r> | failed reason=<r>
+
+Contrato do status (npx ajeito status "<msg>" | --done ["<msg>"] | --fail "<msg>" [--json]):
+  evento              SSE apply-status {phase: working|done|failed, message, sessionId, at} para o navegador
+                      (working também envia o legado agent-status {message})
+  exit 0              Sempre (servidor off = aviso curto no stderr; não sobe o servidor)
+  --json              {ok,sent,phase,message,sessionId,delivered,reason?}
 
 Contrato do app (npx ajeito app [--json] [--wait <s>] [--route </caminho>] [--port <n>] [--cwd <dir>]):
   candidatas          --port/env AJEITO_APP_URL (exclusivas) > scripts do package.json (raiz, pasta do
@@ -58,9 +68,10 @@ Contrato do inject (npx ajeito inject [arquivo|--target <arquivo>] [--json]):
   --json              stdout = um objeto JSON (ok, status, injectedFile, tag, reminder)
 
 Contrato do verify (npx ajeito verify [--files a b c] [--json] [--no-toast] [--message <txt>]):
-  exit 0              Servidor ligado ou não; arquivos de --files passaram no check-ast
-  exit 1              Algum arquivo de --files falhou na validação AST
-  --json              {ok,status,server,tag,toast,ast,checklist[]}
+  exit 0              Servidor ligado ou não; arquivos de --files passaram no check-ast (emite apply-status done)
+  exit 1              Algum arquivo de --files falhou na validação AST (emite apply-status working)
+  --no-toast          Não envia o toast nem o apply-status
+  --json              {ok,status,server,tag,toast,applyStatus,ast,checklist[]}
 
 Opções do canal SSE (npx ajeito emit <evento>):
   --data, -d <json>   Dados do evento em JSON (ex.: '{"message":"Aplicando..."}')
