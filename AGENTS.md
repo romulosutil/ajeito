@@ -26,7 +26,7 @@ npm run typecheck                   # tsc --noEmit em src-canvas/ (tipos)
 npm test                            # roda a suíte (DOM falso; inclui tests/typecheck.test.mjs)
 npm run coverage                    # roda a suíte com cobertura nativa (node:test) e limiares mínimos
 npm run test:e2e                    # Playwright em Chrome real (portas 4798/4799)
-npm run evals                       # evals offline do Fluxo B (evals/fluxo-b/, 24 casos)
+npm run evals                       # evals offline do Fluxo B (evals/fluxo-b/, 25 casos)
 npm run sync                        # propaga versão + copia SKILL.md/reference/ para .claude/skills/ajeito/
 npm run sync:check                  # só verifica
 ```

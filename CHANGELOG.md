@@ -24,6 +24,18 @@ A cada novo lançamento, o assistente atualiza:
 
 ---
 
+## [1.22.2] - 2026-11-16
+
+### ✨ Adicionado
+- **Eval 25 (`25-scope-design-system-remove-override`):** Design system com override no call-site da tela (`<Card className="rounded-lg">` em `/pricing`). Exige token `--radius-card` 12→16px, `Card` consumindo `rounded-card`, `DESIGN.md` sincronizado **e** o override removido (ou alinhado ao token) na página; um agente que muda só token/componente/doc é reprovado, porque o `cn()` manteria o elemento editado em 8px. Fecha a lacuna do eval 24, que não tinha página.
+
+### 🔄 Modificado
+- Contagem de evals atualizada para 25 no `AGENTS.md` e no `README.md`.
+- **`evals/claude-agent.mjs`:** wrapper que chama `claude -p` com argumentos em array. O comando documentado (`--agent-cmd "node {repo}/evals/claude-agent.mjs {skill} {payload} {repo}"`) passa a funcionar no PowerShell 5.1/7, onde as aspas escapadas do exemplo antigo quebravam (`O parâmetro command já foi especificado`). Opcionais `AJEITO_EVAL_MODEL` e `AJEITO_CLAUDE_BIN`.
+
+### 🐛 Corrigido
+- **Runner de evals no Windows:** a limpeza do sandbox de cada caso (`fs.rmSync`) abortava a rodada inteira com `EPERM` quando um processo do agente ainda segurava arquivos. Agora tenta de novo (5×, 300 ms) e, se falhar, só avisa e segue.
+
 ## [1.22.1] - 2026-11-16
 
 ### 🐛 Corrigido

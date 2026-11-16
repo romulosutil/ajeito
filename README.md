@@ -1,7 +1,7 @@
 # 🎨 Ajeito — Canvas Visual Interativo no Localhost ("Figma no Localhost")
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.22.1-blue.svg?style=flat-square" alt="Version 1.22.1" />
+  <img src="https://img.shields.io/badge/version-1.22.2-blue.svg?style=flat-square" alt="Version 1.22.2" />
   <img src="https://img.shields.io/badge/license-MIT-green.svg?style=flat-square" alt="License MIT" />
   <img src="https://img.shields.io/badge/node-%3E%3D18-brightgreen.svg?style=flat-square" alt="Node >= 18" />
   <img src="https://img.shields.io/badge/dependencies-0-success.svg?style=flat-square" alt="Zero Dependencies" />
@@ -302,7 +302,7 @@ Você também pode utilizar o Ajeito manualmente pelo terminal, sem agente de IA
 | `verify --files a b` | Confere servidor/tag, avisa o navegador (toast) e valida o AST dos arquivos editados (exit 1 se falhar) |
 | `checkpoint` / `review [--diff]` | Registra o HEAD antes de editar e mostra só o que mudou depois (leitura apenas, nunca faz stash/reset) |
 | `update --check` | Só compara versões. O `update` exige a branch `main` e recusa árvore suja; `--force` não faz `reset --hard` |
-| `npm run evals` | Avalia offline os 21 casos do Fluxo B (`evals/`; veja `evals/README.md` para rodar com um agente real) |
+| `npm run evals` | Avalia offline os 25 casos do Fluxo B (`evals/`; veja `evals/README.md` para rodar com um agente real) |
 
 > [!NOTE]
 > **Guard de produção:** o canvas só monta em hosts de desenvolvimento (`localhost`, `127.0.0.0/8`, `::1`, `*.localhost`, `*.local`, IPs privados, `file:`) ou quando a tag tem `data-ajeito-allow-host`. Nunca commite a tag: rode `clean` antes do commit e ponha `.ajeito-*` no `.gitignore`.

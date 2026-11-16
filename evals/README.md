@@ -22,8 +22,10 @@ O modo offline confere: estrutura do caso, payload contra o schema, sintaxe de `
 ### Com um modelo
 
 ```bash
-node evals/run-evals.mjs --timeout 600000 --agent-cmd "claude -p \"Leia {skill} e execute o Fluxo B para o payload em {payload}. O projeto está no diretório atual. Ao final, imprima o resumo do Passo 4.\" --add-dir {repo} --permission-mode acceptEdits"
+node evals/run-evals.mjs --timeout 600000 --agent-cmd "node {repo}/evals/claude-agent.mjs {skill} {payload} {repo}"
 ```
+
+`evals/claude-agent.mjs` chama `claude -p` com os argumentos em array, sem aspas aninhadas, então o mesmo comando funciona em PowerShell 5.1/7, cmd e bash (aspas escapadas com `\"` quebram no PowerShell). Opcionais: `AJEITO_EVAL_MODEL` (repassado como `--model`) e `AJEITO_CLAUDE_BIN` (outro binário). Para outro agente, passe o comando dele direto em `--agent-cmd`.
 
 Para cada caso, o runner copia `before.*` para um diretório temporário (`os.tmpdir()`, nunca o repo) no caminho que o payload aponta (`workPath`), grava `ajeito-payload.json` e roda o comando **com esse diretório como cwd**. Depois compara os arquivos e a saída do comando com os critérios.
 

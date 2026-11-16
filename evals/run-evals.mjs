@@ -760,11 +760,23 @@ export async function runAgent({ casesDir = DEFAULT_CASES_DIR, only = null, agen
         workdir: keep ? workdir : undefined,
       });
     } finally {
-      if (!keep) fs.rmSync(sandboxDir, { recursive: true, force: true });
+      if (!keep) removeSandbox(sandboxDir);
     }
   }
   const passed = results.filter((r) => r.pass).length;
   return { mode: 'agent', ok: results.length > 0 && passed === results.length, passed, total: results.length, results, cases: offline.cases, filtered: offline.filtered };
+}
+
+/**
+ * Apaga o sandbox de um caso. No Windows, processos filhos do agente podem segurar arquivos por alguns
+ * instantes (EPERM/EBUSY): tenta de novo e, se ainda falhar, avisa e segue para o próximo caso.
+ */
+function removeSandbox(dir) {
+  try {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
+  } catch (err) {
+    console.error(`! não foi possível apagar ${dir} (${err.code || err.message}); apague manualmente.`);
+  }
 }
 
 // ---------------------------------------------------------------------------

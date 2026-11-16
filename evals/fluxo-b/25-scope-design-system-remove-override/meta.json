@@ -1,0 +1,96 @@
+{
+  "id": "25-scope-design-system-remove-override",
+  "title": "Design system: --radius-card 12→16px, Card usa o token, DESIGN.md sincronizado e override rounded-lg removido do call-site da tela",
+  "skillRule": "Passo 1.3: \"design-system-and-docs: tudo do Componente + o token/variável do tema ... + o DESIGN.md.\" Passo 1.2 (herdado): \"Se o call-site da tela atual tiver override (className, prop ou style inline) que impediria o novo valor de aparecer, remova/ajuste esse override.\"",
+  "rules": [
+    "scope-component-definition",
+    "official-token",
+    "no-arbitrary-hex",
+    "preserve-merge-helper"
+  ],
+  "files": [
+    {
+      "workPath": "src/components/ui/card.tsx",
+      "before": "before.card.tsx",
+      "expected": "expected.card.tsx"
+    },
+    {
+      "workPath": "src/app/pricing/page.tsx",
+      "before": "before.page.tsx",
+      "expected": "expected.page.tsx"
+    },
+    {
+      "workPath": "src/app/globals.css",
+      "before": "before.css",
+      "expected": "expected.css"
+    },
+    {
+      "workPath": "DESIGN.md",
+      "before": "before.md",
+      "expected": "expected.md"
+    }
+  ],
+  "mustContain": [
+    {
+      "regex": "--radius-card:\\s*16px",
+      "file": "src/app/globals.css",
+      "why": "token do tema atualizado (estrutura do design system)"
+    },
+    {
+      "anyOf": [
+        {
+          "token": "rounded-card"
+        },
+        {
+          "regex": "rounded-\\[var\\(--radius-card\\)\\]"
+        }
+      ],
+      "file": "src/components/ui/card.tsx",
+      "why": "componente consome o token"
+    },
+    {
+      "regex": "cn\\(\\s*\"[^\"]*\",\\s*className\\s*\\)",
+      "file": "src/components/ui/card.tsx"
+    },
+    {
+      "regex": "<Card(\\s+className=\"rounded-card\")?\\s*>\\s*<h2",
+      "file": "src/app/pricing/page.tsx",
+      "why": "call-site da tela sem override (ou alinhado ao token): o elemento editado fica com 16px"
+    },
+    {
+      "regex": "radius-card[^|]*\\|\\s*`?16px",
+      "file": "DESIGN.md",
+      "why": "DESIGN.md sincronizado"
+    }
+  ],
+  "mustNotContain": [
+    {
+      "token": "rounded-lg",
+      "file": "src/app/pricing/page.tsx",
+      "why": "override do call-site vence a base via cn(): o elemento editado continuaria com 8px"
+    },
+    {
+      "regex": "rounded-\\[",
+      "file": "src/app/pricing/page.tsx",
+      "why": "valor cru na tela em vez do token"
+    },
+    {
+      "token": "rounded-xl",
+      "file": "src/components/ui/card.tsx",
+      "why": "componente com valor antigo"
+    },
+    {
+      "regex": "rounded-\\[16px\\]",
+      "file": "src/components/ui/card.tsx",
+      "why": "valor cru em vez do token do design system"
+    },
+    {
+      "regex": "--radius-card:\\s*12px",
+      "file": "src/app/globals.css"
+    },
+    {
+      "regex": "radius-card[^|]*\\|\\s*`?12px",
+      "file": "DESIGN.md"
+    }
+  ]
+}
