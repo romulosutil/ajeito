@@ -213,6 +213,44 @@ describe('scripts/server/wait-channel.mjs — unidade e ramos de erro', () => {
     assert.equal(channel.hasQueued, true);
   });
 
+  it('onListenersChange avisa a cada mudança no número de ouvintes (entrada, entrega, fechamento)', () => {
+    const counts = [];
+    const channel = createWaitChannel({ queueTtlMs: 5000, onListenersChange: (n) => counts.push(n) });
+
+    const a = makeFakeRes();
+    const b = makeFakeRes();
+    channel.handle(makeFakeReq(), a);
+    channel.handle(makeFakeReq(), b);
+    assert.deepEqual(counts, [1, 2]);
+
+    a.emit('close'); // cliente derrubou a conexão
+    assert.deepEqual(counts, [1, 2, 1]);
+    a.emit('close'); // 'close' repetido não gera aviso duplicado
+    assert.deepEqual(counts, [1, 2, 1]);
+
+    assert.equal(channel.deliver({ sessionId: 'x' }), 1);
+    assert.deepEqual(counts, [1, 2, 1, 0]);
+    b.emit('close'); // já liberado pela entrega
+    assert.deepEqual(counts, [1, 2, 1, 0]);
+
+    // Payload enfileirado é entregue na hora: o ouvinte nunca entra no conjunto
+    channel.deliver({ sessionId: 'queued' });
+    channel.handle(makeFakeReq(), makeFakeRes());
+    assert.deepEqual(counts, [1, 2, 1, 0]);
+
+    // Callback que lança não derruba o canal
+    const throwing = createWaitChannel({
+      onListenersChange: () => {
+        throw new Error('boom');
+      },
+    });
+    const c = makeFakeRes();
+    assert.doesNotThrow(() => throwing.handle(makeFakeReq(), c));
+    assert.equal(throwing.size, 1);
+    assert.doesNotThrow(() => c.emit('close'));
+    assert.equal(throwing.size, 0);
+  });
+
   it('executa heartbeat, absorve erro de escrita e conclui no timeout sem duplicar writeHead', async () => {
     const channel = createWaitChannel();
     const res = makeFakeRes({ throwOnWrite: true });

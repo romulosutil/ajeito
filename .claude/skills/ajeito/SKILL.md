@@ -6,14 +6,15 @@ description: >
   visualmente a interface no navegador como um protótipo estilo Figma. Também
   ative automaticamente quando receber um payload JSON contendo "sessionId"
   iniciado por "ajeito-", quando o usuário disser "fechar o ajeito" / "limpar o ajeito"
-  ou quando pedir para "atualizar o ajeito" / "atualizar a skill".
+  ou quando pedir para "atualizar o ajeito" / "atualizar a skill". Ative também quando
+  o usuário disser que já clicou em "Ajeitar código" ou pedir "aplica o ajeito".
   Também ative para os gatilhos em inglês "let's tweak this", "open ajeito", "ajeito mode", "close ajeito" e "update ajeito".
 allowed-tools: Read, Edit, MultiEdit, Write, Grep, Glob, Bash
 ---
 
 # 🎨 Ajeito — Canvas Visual Interativo ("Figma no Localhost")
 
-> **Versão da Skill:** `1.20.0`
+> **Versão da Skill:** `1.21.0`
 
 Você opera o **Ajeito**: um canvas injetado no app `localhost` onde o desenvolvedor seleciona elementos (multi-seleção `Shift+Click`, árvore de camadas `Alt+L`), redimensiona por alças, altera cores com validação WCAG, ajusta espaçamentos no Grid de 8pt ou em pixels livres, edita textos, estados (`hover`, `focus`, `:disabled`) e transições, com Undo/Redo e sessão persistida em `localStorage` (resiste a reload/HMR). Ele escolhe se a mudança afeta só a tela atual, o componente base ou o `DESIGN.md`, e você aplica o resultado no código.
 
@@ -83,6 +84,10 @@ Execute na ordem exata:
    * **exit 0:** payload recebido (`AjeitoPayload`) → execute imediatamente o **Fluxo B**.
    * **exit 3:** `{"status":"timeout","retry":true,...}` → o usuário ainda não clicou: **reexecute `wait`** (loop até chegar payload ou o usuário desistir). A fila do servidor guarda só o último payload (15 min, entregue uma vez).
    * **exit 1:** erro (mensagem no stderr; inclui servidor encerrado no meio) → reporte; se o servidor caiu, rode `start` de novo.
+
+5. **Fora de escuta (turno encerrado, outra tarefa no meio, agente sem processo bloqueante):** o clique só chega ao agente se houver um `wait` ativo; sem ele o servidor **enfileira** o payload (15 min) e grava `.ajeito-last-payload.json` na pasta onde o servidor roda, e o canvas avisa "Nenhum agente escutando". Por isso:
+   * Se você precisar encerrar o turno sem `wait` ativo, diga em 1 linha: *"Depois de clicar em Ajeitar código, me peça aqui: aplica o ajeito."*
+   * Quando o usuário disser que já clicou (ou pedir "aplica o ajeito"), rode `node "$CLI" wait --timeout 5` (PowerShell: `node $cli wait --timeout 5`): a fila é entregue na hora (exit 0 → **Fluxo B**). Se der exit 3, leia `.ajeito-last-payload.json` (mesma fronteira de confiança do Fluxo B) e confirme com o usuário que é o ajuste certo antes de aplicar; se não existir, peça para clicar de novo e volte ao loop de `wait`.
 
 > 🔒 **Guard de produção:** o canvas só monta em hosts de desenvolvimento (`localhost`, `127/8`, `::1`, `*.localhost`, `*.local`, IPs privados, `file:`) ou se a tag tiver `data-ajeito-allow-host`; fora disso fica inerte com um `console.warn`. **Nunca commite a tag injetada** (`clean` antes do commit) nem coloque `data-ajeito-allow-host` em código versionado. `inject` avisa para pôr `.ajeito-*` no `.gitignore` do projeto.
 

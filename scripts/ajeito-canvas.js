@@ -15170,6 +15170,10 @@
         .ajeito-sse-pill--connected .ajeito-sse-dot {
           background: var(--ajeito-success);
         }
+        /* Servidor conectado, mas nenhum agente em "ajeito wait": o clique só enfileira */
+        .ajeito-sse-pill--connected.ajeito-sse-pill--idle .ajeito-sse-dot {
+          background: var(--ajeito-warning);
+        }
 
         /* Descartar: segundo clique confirma (estado armado em vermelho semântico) */
         .ajeito-topbar .ajeito-topbar-clear--armed,
@@ -16143,7 +16147,8 @@
   /**
    * Ajeito — Toolbar & Ponte HTTP (`POST http://localhost:4747/apply`)
    * Cápsula flutuante no rodapé central (só ícones 32px, estilo Figma UI3) que controla:
-   * 1. Marca + status do canal com o agente (ponto verde/cinza) e status do agente acima da cápsula.
+   * 1. Marca + status do canal (ponto verde = agente escutando em `/wait`, âmbar = servidor conectado
+   *    sem agente escutando, cinza = servidor desconectado) e status do agente acima da cápsula.
    * 2. Modo Editar / Interagir e Fidelidade (encaixar no grid 4/8 px vs pixel exato).
    * 3. Camadas e Selecionar pai.
    * 4. Desfazer, Refazer e Descartar alterações (com confirmação por segundo clique).
@@ -16170,6 +16175,8 @@
     layersDrawerOpen = false;
     isSubmitting = false;
     sseConnected = false;
+    /** Agentes aguardando em `GET /wait` (evento SSE `agent-listening`); `null` = desconhecido (servidor antigo). */
+    agentListeners = null;
     agentStatusMsg = null;
     clearArmed = false;
     clearArmTimer = null;
@@ -16216,13 +16223,29 @@
 
     setSSEStatus(connected) {
       this.sseConnected = connected;
+      // A contagem pertence ao stream que caiu; o servidor reenvia o valor atual ao reconectar.
+      if (!connected) this.agentListeners = null;
+      this.syncBrandStatus();
+    }
+
+    /** Quantos agentes aguardam em `GET /wait` (evento SSE `agent-listening`). */
+    setAgentListeners(count) {
+      this.agentListeners = typeof count === 'number' && Number.isFinite(count) && count >= 0 ? count : null;
+      this.syncBrandStatus();
+    }
+
+    isAgentIdle() {
+      return this.sseConnected && this.agentListeners === 0;
+    }
+
+    syncBrandStatus() {
       const brand = this.barEl.querySelector('#ajeito-sse-status');
-      if (brand) {
-        brand.classList.toggle('ajeito-sse-pill--connected', connected);
-        const label = this.getBrandLabel();
-        brand.setAttribute('title', label);
-        brand.setAttribute('aria-label', label);
-      }
+      if (!brand) return;
+      brand.classList.toggle('ajeito-sse-pill--connected', this.sseConnected);
+      brand.classList.toggle('ajeito-sse-pill--idle', this.isAgentIdle());
+      const label = this.getBrandLabel();
+      brand.setAttribute('title', label);
+      brand.setAttribute('aria-label', label);
     }
 
     setAgentStatus(msg) {
@@ -16245,7 +16268,11 @@
     }
 
     getBrandLabel() {
-      return this.sseConnected ? 'Ajeito · conectado ao agente' : 'Ajeito · agente desconectado';
+      if (!this.sseConnected) return 'Ajeito · servidor desconectado';
+      if (this.agentListeners === null) return 'Ajeito · conectado ao servidor';
+      return this.agentListeners > 0
+        ? 'Ajeito · agente escutando'
+        : 'Ajeito · agente fora de escuta (peça no chat)';
     }
 
     render() {
@@ -16273,7 +16300,7 @@
         : `Ajeitar código · enviar ${modCount} ${modCount === 1 ? 'elemento' : 'elementos'} ao agente`;
 
       this.barEl.innerHTML = `
-        <span class="ajeito-topbar-brand ${this.sseConnected ? 'ajeito-sse-pill--connected' : ''}" id="ajeito-sse-status" role="img" aria-label="${brandLabel}" title="${brandLabel}">
+        <span class="ajeito-topbar-brand ${this.sseConnected ? 'ajeito-sse-pill--connected' : ''} ${this.isAgentIdle() ? 'ajeito-sse-pill--idle' : ''}" id="ajeito-sse-status" role="img" aria-label="${brandLabel}" title="${brandLabel}">
           ${AjeitoIcons.sparkles(16)}
           <span class="ajeito-sse-dot" aria-hidden="true"></span>
         </span>
@@ -16464,6 +16491,8 @@
     /**
      * Constrói e envia o payload para o servidor Ajeito local em `POST /apply`.
      * Se o servidor não responder, copia automaticamente em formato Markdown para a área de transferência.
+     * Se o servidor aceitar mas nenhum agente estiver em `ajeito wait` (`deliveredToListeners: 0`), o
+     * payload fica na fila do servidor: avisa (sem "Enviado"), copia como reserva e mantém o localStorage.
      */
     async submitPayloadToAgent() {
       if (this.isSubmitting) return;
@@ -16491,6 +16520,8 @@
       this.isSubmitting = true;
       this.render();
 
+      // `null` = servidor offline/erro HTTP; `undefined` = aceito sem o campo (servidor antigo ou corpo ilegível)
+      let delivered = null;
       try {
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), 2500);
@@ -16507,25 +16538,49 @@
         clearTimeout(timeoutId);
 
         if (response.ok) {
+          delivered = await this.readDeliveredCount(response);
+        }
+      } catch {
+        delivered = null;
+      }
+
+      try {
+        if (delivered === null) {
+          // Fallback: copia para a área de transferência do usuário em bloco Markdown
+          await this.copyPayloadToClipboard(payload, 'offline');
+        } else if (delivered === 0) {
+          // Ninguém em `ajeito wait`: o servidor enfileirou (TTL 15 min). Não é "Enviado" e o
+          // localStorage fica, para o usuário não perder os ajustes se a fila expirar.
+          this.setAgentListeners(0);
+          await this.copyPayloadToClipboard(payload, 'queued');
+        } else {
+          // `delivered > 0`, ou servidor antigo sem o campo / corpo ilegível: sucesso como antes.
           const n = payload.modifications.length;
           this.callbacks.onToast(
             `Enviado ao agente · ${n} ${n === 1 ? 'elemento' : 'elementos'}`,
             'success'
           );
           this.store.clearLocalStorage();
-        } else {
-          throw new Error(`Servidor respondeu com status ${response.status}`);
         }
-      } catch {
-        // Fallback: copia para a área de transferência do usuário em bloco Markdown
-        await this.copyPayloadToClipboard(payload);
       } finally {
         this.isSubmitting = false;
         this.render();
       }
     }
 
-    async copyPayloadToClipboard(payload) {
+    /** Lê `deliveredToListeners` da resposta de `/apply`; `undefined` se ausente ou corpo ilegível. */
+    async readDeliveredCount(response) {
+      try {
+        if (typeof response.json !== 'function') return undefined;
+        const body = (await response.json());
+        const n = body ? body.deliveredToListeners : undefined;
+        return typeof n === 'number' && Number.isFinite(n) ? n : undefined;
+      } catch {
+        return undefined;
+      }
+    }
+
+    async copyPayloadToClipboard(payload, reason = 'offline') {
       const markdown = [
         '✨ **Bora ajeitar!** Aplique este payload do Ajeito Canvas no código-fonte:',
         '```json',
@@ -16533,12 +16588,16 @@
         '```',
       ].join('\n');
 
-      const offlineMsg = 'Servidor offline. Payload copiado — cole no chat.';
+      const queued = reason === 'queued';
+      const offlineMsg = queued
+        ? 'Nenhum agente escutando. Payload na fila (15 min) e copiado: peça no chat para aplicar o Ajeito ou cole.'
+        : 'Servidor offline. Payload copiado — cole no chat.';
+      const toastMs = queued ? 8000 : 4500;
 
       try {
         if (navigator.clipboard?.writeText) {
           await navigator.clipboard.writeText(markdown);
-          this.callbacks.onToast(offlineMsg, 'warning', 4500);
+          this.callbacks.onToast(offlineMsg, 'warning', toastMs);
           return;
         }
       } catch {
@@ -16554,12 +16613,14 @@
       try {
         const ok = document.execCommand('copy');
         if (!ok) throw new Error('execCommand copy falhou');
-        this.callbacks.onToast(offlineMsg, 'warning', 4500);
+        this.callbacks.onToast(offlineMsg, 'warning', toastMs);
       } catch {
         this.callbacks.onToast(
-          'Servidor offline e não deu para copiar. Inicie o servidor e tente de novo.',
-          'error',
-          5000
+          queued
+            ? 'Nenhum agente escutando. Payload na fila (15 min): peça no chat para aplicar o Ajeito.'
+            : 'Servidor offline e não deu para copiar. Inicie o servidor e tente de novo.',
+          queued ? 'warning' : 'error',
+          queued ? 8000 : 5000
         );
       } finally {
         textarea.remove();
@@ -19156,6 +19217,11 @@
         onStatusChange: (connected) => {
           this.topbar.setSSEStatus(connected);
         },
+      });
+
+      // Quantos agentes estão em `ajeito wait`: distingue "servidor conectado" de "agente escutando"
+      this.sseClient.on('agent-listening', (data) => {
+        this.topbar.setAgentListeners(data && typeof data.listeners === 'number' ? data.listeners : null);
       });
 
       this.sseClient.on('agent-status', (data) => {

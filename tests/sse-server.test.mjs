@@ -334,6 +334,57 @@ describe('Ajeito Server — Canal SSE bidirecional e bundler zero-config', () =>
     cli.close();
   });
 
+  it('agent-listening: navegador recebe a contagem de agentes em /wait no handshake e a cada mudança', async () => {
+    const browser = await client('browser');
+    const cli = await client('cli');
+    await browser.waitFor('handshake');
+    await cli.waitFor('handshake');
+
+    // Valor atual enviado logo após o handshake (ninguém em /wait)
+    const initial = await browser.waitFor('agent-listening');
+    assert.deepEqual(initial.data, { listeners: 0 });
+
+    // Agente entra em /wait -> 1
+    let from = browser.events.length;
+    const waitCtl = new AbortController();
+    const waitPromise = fetch(`${baseUrl}/wait`, { signal: waitCtl.signal }).then((r) => r.json());
+    const up = await browser.waitFor('agent-listening', 3000, from);
+    assert.deepEqual(up.data, { listeners: 1 });
+
+    // /apply entrega ao agente (deliveredToListeners 1) e a contagem volta a 0
+    from = browser.events.length;
+    const payload = { sessionId: 'sess-listen', modifications: [{ id: 1 }] };
+    const { status, json } = await postJson(baseUrl, '/apply', payload);
+    assert.equal(status, 200);
+    assert.equal(json.deliveredToListeners, 1);
+    assert.deepEqual(await waitPromise, payload);
+    const down = await browser.waitFor('agent-listening', 3000, from);
+    assert.deepEqual(down.data, { listeners: 0 });
+
+    // Agente que derruba a conexão também sai da contagem
+    const ctl2 = new AbortController();
+    from = browser.events.length;
+    const dropped = fetch(`${baseUrl}/wait`, { signal: ctl2.signal }).catch(() => null);
+    assert.deepEqual((await browser.waitFor('agent-listening', 3000, from)).data, { listeners: 1 });
+    from = browser.events.length;
+    ctl2.abort();
+    await dropped;
+    assert.deepEqual((await browser.waitFor('agent-listening', 3000, from)).data, { listeners: 0 });
+
+    // Sem ouvinte: /apply só enfileira (deliveredToListeners 0)
+    const queued = await postJson(baseUrl, '/apply', { sessionId: 'sess-queued', modifications: [{ id: 1 }] });
+    assert.equal(queued.json.deliveredToListeners, 0);
+    const drain = await fetch(`${baseUrl}/wait`);
+    assert.equal((await drain.json()).sessionId, 'sess-queued');
+
+    await sleep(100);
+    assert.equal(cli.events.some((e) => e.event === 'agent-listening'), false, 'agent-listening é só para o navegador');
+    waitCtl.abort();
+
+    browser.close();
+    cli.close();
+  });
+
   it('GET /ajeito-canvas.js serve o bundle atualizado como application/javascript', async () => {
     const res = await fetch(`${baseUrl}/ajeito-canvas.js`);
     assert.equal(res.status, 200);

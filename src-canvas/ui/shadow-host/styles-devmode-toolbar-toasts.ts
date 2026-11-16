@@ -255,6 +255,10 @@ export const DEVMODE_TOOLBAR_TOASTS_STYLES = `
       .ajeito-sse-pill--connected .ajeito-sse-dot {
         background: var(--ajeito-success);
       }
+      /* Servidor conectado, mas nenhum agente em "ajeito wait": o clique só enfileira */
+      .ajeito-sse-pill--connected.ajeito-sse-pill--idle .ajeito-sse-dot {
+        background: var(--ajeito-warning);
+      }
 
       /* Descartar: segundo clique confirma (estado armado em vermelho semântico) */
       .ajeito-topbar .ajeito-topbar-clear--armed,

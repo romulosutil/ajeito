@@ -217,6 +217,11 @@ export class AjeitoCanvasApp {
       },
     });
 
+    // Quantos agentes estão em `ajeito wait`: distingue "servidor conectado" de "agente escutando"
+    this.sseClient.on('agent-listening', (data: { listeners?: unknown }) => {
+      this.topbar.setAgentListeners(data && typeof data.listeners === 'number' ? data.listeners : null);
+    });
+
     this.sseClient.on('agent-status', (data: Partial<AgentStatusEvent>) => {
       if (data && data.message) {
         this.topbar.setAgentStatus(data.message);

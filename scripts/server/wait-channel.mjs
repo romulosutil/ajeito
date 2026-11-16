@@ -7,6 +7,8 @@
  * - Opcional por requisição: `?timeout=<s>` (responde o sentinela de timeout) e `?heartbeat=<s>`
  *   (escreve `\n` periodicamente; o JSON final continua válido porque espaço em branco inicial é ignorado).
  * - Cliente que fecha a conexão sai do conjunto de ouvintes (sem timers vazados).
+ * - Opcional: `onListenersChange(count)` é chamado sempre que o número de ouvintes muda
+ *   (o servidor usa para avisar o navegador se há agente escutando).
  */
 
 /** Sentinela estável devolvido quando o `/wait` expira sem payload. */
@@ -35,16 +37,25 @@ export function parseWaitParams(searchParams) {
   };
 }
 
-export function createWaitChannel({ queueTtlMs = 900_000 } = {}) {
+export function createWaitChannel({ queueTtlMs = 900_000, onListenersChange = null } = {}) {
   /** @type {Set<{ res: import('node:http').ServerResponse, timer: any, hb: any }>} */
   const waiters = new Set();
   let queued = null;
   let queuedAt = 0;
+  let lastNotified = 0;
+
+  function notifyListeners() {
+    if (typeof onListenersChange !== 'function' || waiters.size === lastNotified) return;
+    lastNotified = waiters.size;
+    try {
+      onListenersChange(lastNotified);
+    } catch {}
+  }
 
   function release(w) {
     clearTimeout(w.timer);
     clearInterval(w.hb);
-    waiters.delete(w);
+    if (waiters.delete(w)) notifyListeners();
   }
 
   function respond(w, body) {
@@ -105,6 +116,7 @@ export function createWaitChannel({ queueTtlMs = 900_000 } = {}) {
 
       const w = { res, timer: null, hb: null };
       waiters.add(w);
+      notifyListeners();
       try {
         req.socket.setKeepAlive(true, 15_000);
       } catch {}

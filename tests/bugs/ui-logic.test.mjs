@@ -1571,6 +1571,113 @@ describe('TopBarBridge', () => {
     assert.equal(t.bar.isSubmitting, false);
   });
 
+  const applyResponse = (body) => async () => ({ ok: true, status: 200, json: async () => body });
+
+  it('deliveredToListeners > 0: sucesso "Enviado ao agente" e limpa o localStorage', async () => {
+    const t = loadTopbar({ fetchImpl: applyResponse({ ok: true, deliveredToListeners: 2 }) });
+    await t.bar.submitPayloadToAgent();
+    assert.ok(t.toasts.some(([m, v]) => v === 'success' && /^Enviado ao agente · 1 elemento$/.test(m)));
+    assert.deepEqual(t.storeCalls, ['clearLocalStorage']);
+    assert.equal(t.written.length, 0, 'não deve copiar quando o agente recebeu');
+  });
+
+  it('deliveredToListeners === 0: NÃO diz "Enviado", copia o payload, avisa e mantém o localStorage', async () => {
+    const t = loadTopbar({ fetchImpl: applyResponse({ ok: true, deliveredToListeners: 0, savedToFile: '/x' }) });
+    t.bar.setSSEStatus(true);
+    await t.bar.submitPayloadToAgent();
+    assert.equal(t.toasts.some(([m]) => /Enviado/.test(m)), false, 'não pode mostrar "Enviado" sem agente escutando');
+    assert.ok(t.toasts.some(([m, v]) => v === 'warning' && /Nenhum agente escutando/.test(m) && /fila/.test(m)));
+    assert.equal(t.written.length, 1);
+    assert.match(t.written[0], /```json/);
+    assert.deepEqual(t.storeCalls, [], 'localStorage deve ser preservado');
+    assert.equal(t.bar.isSubmitting, false);
+    // A resposta já prova que ninguém escuta: o selo fica âmbar
+    assert.match(t.bar.barEl.innerHTML, /ajeito-sse-pill--idle/);
+    assert.match(t.bar.barEl.innerHTML, /agente fora de escuta/);
+  });
+
+  it('deliveredToListeners === 0 sem área de transferência: aviso de fila (warning), sem "Enviado"', async () => {
+    const t = loadTopbar({
+      fetchImpl: applyResponse({ ok: true, deliveredToListeners: 0 }),
+      clipboard: {
+        writeText: async () => {
+          throw new Error('negado');
+        },
+      },
+    });
+    const createEl = t.doc.createElement;
+    t.doc.createElement = (tag) => Object.assign(createEl(tag), { select() {} });
+    t.doc.execCommand = () => false;
+    await t.bar.submitPayloadToAgent();
+    assert.equal(t.toasts.some(([m]) => /Enviado/.test(m)), false);
+    assert.ok(t.toasts.some(([m, v]) => v === 'warning' && /Nenhum agente escutando/.test(m)));
+    assert.deepEqual(t.storeCalls, []);
+  });
+
+  it('servidor antigo (sem deliveredToListeners) ou corpo ilegível: mantém o sucesso de antes', async () => {
+    const old = loadTopbar({ fetchImpl: applyResponse({ ok: true }) });
+    await old.bar.submitPayloadToAgent();
+    assert.ok(old.toasts.some(([m, v]) => v === 'success' && /Enviado/.test(m)));
+    assert.deepEqual(old.storeCalls, ['clearLocalStorage']);
+
+    const broken = loadTopbar({
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        json: async () => {
+          throw new SyntaxError('Unexpected token');
+        },
+      }),
+    });
+    await broken.bar.submitPayloadToAgent();
+    assert.ok(broken.toasts.some(([m, v]) => v === 'success' && /Enviado/.test(m)));
+    assert.deepEqual(broken.storeCalls, ['clearLocalStorage']);
+  });
+
+  it('erro HTTP do /apply cai no fallback offline (copia) sem limpar o localStorage', async () => {
+    const t = loadTopbar({ fetchImpl: async () => ({ ok: false, status: 400, json: async () => ({ ok: false }) }) });
+    await t.bar.submitPayloadToAgent();
+    assert.equal(t.written.length, 1);
+    assert.ok(t.toasts.some(([m, v]) => v === 'warning' && /Servidor offline/.test(m)));
+    assert.deepEqual(t.storeCalls, []);
+  });
+
+  it('selo de status: servidor desconectado / conectado (desconhecido) / agente escutando / fora de escuta', () => {
+    const t = loadTopbar();
+    const brand = () => t.bar.barEl.querySelector('#ajeito-sse-status');
+    assert.equal(t.bar.getBrandLabel(), 'Ajeito · servidor desconectado');
+
+    t.bar.setSSEStatus(true);
+    // Servidor antigo nunca envia `agent-listening`: rótulo neutro, sem âmbar
+    assert.equal(t.bar.getBrandLabel(), 'Ajeito · conectado ao servidor');
+    assert.equal(brand().classList.contains('ajeito-sse-pill--connected'), true);
+    assert.equal(brand().classList.contains('ajeito-sse-pill--idle'), false);
+
+    t.bar.setAgentListeners(1);
+    assert.equal(t.bar.getBrandLabel(), 'Ajeito · agente escutando');
+    assert.equal(brand().getAttribute('aria-label'), 'Ajeito · agente escutando');
+    assert.equal(brand().classList.contains('ajeito-sse-pill--idle'), false);
+
+    t.bar.setAgentListeners(0);
+    assert.equal(t.bar.getBrandLabel(), 'Ajeito · agente fora de escuta (peça no chat)');
+    assert.equal(brand().classList.contains('ajeito-sse-pill--idle'), true);
+    assert.equal(brand().getAttribute('title'), 'Ajeito · agente fora de escuta (peça no chat)');
+
+    t.bar.render();
+    assert.match(t.bar.barEl.innerHTML, /ajeito-sse-pill--connected\s+ajeito-sse-pill--idle/);
+
+    // Queda do SSE descarta a contagem (o servidor reenvia ao reconectar)
+    t.bar.setSSEStatus(false);
+    assert.equal(t.bar.getBrandLabel(), 'Ajeito · servidor desconectado');
+    assert.equal(brand().classList.contains('ajeito-sse-pill--idle'), false);
+    t.bar.setSSEStatus(true);
+    assert.equal(t.bar.getBrandLabel(), 'Ajeito · conectado ao servidor');
+
+    // Valores inválidos viram "desconhecido"
+    t.bar.setAgentListeners(-1);
+    assert.equal(t.bar.getBrandLabel(), 'Ajeito · conectado ao servidor');
+  });
+
   it('envio concorrente é ignorado enquanto um está em andamento', async () => {
     let fetched = 0;
     let release;

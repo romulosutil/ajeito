@@ -85,9 +85,14 @@ const TAILWIND_PALETTE = {
   rose: { '50': '#fff1f2', '100': '#ffe4e6', '200': '#fecdd3', '300': '#fda4af', '400': '#fb7185', '500': '#f43f5e', '600': '#e11d48', '700': '#be123c', '800': '#9f1239', '900': '#881337', '950': '#4c0519' },
 };
 
-/** Canal de long-polling `/wait` (ouvintes + fila do último payload; TTL em AJEITO_QUEUE_TTL, segundos). */
+/**
+ * Canal de long-polling `/wait` (ouvintes + fila do último payload; TTL em AJEITO_QUEUE_TTL, segundos).
+ * A cada mudança no número de agentes aguardando, avisa os navegadores (`agent-listening`), para o
+ * canvas distinguir "servidor conectado" de "agente de fato escutando".
+ */
 const waitChannel = createWaitChannel({
   queueTtlMs: (Number(process.env.AJEITO_QUEUE_TTL) > 0 ? Number(process.env.AJEITO_QUEUE_TTL) : 900) * 1000,
+  onListenersChange: (listeners) => broadcastSSE('agent-listening', { listeners }, { target: 'browser' }),
 });
 
 /**
@@ -792,6 +797,9 @@ function handleRequest(req, res) {
     // `retry:` orienta o EventSource a reconectar em 2s caso a conexão caia
     res.write('retry: 2000\n\n');
     res.write(formatSSE('handshake', { clientId, role, serverTime: Date.now() }));
+    if (role === 'browser') {
+      res.write(formatSSE('agent-listening', { listeners: waitChannel.size }));
+    }
 
     const cleanup = () => {
       sseClients.delete(clientId);

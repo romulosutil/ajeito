@@ -339,6 +339,7 @@ export type SSEEventName =
   | 'apply'
   | 'apply-ack'
   | 'agent-status'
+  | 'agent-listening'
   | 'toast'
   | 'reload'
   | 'highlight'

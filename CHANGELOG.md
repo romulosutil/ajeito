@@ -24,6 +24,21 @@ A cada novo lançamento, o assistente atualiza:
 
 ---
 
+## [1.21.0] - 2026-11-16
+
+### ✨ Adicionado
+- **Status "agente escutando" no canvas:** o servidor envia o evento SSE `agent-listening` (`{ listeners }`) aos navegadores quando um agente entra ou sai de `GET /wait` e logo após o handshake de `/events`. A pílula da toolbar mostra "agente escutando" (verde), "agente fora de escuta (peça no chat)" (âmbar), "conectado ao servidor" (servidor antigo, sem o evento) ou "servidor desconectado". `createWaitChannel` aceita `onListenersChange(count)`.
+- **Fluxo A, passo 5 (`SKILL.md`):** sem `wait` ativo, o agente avisa que o usuário deve pedir "aplica o ajeito" depois do clique; ao ouvir isso, roda `wait --timeout 5` (entrega a fila na hora) e, se a fila expirou, lê `.ajeito-last-payload.json` e confirma antes de aplicar. Novo gatilho na descrição da skill.
+- **Testes:** `onListenersChange`, broadcast de `agent-listening` só para navegadores, `deliveredToListeners` 1/0 no `/apply`, 6 casos do envio na `TopBarBridge` e e2e do clique com e sem agente em `/wait`.
+
+### 🔄 Modificado
+- **"Ajeitar código" sem agente escutando:** quando o `/apply` responde `deliveredToListeners: 0`, o canvas não diz mais "Enviado ao agente": avisa "Nenhum agente escutando. Payload na fila (15 min) e copiado…", copia o payload como reserva e mantém o localStorage. Servidor antigo sem o campo segue com o sucesso de antes.
+
+### 🐛 Corrigido
+- O canvas mostrava "Enviado ao agente" e "conectado ao agente" mesmo sem nenhum agente em `ajeito wait` (turno do agente encerrado): o payload ficava parado na fila e nada era aplicado.
+
+---
+
 ## [1.20.0] - 2026-11-16
 
 ### ✨ Adicionado
