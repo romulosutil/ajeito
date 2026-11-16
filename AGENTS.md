@@ -31,6 +31,7 @@ Ao mudar regras do Fluxo B em `SKILL.md`/`reference/`, rode `npm run evals` (com
 - Mudanças em `SKILL.md`/`reference/` na raiz: rode `npm run sync` (copia para `.claude/skills/ajeito/`); `tests/version-sync.test.mjs` falha se divergir.
 - Ao lançar mudanças, siga **Versionamento (mantenedores)** abaixo.
 - Nenhum arquivo de `src-canvas/` deve passar de ~900 linhas: divida por responsabilidade (padrão em `core/session-store/`, `ui/floating-hud/`, `ui/shadow-host/`). Módulo só de tipos é ignorado pelo bundler na ordenação: coloque tipos num módulo com código.
+- **Orçamentos de tamanho (`tests/size-budget.test.mjs`):** impõe o teto de 900 linhas por `.ts` em `src-canvas/` e o orçamento do bundle `scripts/ajeito-canvas.js` (`850 KB`, definido em 2026-11-15 como ~757 KB + 12%). Para subir o orçamento do bundle conscientemente: confirme ganho funcional real e ausência de código morto/duplicado, recompile (`node scripts/ajeito-cli.mjs build`), recalcule o teto (~tamanho pós-build + 12%), atualize as constantes comentadas com data e racional em `tests/size-budget.test.mjs` e registre no `CHANGELOG.md`.
 - Specs Playwright ficam em `e2e/` (fora de `tests/`, para o `npm test` não pegá-los).
 - Nunca commitar `.env*`, logs, PDFs ou `prototype/`.
 

@@ -26,6 +26,8 @@ const PORT = Number(process.env.AJEITO_PORT || 4747);
 // Para WSL/Docker/outra máquina, defina AJEITO_HOST explicitamente (ex.: AJEITO_HOST=0.0.0.0).
 const HOST = process.env.AJEITO_HOST || '127.0.0.1';
 const APPLY_BODY_LIMIT = 10 * 1024 * 1024; // 10MB
+const APPLY_MAX_PATH_LENGTH = 1024;
+const APPLY_MAX_STRING_LENGTH = 64 * 1024; // 64KB por campo textual
 
 const CANVAS_BUNDLE_PATH = path.join(__dirname, 'ajeito-canvas.js');
 const LAST_PAYLOAD_FILE = path.join(process.cwd(), '.ajeito-last-payload.json');
@@ -364,6 +366,64 @@ function sendJsonSafe(res, status, obj, extraHeaders = {}) {
       res.destroy();
     } catch {}
   }
+}
+
+function checkOptionalString(value, label, maxLen = APPLY_MAX_STRING_LENGTH) {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'string') return `${label} deve ser string.`;
+  if (value.length > maxLen) return `${label} excede o limite de ${maxLen} caracteres.`;
+  return null;
+}
+
+/**
+ * Validação leve e retrocompatível dos campos presentes em `POST /apply`
+ * (tipo dos caminhos e limite de tamanho de strings). Não exige o schema completo.
+ */
+function validateApplyPayload(payload) {
+  for (const field of ['sessionId', 'url', 'userNotes', 'timestamp']) {
+    const err = checkOptionalString(payload[field], `Campo "${field}"`);
+    if (err) return err;
+  }
+  if (payload.modifications === undefined) return null;
+  if (!Array.isArray(payload.modifications)) return 'Campo "modifications" deve ser um array.';
+
+  for (let i = 0; i < payload.modifications.length; i++) {
+    const mod = payload.modifications[i];
+    if (!mod || typeof mod !== 'object' || Array.isArray(mod)) {
+      return `modifications[${i}] deve ser um objeto.`;
+    }
+    for (const field of ['selectorPath', 'originalClasses', 'tagName']) {
+      const err = checkOptionalString(mod[field], `modifications[${i}].${field}`);
+      if (err) return err;
+    }
+    if (mod.textDiff !== undefined && mod.textDiff !== null) {
+      if (typeof mod.textDiff !== 'object' || Array.isArray(mod.textDiff)) {
+        return `modifications[${i}].textDiff deve ser um objeto.`;
+      }
+      for (const tf of ['original', 'current', 'originalHtml', 'currentHtml', 'suggestedReplacement']) {
+        const err = checkOptionalString(mod.textDiff[tf], `modifications[${i}].textDiff.${tf}`);
+        if (err) return err;
+      }
+    }
+    if (mod.componentStack !== undefined) {
+      if (!Array.isArray(mod.componentStack)) {
+        return `modifications[${i}].componentStack deve ser um array.`;
+      }
+      for (let j = 0; j < mod.componentStack.length; j++) {
+        const frame = mod.componentStack[j];
+        if (!frame || typeof frame !== 'object' || Array.isArray(frame)) {
+          return `modifications[${i}].componentStack[${j}] deve ser um objeto.`;
+        }
+        const fn = frame.fileName;
+        if (fn !== undefined && fn !== null) {
+          const err = checkOptionalString(fn, `modifications[${i}].componentStack[${j}].fileName`, APPLY_MAX_PATH_LENGTH);
+          if (err) return err;
+          if (fn.includes('\0')) return `modifications[${i}].componentStack[${j}].fileName contém byte nulo.`;
+        }
+      }
+    }
+  }
+  return null;
 }
 
 /** Remove comentários `//` e `/* *\/` de código JS/TS preservando o conteúdo de strings. */
@@ -782,6 +842,12 @@ function handleRequest(req, res) {
 
         if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
           sendJsonSafe(res, 400, { ok: false, error: 'Payload de /apply deve ser um objeto JSON.' });
+          return;
+        }
+
+        const validationError = validateApplyPayload(payload);
+        if (validationError) {
+          sendJsonSafe(res, 400, { ok: false, error: validationError });
           return;
         }
 

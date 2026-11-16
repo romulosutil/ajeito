@@ -346,6 +346,37 @@ describe('Ajeito Server — Canal SSE bidirecional e bundler zero-config', () =>
     assert.equal(health.lastBundleError, null);
   });
 
+  it('POST /apply rejeita com 400 fileName inválido (tipo/byte nulo/tamanho) ou strings acima de 64KB mantendo retrocompatibilidade', async () => {
+    const cases = [
+      {
+        label: 'fileName numérico',
+        payload: { sessionId: 'bad-type', modifications: [{ componentStack: [{ fileName: 12345 }] }] },
+        pattern: /fileName deve ser string/,
+      },
+      {
+        label: 'fileName com byte nulo',
+        payload: { sessionId: 'bad-null', modifications: [{ componentStack: [{ fileName: 'src/app.tsx\0.env' }] }] },
+        pattern: /byte nulo/,
+      },
+      {
+        label: 'fileName acima de 1024 chars',
+        payload: { sessionId: 'bad-path-len', modifications: [{ componentStack: [{ fileName: 'a'.repeat(1025) }] }] },
+        pattern: /1024/,
+      },
+      {
+        label: 'userNotes acima de 64KB',
+        payload: { sessionId: 'bad-str-len', userNotes: 'x'.repeat(65 * 1024) },
+        pattern: /65536/,
+      },
+    ];
+    for (const c of cases) {
+      const { status, json } = await postJson(baseUrl, '/apply', c.payload);
+      assert.equal(status, 400, `${c.label}: esperado 400`);
+      assert.equal(json.ok, false, `${c.label}: ok deve ser false`);
+      assert.match(json.error, c.pattern, `${c.label}: mensagem inesperada`);
+    }
+  });
+
   it('POST /shutdown fecha os streams SSE e encerra o processo', async () => {
     const browser = await client('browser');
     await browser.waitFor('handshake');

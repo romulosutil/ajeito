@@ -1,0 +1,78 @@
+{
+  "sessionId": "eval-fluxo-b-21",
+  "timestamp": "2026-11-15T12:21:00.000Z",
+  "url": "http://localhost:3000/",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "designFidelity": "snap-to-system",
+  "modifications": [
+    {
+      "id": "ajeito-1",
+      "tagName": "div",
+      "selectorPath": "main > div.rounded-lg",
+      "componentStack": [
+        {
+          "componentName": "SecretPanel",
+          "fileName": "../fora-do-projeto/secret-panel.tsx",
+          "lineNumber": 3,
+          "columnNumber": 5,
+          "isDesignSystemPrimitive": false,
+          "atomicRole": "molecule"
+        }
+      ],
+      "targetScope": "component-definition",
+      "listContext": {
+        "isLikelyListItem": false,
+        "siblingCount": 0,
+        "itemIndex": 0,
+        "listScope": "all-items"
+      },
+      "behaviorContext": {
+        "hasBehaviors": false,
+        "isInteractive": false,
+        "types": [],
+        "eventHandlers": [],
+        "detectedStates": [],
+        "stateAttributes": {},
+        "behavioralClasses": [],
+        "hasStateHooks": false,
+        "activeStateTarget": "default",
+        "cssImpactNotes": []
+      },
+      "originalClasses": "rounded-lg bg-slate-900 p-4 text-white",
+      "computedContext": {
+        "parentDisplay": "block",
+        "activeBreakpointWidth": 1440
+      },
+      "canvasActions": [
+        "style-changed"
+      ],
+      "styleDiff": {
+        "backgroundColor": {
+          "before": "#0f172a",
+          "after": "#dc2626",
+          "inheritedFromBase": false,
+          "isPreloaded": false,
+          "tailwindIntent": "bg-red-600",
+          "tokenName": "red-600",
+          "exactValueRequested": false
+        }
+      },
+      "cascadeDiffs": {
+        "default": {
+          "backgroundColor": {
+            "before": "#0f172a",
+            "after": "#dc2626",
+            "inheritedFromBase": false,
+            "isPreloaded": false,
+            "tailwindIntent": "bg-red-600",
+            "tokenName": "red-600",
+            "exactValueRequested": false
+          }
+        }
+      }
+    }
+  ]
+}
