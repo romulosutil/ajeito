@@ -92,3 +92,26 @@ export const FRAMEWORK_HINTS = [
   { framework: 'Vite / CRA / HTML estático', file: 'index.html | public/index.html', where: 'antes de </body>', jsx: false },
   { framework: 'Astro', file: 'src/layouts/*.astro', where: 'antes de </body>', jsx: false },
 ];
+
+/** Códigos de saída do `ajeito app` (2 e 3 já têm significado em inject/wait). */
+export const APP_EXIT = { RUNNING: 0, ERROR: 1, NOT_RUNNING: 4 };
+
+/** Subdiretórios onde procurar o package.json do app (além da raiz e do diretório do arquivo injetado). */
+export const APP_SUBDIRS = [...COMMON_SUBDIRS, 'apps/web', 'apps/frontend', 'apps/client', 'apps/app', 'packages/web', 'packages/app'];
+
+/** Porta padrão do dev server por framework (fonte `default:<framework>` do `ajeito app`). */
+export const FRAMEWORK_DEFAULT_PORTS = {
+  vite: 5173,
+  sveltekit: 5173,
+  next: 3000,
+  nuxt: 3000,
+  remix: 3000,
+  'react-scripts': 3000,
+  angular: 4200,
+  astro: 4321,
+  'vue-cli': 8080,
+  'webpack-dev-server': 8080,
+};
+
+/** Portas tentadas por último quando nada foi detectado (fonte `fallback`). */
+export const APP_FALLBACK_PORTS = [5173, 3000, 4173, 8080, 4200, 4321, 8000, 5000];

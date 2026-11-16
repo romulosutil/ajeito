@@ -16,6 +16,7 @@ Comandos principais:
   update [--check]    Busca instalações e sincroniza a versão mais recente do GitHub (só na branch main)
   start [--watch]     Inicia o servidor local na porta ${PORT} (--watch recompila o canvas ao salvar)
   inject [arquivo]    Injeta a tag do canvas no layout/HTML do projeto (--json para saída estruturada)
+  app [--wait s]      Descobre a URL do dev server do APP e confere se está de pé (aliases: url, app-url)
   wait [--timeout s]  Aguarda o clique em "Ajeitar Código" (stdout = só o JSON do payload)
   verify [--files ..] Confere servidor/tag, avisa o navegador (toast) e valida AST dos arquivos editados
   checkpoint [--force] Registra o HEAD do git (.ajeito-checkpoint.json) e avisa se a árvore está suja
@@ -33,6 +34,20 @@ Contrato do wait (npx ajeito wait [--timeout <s>]):
   exit 3              Timeout: {"status":"timeout","retry":true,"waitedSeconds":N,...} -> rode wait de novo
                       (payload enviado entre duas chamadas fica na fila do servidor por 15 min, entregue 1x)
   exit 1              Erro (mensagem no stderr)
+
+Contrato do app (npx ajeito app [--json] [--wait <s>] [--route </caminho>] [--port <n>] [--cwd <dir>]):
+  candidatas          --port/env AJEITO_APP_URL (exclusivas) > scripts do package.json (raiz, pasta do
+                      arquivo injetado, frontend/ web/ client/ apps/web...) > vite/nuxt/astro/angular.json
+                      > .env (só PORT/VITE_PORT) > porta padrão do framework > 5173 3000 4173 8080 4200 4321 8000 5000
+                      (nunca a ${PORT} do Ajeito); sonda GET / em localhost/127.0.0.1/[::1]
+  --wait, -w <s>      Repete a sondagem a cada ~1 s até o app subir (padrão 0 = uma tentativa)
+  --route, -r <rota>  Anexa a rota à URL (ex.: /inbox)
+  stdout              Linhas AJEITO_APP_STATUS running|not-running, AJEITO_APP_URL, AJEITO_APP_CANVAS
+                      detected|missing|unknown, AJEITO_APP_DEV_CMD <cwd> | <comando>, AJEITO_APP_CANDIDATE <porta> | <source>
+  --json              {ok,status,url,host,port,source,framework,canvasDetected,devCommand{cwd,command},candidates[]}
+  exit 0              App rodando
+  exit 4              App não está rodando (suba com AJEITO_APP_DEV_CMD e rode app --wait 30)
+  exit 1              Erro inesperado (ex.: --cwd inexistente, porta inválida)
 
 Contrato do inject (npx ajeito inject [arquivo|--target <arquivo>] [--json]):
   exit 0              Injetado (ou já presente). Lembre de remover antes de commitar: npx ajeito clean

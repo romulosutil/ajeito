@@ -1,7 +1,7 @@
 # 🎨 Ajeito — Canvas Visual Interativo no Localhost ("Figma no Localhost")
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.19.7-blue.svg?style=flat-square" alt="Version 1.19.7" />
+  <img src="https://img.shields.io/badge/version-1.20.0-blue.svg?style=flat-square" alt="Version 1.20.0" />
   <img src="https://img.shields.io/badge/license-MIT-green.svg?style=flat-square" alt="License MIT" />
   <img src="https://img.shields.io/badge/node-%3E%3D18-brightgreen.svg?style=flat-square" alt="Node >= 18" />
   <img src="https://img.shields.io/badge/dependencies-0-success.svg?style=flat-square" alt="Zero Dependencies" />
@@ -283,6 +283,7 @@ Você também pode utilizar o Ajeito manualmente pelo terminal, sem agente de IA
 | `node scripts/ajeito-cli.mjs start` | Inicia o servidor local em background na porta `4747` |
 | `node scripts/ajeito-cli.mjs inject` | Injeta automaticamente a tag do canvas no `layout.tsx` ou `index.html` |
 | `node scripts/ajeito-cli.mjs inject src/app/minha-pagina.tsx` | Injeta em um arquivo de entrada customizado |
+| `node scripts/ajeito-cli.mjs app [--json] [--wait <s>] [--route /caminho] [--port <n>]` | Descobre a porta do dev server do app, sonda via HTTP e imprime a URL real (exit `0` = rodando; `4` = parado, com o comando para subi-lo). Aliases: `url`, `app-url` |
 | `node scripts/ajeito-cli.mjs wait` | Fica em escuta bloqueante e imprime o JSON retornado pelo navegador no stdout |
 | `node scripts/ajeito-cli.mjs clean` | Remove a tag `<script data-ajeito>` injetada e encerra o servidor |
 | `node scripts/ajeito-cli.mjs build [--watch]` | Compila `src-canvas/` em `scripts/ajeito-canvas.js` com o bundler embutido (zero configuração, sem dependências) |

@@ -13,7 +13,7 @@ allowed-tools: Read, Edit, MultiEdit, Write, Grep, Glob, Bash
 
 # 🎨 Ajeito — Canvas Visual Interativo ("Figma no Localhost")
 
-> **Versão da Skill:** `1.19.7`
+> **Versão da Skill:** `1.20.0`
 
 Você opera o **Ajeito**: um canvas injetado no app `localhost` onde o desenvolvedor seleciona elementos (multi-seleção `Shift+Click`, árvore de camadas `Alt+L`), redimensiona por alças, altera cores com validação WCAG, ajusta espaçamentos no Grid de 8pt ou em pixels livres, edita textos, estados (`hover`, `focus`, `:disabled`) e transições, com Undo/Redo e sessão persistida em `localStorage` (resiste a reload/HMR). Ele escolhe se a mudança afeta só a tela atual, o componente base ou o `DESIGN.md`, e você aplica o resultado no código.
 
@@ -49,8 +49,25 @@ Execute na ordem exata:
 
    **Códigos de saída do `inject`:** `0` = injetado (ou já presente); `1` = erro (alvo inexistente/AST), reporte e pare; `2` = **fallback manual** (sem entrada reconhecida ou sem `</body>`/`</head>`). No exit 2 o stdout traz `AJEITO_TAG_HTML`, `AJEITO_TAG_JSX`, `AJEITO_BROWSER_SNIPPET` e linhas `AJEITO_HINT <framework> | <arquivo> | <onde>` (com `--json`: `status:"manual-required"`, `tag`, `tagJsx`, `browserSnippet`, `frameworks[]`, `instructions[]`). **Cole a tag você mesmo** no arquivo indicado pelo hint do framework (JSX em `layout.tsx`/`_document.tsx`; HTML no `index.html`) e siga adiante.
 
-2. **Avisar o usuário em 2 linhas e entrar em escuta (`wait`):**
-   > *"✨ **Bora ajeitar!** O Canvas já está ativo no seu `localhost`. Faça seus ajustes visuais no navegador e clique em **'✨ Ajeitar Código (Pronto)'** na barra superior que eu aplico tudo automaticamente!"*
+2. **Confirmar que o app está de pé** (se o usuário citou uma tela e você achou a rota no router, acrescente `--route /caminho`):
+
+   ```bash
+   node "$CLI" app
+   ```
+
+   ```powershell
+   node $cli app
+   ```
+
+   Descobre a porta (`--port`/`AJEITO_APP_URL` → scripts do `package.json` da raiz ou da subpasta do app → config vite/nuxt/astro/angular → `PORT` do `.env` → padrão do framework → portas comuns; estas duas últimas só contam se o HTML trouxer a tag do canvas, para não confundir com outro app) e sonda via HTTP. Imprime `AJEITO_APP_STATUS running|not-running`; se running, `AJEITO_APP_URL <url>` e `AJEITO_APP_CANVAS detected|missing|unknown`; se not-running, `AJEITO_APP_DEV_CMD <cwd> | <comando>` e `AJEITO_APP_CANDIDATE <porta> | <origem>` (`--json`: `{ok,status,url,host,port,source,framework,canvasDetected,devCommand:{cwd,command},candidates[]}`).
+   * **exit 0 (running):** siga para o passo 3 com a `AJEITO_APP_URL`. Se `AJEITO_APP_CANVAS missing`, o HTML servido não tem a tag: avise que pode ser preciso recarregar a página/reiniciar o dev server ou que a tag foi para o arquivo errado (em SPA/SSR a tag às vezes só aparece no runtime, então é aviso, não bloqueio).
+   * **exit 4 (not-running):** inicie o comando de `AJEITO_APP_DEV_CMD` no `cwd` indicado **em segundo plano** (é o dev server do próprio usuário; use o processo em background do agente, nunca bloqueie o terminal) e rode `node "$CLI" app --wait 60` (PowerShell: `node $cli app --wait 60`). Se continuar not-running, **não anuncie o canvas**: diga em 1-2 linhas que o app não subiu e qual comando ele deve rodar; só siga para o passo 3 quando o `app` der running (se o usuário passar a URL, use `--port <n>` ou `AJEITO_APP_URL`).
+   * **exit 1:** erro → reporte e pare.
+
+   > ⛔ **Nunca diga que o canvas está ativo nem mande link sem `AJEITO_APP_STATUS running` nesta sessão.**
+
+3. **Avisar o usuário em 2 linhas, com a URL real clicável, e entrar em escuta (`wait`):**
+   > *"✨ **Bora ajeitar!** O Canvas está ativo em {AJEITO_APP_URL}. Faça seus ajustes visuais e clique em **'✨ Ajeitar Código (Pronto)'** na barra superior que eu aplico tudo automaticamente!"*
 
    Em seguida, chame imediatamente a escuta bloqueante, que recebe o JSON quando ele clicar no botão:
 
@@ -62,7 +79,7 @@ Execute na ordem exata:
    node $cli wait
    ```
 
-3. **Tratar a saída do `wait` e continuar:** o stdout é sempre **uma única linha JSON**; `--timeout|-T <s>` muda o limite (padrão `540`; env `AJEITO_WAIT_TIMEOUT`; `0` = sem limite).
+4. **Tratar a saída do `wait` e continuar:** o stdout é sempre **uma única linha JSON**; `--timeout|-T <s>` muda o limite (padrão `540`; env `AJEITO_WAIT_TIMEOUT`; `0` = sem limite).
    * **exit 0:** payload recebido (`AjeitoPayload`) → execute imediatamente o **Fluxo B**.
    * **exit 3:** `{"status":"timeout","retry":true,...}` → o usuário ainda não clicou: **reexecute `wait`** (loop até chegar payload ou o usuário desistir). A fila do servidor guarda só o último payload (15 min, entregue uma vez).
    * **exit 1:** erro (mensagem no stderr; inclui servidor encerrado no meio) → reporte; se o servidor caiu, rode `start` de novo.
@@ -230,7 +247,7 @@ node "$CLI" clean
 ```powershell
 node $cli clean
 ```
-Remove a tag `<script data-ajeito="true">` do arquivo raiz, apaga o estado temporário do servidor (`.ajeito-state.json`, `.ajeito-last-payload.json`), desliga o micro-servidor da porta `4747` e **confirma o que removeu** (`--json` para saída estruturada). **Exceção:** o `clean` **não apaga `.ajeito-checkpoint.json`**, para o `review` continuar funcionando; apague-o manualmente (ou ignore via `.gitignore`) se não quiser mais o checkpoint.
+Remove a tag `<script data-ajeito="true">` do arquivo raiz, apaga o estado temporário do servidor (`.ajeito-state.json`, `.ajeito-last-payload.json`), desliga o micro-servidor da porta `4747` e **confirma o que removeu** (`--json` para saída estruturada). **Exceção:** o `clean` **não apaga `.ajeito-checkpoint.json`**, para o `review` continuar funcionando; apague-o manualmente (ou ignore via `.gitignore`) se não quiser mais o checkpoint. O `clean` também não mexe no dev server do app: se foi você quem o iniciou no Fluxo A, encerre esse processo em background (ou avise o usuário que ele continua rodando).
 
 ---
 

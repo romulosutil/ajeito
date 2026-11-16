@@ -24,6 +24,21 @@ A cada novo lançamento, o assistente atualiza:
 
 ---
 
+## [1.20.0] - 2026-11-16
+
+### ✨ Adicionado
+- **Comando `app` na CLI (aliases `url`, `app-url`; `scripts/cli/app-url.mjs`):** descobre a porta do dev server do app (`--port`/`AJEITO_APP_URL` → scripts do `package.json` da raiz, da pasta do arquivo injetado ou de subpastas como `frontend/` → `vite`/`nuxt`/`astro`/`angular` config → `PORT`/`VITE_PORT` do `.env` → padrão do framework → portas comuns), sonda via HTTP em `localhost`/`127.0.0.1`/`::1` e informa `AJEITO_APP_STATUS`, `AJEITO_APP_URL`, `AJEITO_APP_CANVAS` e `AJEITO_APP_DEV_CMD` (ou `--json`). Exit `0` = rodando, `4` = parado, `1` = erro. Flags `--route`, `--wait`, `--port`, `--cwd`. Portas sem evidência no projeto (padrão/fallback) só contam se o HTML servido trouxer `ajeito-canvas.js`, para não anunciar outro app da máquina.
+- **Testes (`tests/cli-app-url.test.mjs`):** parsing de scripts/configs/`.env`, prioridade e dedupe, subpasta, `devCommand` por lockfile, sondagem HTTP real, porta fraca de outro app rejeitada, CLI em texto e `--json`.
+
+### 🔄 Modificado
+- **Fluxo A (`SKILL.md`):** novo passo que roda `app` antes do aviso. Se o app estiver parado, o agente sobe o dev server em segundo plano e espera (`app --wait 60`); se não subir, não anuncia o canvas. O aviso passa a trazer a URL real (com a rota da tela citada, se houver). Fluxo C lembra de encerrar o dev server que o agente iniciou.
+- **README:** comando `app` na tabela da CLI.
+
+### 🐛 Corrigido
+- O agente anunciava "Canvas ativo no seu `localhost`" sem URL e sem verificar se o dev server do app estava de pé.
+
+---
+
 ## [1.19.7] - 2026-11-15
 
 ### ✨ Adicionado
