@@ -45,6 +45,20 @@ const THEME_READER_MARKER = '@@AJEITO_THEME@@';
 const THEME_CONFIG_CANDIDATES = ['tailwind.config.js', 'tailwind.config.cjs', 'tailwind.config.mjs', 'tailwind.config.ts'];
 const THEME_READ_TIMEOUT_MS = Number(process.env.AJEITO_THEME_TIMEOUT_MS || 5000);
 const THEME_MAX_COLORS = 3000;
+const THEME_TS_MIN_NODE = '22.6.0';
+let warnedUnsupportedNodeTs = false;
+
+/**
+ * Indica se o runtime atual do Node suporta type-stripping para importar `tailwind.config.ts`
+ * (`--experimental-strip-types` em >= 22.6 ou nativo em >= 23.6).
+ * Aceita `AJEITO_NODE_VERSION_OVERRIDE` para permitir testes determinísticos em qualquer versão.
+ */
+function supportsNodeTypeStripping(versionStr = process.env.AJEITO_NODE_VERSION_OVERRIDE || process.versions.node) {
+  const parts = String(versionStr || '').replace(/^v/, '').split('.');
+  const major = Number(parts[0]) || 0;
+  const minor = Number(parts[1]) || 0;
+  return major > 22 || (major === 22 && minor >= 6);
+}
 
 const TAILWIND_PALETTE = {
   slate: { '50': '#f8fafc', '100': '#f1f5f9', '200': '#e2e8f0', '300': '#cbd5e1', '400': '#94a3b8', '500': '#64748b', '600': '#475569', '700': '#334155', '800': '#1e293b', '900': '#0f172a', '950': '#020617' },
@@ -496,6 +510,20 @@ function extractTailwindColors(content) {
  */
 function runThemeReader(configFile, cwd) {
   const isTs = configFile.endsWith('.ts');
+  if (isTs && !supportsNodeTypeStripping()) {
+    if (!warnedUnsupportedNodeTs) {
+      warnedUnsupportedNodeTs = true;
+      const currentNode = String(process.env.AJEITO_NODE_VERSION_OVERRIDE || process.versions.node).replace(/^v/, '');
+      console.warn(
+        `[Ajeito Server] Aviso: ler tailwind.config.ts exige Node >= ${THEME_TS_MIN_NODE} (atual: v${currentNode}). Use Node >= ${THEME_TS_MIN_NODE} ou tailwind.config.{js,cjs,mjs}.`
+      );
+    }
+    return Promise.resolve({
+      status: 'unsupported-node',
+      minNodeVersion: THEME_TS_MIN_NODE,
+      colors: {},
+    });
+  }
   const flagSets = isTs ? [[], ['--experimental-strip-types']] : [[]];
   const attempt = (flags) =>
     new Promise((resolve) => {
@@ -580,7 +608,13 @@ async function readTailwindTheme() {
   if (!pending) {
     pending = runThemeReader(full, cwd)
       .then((read) => {
-        const result = { ok: true, source: configName, status: read.status, colors: read.colors };
+        const result = {
+          ok: true,
+          source: configName,
+          status: read.status,
+          ...(read.minNodeVersion ? { minNodeVersion: read.minNodeVersion } : {}),
+          colors: read.colors,
+        };
         // Falhas transitórias (timeout) não ficam em cache
         if (read.status !== 'timeout') themeCache.set(full, { sig, result });
         return result;

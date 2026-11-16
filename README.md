@@ -1,7 +1,7 @@
 # 🎨 Ajeito — Canvas Visual Interativo no Localhost ("Figma no Localhost")
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.19.4-blue.svg?style=flat-square" alt="Version 1.19.4" />
+  <img src="https://img.shields.io/badge/version-1.19.6-blue.svg?style=flat-square" alt="Version 1.19.6" />
   <img src="https://img.shields.io/badge/license-MIT-green.svg?style=flat-square" alt="License MIT" />
   <img src="https://img.shields.io/badge/node-%3E%3D18-brightgreen.svg?style=flat-square" alt="Node >= 18" />
   <img src="https://img.shields.io/badge/dependencies-0-success.svg?style=flat-square" alt="Zero Dependencies" />
@@ -419,7 +419,15 @@ ajeito/
 | **Frameworks Web** | Next.js (App Router e Pages Router), Vite (React e Vue 3), Remix, Nuxt 3, Astro, HTML/CSS estático. |
 | **Sistemas Operacionais** | Linux, macOS e Windows (com suporte completo a caminhos `C:\` e quebras de linha `CRLF/LF`). |
 | **Agentes de IA** | Claude Code, Google Antigravity, Gemini CLI, Cursor, Windsurf. |
-| **Runtimes** | Node.js 18.x, 20.x, 22.x ou superior. Zero dependências extras de runtime. |
+| **Runtimes** | Node.js `>= 18` em runtime (ver matriz abaixo). Zero dependências extras de runtime. |
+
+### Compatibilidade por versão do Node.js
+
+| Uso | Node mínimo | Observações |
+| :--- | :---: | :--- |
+| **Runtime (CLI + servidor)** | `>= 18` | `ajeito start`, `wait`, `inject`, `clean`, `/apply`, `/health` e configs Tailwind `.js`/`.cjs`/`.mjs`. |
+| **Leitura de `tailwind.config.ts`** | `>= 22.6` | `GET /tailwind-theme` usa type-stripping (`--experimental-strip-types` em `22.6`–`23.5`, nativo em `>= 23.6`). Em Node `< 22.6`, retorna `status: "unsupported-node"` e `minNodeVersion: "22.6.0"` sem derrubar o servidor. |
+| **Desenvolvimento (`npm test`)** | `>= 22` | Exigido por `npm test`, `npm run coverage` e `npm run typecheck`. |
 
 ---
 

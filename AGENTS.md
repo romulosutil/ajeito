@@ -2,6 +2,13 @@
 
 Agent Skill (Node ≥ 18, zero dependências de runtime; para desenvolver/rodar `npm test` use Node ≥ 22, e a leitura de `tailwind.config.ts` exige ≥ 22.6) que injeta um canvas visual estilo Figma em apps `localhost`. Idioma do projeto: **português (pt-BR)**.
 
+## Compatibilidade de Node.js
+| Uso | Node mínimo | Observações |
+|---|---|---|
+| Runtime (CLI + servidor) | `>= 18` | Coberto pelo smoke test `tests/smoke-runtime.test.mjs` (Node 18 e 20 no CI). Configs `.js`/`.cjs`/`.mjs` funcionam em `>= 18`. |
+| Leitura de `tailwind.config.ts` | `>= 22.6` | Usa type-stripping (`--experimental-strip-types` em `22.6`–`23.5`, nativo em `>= 23.6`). Em Node `< 22.6`, `GET /tailwind-theme` retorna `status: 'unsupported-node'` e `minNodeVersion: '22.6.0'`. |
+| Desenvolvimento (`npm test`) | `>= 22` | Exigido pela suíte completa, `npm run coverage` e `npm run typecheck`. |
+
 ## Antes de explorar o repo
 Leia **[claudeignore.md](claudeignore.md)**: lista o que NÃO ler (bundle gerado, `prototype/`, cópia em `.claude/skills/ajeito/`, PDFs, docs de planejamento grandes). Não varra o repo; use `Grep` e depois `Read` com `offset`/`limit`.
 
@@ -17,6 +24,7 @@ node scripts/ajeito-cli.mjs build   # recompila src-canvas -> scripts/ajeito-can
 npm run build                       # valida integridade dos arquivos/bundle
 npm run typecheck                   # tsc --noEmit em src-canvas/ (tipos)
 npm test                            # roda a suíte (DOM falso; inclui tests/typecheck.test.mjs)
+npm run coverage                    # roda a suíte com cobertura nativa (node:test) e limiares mínimos
 npm run test:e2e                    # Playwright em Chrome real (portas 4798/4799)
 npm run evals                       # evals offline do Fluxo B (evals/fluxo-b/, 19 casos)
 npm run sync                        # propaga versão + copia SKILL.md/reference/ para .claude/skills/ajeito/

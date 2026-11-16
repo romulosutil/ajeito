@@ -369,6 +369,21 @@ describe('Tailwind v3: GET /tailwind-theme consumido pelo canvas (fetch com falh
     assert.equal(await theme.loadServerTailwindTheme('', async () => okResponse({ a: '#fff' })), false, 'sem URL não busca');
   });
 
+  it('status unsupported-node com minNodeVersion e colors vazios é silencioso e mantém o store limpo', async () => {
+    const fetchImpl = async () => ({
+      ok: true,
+      json: async () => ({
+        ok: true,
+        source: 'tailwind.config.ts',
+        status: 'unsupported-node',
+        minNodeVersion: '22.6.0',
+        colors: {},
+      }),
+    });
+    assert.equal(await theme.loadServerTailwindTheme('http://localhost:4747', fetchImpl), false);
+    assert.deepEqual(colors.getCustomTailwindColors(), {});
+  });
+
   it('timeout: fetch que nunca responde é abortado e não bloqueia', async () => {
     let aborted = false;
     const fetchImpl = (_url, init) =>

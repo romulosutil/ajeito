@@ -24,6 +24,54 @@ A cada novo lançamento, o assistente atualiza:
 
 ---
 
+## [1.19.6] - 2026-11-15
+
+### ✨ Adicionado
+- **Status `'unsupported-node'` em `GET /tailwind-theme` (`scripts/ajeito-server.mjs`):** quando há `tailwind.config.ts` em Node `< 22.6` (sem suporte a type-stripping), o endpoint agora devolve `{ ok: true, source: 'tailwind.config.ts', status: 'unsupported-node', minNodeVersion: '22.6.0', colors: {} }` e emite o aviso `[Ajeito Server] Aviso: ler tailwind.config.ts exige Node >= 22.6.0 ...` apenas uma vez no log do servidor, mantendo o formato retrocompatível.
+- **Smoke test de runtime (`tests/smoke-runtime.test.mjs`):** escrito com sintaxe e APIs compatíveis com Node 18 (`node --test tests/smoke-runtime.test.mjs`), cobrindo `ajeito-cli.mjs --help`, subida do servidor em porta livre, `GET /health`, `GET /tailwind-theme`, `POST /apply` válido em loopback e rejeição `403` para `Origin` não loopback.
+- **Job `runtime-compat` no CI (`.github/workflows/ci.yml`):** executa `node --test tests/smoke-runtime.test.mjs` em Node 18 e 20.
+- **Cobertura adicional:** novos testes em `tests/tailwind-theme-endpoint.test.mjs` (simulando Node `20.18.0` e `22.5.0` via `AJEITO_NODE_VERSION_OVERRIDE`, validando `status: 'unsupported-node'`, `minNodeVersion` e aviso único no stderr) e em `tests/tailwind-theme.test.mjs`.
+
+### 🔄 Modificado
+- **`README.md` e `AGENTS.md`:** documentada a matriz explícita de compatibilidade por versão do Node.js (runtime `>= 18`, `tailwind.config.ts` `>= 22.6`, desenvolvimento/`npm test` `>= 22`).
+
+---
+
+## [1.19.5] - 2026-11-15
+
+### ✨ Adicionado
+- **Script `npm run coverage` (`package.json`) e gate no CI (`.github/workflows/ci.yml`):** medição nativa via `node --test --experimental-test-coverage` (flag ainda experimental no Node 24.22.1 e no Node 22 do CI), excluindo `scripts/ajeito-canvas.js`, `tests/**`, `e2e/**`, `evals/**` e `prototype/**`, com pisos mínimos de cobertura (`--test-coverage-lines=80`, `--test-coverage-branches=70`, `--test-coverage-functions=78`) ligados no job `verify` (apenas em `ubuntu-latest`).
+- **Baseline de cobertura por área (1536 testes, média simples por área / global `all files`: `85.61%` linhas | `77.61%` branches | `83.40%` funções):**
+  - `scripts/cli/` (14 arquivos): `81.51%` linhas | `66.76%` branches | `84.69%` funções
+  - `scripts/server/` (1 arquivo — `wait-channel.mjs`): `78.20%` linhas | `69.23%` branches | `57.14%` funções
+  - `scripts/bundler/` (8 arquivos): `95.42%` linhas | `89.68%` branches | `93.75%` funções
+  - `scripts/ast-validator/` (11 arquivos): `91.18%` linhas | `81.37%` branches | `100.00%` funções
+  - `scripts/*.mjs` carregados (6 arquivos — `ajeito-bundler.mjs`, `ajeito-cli.mjs`, `ajeito-server.mjs`, `ast-validator.mjs`, `sync-skill.mjs`, `tailwind-theme-reader.mjs`; `build.mjs` e `serve-demo.mjs` não carregados): `80.92%` linhas | `57.65%` branches | `73.41%` funções
+- **10 arquivos com menor cobertura de linhas no baseline:**
+  1. `scripts/cli/build.mjs` — `14.29%` linhas | `100.00%` branches | `0.00%` funções
+  2. `scripts/cli/args.mjs` — `57.69%` linhas | `100.00%` branches | `66.67%` funções
+  3. `scripts/ast-validator/js-check.mjs` — `57.80%` linhas | `57.14%` branches | `100.00%` funções
+  4. `scripts/ajeito-server.mjs` — `61.39%` linhas | `63.40%` branches | `57.14%` funções
+  5. `scripts/ajeito-bundler.mjs` — `62.12%` linhas | `50.00%` branches | `0.00%` funções
+  6. `scripts/cli/server.mjs` — `62.26%` linhas | `79.31%` branches | `73.68%` funções
+  7. `scripts/cli/ast.mjs` — `76.81%` linhas | `42.86%` branches | `100.00%` funções
+  8. `scripts/bundler/bundle.mjs` — `77.22%` linhas | `94.74%` branches | `50.00%` funções
+  9. `scripts/server/wait-channel.mjs` — `78.20%` linhas | `69.23%` branches | `57.14%` funções
+  10. `scripts/sync-skill.mjs` — `79.41%` linhas | `53.33%` branches | `100.00%` funções
+- **Lacunas honestas — o que a cobertura nativa do `node:test` NÃO mede:**
+  - **`src-canvas/**/*.ts` (0% visível no relatório):** a cobertura V8 só rastreia módulos carregados por arquivo/URL real. Nos testes unitários, `tests/helpers/ts-modules.mjs` e os harnesses lêem `.ts` como string via `fs.readFileSync`, removem tipos/imports com `transformModuleCode` e avaliam o código via `new Function(...)` sobre DOM falso (`tests/helpers/fake-dom.mjs`); `loadPureModule` importa via `data:text/javascript;base64,...`; outros testes fatiam `scripts/ajeito-canvas.js` via `new Function` ou inspecionam fonte como texto/regex (`tests/helpers/*-source.mjs`). A execução real no navegador ocorre em `npm run test:e2e` (Playwright), fora do `node --test`.
+  - **`scripts/build.mjs` e `scripts/serve-demo.mjs`:** ausentes do relatório porque nenhum teste em `tests/` os importa ou executa como subprocesso (`npm run build` roda em etapa própria no CI).
+  - **Subprocessos encerrados por sinal abrupto (`proc.kill()` no Windows):** podem não descarregar integralmente os contadores V8 antes de sair (diferente de encerramento gracioso via `POST /shutdown`).
+- **13 novos testes em `tests/cli-server-error-branches.test.mjs`** para os 3 módulos críticos menos cobertos de `scripts/server` e `scripts/cli` (priorizando ramos de erro, sem alterar código de produção):
+  - `scripts/server/wait-channel.mjs`: `78.20%` → `98.50%` linhas (`69.23%` → `94.59%` branches, `57.14%` → `100.00%` funções).
+  - `scripts/cli/ast.mjs`: `76.81%` → `100.00%` linhas (`42.86%` → `94.12%` branches, `100.00%` funções); via fluxo `stdin`, também elevou `scripts/cli/args.mjs` de `57.69%` → `92.31%` linhas.
+  - `scripts/cli/server.mjs`: `62.26%` → `74.84%` linhas (`79.31%` → `80.65%` branches, `73.68%` → `76.19%` funções).
+
+### 🔄 Modificado
+- **`AGENTS.md`:** documentado o comando `npm run coverage` na seção **Comandos**.
+
+---
+
 ## [1.19.4] - 2026-11-15
 
 ### ✨ Adicionado

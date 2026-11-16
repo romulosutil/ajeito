@@ -95,6 +95,7 @@ async function startServer(cwd, env = {}) {
   return {
     port,
     isAlive: () => !exited,
+    stderr: () => stderr,
     theme: async (opts) => {
       const res = await request(port, '/tailwind-theme', opts);
       return { ...res, json: res.body && res.status === 200 ? JSON.parse(res.body) : null };
@@ -245,11 +246,56 @@ describe('GET /tailwind-theme — TypeScript', () => {
         if (res.json.status === 'ok') {
           assert.deepEqual(res.json.colors, { 'tsbrand-500': '#abcdef' });
         } else {
-          assert.equal(res.json.status, 'unsupported');
+          assert.ok(
+            res.json.status === 'unsupported' || res.json.status === 'unsupported-node',
+            `status inesperado: ${res.json.status}`
+          );
           assert.deepEqual(res.json.colors, {});
           assert.ok(NODE_MAJOR < 24, `Node ${process.versions.node} deveria importar .ts de forma nativa`);
         }
       }
+    );
+  });
+
+  it('Node sem type-stripping (< 22.6) em tailwind.config.ts devolve status unsupported-node com minNodeVersion e emite aviso único no log do servidor', async () => {
+    await withProject(
+      { 'tailwind.config.ts': 'export default { theme: { extend: { colors: { brand: "#123456" } } } };\n' },
+      async (srv, dir) => {
+        const res1 = await srv.theme();
+        assert.equal(res1.status, 200);
+        assert.equal(res1.json.ok, true);
+        assert.equal(res1.json.source, 'tailwind.config.ts');
+        assert.equal(res1.json.status, 'unsupported-node');
+        assert.equal(res1.json.minNodeVersion, '22.6.0');
+        assert.deepEqual(res1.json.colors, {});
+
+        // Altera o tamanho do arquivo para invalidar o cache mtime/size e forçar nova chamada a runThemeReader
+        writeFile(dir, 'tailwind.config.ts', 'export default { theme: { extend: { colors: { brand: "#123456", extra: "#654321" } } } };\n');
+        const res2 = await srv.theme();
+        assert.equal(res2.status, 200);
+        assert.equal(res2.json.status, 'unsupported-node');
+        assert.equal(res2.json.minNodeVersion, '22.6.0');
+        assert.deepEqual(res2.json.colors, {});
+
+        await new Promise((r) => setTimeout(r, 50));
+        const log = srv.stderr();
+        const matches = log.match(/\[Ajeito Server\] Aviso: ler tailwind\.config\.ts exige Node >= 22\.6\.0/g) || [];
+        assert.equal(matches.length, 1, `esperava 1 aviso no stderr, recebeu: ${log}`);
+        assert.ok(!log.includes(dir), 'aviso no log não deve vazar o caminho do projeto');
+      },
+      { AJEITO_NODE_VERSION_OVERRIDE: '20.18.0' }
+    );
+
+    await withProject(
+      { 'tailwind.config.ts': 'export default { theme: { extend: { colors: { brand: "#123456" } } } };\n' },
+      async (srv) => {
+        const res = await srv.theme();
+        assert.equal(res.status, 200);
+        assert.equal(res.json.status, 'unsupported-node');
+        assert.equal(res.json.minNodeVersion, '22.6.0');
+        assert.deepEqual(res.json.colors, {});
+      },
+      { AJEITO_NODE_VERSION_OVERRIDE: '22.5.0' }
     );
   });
 
