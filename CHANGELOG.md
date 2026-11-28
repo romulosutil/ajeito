@@ -24,6 +24,31 @@ A cada novo lançamento, o assistente atualiza:
 
 ---
 
+## [1.24.5] - 2026-11-28
+
+### 🔄 Modificado
+
+- O cenário de colisão de classes em tema escuro exercita o estilo na própria página de checkout, com a folha compartilhada preservada.
+
+### 🐛 Corrigido
+
+- Em Esta tela, o Fluxo B confirma a função de cada candidato quando há correspondência por classes e usa um discriminador que alcance somente o conjunto selecionado.
+- Em Design system, a skill procura o catálogo existente pelo componente ou pela família de tokens e atualiza a seção correspondente.
+
+## [1.24.4] - 2026-11-28
+
+### ✨ Adicionado
+
+- Evals para colisão de classes em tema escuro, identidade estável em listas, combinação de variantes por slot, reutilização ou isolamento de tokens e exceções em lotes de escopo misto.
+
+### 🔄 Modificado
+
+- O Fluxo B identifica a rota, o nó e a regra que produz o valor antes de gravar. O guia de escopos detalha a precedência de listas, os overrides, os consumidores de tokens e a resolução de edições sobrepostas.
+
+### 🐛 Corrigido
+
+- As regras de tema escuro respeitam o escopo selecionado. Alterações no Design System preservam os consumidores fora da decisão e os demais temas.
+
 ## [1.24.3] - 2026-11-28
 
 ### 🐛 Corrigido

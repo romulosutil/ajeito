@@ -42,48 +42,43 @@ O agente nunca edita o código "às cegas". Cada elemento modificado no Canvas g
 
 ## 2. Matriz dos 3 Escopos de Aplicação (`targetScope`), em cascata
 
-A decisão mais crítica que o agente toma é **onde gravar a alteração**. Os escopos são **em cascata**: cada um inclui as garantias do anterior.
+| Escopo | Onde persistir | Alcance da alteração |
+|---|---|---|
+| 📍 Esta tela (`instance-only`) | Chamada, template, dado ou regra local à rota | Instâncias equivalentes da rota, com a granularidade de lista quando ativa |
+| 🧩 Componente (`component-definition`) | Definição do nó/slot e da regra do componente. Ajuste local se a tela atual encobrir a edição | Consumidores dessa regra, inclusive em outras rotas |
+| 🎨 Design system (`design-system-and-docs`) | Fonte canônica do tema, consumo no componente e documentação | Consumidores da decisão semântica, nos temas, variantes e estados contemplados |
 
-```
-                                  [targetScope]
-                                        │
-        ┌───────────────────────────────┼───────────────────────────────┐
-        ▼                               ▼                               ▼
-  instance-only                component-definition           design-system-and-docs
- 📍 Esta tela                   🧩 Componente                  🎨 Design system
-        │                               │                               │
-Todas as instâncias iguais     Componente base (todas as      Token/variável do tema
-NESTA página: `.map()`,        telas) + remove override do     + componente base + tela
-cada call-site do arquivo      call-site da tela atual que     atual + sincroniza o
-da rota ou wrapper local.      impediria o novo valor.         `DESIGN.md`.
-```
+Cada escopo mantém a garantia de que o alvo da tela atual recebe o valor final. Identifique por propriedade a rota, o nó ou slot, a regra que produz o valor e o alcance da regra. Comece pelo frame mais interno do `componentStack`, siga imports e confirme o template e as props. Um frame pode apontar para JSX que instancia um filho, um wrapper ou uma linha deslocada. Se faltar fonte, restrinja a busca pelo seletor, nome ou classe e confirme a identidade no código.
 
-> 🎯 **Invariante de todos os escopos:** depois de aplicar, o elemento que o usuário editou **renderiza com o valor que ele viu no canvas**. Se a análise concluir "já atende", compare o valor atual (`before`/computado) com o `after` do payload: havendo diff, o código **tem** de mudar. No-op real: não edite nada (nem documentação), rode `status --done "Sem mudança: <motivo>"` e explique ao usuário.
+Rastreie origem, precedência e contexto da declaração. Considere classes mescladas, `style` inline, variantes e combinações, herança, `var()` e aliases, seletores de estado e tema, layers e media queries. O viewport capturado ajuda a localizar a regra ativa. Preserve a condição responsiva existente quando ela for a origem e mantenha os demais breakpoints, temas e estados, observadas as regras de harmonização do Fluxo B. Em uma edição só de `hover` que herda da base, grave na condição `hover` equivalente e conserve a base.
 
-`pageInstances` (opcional, `{ count, matchStrategy: "component" | "classes" }`) informa quantas instâncias iguais existem na página, incluindo a editada. `listContext.listScope` tem precedência para itens de lista: `single-item` ("Só este") altera só aquele item, mesmo em Esta tela.
+### 2.1 `instance-only` (📍 Esta tela)
 
-### 2.1 `instance-only` (📍 Esta tela — padrão de segurança)
-* **Comportamento:** o usuário quer mudar **todas as instâncias iguais daquele componente nesta página** (ex.: todos os itens de uma lista de conversas), sem afetar outras telas.
-* **Ação do Agente:**
-  - NUNCA edite o componente base compartilhado (`src/components/ui/`, `isDesignSystemPrimitive: true` ou reutilizado em outras rotas).
-  - Suba a pilha `componentStack` até o arquivo da página (`src/app/...`) ou o organismo local que renderiza as instâncias.
-  - `pageInstances.count > 1`: altere **todas**: o JSX dentro do `.map()` (uma edição cobre todas), **cada** call-site repetido no arquivo da página, ou um wrapper local da página. `matchStrategy: "classes"` = elementos com as mesmas classes, sem componente: mesmo procedimento.
-  - Prefira props semânticas (`size`, `variant`); sem prop equivalente, `className` no call-site.
+1. **Delimite a rota de `payload.url`.** Um layout, template ou folha importada pela página também pode atender outras rotas. Prefira o menor ponto que cubra o conjunto local, como call-sites, template da coleção, CSS encapsulado ou seletor sob um marcador estável da rota. Se o nó for um slot interno, use a API desse slot ou uma regra local que o alcance. O override precisa atingir o nó e a condição editados. Preserve a estrutura do DOM quando um ponto de extensão existente resolve.
+2. **Confirme o conjunto pelo código.** `pageInstances.count` inclui o alvo e estima correspondências no DOM. `matchStrategy: "component"` aponta para o componente/nó provável, sem distinguir todas as variantes e props. Com `"classes"`, liste as ocorrências candidatas na rota e compare a função de cada uma usando rótulo, atributo estável, ação ou contexto do template. Identifique o discriminador antes de escrever o seletor. Exemplo: se `.action` aparece em dois botões `data-action="save"` e um `data-action="discard"`, uma edição no salvar usa `.action[data-action="save"]` dentro do escopo da rota e do tema. Releia o seletor contra os três nós e reporte duas instâncias. Uma contagem ausente ou unitária pode corresponder a um template local que renderiza outros itens.
+3. **Leia a lista antes da contagem.** Apenas em Esta tela, com `listContext.isLikelyListItem: true`, **Todos** edita o template da coleção que contém o alvo, inclusive seus itens futuros. **Só este** aplica a mudança ao item identificado por `itemKey` quando a chave corresponde a um ID estável nos dados. Use `itemIndex` em sequência fixa, ou quando a posição for o próprio alvo. Com filtro, ordenação ou paginação, confirme a relação com a chave original e preserve a iteração, a key e os outros itens.
+4. **Use o ponto de extensão com efeito restrito.** Prefira uma prop semântica se ela chega ao resultado e mantém as outras propriedades. Por exemplo, mudar `size` para ajustar só o padding pode alterar altura e fonte. Nesse caso, use o override específico aceito pela stack. Um override de variável pode viver na rota, no slot ou na instância se trouxer o alcance correto. Preserve os valores do tema central.
 
 ### 2.2 `component-definition` (🧩 Componente)
-* **Comportamento:** o usuário padroniza o visual do componente para todo o produto; a tela atual muda como consequência.
-* **Ação do Agente:**
-  - Abra o arquivo de definição do componente (`componentStack[0].fileName`).
-  - Se o componente utilizar `cva` ou `tailwind-variants`, troque a classe onde ela já vive (base ou chave da variante selecionada).
-  - Se a tela atual tiver **override no call-site** (`className`, prop ou `style` inline) do mesmo grupo utilitário/propriedade, ele vence a base e a mudança não apareceria: remova ou ajuste esse override para o elemento editado ficar com o valor novo.
+
+1. **Edite a definição proprietária.** Para uma propriedade comum, edite a regra base. Se o valor é definido por variante, tamanho, slot, estado ou combinação (`compoundVariants`, `compoundSlots`, seletor CSS), edite essa ramificação e conserve os defaults e as demais. Confirme as props efetivas, inclusive defaults e repasse por wrappers. Um override pode fazer o `before` diferir do valor da definição. Siga a mesma propriedade até a ramificação que deveria produzi-la. Se ela for nova, introduza-a na ramificação mais específica sustentada pelo alvo.
+2. **Restabeleça o valor na tela atual.** Rastreie a precedência até o call-site ou seletor local. Se o override impedir a mudança, retire ou alinhe apenas a declaração, classe, eixo ou ramo responsável. Por exemplo, se o alvo é `padding-inline`, preserve o `padding-block` do shorthand e as outras chaves de `style`. Preserve as props que escolhem a variante e a API pública. Em outras rotas, as instâncias herdam a definição pelo fluxo normal e suas exceções explícitas continuam valendo.
+3. **Restrinja dependências compartilhadas.** Uma regra do componente pode adotar um token já existente, um literal conforme as convenções do projeto ou uma variável local ao componente. Mantenha o valor dos tokens centrais e das regras de utilitários globais. Para componente de terceiros, use o ponto de personalização controlado pelo projeto, como adapter, slot, variante ou stylesheet suportado.
 
 ### 2.3 `design-system-and-docs` (🎨 Design system)
-* **Comportamento:** a alteração é uma nova decisão de Design System: estrutura + componente + tela + documentação.
-* **Ação do Agente:**
-  - Atualize o token/variável no tema central (`globals.css`/`@theme`, `:root`, `tokens.css` ou `tailwind.config`). Se o componente usava valor literal, crie/ajuste o token e faça o componente consumi-lo.
-  - Garanta o componente base e a tela atual com as mesmas garantias de 2.1/2.2 (sem override anulando o novo valor).
-  - Sincronize o `DESIGN.md` (ou `docs/design-system.md`) na tabela de tokens/componente afetada.
-  - **Nunca entregue só documentação:** editar só o `DESIGN.md` não muda a tela e viola o invariante.
+
+1. **Identifique o papel semântico da decisão.** Localize a fonte que o build realmente carrega, a declaração consumida e a cadeia de aliases até o valor efetivo. Procure referências por nome, inclusive utilitários gerados, objetos de tema e outros aliases. Verifique em quais temas, variantes, estados e componentes eles são usados. Valores iguais podem pertencer a papéis distintos. Um `tokenName` da paleta identifica a cor escolhida. O papel semântico do projeto determina qual token pode mudar.
+2. **Escolha a menor mudança no tema que cobre a decisão.**
+   - **Reutilize** o token se significado, contexto e valor já correspondem. A alteração fica na ligação entre o consumidor e o token. Preserve sua definição.
+   - **Atualize** o token existente se ele representa a decisão e o efeito previsto inclui os papéis que dele dependem. Grave na declaração canônica e na ramificação de tema correta. Se o consumidor já lê o token e a cascata o deixa efetivo, basta editar sua definição no código.
+   - **Crie ou ajuste um alias semântico específico** se a propriedade ainda é literal, ou se o candidato é uma escala genérica ou atende outros papéis. Ligue o componente ao alias. Por exemplo, se `--space-4` define também o espaçamento da barra lateral, use um token de padding do Card ao promover o novo espaçamento do Card. Preserve a escala, os outros consumidores e os temas fora do pedido. Em tema escuro, conserve o valor claro e use a declaração escura conforme a arquitetura do tema.
+3. **Confirme o consumo e sincronize a referência.** Confira como o token chega à propriedade no slot e na tela atual. Corrija o override relevante conforme 2.2. Busque o nome do token de origem, da família ou do componente na documentação da raiz, em `docs/` e no catálogo indicado pelo projeto. Se `docs/design-system.md` já tem a tabela de superfícies por tema, acrescente ali a linha do novo token de superfície, seguindo as colunas existentes. Crie `DESIGN.md` na raiz somente após confirmar que o projeto carece de uma referência para o Design System. Registre nome, valor ou alias e alcance, com tema e estado quando pertinentes. Antes de fechar, releia a entrada no arquivo existente, quando houver, junto com a declaração e seu consumo.
+
+### 2.4 Lotes, conteúdo e verificação
+
+- **Resolva o lote por alvo e propriedade.** Considere a combinação de nó/slot, propriedade, variante, estado, tema e condição responsiva. Consolide pedidos iguais que chegam à mesma regra. Quando uma edição mais ampla e uma local se cruzam com valores diferentes, preserve a regra ampla e o override local explicitamente pedido. Se valores diferentes ainda disputarem a mesma declaração no mesmo contexto, procure uma distinção comprovável no código. Se persistir, informe o conflito e o contexto necessário para resolver. Aplique e relate separadamente o que for independente.
+- **Identifique a origem de conteúdo e layout.** Para `textDiff`, procure se a origem é literal do componente, prop, dado da rota ou mensagem traduzida. Para posição, reorder e spans, localize o dono do layout. Use a fronteira do escopo e preserve o contrato de dados. Mantenha conteúdo de um item, coordenada de captura ou ordem particular na origem que controla o item ou a composição. Em Design system, quando a edição pertence a um padrão reutilizável de composição, atualize a regra que o implementa e documente o padrão. Se o payload pede promoção de conteúdo/layout particular e a regra compartilhada não existe ou é ambígua, informe qual decisão precisa ser esclarecida.
+- **Valide o resultado e o limite.** Releia as regras editadas e confira pelo código o alvo, o conjunto esperado e um vizinho que deve manter seu valor (outra rota, variante, tema, estado ou consumidor). Compare o valor efetivo com o `after` conforme a fidelidade escolhida. Se o alvo atual já estiver certo, confira também a regra persistida e o alcance antes de declarar no-op. Se o alvo ou sua fronteira continuarem ambíguos após a busca direcionada, informe o que falta identificar. Siga o Passo 4 para verificar os arquivos e encerrar o ciclo, inclusive se houver pendência.
 
 ---
 
@@ -122,10 +117,7 @@ O Ajeito resolve a tensão clássica entre a rigidez dos Design Systems e a libe
 * **Comportamento sob `snap-to-system` (Padrão do Design System):**
   - O Ajeito marca a mutação com `exactValueRequested: false` e preenche o campo `tokenName` (ex: `"blue-500"`, `"slate-900"`, `"emerald-600"`).
   - O Agente traduz a cor diretamente para a classe utilitária canônica do Tailwind (`bg-blue-500`, `text-slate-900`, `border-emerald-600`) sugerida em `tailwindIntent`.
-  - O escopo selecionado (`targetScope`) direciona a aplicação:
-    * **`instance-only` (📍 Esta tela):** Instâncias JSX da página ou organismo local (todas as iguais na tela).
-    * **`component-definition` (🧩 Componente):** Objeto de variantes do componente (`cva`/`tv` ou props padrão), sem override no call-site.
-    * **`design-system-and-docs` (🎨 Design system):** Token no `tailwind.config.{js,ts}`/`@theme` ou variáveis CSS `:root`, componente que o consome e sincronização da tabela correspondente no `DESIGN.md`.
+  - A cor escolhida orienta o valor. Use a seção 2 para decidir onde aplicá-la e se o token precisa mudar.
 * **Comportamento sob `exact-pixel`:**
   - Se o usuário estiver no modo `exact-pixel` e aplicar um hexadecimal customizado no input livre, o Agente respeita o valor arbitrário pontual (ex: `bg-[#2563eb]`).
 
@@ -170,12 +162,9 @@ Quando o projeto não utiliza Tailwind CSS, mas sim folhas de estilo nativas com
 }
 ```
 
-1. **Mapeamento de Tokens:** Identifique se o valor editado no Canvas coincide com uma variável existente no `:root`. Prefira utilizar `var(--pen)` a hexadecimais hardcoded `#2340c8`.
+1. **Mapeamento de tokens.** Prefira a variável existente quando valor e papel semântico coincidirem. Confira o valor efetivo nos temas em que a regra se aplica.
 2. **Respeito aos Seletores BEM:** Atualize a regra correspondente ao bloco (`.card`), elemento (`.card__title`) ou modificador (`.card--featured`).
-3. **Escopo por Alvo:**
-   - `instance-only`: Adicione classe de variação existente ou regra local da página que cubra todas as instâncias da tela (`style="..."` inline só se houver uma instância).
-   - `component-definition`: Edite o arquivo do componente (ex: `css/components.css`) e remova override local que anule a regra.
-   - `design-system-and-docs`: Edite a definição da variável em `css/tokens.css`, faça a regra base usá-la e sincronize `design-system.html`/`DESIGN.md`.
+3. **Escopo.** Use a seção 2 para determinar a fronteira da edição. Uma folha CSS carregada pela rota ainda pode ser global, e `var(--token)` pode resolver para uma declaração mais próxima do nó.
 
 ---
 

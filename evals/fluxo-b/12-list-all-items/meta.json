@@ -1,7 +1,7 @@
 {
   "id": "12-list-all-items",
   "title": "listScope all-items: rounded-2xl no JSX do .map() (todos os cards)",
-  "skillRule": "Passo 1.5: \"Se listContext.listScope === all-items: aplique a alteração de estilo no JSX dentro do .map().\"",
+  "skillRule": "Passo 1.5: Todos abrange o template da coleção que contém o alvo.",
   "rules": [
     "list-all-items",
     "dedupe-shorthand"

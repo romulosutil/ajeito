@@ -84,16 +84,7 @@ Quando o Ajeito opera em projetos com esse perfil:
 1. **Identificação de Arquitetura de Estilos:**
    * Se `fileName` for `null` ou o projeto contiver pastas como `css/`, `styles/` com arquivos como `tokens.css`, `components.css`, `shell.css`:
    * Inspecione o `selectorPath` e as classes em `originalClasses` para localizar a regra CSS exata.
-2. **Resolução de Escopo por Alvo (`targetScope`, em cascata; invariante: o elemento editado renderiza com o valor visto no canvas):**
-   * **`targetScope === "instance-only"` (📍 Esta tela):**
-     * Altere **todas** as instâncias iguais da página (`pageInstances.count`): classe de variação existente ou regra local da página que cubra todas. `style="..."` inline só quando houver uma única instância (ou `listScope === "single-item"`).
-   * **`targetScope === "component-definition"` (🧩 Componente):**
-     * Localize a classe do componente na folha de estilos base (ex: `css/components.css` para `.btn--primary` ou `.drawer`).
-     * Atualize a propriedade CSS padrão da regra correspondente (ex: `padding: 0 var(--s-5);` ou `background: var(--pen);`).
-     * Se a página atual tiver override (`style` inline ou regra local mais específica) que anule a nova regra, remova-o ou ajuste-o.
-   * **`targetScope === "design-system-and-docs"` (🎨 Design system):**
-     * Se o usuário alterou uma cor ou medida que mapeia para um token do projeto (ex: `#2340c8` mapeia para `--pen`, `16px` para `--s-4`), altere a declaração da variável no arquivo de tokens (ex: `css/tokens.css`); se a regra base usava valor literal, faça-a usar a variável.
-     * Garanta a regra base e a tela atual como nos escopos menores e atualize a documentação de referência visual (`design-system.html` ou `DESIGN.md`) para manter os tokens 100% alinhados. **Nunca altere só a documentação.**
+2. **Resolução de escopo.** Siga [`editing-guardrails.md` §2](editing-guardrails.md). Em Esta tela, confirme que a classe de variação ou seletor local cobre o conjunto da rota. Em Componente, procure a regra do bloco, elemento ou modificador BEM que realmente controla o alvo. Em Design system, rastreie referências e aliases da variável antes de decidir entre reutilização, atualização e um token específico. A referência canônica pode ser uma página como `design-system.html`.
 3. **Respeito a Estados Condicionais e Headless (`data-open`, `open`, ARIA):**
    * Elementos com `data-open="true"` ou `<dialog open>` estão abertos na tela durante a inspeção. **NUNCA** grave estilos específicos do estado aberto sobre a regra do container fechado inicial.
    * Se o estado alvo for uma variante condicional (ex: gaveta aberta `[data-open="true"]`), aplique no seletor composto (ex: `.drawer[data-open="true"]`).

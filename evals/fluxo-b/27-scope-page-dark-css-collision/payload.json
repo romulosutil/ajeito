@@ -1,0 +1,66 @@
+{
+  "sessionId": "eval-fluxo-b-27",
+  "timestamp": "2026-11-28T12:00:00.000Z",
+  "url": "http://localhost:5173/checkout.html",
+  "viewport": {
+    "width": 1280,
+    "height": 900
+  },
+  "designFidelity": "snap-to-system",
+  "colorScheme": "dark",
+  "modifications": [
+    {
+      "id": "ajeito-1",
+      "tagName": "button",
+      "componentStack": [
+        {
+          "componentName": "button",
+          "fileName": null,
+          "lineNumber": null,
+          "isDesignSystemPrimitive": false,
+          "atomicRole": "atom"
+        }
+      ],
+      "targetScope": "instance-only",
+      "listContext": {
+        "isLikelyListItem": false,
+        "siblingCount": 0,
+        "itemIndex": 0,
+        "listScope": "all-items"
+      },
+      "behaviorContext": {
+        "hasBehaviors": false,
+        "isInteractive": false,
+        "types": [],
+        "eventHandlers": [],
+        "detectedStates": [],
+        "stateAttributes": {},
+        "behavioralClasses": [],
+        "hasStateHooks": false,
+        "activeStateTarget": "default",
+        "cssImpactNotes": []
+      },
+      "computedContext": {
+        "parentDisplay": "block",
+        "activeBreakpointWidth": 1280
+      },
+      "canvasActions": [
+        "style-changed"
+      ],
+      "selectorPath": "#checkout > header > button.action",
+      "originalClasses": "action",
+      "pageInstances": {
+        "count": 3,
+        "matchStrategy": "classes"
+      },
+      "styleDiff": {
+        "backgroundColor": {
+          "before": "rgb(51, 65, 85)",
+          "after": "#065f46",
+          "colorScheme": "dark",
+          "exactValueRequested": true
+        }
+      }
+    }
+  ]
+}

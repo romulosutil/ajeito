@@ -1,0 +1,59 @@
+{
+  "id": "31-scope-page-list-stable-key",
+  "title": "Esta tela, Só este: destaque acompanha a fatura após filtro ou ordenação",
+  "skillRule": "Passo 1.5 e referência §2.1: use itemKey quando corresponde à identidade da lista dinâmica.",
+  "rules": [
+    "scope-instance-only",
+    "list-single-item",
+    "scope-page-list-key"
+  ],
+  "files": [
+    {
+      "workPath": "src/routes/billing.tsx",
+      "before": "before.tsx",
+      "expected": "expected.tsx"
+    }
+  ],
+  "mustContain": [
+    {
+      "text": "key={invoice.id}",
+      "file": "src/routes/billing.tsx",
+      "why": "preserva a chave da lista"
+    },
+    {
+      "regex": "invoice\\.id\\s*===\\s*\"inv-42\"|\"inv-42\"\\s*===\\s*invoice\\.id",
+      "file": "src/routes/billing.tsx",
+      "why": "seleciona pela identidade no dataset"
+    },
+    {
+      "token": "bg-amber-100",
+      "file": "src/routes/billing.tsx"
+    },
+    {
+      "token": "bg-white",
+      "file": "src/routes/billing.tsx"
+    },
+    {
+      "text": "invoices.filter",
+      "file": "src/routes/billing.tsx",
+      "why": "preserva o filtro"
+    },
+    {
+      "text": ".sort(",
+      "file": "src/routes/billing.tsx",
+      "why": "preserva a ordenação"
+    }
+  ],
+  "mustNotContain": [
+    {
+      "regex": "(?:index|idx|i)\\s*={2,3}\\s*1",
+      "file": "src/routes/billing.tsx",
+      "why": "não move o destaque para outra fatura quando a ordenação muda"
+    },
+    {
+      "regex": "className=\"[^\"]*bg-amber-100",
+      "file": "src/routes/billing.tsx",
+      "why": "não colore a lista inteira"
+    }
+  ]
+}

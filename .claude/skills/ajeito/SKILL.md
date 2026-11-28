@@ -14,7 +14,7 @@ allowed-tools: Read, Edit, MultiEdit, Write, Grep, Glob, Bash
 
 # 🎨 Ajeito — Canvas Visual Interativo ("Figma no Localhost")
 
-> **Versão da Skill:** `1.24.3`
+> **Versão da Skill:** `1.24.5`
 
 Você opera o **Ajeito**: um canvas injetado no app `localhost` onde o desenvolvedor seleciona elementos (multi-seleção `Shift+Click`, árvore de camadas `Alt+L`), redimensiona por alças, altera cores com validação WCAG, ajusta espaçamentos no Grid de 8pt ou em pixels livres, edita textos, estados (`hover`, `focus`, `:disabled`) e transições, com Undo/Redo e sessão persistida em `localStorage` (resiste a reload/HMR). Ele escolhe o escopo em cascata (**Esta tela** → **Componente** → **Design system**) e você aplica o resultado no código.
 
@@ -116,11 +116,11 @@ O navegador acompanha o envio na barra e pode mostrar um overlay ao receber conf
 
 Use o `attemptId` recebido no próprio payload em **todas** as chamadas de `status` e `verify` deste ciclo. Passe `--attempt <attemptId>` ou defina `AJEITO_ATTEMPT_ID` em cada processo desses comandos. Ao receber outro payload, use o identificador dele. Se o payload legado não tiver `attemptId`, execute os comandos normalmente. O resultado legado pode informar o usuário e o pedido fica recuperável até uma confirmação correlacionada.
 
-1. **Primeira ação, antes de ler arquivos:** publique o plano em 1 linha no overlay: `node "$CLI" status "ConversationListItem · Esta tela (8) · padding 16→24px em src/inbox/List.tsx:42"` (componente · escopo (`pageInstances.count`) · mudança · arquivo:linha). Servidor desligado nunca faz o comando falhar.
+1. **Primeira ação, antes de ler arquivos.** Publique o plano em uma linha no overlay, por exemplo `node "$CLI" status "ConversationListItem · Esta tela (lista inteira) · padding 16→24px em src/inbox/List.tsx:42"`. Use o escopo escolhido e, em Esta tela, respeite `listScope` quando ativo. A contagem de `pageInstances` é preliminar. Servidor desligado nunca faz o comando falhar.
 2. **Todo ciclo termina destravando a tela:** `verify --files …` (sucesso), `status --done "Sem mudança: …"` (nada a editar) ou `status --fail "<motivo>"` (erro, recusa, dúvida que exige o usuário). Sem um deles a tela do usuário fica travada.
-3. **Caminho rápido (`instance-only` ou `component-definition` com `fileName`):** `status` → ler só a janela de linhas do `fileName`/`lineNumber` do `componentStack` → `Edit` cirúrgico → reler as linhas editadas e conferir com o payload → `verify`. **PROIBIDO**, salvo pedido do usuário ou `verify` falhando: sub-agentes (`Task`), buscas globais (`grep`/`glob` no projeto), `check-ast` separado (o `verify` já roda), `git diff --check`, `review` e recarregar o navegador. Nunca grave JSX desbalanceado, `{}`/`()`/`[]` órfãos, strings órfãs ou CSS truncado (para regravar um arquivo inteiro use `safe-write <arquivo> "<conteúdo>"`, que bloqueia sintaxe quebrada).
-4. **`design-system-and-docs`:** o caminho rápido **+** só o arquivo de tokens (`globals.css`/`@theme`, `tailwind.config.*`, `tokens.css`) e o `DESIGN.md`, localizados com **1 `Glob`** (fora de `node_modules`).
-5. **`fileName === null`** (sem source maps, HTML puro): `Grep` por trecho de `originalClasses` ou `textDiff.original`, só até achar o arquivo.
+3. **Caminho rápido:** `status` → ler as linhas indicadas pelo `componentStack` → confirmar o responsável pela regra e o alcance → editar → reler e conferir com o payload → `verify`. Se as linhas não resolverem o escopo, siga imports e faça buscas direcionadas por componente, slot, seletor, rota ou token. Evite a varredura geral, sub-agentes, `check-ast` separado, `git diff --check`, `review` e reload de rotina. Para regravar um arquivo inteiro, use `safe-write <arquivo> "<conteúdo>"`, que bloqueia sintaxe quebrada.
+4. **`design-system-and-docs`:** inclua na busca a fonte canônica do tema, as referências diretas e indiretas do token candidato e a documentação correspondente. Veja o Passo 1 antes de decidir entre reutilizar, retocar ou criar um token.
+5. **`fileName === null`** (ex.: sem source maps ou HTML puro): restrinja a busca à rota/stack e use o nome do componente, seletor, classes distintivas ou `textDiff.original` para confirmar a origem.
 
 ---
 
@@ -132,19 +132,17 @@ O `wait` (exit 0) regrava `.ajeito-checkpoint.json` (HEAD, branch e arquivos já
 
 ### 🎯 Passo 1: Escopo em Cascata e Design Atômico (`targetScope` + `pageInstances` + `listContext` + `atomicRole`)
 
-> 🎯 **Invariante de todos os escopos:** depois de aplicar, o elemento que o usuário editou **renderiza com o valor que ele viu no canvas**; cada escopo maior inclui as garantias do menor. Se a análise disser "já atende", compare o valor atual (`before`/computado) com o `after` do payload: havendo diff, o código **tem** de mudar. No-op real: não edite nada (nem docs), rode `status --done "Sem mudança: <motivo>"` e explique.
+> 🎯 **Invariante de todos os escopos.** A edição persistida entrega o valor efetivo do canvas, conforme o Passo 2, em todo o alcance escolhido. Confirme no código o valor efetivo e a regra que o produz. O `before` é uma fotografia da captura. Igualdade na instância atual pode esconder um override e trabalho pendente no escopo escolhido. Quando código e alcance já atendem ao pedido, use `status --done "Sem mudança: <motivo>"`.
 
-`pageInstances` (opcional: `{ count, matchStrategy: "component" | "classes" }`) = instâncias iguais na página, contando a editada.
+Use [`reference/editing-guardrails.md` §2](reference/editing-guardrails.md#2-matriz-dos-3-escopos-de-aplicação-targetscope-em-cascata) para resolver alcance, overrides, temas, tokens compartilhados e conflitos no lote. Trate `componentStack`, props, seletor e `pageInstances` como pistas. Confirme no fonte **a rota de `url`, o nó/slot, a regra vencedora, a variante, o estado, o tema e o breakpoint relevantes**.
 
-1. **`instance-only` (📍 Esta tela, padrão):** muda **todas** as instâncias iguais **nesta página** (`pageInstances.count > 1` → todas, ex.: os 8 itens de uma lista). Edite onde a página as renderiza: o JSX dentro do `.map()`, **cada** call-site no arquivo da página/rota ou um wrapper local da página. **Nunca** o componente base compartilhado (`isDesignSystemPrimitive: true` ou reutilizado em outras telas): suba o `componentStack` até a Página/Template/Organismo que o instancia e use prop nativa (`size`, `variant`) ou `className` no call-site.
-2. **`component-definition` (🧩 Componente):** edite o componente base (`componentStack[0].fileName`): todas as telas herdam, inclusive a atual. Com `cva`/`tv`, troque a classe antiga **onde ela já vive** (string base, ou a chave da variante escolhida pelas `props` da instância); nunca mova classes entre base e variantes nem copie para a base o que só existe numa variante (ver `reference/component-architecture-and-hierarchy.md`). Se o call-site da tela atual tiver **override** (`className`, prop ou `style` inline) que impediria o novo valor de aparecer, remova/ajuste esse override.
-3. **`design-system-and-docs` (🎨 Design system):** tudo do Componente **+** a estrutura: o token/variável do tema (`@theme`, `:root`, `tailwind.config.{js,ts}`, `tokens.css`) que o valor usa (crie/ajuste o token e faça o componente usá-lo, se ele tinha valor literal) **+** a tabela/seção correspondente do `DESIGN.md` (raiz ou `docs/`). **Nunca entregue só documentação:** `DESIGN.md` sozinho não muda a tela.
+1. **`instance-only` (📍 Esta tela, padrão).** Aplique às instâncias equivalentes **daquela rota**, ou à lista/item do passo 1.5. Com `matchStrategy: "classes"`, compare a função das ocorrências e procure um atributo, variante ou call-site que identifique a ação selecionada. Dois botões de salvar podem compartilhar a edição. Um botão de descartar com as mesmas classes fica fora dela. Use os call-sites, o template da lista ou uma regra local que alcance esse conjunto. Preserve defaults compartilhados e valores de tokens.
+2. **`component-definition` (🧩 Componente).** Edite a definição que realmente renderiza o alvo. A mudança alcança os consumidores da regra do componente, inclusive em outras rotas. Preserve o slot e a ramificação que aplicam a propriedade (base, variante, combinação ou estado). Remova ou ajuste **só** o fragmento de override que bloqueia o valor nos alvos da tela atual, conservando os demais estilos e as exceções de outras telas. Preserve os valores dos tokens do tema.
+3. **`design-system-and-docs` (🎨 Design system).** Persista a decisão no tema e no consumidor correto. Atualize a referência existente que já documenta a família do token ou o componente, inclusive em `docs/`. Reuse um token existente se a semântica e o valor corresponderem. Para alterar um token, confira o significado e os consumidores, inclusive aliases. Se o token compartilhado também atende papéis fora da decisão, use um token semântico mais específico. Respeite o tema/estado editado e confira os overrides atuais.
 4. **Papel atômico (`atomicRole`):**
    * **`atom` (`Button`, `Badge`, `Input`, `Avatar`):** priorize variantes semânticas (`size="lg"`, `variant="outline"`) ou classes de altura/padding padronizadas (`h-10 px-4`).
    * **`molecule` / `organism` (`PricingCard`, `SearchBar`, `HeroSection`):** para mudanças de altura, prefira `min-h-[...]` ou ajuste de `py-*` / `gap-*` em vez de `h-[...]` fixo, para não truncar textos internos em telas menores.
-5. **Lista (`listContext.isLikelyListItem === true`), tem precedência sobre `pageInstances`:**
-   * `listScope === "all-items"`: aplique o estilo no JSX dentro do `.map()` (todos os itens uniformemente).
-   * `listScope === "single-item"` ("Só este"): só o índice `listContext.itemIndex`, **mesmo em Esta tela** (ex: `index === 1 && "..."` ou atualizando o objeto correspondente no array de dados estáticos).
+5. **Lista em Esta tela (`listContext.isLikelyListItem === true`).** `listScope` prevalece sobre `pageInstances`. **Todos** abrange a coleção que contém o alvo. **Só este** segue a identidade do item (`itemKey` quando estável, ou índice em lista de ordem fixa). Componente e Design system seguem o `targetScope` explícito, mesmo se o payload retiver uma escolha anterior de lista.
 
 ---
 
@@ -158,7 +156,7 @@ O `wait` (exit 0) regrava `.ajeito-checkpoint.json` (HEAD, branch e arquivos já
    * **Se `wcagLevel === "FAIL"`** (`< 4.5:1` texto normal, `< 3.0:1` texto grande):
      * **Caso 1 (padrão consultivo):** aplique a cor escolhida, mas inclua **obrigatoriamente** um alerta no resumo final sugerindo o token acessível mais próximo ou o `autoFixHex` (ex: *"⚠️ Contraste `2.9:1` abaixo do padrão WCAG AA `4.5:1`. Sugestão: aplicar `autoFixHex` (`#1d4ed8`) que atinge `4.8:1`"*).
      * **Caso 2 (regra estrita no `DESIGN.md` / `CLAUDE.md`):** se o projeto proibir explicitamente cores fora de tokens ou exigir WCAG AA estrito sem exceções, aplique o `autoFixHex` ou o token válido mais próximo e avise o usuário.
-3. **Paleta oficial do Tailwind e tokens (`tokenName` + `tailwindIntent`):** quando a cor vier da paleta oficial (`tokenName`, ex: `"blue-500"`, `"slate-900"`), **prioridade absoluta ao token**: use a classe de `tailwindIntent` (`bg-blue-500`, `text-slate-900`) e nunca o arbitrário (`bg-[#3b82f6]`). Onde gravar, conforme `targetScope` (Passo 1): `instance-only` → nas instâncias JSX da página; `component-definition` → na definição base (variantes `cva`/`tv` ou `defaultProps`), sem override no call-site; `design-system-and-docs` → no token (`tailwind.config.{js,ts}`, `@theme` ou `:root`) **e** no componente que o consome, sincronizando a tabela do `DESIGN.md`.
+3. **Paleta oficial do Tailwind e tokens (`tokenName` + `tailwindIntent`).** Quando a cor vier da paleta oficial e o projeto usar Tailwind, prefira a classe correspondente (`bg-blue-500`, `text-slate-900`). Em Design system, a cor da escala pode ser a origem de um alias semântico. Confira se a classe ou o token usado resolve o valor efetivo do projeto e siga o Passo 1 para decidir onde persistir.
 
 ---
 
@@ -191,7 +189,7 @@ Essência de cada regra abaixo (mesma numeração). **Quando o item do payload t
 3. `richTextTags` (`strong`, `em`, `u`, `code`) → tags JSX ou classes equivalentes, conforme o projeto.
 4. Use `suggestedReplacement` como guia da estrutura final.
 
-**2.8 CSS puro / BEM / tokens `var(--...)`** (sem Tailwind; pastas `css/`, `styles/` com `tokens.css`, `components.css`): localize a regra por `selectorPath`/`originalClasses`. `instance-only` → classe de variação existente ou regra local da página para todas as instâncias da tela (`style="..."` inline só com uma instância); `component-definition` → a regra na folha base (ex: `.btn--primary` em `css/components.css`, `padding: 0 var(--s-5);`), removendo override local que a anule; `design-system-and-docs` → a variável no arquivo de tokens (`#2340c8` → `--pen`), a regra base passando a usá-la e `design-system.html`/`DESIGN.md`. Estado aberto (`data-open="true"`, `<dialog open>`) vai no seletor composto (`.drawer[data-open="true"]`), nunca na regra do container fechado.
+**2.8 CSS puro / BEM / tokens `var(--...)`.** Use `selectorPath` e `originalClasses` para localizar a declaração e confirmar sua cascata. Aplique o Passo 1 à regra local, ao seletor do componente ou à cadeia de tokens e documentação conforme o escopo. Estado aberto (`data-open="true"`, `<dialog open>`) vai no seletor composto (`.drawer[data-open="true"]`).
 
 ---
 
@@ -217,13 +215,13 @@ Ao aplicar alterações em `className` (ou `class` no Vue/Svelte):
 
 Checklist enxuto em [`reference/handoff-and-verification-checklist.md`](reference/handoff-and-verification-checklist.md):
 
-1. `node "$CLI" verify --files <arquivos editados>`: roda o AST nos arquivos, confere `/health` e a tag, envia o toast `applied` e **destrava a tela** quando o AST passa (`--message <txt>` personaliza; **não use `--no-toast`**, que também desliga o destravamento). **exit 1** = algum arquivo falhou (o overlay mostra "Validação AST falhou: corrigindo…"): corrija e rode de novo antes de relatar. Não sobe servidor.
-2. Nada a editar → `status --done "Sem mudança: …"`; erro ou recusa → `status --fail "<motivo>"`. `status` sempre sai com exit 0 (servidor off = 1 linha no stderr); `--json` disponível.
+1. `node "$CLI" verify --files <arquivos editados>`: roda o AST nos arquivos, confere `/health` e a tag, envia o toast `applied` e **destrava a tela** quando o AST passa. `--message <txt>` personaliza a mensagem. Reserve `--no-toast` para o resultado parcial do item 2. **exit 1** indica falha em algum arquivo: corrija e rode de novo antes de relatar. Não sobe servidor.
+2. Se parte do lote for independente e outra parte estiver bloqueada, verifique os arquivos aplicados com `verify --files … --no-toast`, depois finalize com `status --fail "<resultado parcial e pendência>"` para destravar e manter o lote recuperável. Se tudo já atende ao pedido, use `status --done "Sem mudança: …"`. Se o ciclo inteiro ficar bloqueado, use `status --fail "<motivo>"`. `status` sempre sai com exit 0 e oferece `--json`.
 3. `review` (`--diff`), recarregar a página com ferramenta de navegador e conferência visual só se o usuário pedir ou o `verify` falhar.
 4. Volte a `wait` (Fluxo A) e lembre em 1 linha: **`clean` antes de commitar** (a tag não pode ir para o repositório).
 
 Relatório de até ~8 linhas:
-* ✅ `arquivo:linha` + escopo (`📍 Esta tela (N)`, `🧩 Componente` ou `🎨 Design system`) e **antes → depois** de cada item (com `N` = instâncias alteradas).
+* ✅ `arquivo:linha` + escopo (`📍 Esta tela (N)`, `🧩 Componente` ou `🎨 Design system`) e **antes → depois** de cada item. Em Esta tela, informe a contagem quando confirmada ou descreva o conjunto (ex.: “todos os itens da lista”). Em escopos maiores, indique a variante/estado, o token e a documentação quando aplicáveis.
 * 🛡️ Resultado do `verify` (ou os arquivos que falharam).
 * ⚠️ Só se houver: contraste WCAG, valor fora do Grid de 8pt, árvore suja no checkpoint.
 

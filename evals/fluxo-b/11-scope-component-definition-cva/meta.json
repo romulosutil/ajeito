@@ -1,7 +1,7 @@
 {
   "id": "11-scope-component-definition-cva",
   "title": "component-definition: rounded-full vai para a base do cva, página intocada",
-  "skillRule": "Passo 1.2: \"component-definition (Componente): edite componentStack[0].fileName; com cva, troque a classe onde ela já vive (string base ou variante). Sem override no call-site, a página fica intocada.\"",
+  "skillRule": "Passo 1.2: altere a string base do cva quando ela é a origem da propriedade. Sem override, a tela herda a definição.",
   "rules": [
     "scope-component-definition",
     "dedupe-shorthand",

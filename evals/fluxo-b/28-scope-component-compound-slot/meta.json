@@ -1,0 +1,60 @@
+{
+  "id": "28-scope-component-compound-slot",
+  "title": "Componente: atualiza a combinação do slot e retira só o padding do override atual",
+  "skillRule": "Passos 1.2 e 1.5: encontre a ramificação proprietária, preserve o resto do override e siga o escopo maior mesmo com lista anterior.",
+  "rules": [
+    "scope-component-definition",
+    "scope-component-compound-slot"
+  ],
+  "files": [
+    {
+      "workPath": "src/ui/chip.tsx",
+      "before": "before.chip.tsx",
+      "expected": "expected.chip.tsx"
+    },
+    {
+      "workPath": "src/routes/inbox.tsx",
+      "before": "before.inbox.tsx",
+      "expected": "expected.inbox.tsx"
+    },
+    {
+      "workPath": "src/routes/history.tsx",
+      "before": "before.history.tsx",
+      "unchanged": true
+    }
+  ],
+  "mustContain": [
+    {
+      "regex": "slots:\\s*\\[\\s*\"label\"\\s*\\]\\s*,\\s*tone:\\s*\"info\"\\s*,\\s*size:\\s*\"sm\"\\s*,\\s*class(?:Name)?:\\s*\"px-4\"",
+      "file": "src/ui/chip.tsx",
+      "why": "16px no slot e na combinação escolhida"
+    },
+    {
+      "regex": "slots:\\s*\\[\\s*\"label\"\\s*\\]\\s*,\\s*tone:\\s*\"info\"\\s*,\\s*size:\\s*\"md\"\\s*,\\s*class(?:Name)?:\\s*\"px-3\"",
+      "file": "src/ui/chip.tsx",
+      "why": "preserva a outra combinação"
+    },
+    {
+      "regex": "slots:\\s*\\{\\s*base:\\s*\"inline-flex items-center\",\\s*label:\\s*\"font-medium\"\\s*\\}",
+      "file": "src/ui/chip.tsx",
+      "why": "preserva os slots base"
+    },
+    {
+      "regex": "defaultVariants:\\s*\\{\\s*tone:\\s*\"neutral\",\\s*size:\\s*\"md\"\\s*\\}",
+      "file": "src/ui/chip.tsx",
+      "why": "preserva os defaults"
+    },
+    {
+      "regex": "<li key=\\{message\\.id\\}>\\s*<Chip\\b(?=[^>]*tone=\"info\")(?=[^>]*size=\"sm\")(?=[^>]*letterSpacing:\\s*\"0\\.02em\")[^>]*>",
+      "file": "src/routes/inbox.tsx",
+      "why": "preserva a variante, a iteração e o outro estilo"
+    }
+  ],
+  "mustNotContain": [
+    {
+      "regex": "padding(?:Inline|Left|Right):\\s*12\\b",
+      "file": "src/routes/inbox.tsx",
+      "why": "o override de padding impedia o novo valor"
+    }
+  ]
+}

@@ -19,7 +19,7 @@ O `tailwindIntent` é só uma **descrição da intenção** (propriedade + valor
 ## 3. SCSS / Sass
 
 * Edite a **regra ou a variável** no `.scss` (`$brand`, `--brand`, `@include`), respeitando **aninhamento** (`&:hover`, `&--primary`) e **mixins/funções** existentes.
-* Se o valor vem de uma variável Sass (`$space-4`), altere a variável só para `design-system-and-docs` (e confira que a regra do componente a usa); nos demais escopos, mexa na regra.
+* Se o valor vem de uma variável Sass (`$space-4`), trate-a como token. Use a regra local ou do componente nos dois primeiros escopos. Em Design system, confirme o papel e os consumidores da variável antes de mudar sua definição, conforme [`editing-guardrails.md` §2](editing-guardrails.md).
 * Não achate seletores aninhados nem duplique a regra no final do arquivo. Para estado (`stateTarget: "hover"`), edite o bloco `&:hover` existente.
 
 ## 4. CSS Modules
@@ -34,7 +34,7 @@ O `tailwindIntent` é só uma **descrição da intenção** (propriedade + valor
 * **UnoCSS:** atributos utilitários parecidos com Tailwind (inclusive `attributify`); confirme o preset em `uno.config.*` antes de usar o `tailwindIntent` como está.
 * **Panda CSS:** estilos via `css({...})`/`recipes`/`styled-system`; edite as props de estilo no call-site ou a recipe, não classes geradas.
 * **Bootstrap:** prefira utilitários/variáveis do Bootstrap (`p-3`, `$primary` em Sass) a CSS novo; sobrescrever o tema = variáveis Sass/CSS, não `!important`.
-* Para qualquer um deles: **confirme lendo o projeto**; se a convenção não estiver clara, escolha a menor mudança no arquivo do componente e avise o usuário.
+* Para qualquer um deles, confirme a convenção no projeto e escolha o menor ponto de edição que cumpra o escopo pedido.
 
 ## 6. Vue, Svelte, Angular, Astro
 
@@ -62,7 +62,7 @@ O campo opcional `boundaryContext` do `ElementModificationRecord` traz `kind: 'i
 `colorScheme?: 'light' | 'dark'` aparece no payload e em `StyleValueDiff` **apenas quando a edição foi feita no tema escuro**.
 
 * Com Tailwind, o `tailwindIntent` já vem prefixado (`dark:bg-slate-900`, `dark:hover:bg-blue-700`): grave **exatamente na variante `dark:`**, nunca na classe base. Preserve a base e os outros `dark:*` existentes.
-* Tema só com **variáveis CSS** (ex.: shadcn): o payload marca `colorScheme: 'dark'`, mas o intent fica sem prefixo. Edite o **valor da variável** no bloco do tema escuro (`.dark { --background: ... }` ou `[data-theme=dark]`), não a classe do componente.
+* Tema só com **variáveis CSS** (ex.: shadcn): o payload pode marcar `colorScheme: 'dark'` com intent sem prefixo. Restrinja a regra ou o override da variável ao bloco de tema que contém o alvo. Em **Esta tela**, use a fronteira da rota. Em **Componente**, use a regra do componente. Em **Design system**, siga [`editing-guardrails.md` §2](editing-guardrails.md) para escolher o token semântico e persista o valor na ramificação escura. Preserve o tema claro.
 * Em CSS puro, grave dentro de `@media (prefers-color-scheme: dark)` ou do seletor de tema escuro que o projeto usa.
 * Revalide o contraste WCAG com os valores do tema escuro (o `accessibilityCheck` já foi calculado nele).
 

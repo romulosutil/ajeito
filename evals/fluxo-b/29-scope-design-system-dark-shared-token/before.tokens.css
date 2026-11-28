@@ -1,0 +1,8 @@
+:root {
+  --surface-raised: #ffffff;
+  --sidebar-surface: var(--surface-raised);
+}
+
+[data-theme="dark"] {
+  --surface-raised: #1e293b;
+}

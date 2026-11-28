@@ -1,0 +1,61 @@
+{
+  "sessionId": "eval-fluxo-b-30",
+  "timestamp": "2026-11-28T12:00:00.000Z",
+  "url": "http://localhost:5173/settings.html",
+  "viewport": {
+    "width": 1280,
+    "height": 900
+  },
+  "designFidelity": "snap-to-system",
+  "modifications": [
+    {
+      "id": "ajeito-1",
+      "tagName": "div",
+      "componentStack": [
+        {
+          "componentName": "div",
+          "fileName": null,
+          "lineNumber": null,
+          "isDesignSystemPrimitive": false,
+          "atomicRole": "atom"
+        }
+      ],
+      "targetScope": "design-system-and-docs",
+      "listContext": {
+        "isLikelyListItem": false,
+        "siblingCount": 0,
+        "itemIndex": 0,
+        "listScope": "all-items"
+      },
+      "behaviorContext": {
+        "hasBehaviors": false,
+        "isInteractive": false,
+        "types": [],
+        "eventHandlers": [],
+        "detectedStates": [],
+        "stateAttributes": {},
+        "behavioralClasses": [],
+        "hasStateHooks": false,
+        "activeStateTarget": "default",
+        "cssImpactNotes": []
+      },
+      "computedContext": {
+        "parentDisplay": "block",
+        "activeBreakpointWidth": 1280
+      },
+      "canvasActions": [
+        "style-changed"
+      ],
+      "selectorPath": "#settings > .alert--warning",
+      "originalClasses": "alert alert--warning",
+      "styleDiff": {
+        "backgroundColor": {
+          "before": "rgb(255, 251, 235)",
+          "after": "#fef3c7",
+          "tailwindIntent": "bg-amber-100",
+          "tokenName": "amber-100"
+        }
+      }
+    }
+  ]
+}

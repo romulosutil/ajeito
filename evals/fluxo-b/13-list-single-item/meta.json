@@ -1,7 +1,7 @@
 {
   "id": "13-list-single-item",
   "title": "listScope single-item: bg-blue-50 só no itemIndex 1",
-  "skillRule": "Passo 1.5: \"Se listContext.listScope === single-item: aplique a mudança apenas para o índice listContext.itemIndex (index === 1 && \\\"...\\\" ou atualizando o objeto no array).\"",
+  "skillRule": "Passo 1.5: Só este altera o item da lista fixa, identificado pela chave ou pelo índice.",
   "rules": [
     "list-single-item",
     "official-token"

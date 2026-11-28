@@ -1,7 +1,7 @@
 {
   "id": "22-scope-instance-page-instances",
   "title": "Esta tela com pageInstances.count 3: p-6 nos 3 call-sites da página, componente intocado",
-  "skillRule": "Passo 1.1: \"instance-only (Esta tela) muda todas as instâncias iguais nesta página (pageInstances.count > 1 → todas)... cada call-site no arquivo da página. Nunca o componente base compartilhado.\"",
+  "skillRule": "Passo 1.1: confirme as três instâncias equivalentes no fonte e altere cada call-site da rota.",
   "rules": [
     "scope-instance-only",
     "preserve-merge-helper",

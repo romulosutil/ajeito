@@ -1,7 +1,7 @@
 {
   "id": "25-scope-design-system-remove-override",
   "title": "Design system: --radius-card 12→16px, Card usa o token, DESIGN.md sincronizado e override rounded-lg removido do call-site da tela",
-  "skillRule": "Passo 1.3: \"design-system-and-docs: tudo do Componente + o token/variável do tema ... + o DESIGN.md.\" Passo 1.2 (herdado): \"Se o call-site da tela atual tiver override (className, prop ou style inline) que impediria o novo valor de aparecer, remova/ajuste esse override.\"",
+  "skillRule": "Passos 1.2 e 1.3: atualize o token e o consumo, resolva o override que impede o valor e sincronize o DESIGN.md.",
   "rules": [
     "scope-component-definition",
     "official-token",

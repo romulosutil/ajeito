@@ -1,0 +1,62 @@
+{
+  "sessionId": "eval-fluxo-b-29",
+  "timestamp": "2026-11-28T12:00:00.000Z",
+  "url": "http://localhost:5173/dashboard.html",
+  "viewport": {
+    "width": 1280,
+    "height": 900
+  },
+  "designFidelity": "snap-to-system",
+  "colorScheme": "dark",
+  "modifications": [
+    {
+      "id": "ajeito-1",
+      "tagName": "article",
+      "componentStack": [
+        {
+          "componentName": "article",
+          "fileName": null,
+          "lineNumber": null,
+          "isDesignSystemPrimitive": false,
+          "atomicRole": "molecule"
+        }
+      ],
+      "targetScope": "design-system-and-docs",
+      "listContext": {
+        "isLikelyListItem": false,
+        "siblingCount": 0,
+        "itemIndex": 0,
+        "listScope": "all-items"
+      },
+      "behaviorContext": {
+        "hasBehaviors": false,
+        "isInteractive": false,
+        "types": [],
+        "eventHandlers": [],
+        "detectedStates": [],
+        "stateAttributes": {},
+        "behavioralClasses": [],
+        "hasStateHooks": false,
+        "activeStateTarget": "default",
+        "cssImpactNotes": []
+      },
+      "computedContext": {
+        "parentDisplay": "block",
+        "activeBreakpointWidth": 1280
+      },
+      "canvasActions": [
+        "style-changed"
+      ],
+      "selectorPath": "#dashboard > article.card",
+      "originalClasses": "card",
+      "styleDiff": {
+        "backgroundColor": {
+          "before": "rgb(30, 41, 59)",
+          "after": "#26334a",
+          "colorScheme": "dark",
+          "exactValueRequested": true
+        }
+      }
+    }
+  ]
+}

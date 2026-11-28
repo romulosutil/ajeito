@@ -1,7 +1,7 @@
 {
   "id": "23-scope-component-remove-override",
   "title": "Componente: rounded-full na base do cva e override rounded-lg removido do call-site da tela atual",
-  "skillRule": "Passo 1.2: \"component-definition: edite o componente base... Se o call-site da tela atual tiver override (className, prop ou style inline) que impediria o novo valor de aparecer, remova/ajuste esse override.\"",
+  "skillRule": "Passo 1.2: altere a definição e remova o override que impede a tela atual de herdar o valor.",
   "rules": [
     "scope-component-definition",
     "preserve-merge-helper"

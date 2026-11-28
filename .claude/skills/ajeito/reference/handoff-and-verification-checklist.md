@@ -15,9 +15,9 @@ Além dos 5 pontos abaixo, o ciclo roda poucos comandos reais (`CLI` = caminho r
 | :--- | :--- | :--- | :--- |
 | E1 | Checkpoint | Automático no `wait` (stderr: `AJEITO_CHECKPOINT created … dirty=<N>`, `dirty-files [...]`, `skipped` ou `failed`); `checkpoint --force` à mão só se o payload veio colado no chat ou de `.ajeito-last-payload.json` | Com `dirty > 0` ou `failed`, aviso repassado em 1 linha |
 | E2 | Plano no overlay | `node "$CLI" status "<componente · escopo (N) · mudança · arquivo:linha>"` como primeira ação | Usuário vê o plano enquanto a tela está bloqueada |
-| E3 | Invariante de escopo | Conferir o diff contra o payload | O elemento editado renderiza com o valor do canvas: Esta tela = todas as instâncias da página; Componente = base + sem override no call-site; Design system = token + componente + tela + `DESIGN.md` (nunca só doc) |
-| E4 | Sintaxe AST, ambiente e destravar a tela | `node "$CLI" verify --files <arquivos editados>` | exit 0; `/health` ok, tag presente, toast `applied` enviado e tela destravada (sem `--no-toast`, que desliga o destravamento) |
-| E5 | Ciclo sem edição ou com erro | `status --done "Sem mudança: …"` / `status --fail "<motivo>"` | Tela destravada e motivo explicado ao usuário |
+| E3 | Invariante de escopo | Conferir o alvo, a regra persistida e um vizinho fora do alcance conforme [`editing-guardrails.md` §2](editing-guardrails.md) | Valor efetivo confirmado na rota/lista, na ramificação do componente ou nos consumidores do token semântico. Em Design system, confira também a documentação |
+| E4 | Sintaxe AST, ambiente e destravar a tela | `node "$CLI" verify --files <arquivos editados>` | exit 0, `/health` ok, tag presente, toast `applied` enviado e tela destravada. No lote parcial, rode `verify --no-toast` com os arquivos e finalize conforme E5 |
+| E5 | Ciclo sem edição, erro ou resultado parcial | `status --done "Sem mudança: …"` ou `status --fail "<motivo ou resultado parcial>"` | Tela destravada e motivo explicado. Com pendência, lote recuperável |
 | E6 | Campos opcionais tratados | Conferir `colorScheme` / `boundaryContext` do payload | `dark:` gravado na variante escura; iframes não editados por dentro (ver `stacks-boundaries-and-themes.md`) |
 | E7 | Tag fora do commit | Lembrar `node "$CLI" clean` antes de commitar | Tag removida (o `clean` confirma); `.ajeito-checkpoint.json` permanece e não deve ser commitado |
 
@@ -133,5 +133,5 @@ A resposta final da skill ao aplicar um payload deve seguir estritamente o model
 | **`verify` saiu com exit 1 (AST)** | Corrigir o arquivo apontado e rodar `verify --files` de novo. | exit 0 |
 | **Edição feita no tema escuro gravada na classe base** | Mover para a variante `dark:` (ou para a variável no bloco `.dark`). | `dark:bg-slate-900` |
 | **`review` (sob demanda) mostra arquivo que não é do payload** | Conferir se já estava sujo (`misto`/`novo`) antes de relatar. | Relatório só com o que foi do Ajeito |
-| **Design system: só o `DESIGN.md` foi editado ("o CSS já atendia")** | Comparar `before`/`after` do payload; havendo diff, editar token + componente (+ override do call-site). | Elemento editado com o valor do canvas e doc sincronizada |
+| **Design system: só o `DESIGN.md` foi editado ("o CSS já atendia")** | Rastrear o valor efetivo da fonte do tema ao nó, ajustar a definição ou o consumo conforme a decisão e resolver o override que a encobre. | Elemento editado com o valor do canvas e doc sincronizada |
 | **Ciclo encerrado sem `verify` nem `status --done/--fail`** | Rodar o comando de fechamento correspondente. | Tela do usuário destravada |

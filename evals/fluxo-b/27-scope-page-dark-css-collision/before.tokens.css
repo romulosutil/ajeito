@@ -1,0 +1,2 @@
+:root { --action-bg: #dbeafe; }
+[data-theme="dark"] { --action-bg: #334155; }

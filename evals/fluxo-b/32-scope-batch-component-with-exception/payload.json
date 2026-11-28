@@ -1,0 +1,136 @@
+{
+  "sessionId": "eval-fluxo-b-32",
+  "timestamp": "2026-11-28T12:00:00.000Z",
+  "url": "http://localhost:5173/dashboard",
+  "viewport": {
+    "width": 1280,
+    "height": 900
+  },
+  "designFidelity": "snap-to-system",
+  "modifications": [
+    {
+      "id": "ajeito-2",
+      "tagName": "article",
+      "componentStack": [
+        {
+          "componentName": "Tile",
+          "fileName": "src/ui/tile.tsx",
+          "lineNumber": 4,
+          "isDesignSystemPrimitive": false,
+          "atomicRole": "molecule"
+        },
+        {
+          "componentName": "Dashboard",
+          "fileName": "src/routes/dashboard.tsx",
+          "lineNumber": 13,
+          "isDesignSystemPrimitive": false,
+          "atomicRole": "page"
+        }
+      ],
+      "targetScope": "instance-only",
+      "listContext": {
+        "isLikelyListItem": true,
+        "siblingCount": 3,
+        "itemIndex": 1,
+        "listScope": "single-item",
+        "isMapIteration": true,
+        "itemKey": "returns"
+      },
+      "behaviorContext": {
+        "hasBehaviors": false,
+        "isInteractive": false,
+        "types": [],
+        "eventHandlers": [],
+        "detectedStates": [],
+        "stateAttributes": {},
+        "behavioralClasses": [],
+        "hasStateHooks": false,
+        "activeStateTarget": "default",
+        "cssImpactNotes": []
+      },
+      "computedContext": {
+        "parentDisplay": "grid",
+        "activeBreakpointWidth": 1280
+      },
+      "canvasActions": [
+        "style-changed"
+      ],
+      "selectorPath": "main.grid > article:nth-child(2)",
+      "originalClasses": "border rounded-md p-4",
+      "pageInstances": {
+        "count": 3,
+        "matchStrategy": "component"
+      },
+      "styleDiff": {
+        "borderRadius": {
+          "before": "6px",
+          "after": "24px",
+          "tailwindIntent": "rounded-3xl",
+          "exactValueRequested": true
+        }
+      }
+    },
+    {
+      "id": "ajeito-1",
+      "tagName": "article",
+      "componentStack": [
+        {
+          "componentName": "Tile",
+          "fileName": "src/ui/tile.tsx",
+          "lineNumber": 4,
+          "isDesignSystemPrimitive": false,
+          "atomicRole": "molecule"
+        },
+        {
+          "componentName": "Dashboard",
+          "fileName": "src/routes/dashboard.tsx",
+          "lineNumber": 13,
+          "isDesignSystemPrimitive": false,
+          "atomicRole": "page"
+        }
+      ],
+      "targetScope": "component-definition",
+      "listContext": {
+        "isLikelyListItem": true,
+        "siblingCount": 3,
+        "itemIndex": 0,
+        "listScope": "single-item",
+        "isMapIteration": true,
+        "itemKey": "orders"
+      },
+      "behaviorContext": {
+        "hasBehaviors": false,
+        "isInteractive": false,
+        "types": [],
+        "eventHandlers": [],
+        "detectedStates": [],
+        "stateAttributes": {},
+        "behavioralClasses": [],
+        "hasStateHooks": false,
+        "activeStateTarget": "default",
+        "cssImpactNotes": []
+      },
+      "computedContext": {
+        "parentDisplay": "grid",
+        "activeBreakpointWidth": 1280
+      },
+      "canvasActions": [
+        "style-changed"
+      ],
+      "selectorPath": "main.grid > article:nth-child(1)",
+      "originalClasses": "border rounded-md p-4",
+      "pageInstances": {
+        "count": 3,
+        "matchStrategy": "component"
+      },
+      "styleDiff": {
+        "borderRadius": {
+          "before": "6px",
+          "after": "12px",
+          "tailwindIntent": "rounded-xl",
+          "exactValueRequested": true
+        }
+      }
+    }
+  ]
+}

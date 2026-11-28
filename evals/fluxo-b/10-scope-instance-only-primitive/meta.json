@@ -1,7 +1,7 @@
 {
   "id": "10-scope-instance-only-primitive",
   "title": "instance-only em primitivo: className no call-site, button.tsx intocado",
-  "skillRule": "Passo 1.1: \"instance-only (Esta tela): nunca o componente base compartilhado (isDesignSystemPrimitive: true); suba o componentStack até a Página e use prop nativa ou className no call-site.\"",
+  "skillRule": "Passo 1.1: preserve a definição compartilhada e aplique no ponto de extensão da rota.",
   "rules": [
     "scope-instance-only",
     "preserve-merge-helper"

@@ -1,0 +1,67 @@
+{
+  "sessionId": "eval-fluxo-b-31",
+  "timestamp": "2026-11-28T12:00:00.000Z",
+  "url": "http://localhost:5173/billing",
+  "viewport": {
+    "width": 1280,
+    "height": 900
+  },
+  "designFidelity": "snap-to-system",
+  "modifications": [
+    {
+      "id": "ajeito-1",
+      "tagName": "article",
+      "componentStack": [
+        {
+          "componentName": "Billing",
+          "fileName": "src/routes/billing.tsx",
+          "lineNumber": 10,
+          "isDesignSystemPrimitive": false,
+          "atomicRole": "page"
+        }
+      ],
+      "targetScope": "instance-only",
+      "listContext": {
+        "isLikelyListItem": true,
+        "siblingCount": 4,
+        "itemIndex": 1,
+        "listScope": "single-item",
+        "isMapIteration": true,
+        "itemKey": "inv-42"
+      },
+      "behaviorContext": {
+        "hasBehaviors": false,
+        "isInteractive": false,
+        "types": [],
+        "eventHandlers": [],
+        "detectedStates": [],
+        "stateAttributes": {},
+        "behavioralClasses": [],
+        "hasStateHooks": false,
+        "activeStateTarget": "default",
+        "cssImpactNotes": []
+      },
+      "computedContext": {
+        "parentDisplay": "block",
+        "activeBreakpointWidth": 1280
+      },
+      "canvasActions": [
+        "style-changed"
+      ],
+      "selectorPath": "section.grid > article:nth-child(2)",
+      "originalClasses": "rounded-lg bg-white p-4",
+      "pageInstances": {
+        "count": 4,
+        "matchStrategy": "component"
+      },
+      "styleDiff": {
+        "backgroundColor": {
+          "before": "rgb(255, 255, 255)",
+          "after": "#fef3c7",
+          "tailwindIntent": "bg-amber-100",
+          "tokenName": "amber-100"
+        }
+      }
+    }
+  ]
+}

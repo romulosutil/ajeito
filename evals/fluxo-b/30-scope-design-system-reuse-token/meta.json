@@ -1,0 +1,49 @@
+{
+  "id": "30-scope-design-system-reuse-token",
+  "title": "Design system: conecta o Alert ao token semântico existente mesmo com outro token de valor idêntico",
+  "skillRule": "Passo 1.3 e referência §2.3: um token cujo significado e valor já atendem ao pedido pode ser adotado sem mexer na escala.",
+  "rules": [
+    "scope-design-system-token-impact"
+  ],
+  "files": [
+    {
+      "workPath": "styles/tokens.css",
+      "before": "before.tokens.css",
+      "unchanged": true
+    },
+    {
+      "workPath": "styles/alert.css",
+      "before": "before.alert.css",
+      "expected": "expected.alert.css"
+    },
+    {
+      "workPath": "DESIGN.md",
+      "before": "before.docs.md",
+      "expected": "expected.docs.md"
+    },
+    {
+      "workPath": "settings.html",
+      "before": "before.settings.html",
+      "unchanged": true
+    }
+  ],
+  "mustContain": [
+    {
+      "regex": "\\.alert--warning\\s*\\{[^}]*background(?:-color)?:\\s*var\\(--surface-warning\\)",
+      "file": "styles/alert.css",
+      "why": "consome o token pelo papel de aviso, sem alterar a fonte"
+    },
+    {
+      "regex": "(?:alert--warning|fundo do aviso).{0,100}--surface-warning",
+      "file": "DESIGN.md",
+      "why": "registra a adoção do token no Alert"
+    }
+  ],
+  "mustNotContain": [
+    {
+      "text": "#fffbeb",
+      "file": "DESIGN.md",
+      "why": "remove a orientação obsoleta do aviso"
+    }
+  ]
+}

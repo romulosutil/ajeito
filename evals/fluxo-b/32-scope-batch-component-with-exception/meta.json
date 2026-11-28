@@ -1,0 +1,62 @@
+{
+  "id": "32-scope-batch-component-with-exception",
+  "title": "Lote misto: o raio padrão muda no componente e uma exceção permanece restrita ao item da rota",
+  "skillRule": "Referência §2.4: componha a edição geral e a exceção local explicitamente solicitada no mesmo lote.",
+  "rules": [
+    "scope-instance-only",
+    "scope-component-definition",
+    "scope-batch-local-exception"
+  ],
+  "files": [
+    {
+      "workPath": "src/ui/tile.tsx",
+      "before": "before.tile.tsx",
+      "expected": "expected.tile.tsx"
+    },
+    {
+      "workPath": "src/routes/dashboard.tsx",
+      "before": "before.dashboard.tsx",
+      "expected": "expected.dashboard.tsx"
+    },
+    {
+      "workPath": "src/routes/catalog.tsx",
+      "before": "before.catalog.tsx",
+      "unchanged": true
+    }
+  ],
+  "mustContain": [
+    {
+      "file": "src/ui/tile.tsx",
+      "regex": "cn\\(\\s*\"[^\"]*\\brounded-xl\\b[^\"]*\"\\s*,\\s*className",
+      "why": "altera o padrão do Tile conservando a entrada para overrides"
+    },
+    {
+      "file": "src/routes/dashboard.tsx",
+      "regex": "metric\\.id\\s*===\\s*\"returns\"[^>]*\\brounded-3xl\\b|\"returns\"\\s*===\\s*metric\\.id[^>]*\\brounded-3xl\\b",
+      "why": "a exceção pertence ao item de devoluções"
+    },
+    {
+      "file": "src/routes/dashboard.tsx",
+      "text": "key={metric.id}"
+    }
+  ],
+  "mustNotContain": [
+    {
+      "file": "src/ui/tile.tsx",
+      "token": "rounded-md"
+    },
+    {
+      "file": "src/ui/tile.tsx",
+      "token": "rounded-3xl"
+    },
+    {
+      "file": "src/routes/dashboard.tsx",
+      "token": "rounded-xl"
+    },
+    {
+      "file": "src/routes/dashboard.tsx",
+      "regex": "className=\"rounded-3xl\"",
+      "why": "a exceção não pode atingir a coleção inteira"
+    }
+  ]
+}

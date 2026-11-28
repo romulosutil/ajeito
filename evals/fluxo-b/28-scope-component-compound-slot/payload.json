@@ -1,0 +1,86 @@
+{
+  "sessionId": "eval-fluxo-b-28",
+  "timestamp": "2026-11-28T12:00:00.000Z",
+  "url": "http://localhost:5173/inbox",
+  "viewport": {
+    "width": 1280,
+    "height": 900
+  },
+  "designFidelity": "snap-to-system",
+  "modifications": [
+    {
+      "id": "ajeito-1",
+      "tagName": "span",
+      "componentStack": [
+        {
+          "componentName": "Chip",
+          "fileName": "src/ui/chip.tsx",
+          "lineNumber": 25,
+          "isDesignSystemPrimitive": false,
+          "atomicRole": "atom",
+          "props": {
+            "tone": "info",
+            "size": "sm",
+            "labelStyle": {
+              "paddingInline": 12,
+              "letterSpacing": "0.02em"
+            }
+          }
+        },
+        {
+          "componentName": "Inbox",
+          "fileName": "src/routes/inbox.tsx",
+          "lineNumber": 10,
+          "isDesignSystemPrimitive": false,
+          "atomicRole": "page"
+        }
+      ],
+      "targetScope": "component-definition",
+      "listContext": {
+        "isLikelyListItem": true,
+        "siblingCount": 2,
+        "itemIndex": 1,
+        "listScope": "single-item",
+        "isMapIteration": true,
+        "itemKey": "queued"
+      },
+      "behaviorContext": {
+        "hasBehaviors": false,
+        "isInteractive": false,
+        "types": [],
+        "eventHandlers": [],
+        "detectedStates": [],
+        "stateAttributes": {},
+        "behavioralClasses": [],
+        "hasStateHooks": false,
+        "activeStateTarget": "default",
+        "cssImpactNotes": []
+      },
+      "computedContext": {
+        "parentDisplay": "block",
+        "activeBreakpointWidth": 1280
+      },
+      "canvasActions": [
+        "style-changed"
+      ],
+      "selectorPath": "ul > li:nth-child(2) > span > span",
+      "originalClasses": "font-medium px-2",
+      "pageInstances": {
+        "count": 2,
+        "matchStrategy": "component"
+      },
+      "styleDiff": {
+        "paddingLeft": {
+          "before": "12px",
+          "after": "16px",
+          "tailwindIntent": "pl-4"
+        },
+        "paddingRight": {
+          "before": "12px",
+          "after": "16px",
+          "tailwindIntent": "pr-4"
+        }
+      }
+    }
+  ]
+}

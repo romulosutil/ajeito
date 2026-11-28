@@ -1,0 +1,55 @@
+{
+  "id": "27-scope-page-dark-css-collision",
+  "title": "Esta tela em tema escuro: classes idênticas, duas ações equivalentes e uma ação de outro papel",
+  "skillRule": "Passos 1.1 e 2.9: confirme a rota, o papel do nó e o tema antes de editar uma regra local.",
+  "rules": [
+    "scope-instance-only",
+    "scope-page-equivalence"
+  ],
+  "files": [
+    {
+      "workPath": "styles/actions.css",
+      "before": "before.css",
+      "unchanged": true
+    },
+    {
+      "workPath": "styles/tokens.css",
+      "before": "before.tokens.css",
+      "unchanged": true
+    },
+    {
+      "workPath": "checkout.html",
+      "before": "before.checkout.html",
+      "expected": "expected.checkout.html"
+    },
+    {
+      "workPath": "orders.html",
+      "before": "before.orders.html",
+      "unchanged": true
+    }
+  ],
+  "mustContain": [
+    {
+      "regex": "(?:\\s|^)\\.action\\s*\\{\\s*background-color:\\s*var\\(--action-bg\\);\\s*\\}",
+      "file": "styles/actions.css",
+      "why": "preserva a regra compartilhada"
+    },
+    {
+      "regex": "<style\\b[^>]*>[^<]*\\[data-theme\\s*=\\s*\"?dark\"?\\][^{]*\\[data-action\\s*=\\s*\"?save\"?\\][^{]*\\{[^}]*background(?:-color)?:\\s*#065f46\\b[^<]*</style>",
+      "file": "checkout.html",
+      "why": "restrito ao tema escuro, à rota e às duas ações de salvar"
+    },
+    {
+      "regex": "<button class=\"action\" data-action=\"discard\">Descartar pedido</button>",
+      "file": "checkout.html",
+      "why": "mantém o botão de outra função e sua marcação"
+    }
+  ],
+  "mustNotContain": [
+    {
+      "regex": "(?:<style\\b[^>]*>|\\})\\s*(?:(?!\\[data-action\\s*=\\s*\"?save\"?\\])[^{}<])*\\.action(?:(?!\\[data-action\\s*=\\s*\"?save\"?\\])[^{}<])*\\{[^}]*#065f46",
+      "file": "checkout.html",
+      "why": "uma regra ampla para .action recoloriria também o botão de descartar"
+    }
+  ]
+}

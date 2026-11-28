@@ -23,9 +23,8 @@ O Ajeito inspeciona os nós do DOM e os nós internos do React Fiber para entreg
 }
 ```
 
-* **Frame `0` (`componentStack[0]`):** É a definição base do átomo (`src/components/ui/button.tsx`).
-* **Frame `1` a `N-1`:** São os componentes intermediários que instanciam o componente filho (chamados de *Call-Site*).
-* **Frame `N`:** É a página ou rota consumidora.
+* **Frame `0` (`componentStack[0]`).** Primeiro candidato para localizar o JSX e a definição proprietária do nó. Confira se o arquivo define o componente, o instancia ou repassa props.
+* **Frames externos.** Procure call-sites intermediários e a página consumidora. Confirme onde a rota começa e quais desses arquivos são compartilhados.
 
 ### 1.1.1 Props e Ambiente (RSC) em cada frame
 Os frames também carregam `props` (de `memoizedProps`, higienizadas), `isServerComponent`, `renderEnv` e `rscReason`:
@@ -42,12 +41,11 @@ Os frames também carregam `props` (de `memoizedProps`, higienizadas), `isServer
 ### 1.2 A Armadilha do Wrapper e a Prioridade da API de Props
 Quando `targetScope === "instance-only"` (📍 **Esta tela**), o objetivo do usuário é alterar a aparência de **todas as instâncias iguais daquele componente naquela página** (ex.: todos os itens de uma lista), sem alterar o componente base nem as outras páginas do aplicativo.
 
-* `pageInstances.count` (quando presente) diz quantas instâncias iguais a página tem, contando a editada. Com `count > 1`, edite **onde a página as renderiza**: o JSX dentro do `.map()` (uma edição cobre todas), **cada** call-site repetido no arquivo da página/rota, ou um wrapper local da página. Nunca resolva editando o componente base compartilhado.
-* `listContext.listScope === "single-item"` ("Só este") tem precedência: só aquele item muda, mesmo em Esta tela (seção 3.2, Caso B).
+Confirme a fronteira da rota e as instâncias equivalentes pelo [guia de escopos](editing-guardrails.md). Para a lista, veja a seção 3.2.
 
 #### Regra de Prioridade:
 1. **1º Lugar — Props Semânticas Nativas do Componente:**  
-   Antes de injetar classes utilitárias no `className`, verifique a interface do componente (`interface ButtonProps`). Se o componente já possui props para o que o usuário quer mudar, **SEMPRE prefira usar as props nativas!**
+   Antes de injetar classes utilitárias no `className`, verifique a interface do componente (`interface ButtonProps`). Prefira uma prop nativa quando ela chegar ao valor no nó correto e preservar as outras propriedades.
    - Mudança de tamanho (`height`/`padding`): prefira `size="lg"` ou `size="sm"` em vez de `h-12 px-6`.
    - Mudança de cor/estilo: prefira `variant="secondary"`, `variant="outline"` ou `variant="ghost"` em vez de `bg-slate-200 text-slate-900 border-...`.
    - Mudança de espaçamento em layouts: prefira `<Stack gap={6}>` em vez de `<Stack className="gap-6">`.
@@ -70,9 +68,7 @@ Quando `targetScope === "instance-only"` (📍 **Esta tela**), o objetivo do usu
    ```
 
 ### 1.3 Edição Segura em Definições de Componentes (`targetScope === "component-definition"`)
-Quando o usuário seleciona explicitamente o modo `🧩 Componente` no HUD do Ajeito, a alteração deve ser gravada no arquivo base (`componentStack[0].fileName`): todas as telas herdam, inclusive a atual.
-
-**Override no call-site:** se a tela atual passa ao componente um `className`, prop ou `style` inline do mesmo grupo (ex.: `<Button className="rounded-md">` com `cn(..., className)`, que vence a base), a mudança na base não apareceria no elemento editado. Remova ou ajuste esse override para o elemento ficar com o valor novo. Em `design-system-and-docs` (🎨 Design system) valem as mesmas garantias, mais o token do tema e o `DESIGN.md`; nunca só a documentação.
+No modo `🧩 Componente`, grave na definição que controla o nó. A mudança chega às telas que consomem a regra. Se a tela atual passa `<Button className="rounded-md gap-2">` e `className` vence a definição via `cn()`, retire só `rounded-md` ao mudar o raio. O `gap-2` e as exceções de outras telas continuam valendo. Para props, estilos inline ou regras CSS, preserve da mesma forma as declarações fora do alvo.
 
 No ecossistema moderno, a maioria dos componentes primitivos utiliza `cva` (*Class Variance Authority*) ou `tailwind-variants` (`tv`):
 
@@ -108,7 +104,7 @@ export const buttonVariants = cva(
 ```
 
 #### Diretrizes Cirúrgicas para Editar `cva`:
-1. **Edite a classe onde ela já vive (sem mover):** compare `originalClasses` com o `cva`. Se a classe antiga está na **string base comum** (ex.: `rounded-md` em `cva("... rounded-md ...")`), troque-a ali mesmo, no lugar (`rounded-full`): é a definição global e todas as instâncias herdam. Nunca a retire da base para enfiá-la em variantes. Se a classe vive numa **variante**, identifique a variante alvo pelas `props` da instância (ex.: `variant="secondary"`) e altere exclusivamente a string dela: **NÃO altere `default` nem adicione ao bloco base** uma classe que só existe nessa variante, a menos que o usuário tenha pedido para alterar o estilo de todos os botões indistintamente.
+1. **Edite onde a propriedade é definida.** Compare `originalClasses` com a composição efetiva. Troque a classe na base comum se ela é a origem (ex.: `rounded-md` em `cva("... rounded-md ...")`). Se a propriedade vier da variante `secondary`, edite essa variante. Em `tv`, se o padding do slot `label` vier de `compoundSlots` para `tone="info"` e `size="sm"`, edite essa combinação do slot. Preserve as outras combinações, slots e `defaultVariants`.
 2. **Preserve Modificadores de Estado e Opacidade:** Observe que `bg-secondary hover:bg-secondary/80` possui um modificador `hover:`. Se o fundo mudou para `bg-amber-500`, atualize também o hover correspondente: `hover:bg-amber-600` ou `hover:bg-amber-500/90`.
 3. **Mantenha a Sintaxe Válida do Objeto:** Não remova vírgulas ou aspas que delimitam as chaves do `cva`.
 
@@ -239,7 +235,7 @@ Quando o elemento inspecionado faz parte de uma coleção repetida no DOM (ex: i
 }
 ```
 
-`listScope` tem precedência sobre `pageInstances`: em Esta tela, `all-items` (ou `pageInstances.count > 1` sem `listContext`) altera o template do `.map()`; `single-item` altera só o item clicado.
+Em Esta tela, com uma lista reconhecida, `listScope` tem precedência sobre `pageInstances`: `all-items` altera o template da coleção selecionada e `single-item` segue o item clicado. Nos escopos Componente e Design system, use a definição proprietária da regra.
 
 #### Caso A: `listScope === "all-items"` (Edição Global do Template da Lista)
 O usuário deseja que a mudança de espaçamento, cor ou tamanho seja aplicada a **todos os itens** da lista.
@@ -266,13 +262,13 @@ O usuário quer destacar especificamente **o segundo card** da tela (ex: tornand
     { name: "Enterprise", price: 199, featured: false }
   ];
   ```
-* **Se a lista for dinâmica ou não houver chave de destaque nos dados:**  
-  Aplique uma condição pontual utilizando o índice `index`:
+* **Se a lista for dinâmica e tiver uma chave estável.**
+  Use a identidade confirmada pelos dados. Reserve o índice para uma lista de ordem fixa ou uma edição explicitamente posicional:
   ```tsx
-  {plans.map((plan, index) => (
+  {plans.map((plan) => (
     <Card 
       key={plan.id}
-      className={cn("p-6", index === 1 && "border-primary ring-2 ring-primary")}
+      className={cn("p-6", plan.id === "pro" && "border-primary ring-2 ring-primary")}
     >
       ...
     </Card>

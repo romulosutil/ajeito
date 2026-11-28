@@ -1,0 +1,10 @@
+:root {
+  --surface-raised: #ffffff;
+  --card-surface: var(--surface-raised);
+  --sidebar-surface: var(--surface-raised);
+}
+
+[data-theme="dark"] {
+  --surface-raised: #1e293b;
+  --card-surface: #26334a;
+}

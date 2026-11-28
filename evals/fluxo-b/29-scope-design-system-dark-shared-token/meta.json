@@ -1,0 +1,64 @@
+{
+  "id": "29-scope-design-system-dark-shared-token",
+  "title": "Design system: Card ganha token semântico escuro sem recolorir a Sidebar pelo alias compartilhado",
+  "skillRule": "Passo 1.3 e referência §2.3: verifique consumidores transitivos, preserve o tema claro e sincronize o consumidor e a documentação.",
+  "rules": [
+    "scope-design-system-token-impact"
+  ],
+  "files": [
+    {
+      "workPath": "styles/tokens.css",
+      "before": "before.tokens.css",
+      "expected": "expected.tokens.css"
+    },
+    {
+      "workPath": "styles/card.css",
+      "before": "before.card.css",
+      "expected": "expected.card.css"
+    },
+    {
+      "workPath": "styles/sidebar.css",
+      "before": "before.sidebar.css",
+      "unchanged": true
+    },
+    {
+      "workPath": "docs/design-system.md",
+      "before": "before.docs.md",
+      "expected": "expected.docs.md"
+    },
+    {
+      "workPath": "dashboard.html",
+      "before": "before.dashboard.html",
+      "unchanged": true
+    }
+  ],
+  "mustContain": [
+    {
+      "regex": ":root\\s*\\{(?=[^}]*--surface-raised:\\s*#(?:ffffff|fff)\\b)(?=[^}]*--sidebar-surface:\\s*var\\(--surface-raised\\))[^}]*\\}",
+      "file": "styles/tokens.css",
+      "why": "camada claro e alias da Sidebar preservados"
+    },
+    {
+      "regex": ":root\\s*\\{(?=[^}]*--([\\w-]*card[\\w-]*):\\s*(?:var\\(--surface-raised\\)|#(?:ffffff|fff)\\b))[^}]*\\}.*\\[data-theme\\s*=\\s*\"?dark\"?\\]\\s*\\{(?=[^}]*--surface-raised:\\s*#1e293b\\b)[^}]*--\\1:\\s*#26334a\\b",
+      "file": "styles/tokens.css",
+      "why": "o mesmo token do Card preserva o valor claro e recebe o novo valor escuro"
+    },
+    {
+      "regex": "\\.card\\b[^{]*\\{[^}]*background(?:-color)?:\\s*var\\(--[\\w-]*card[\\w-]*(?:\\s*,\\s*var\\(--surface-raised\\))?\\)",
+      "file": "styles/card.css",
+      "why": "a regra consome um token semântico do Card"
+    },
+    {
+      "regex": "--[\\w-]*card[\\w-]*[^|]*\\|[^|]*(?:var\\(--surface-raised\\)|#ffffff|#fff)[^|]*\\|[^|]*#26334a",
+      "file": "docs/design-system.md",
+      "why": "documenta os valores por tema"
+    }
+  ],
+  "mustNotContain": [
+    {
+      "regex": ":root\\s*\\{[^}]*#26334a",
+      "file": "styles/tokens.css",
+      "why": "o valor escuro não pode vazar para o tema claro"
+    }
+  ]
+}
