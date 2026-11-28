@@ -17,6 +17,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { NPX_GITHUB } from './config.mjs';
 import { checkGitInstalled, git, getBranch, getHead, getStatusEntries } from './git.mjs';
 
 const BRANCH = 'main';
@@ -271,15 +272,15 @@ export async function handleUpdate(args = []) {
     );
   } else if (results.length === 0) {
     say(`⚠️ Nenhuma instalação do Ajeito encontrada.`);
-    say(`   Para instalar neste projeto: npx ajeito install`);
-    say(`   Para instalar globalmente:   npx ajeito install --global\n`);
+    say(`   Para instalar neste projeto: ${NPX_GITHUB} install`);
+    say(`   Para instalar globalmente:   ${NPX_GITHUB} install --global\n`);
   } else {
     say(
       `📋 Resumo: ${summary.found} instalação(ões) — ${summary.updated} atualizada(s), ${summary.current} já atual(is)` +
         (check ? `, ${summary.available} com atualização disponível` : '') +
         `, ${summary.skipped} ignorada(s), ${failed} com falha.`
     );
-    if (check && summary.available > 0) say('   Para atualizar: npx ajeito update');
+    if (check && summary.available > 0) say(`   Para atualizar: ${NPX_GITHUB} update`);
     say(failed ? '❌ Concluído com falhas (exit code 1).' : '🎉 Verificação concluída!');
   }
 

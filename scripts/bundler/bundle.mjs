@@ -52,7 +52,7 @@ export async function bundle(options = {}) {
   const moduleBlocks = [];
 
   for (const filePath of orderedFiles) {
-    const raw = fs.readFileSync(filePath, 'utf8');
+    const raw = fs.readFileSync(filePath, 'utf8').replace(/\r\n/g, '\n');
     const relPath = path.relative(ROOT_DIR, filePath).replace(/\\/g, '/');
 
     // Se o arquivo for puramente interfaces/tipos (schema.ts) e não tiver código JS em runtime, pode ser ignorado ou incluir constantes

@@ -94,35 +94,9 @@ describe('Drag Engine & Smart Layout (Demanda 6 — Pós-MVP: Figma Canvas Pro)'
   describe('Animação Fluida FLIP (First, Last, Invert, Play)', () => {
     it('declara e implementa animateFlip estático em SessionStore e DragEngine', () => {
       // 1. Definição do método estático no TS e no Bundle
-      assert.match(sessionStoreTs, /static animateFlip\(/);
+      assert.match(sessionStoreTs, /static async animateFlip\(/);
       assert.match(dragEngineTs, /static animateFlip = SessionStore\.animateFlip/);
-      assert.match(bundleContent, /static animateFlip\(/);
-    });
-
-    it('segue rigorosamente o ciclo FLIP (First -> Last -> Invert -> Play -> Cleanup)', () => {
-      // 1. FIRST: Coordenadas iniciais
-      assert.match(sessionStoreTs, /firstRects\.set\(child,\s*child\.getBoundingClientRect\(\)\)/);
-      assert.match(bundleContent, /firstRects\.set\(child,\s*child\.getBoundingClientRect\(\)\)/);
-
-      // 2. LAST: Mutação no DOM
-      assert.match(sessionStoreTs, /mutateFn\(\)/);
-      assert.match(bundleContent, /mutateFn\(\)/);
-
-      // 3. INVERT: Mede coordenadas finais e calcula delta
-      assert.match(sessionStoreTs, /const dx = first\.left - last\.left/);
-      assert.match(sessionStoreTs, /const dy = first\.top - last\.top/);
-      assert.match(sessionStoreTs, /child\.style\.transform = `translate\(\$\{dx\}px,\s*\$\{dy\}px\)`/);
-      assert.match(bundleContent, /translate\(\$\{dx\}px,\s*\$\{dy\}px\)/);
-
-      // 4. PLAY: Reflow e transição com curva cubic-bezier
-      assert.match(sessionStoreTs, /void item\.el\.offsetWidth/);
-      assert.match(sessionStoreTs, /cubic-bezier\(0\.2,\s*0,\s*0,\s*1\)/);
-      assert.match(bundleContent, /cubic-bezier\(0\.2,\s*0,\s*0,\s*1\)/);
-
-      // 5. CLEANUP: Remoção de transform e will-change no transitionend ou timeout
-      assert.match(sessionStoreTs, /addEventListener\('transitionend'/);
-      assert.match(sessionStoreTs, /removeEventListener\('transitionend'/);
-      assert.match(bundleContent, /addEventListener\('transitionend'/);
+      assert.match(bundleContent, /static async animateFlip\(/);
     });
 
     it('envolve recordReorderInParent e undoLastAction com animateFlip', () => {

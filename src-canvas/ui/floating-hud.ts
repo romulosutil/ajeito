@@ -48,6 +48,8 @@ export class FloatingHUD {
   onJumpParent?: () => void;
   onJumpChild?: () => void;
   onToast?: (msg: string, variant?: HudToastVariant) => void;
+  onClose?: () => void;
+  onResizeDimension?: (el: HTMLElement, dimension: 'width' | 'height', value: number) => void;
 
   hudEl: HTMLElement;
 
@@ -193,10 +195,16 @@ export class FloatingHUD {
     this.hudEl.style.display = 'none';
     this.hudEl.style.flexDirection = 'column';
     this.uiLayer.appendChild(this.hudEl);
+    this.hudEl.addEventListener('toggle', () => this.reposition(), true);
 
     this.boundMenuOutsidePointer = (e: Event) => this.handleMenuOutsidePointer(e);
     this.boundMenuViewportChange = () => this.closeFieldMenu();
     this.createFieldMenu();
+    if (typeof window !== 'undefined') {
+      window.addEventListener('resize', () => this.reposition());
+      window.visualViewport?.addEventListener('resize', () => this.reposition());
+      window.visualViewport?.addEventListener('scroll', () => this.reposition());
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -370,7 +378,6 @@ export class FloatingHUD {
     this.hudEl.style.display = 'flex';
     this.hudEl.style.flexDirection = 'column';
     this.renderContent();
-    this.positionNearElement(primary);
   }
 
   /**
@@ -440,44 +447,26 @@ export class FloatingHUD {
     this.renderContent();
   }
 
-  private positionNearElement(el: HTMLElement): void {
-    if (this.userDraggedPosition) {
-      this.hudEl.style.left = `${this.userDraggedPosition.x}px`;
-      this.hudEl.style.top = `${this.userDraggedPosition.y}px`;
-      return;
-    }
-
-    const rect = el.getBoundingClientRect();
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    const hudWidth = 320;
-    const hudMargin = 12;
-    const safetyMargin = 16;
-
-    const hudRect = this.hudEl.getBoundingClientRect();
-    const hudHeight = hudRect.height || this.hudEl.offsetHeight || 380;
-
-    // Eixo Horizontal (X):
-    // 1. Prioridade 1: posicionar à direita do elemento
-    let left = rect.right + hudMargin;
-    if (left + hudWidth > vw - safetyMargin || left < safetyMargin) {
-      // 2. Se transbordar a borda direita (ou estiver fora à esquerda), tentar à esquerda
-      left = rect.left - hudWidth - hudMargin;
-      if (left < safetyMargin || left + hudWidth > vw - safetyMargin) {
-        // 3. Se ambos colidirem (ex: elemento 100% da largura), alinhar à borda interna direita com margem de 16px
-        left = Math.max(safetyMargin, vw - hudWidth - safetyMargin);
-      }
-    }
-
-    // Eixo Vertical (Y): alinhar topo do HUD com topo do elemento e aplicar clamp rigoroso
-    let top = rect.top;
-    top = Math.max(64, Math.min(top, vh - hudHeight - 16));
-    // A toolbar fica no rodapé (bottom 12px + 44px): o HUD termina acima dela
-    const toolbarReserve = 64;
-    if (top + hudHeight > vh - toolbarReserve) {
-      top = Math.max(64, vh - toolbarReserve - hudHeight);
-    }
-
+  public reposition(): void {
+    if (!this.activeElement || this.hudEl.style.display === 'none') return;
+    const viewport = window.visualViewport;
+    const vw = viewport?.width || window.innerWidth;
+    const vh = viewport?.height || window.innerHeight;
+    const minX = (viewport?.offsetLeft || 0) + 8;
+    const minY = (viewport?.offsetTop || 0) + 8;
+    const bottom = minY + vh - 124;
+    const compact = vw < 680;
+    this.hudEl.style.width = `${Math.min(320, vw - 16)}px`;
+    this.hudEl.style.maxHeight = `${Math.max(80, bottom - minY)}px`;
+    const hud = this.hudEl.getBoundingClientRect();
+    const target = this.activeElement.getBoundingClientRect();
+    const maxX = minX + vw - hud.width - 16;
+    const maxY = bottom - hud.height;
+    const naturalX = target.right + 12 <= maxX ? target.right + 12 : target.left - hud.width - 12;
+    const x = compact ? maxX : this.userDraggedPosition?.x ?? (naturalX >= minX ? naturalX : maxX);
+    const y = compact ? maxY : this.userDraggedPosition?.y ?? target.top;
+    const left = Math.max(minX, Math.min(maxX, x));
+    const top = Math.max(minY, Math.min(maxY, y));
     this.hudEl.style.left = `${Math.round(left)}px`;
     this.hudEl.style.top = `${Math.round(top)}px`;
   }

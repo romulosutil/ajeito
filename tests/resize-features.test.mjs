@@ -101,8 +101,8 @@ describe('Redimensionamento Horizontal e Vertical Pro (Âncora O/N, Trava Propor
     });
 
     it('ativa redimensionamento proporcional via flag de trava ou ao segurar a tecla Shift', () => {
-      assert.match(selectionOverlayTs, /const isProportional = this\.isAspectRatioLocked \|\| isShiftHeld;/);
-      assert.match(bundleContent, /const isProportional = this\.isAspectRatioLocked \|\| isShiftHeld;/);
+      assert.match(selectionOverlayTs, /const isProportional = !fromField && \(this\.isAspectRatioLocked \|\| isShiftHeld\);/);
+      assert.match(bundleContent, /const isProportional = !fromField && \(this\.isAspectRatioLocked \|\| isShiftHeld\);/);
     });
 
     it('mantém a proporção matemática W/H em cantos e laterais', () => {

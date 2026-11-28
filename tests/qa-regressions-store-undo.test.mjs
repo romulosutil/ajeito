@@ -161,7 +161,9 @@ describe('QA 4 — Undo restaura o ramo correto da cascata e sobrevive ao reload
       autoPersistenceEnabled: true,
       getStorage: () => fakeStorage,
       getStorageKey: () => 'ajeito:k',
-      records: new Map([[el, { selectorPath: '#btn', styleDiff: { 'hover:color': { after: '#000001' } }, cascadeDiffs: { hover: { color: { after: '#000001' } } } }]]),
+      getStorageSelector: (_el, selector) => selector,
+      originalChildOrders: new Map(),
+      records: new Map([[el, { selectorPath: '#btn', listContext: { listScope: 'all-items' }, styleDiff: { 'hover:color': { after: '#000001' } }, cascadeDiffs: { hover: { color: { after: '#000001' } } } }]]),
       undoStack: [mkEntry(1)],
       redoStack: [mkEntry(2)],
       sessionId: 's1',
@@ -184,7 +186,7 @@ describe('QA 4 — Undo restaura o ramo correto da cascata e sobrevive ao reload
     const ctx2 = {
       getStorage: () => fakeStorage,
       getStorageKey: () => 'ajeito:k',
-      ensureRecord: (e) => recs.get(e) || (recs.set(e, { styleDiff: {} }), recs.get(e)),
+      ensureRecord: (e) => recs.get(e) || (recs.set(e, { listContext: {}, styleDiff: {} }), recs.get(e)),
       applyStatePreview: spy(),
       computeContrast: () => null,
       emitChange: () => {},
@@ -246,6 +248,7 @@ describe('QA 5 — Undo total e Limpar devolvem o style inline ORIGINAL', () => 
     const ctx = {
       records: new Map([[el, rec]]),
       originalStyleAttrs,
+      originalChildOrders: new Map(),
       restoreOriginalInlineStyles,
       undoStack: [{}],
       redoStack: [{}],

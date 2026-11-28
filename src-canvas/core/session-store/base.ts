@@ -5,7 +5,7 @@
  * tipos públicos (entrada de undo/redo e formato serializado no localStorage).
  */
 
-import type { CanvasActionType, DesignFidelityMode, ElementModificationRecord, GeometryDiffMap, GeometryDimensionDiff, GeometryDimensionKey, InteractiveStateTarget, ReorderLayoutAction, ResponsiveGuardInfo, StyleChangeOptions, StyleValueDiff, TargetScopeMode, TextContentDiff, TextEditDetails } from '../../types/schema';
+import type { CanvasActionType, DesignFidelityMode, ElementModificationRecord, GeometryDiffMap, GeometryDimensionDiff, GeometryDimensionKey, InteractiveStateTarget, ListScopeMode, ReorderLayoutAction, ResponsiveGuardInfo, StyleChangeOptions, StyleValueDiff, TargetScopeMode, TextContentDiff, TextEditDetails } from '../../types/schema';
 import {
   buildDeterministicSelector,
 } from '../fiber-inspector';
@@ -37,6 +37,7 @@ export interface UndoEntry {
    * não sobrevive ao reload, e sem isto o undo restaurado jogava o elemento ao fim do pai.
    */
   previousSiblingIndex?: number;
+  previousLayoutAction?: ReorderLayoutAction;
   /** Flags de canvasActions que ESTA ação adicionou/removeu (o undo/redo os inverte). */
   addedFlags?: CanvasActionType[];
   removedFlags?: CanvasActionType[];
@@ -55,6 +56,7 @@ export interface SerializedSessionRecord {
   selectorPath: string;
   tagName: string;
   targetScope: TargetScopeMode;
+  listScope?: ListScopeMode;
   originalClasses?: string;
   styleDiff: Record<string, StyleValueDiff>;
   cascadeDiffs?: Partial<Record<InteractiveStateTarget, Record<string, StyleValueDiff>>>;
@@ -75,11 +77,13 @@ export interface SerializedUndoEntry {
   newText?: string;
   previousHtml?: string;
   newHtml?: string;
+  textDetails?: TextEditDetails;
   previousDiffEntry?: StyleValueDiff;
   parentSelector?: string;
   previousIndex?: number;
   newIndex?: number;
   previousSiblingIndex?: number;
+  previousLayoutAction?: ReorderLayoutAction;
   addedFlags?: CanvasActionType[];
   removedFlags?: CanvasActionType[];
   geometryKey?: GeometryDimensionKey;
@@ -97,6 +101,7 @@ export interface SerializedSessionState {
   designFidelity: DesignFidelityMode;
   userNotes: string;
   editModeEnabled?: boolean;
+  childOrders?: { parentSelector: string; order: number[] }[];
   records: SerializedSessionRecord[];
   undoStack: SerializedUndoEntry[];
   redoStack: SerializedUndoEntry[];
@@ -143,6 +148,40 @@ export class SessionStoreBase extends SessionStoreTailwind {
   constructor() {
     super();
     this.sessionId = `ajeito-${Date.now().toString(36)}`;
+  }
+
+  protected readonly originalChildOrders = new Map<HTMLElement, ChildNode[]>();
+
+  protected applyChildOrder(parent: HTMLElement, nodes: ChildNode[]): void {
+    if (parent.childNodes.length !== nodes.length || nodes.some((node) => node.parentNode !== parent)) return;
+    for (const [index, node] of nodes.entries()) {
+      const current = parent.childNodes[index];
+      if (current !== node) parent.insertBefore(node, current);
+    }
+  }
+
+  protected getStorageSelector(el: HTMLElement, fallback?: string): string {
+    const selectorPath = fallback || buildDeterministicSelector(el);
+    if (selectorPath.startsWith('#') || !this.originalChildOrders.size || !el.ownerDocument) {
+      return selectorPath;
+    }
+
+    // Seletores posicionais salvos devem encontrar os elementos na ordem original, antes do replay.
+    const segments: string[] = [];
+    let touched = false;
+    let node: Element = el;
+    while (node.parentElement) {
+      const parent = node.parentElement;
+      const original = this.originalChildOrders.get(parent);
+      const originalIndex = original?.filter((child) => child.nodeType === 1).indexOf(node) ?? -1;
+      const index = originalIndex >= 0 ? originalIndex : Array.from(parent.children).indexOf(node);
+      touched ||= originalIndex >= 0;
+      segments.unshift(`:nth-child(${index + 1})`);
+      node = parent;
+    }
+    return touched && node === el.ownerDocument.documentElement
+      ? `:root > ${segments.join(' > ')}`
+      : selectorPath;
   }
 
   public onChange(listener: () => void): () => void {
@@ -274,9 +313,10 @@ export class SessionStoreBase extends SessionStoreTailwind {
 
         if (hasStyles || hasText || hasGeo || hasLayout) {
           activeRecords.push({
-            selectorPath: rec.selectorPath || buildDeterministicSelector(el),
+            selectorPath: this.getStorageSelector(el, rec.selectorPath),
             tagName: rec.tagName,
             targetScope: rec.targetScope,
+            listScope: rec.listContext.listScope,
             originalClasses: rec.originalClasses,
             styleDiff: rec.styleDiff,
             cascadeDiffs: rec.cascadeDiffs,
@@ -305,7 +345,7 @@ export class SessionStoreBase extends SessionStoreTailwind {
 
       // Local de propósito: os testes extraem este método isolado do bundle (sem helpers/estáticos).
       const serializeEntry = (entry: UndoEntry): SerializedUndoEntry => ({
-        selectorPath: entry.selectorPath || (entry.element ? buildDeterministicSelector(entry.element) : ''),
+        selectorPath: this.getStorageSelector(entry.element, entry.selectorPath),
         type: entry.type,
         cssProperty: entry.cssProperty,
         previousInlineValue: entry.previousInlineValue,
@@ -315,11 +355,13 @@ export class SessionStoreBase extends SessionStoreTailwind {
         newText: entry.newText,
         previousHtml: entry.previousHtml,
         newHtml: entry.newHtml,
+        textDetails: entry.textDetails,
         previousDiffEntry: entry.previousDiffEntry,
-        parentSelector: entry.parent ? (entry.parentSelector || buildDeterministicSelector(entry.parent)) : undefined,
+        parentSelector: entry.parent ? this.getStorageSelector(entry.parent, entry.parentSelector) : undefined,
         previousIndex: entry.previousIndex,
         newIndex: entry.newIndex,
         previousSiblingIndex: entry.previousSiblingIndex,
+        previousLayoutAction: entry.previousLayoutAction,
         addedFlags: entry.addedFlags,
         removedFlags: entry.removedFlags,
         geometryKey: entry.geometryKey,
@@ -330,6 +372,14 @@ export class SessionStoreBase extends SessionStoreTailwind {
       });
       const serializedUndo: SerializedUndoEntry[] = this.undoStack.map(serializeEntry);
       const serializedRedo: SerializedUndoEntry[] = this.redoStack.map(serializeEntry);
+      const childOrders: NonNullable<SerializedSessionState['childOrders']> = [];
+      for (const [parent, original] of this.originalChildOrders) {
+        if (parent.isConnected === false || parent.childNodes.length !== original.length) continue;
+        const originalIndex = new Map(original.map((node, index) => [node, index]));
+        const order = Array.from(parent.childNodes, (node) => originalIndex.get(node) ?? -1);
+        if (order.includes(-1) || order.every((index, position) => index === position)) continue;
+        childOrders.push({ parentSelector: this.getStorageSelector(parent), order });
+      }
 
       const state: SerializedSessionState = {
         version: 1,
@@ -342,6 +392,7 @@ export class SessionStoreBase extends SessionStoreTailwind {
         records: activeRecords,
         undoStack: serializedUndo,
         redoStack: serializedRedo,
+        childOrders: childOrders.length > 0 ? childOrders : undefined,
       };
 
       try {

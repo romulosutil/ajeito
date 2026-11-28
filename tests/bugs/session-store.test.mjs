@@ -25,6 +25,7 @@ class FakeEl extends HTMLElementBase {
     this.nextSibling = null;
     this.isConnected = true;
     this.children = [];
+    this.childNodes = this.children;
     this.textContent = '';
     this.innerHTML = '';
     const owner = this;
@@ -643,28 +644,24 @@ describe('Persistência (localStorage)', () => {
 
   it('undo de reorder restaurado do localStorage devolve o elemento à posição original', () => {
     const parent = mk('p');
-    const [x, y, z] = ['x', 'y', 'z'].map((id) => parent.appendChild(mk(id)));
+    const [x] = ['x', 'y', 'z'].map((id) => parent.appendChild(mk(id)));
     store.recordReorderInParent(x, parent, 0, 2);
     assert.deepEqual(parent.children.map((c) => c.id), ['y', 'z', 'x']);
 
     // reload: DOM volta ao original, store novo restaura do storage
     const parent2 = mk('p');
-    const [x2, y2, z2] = ['x', 'y', 'z'].map((id) => parent2.appendChild(mk(id)));
-    // o DOM reaplicado após reload ainda tem a reordem aplicada (restore não mexe em layoutAction)
-    parent2.insertBefore(x2, null);
-    assert.deepEqual(parent2.children.map((c) => c.id), ['y', 'z', 'x']);
+    for (const id of ['x', 'y', 'z']) parent2.appendChild(mk(id));
     const s2 = freshStore();
-    s2.restoreFromLocalStorage();
+    assert.equal(s2.restoreFromLocalStorage(), true);
+    assert.deepEqual(parent2.children.map((c) => c.id), ['y', 'z', 'x']);
+    assert.equal(s2.restoreFromLocalStorage(), true);
+    assert.deepEqual(parent2.children.map((c) => c.id), ['y', 'z', 'x']);
     s2.undoLastAction();
     assert.deepEqual(
       parent2.children.map((c) => c.id),
       ['x', 'y', 'z'],
       'undo restaurado insere o elemento no fim (previousSibling não é reconstruído)'
     );
-    void y2;
-    void z2;
-    void y;
-    void z;
   });
 });
 

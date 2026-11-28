@@ -4,7 +4,7 @@
  */
 
 import { AjeitoIcons } from '../icons';
-import { escapeHtml, isSingleListItem, summarizeImpactNote } from './hud-helpers';
+import { escapeHtml, resolveEffectiveScope } from './hud-helpers';
 import type { HudViewModel } from './view-model';
 import { renderLayoutSection, renderColorsSection, renderTypographySection, renderBordersSection, renderAppearanceSection, renderTransitionSection } from './render-design-sections';
 import type { FloatingHUD } from '../floating-hud';
@@ -14,29 +14,22 @@ export function renderHudContextSection(this: FloatingHUD, v: HudViewModel): str
   const {
     record, activeTarget, winW, bpName, hasFocusState, stateDot, stateTitle, statePressed, impactNotes,
   } = v;
-  // Instâncias iguais na página (contadas na seleção): "Esta tela" altera todas elas,
-  // exceto com "Lista → Só este", que tem precedência e restringe ao item escolhido.
-  const singleItem = isSingleListItem(record);
-  const instances = !singleItem && record.pageInstances && record.pageInstances.count > 1 ? record.pageInstances.count : 0;
-  const instanceTitle = singleItem
-    ? 'Altera só este item nesta página'
-    : instances
-      ? `Altera as ${instances} instâncias iguais nesta página`
-      : 'Altera só nesta página';
-  const instanceLabel = instances ? `Esta tela · ${instances}` : 'Esta tela';
+  const scope = resolveEffectiveScope(record);
+  const stateLabel = { default: 'Padrão', hover: 'Hover', focus: 'Foco', disabled: 'Desativado', open: 'Aberto', active: 'Ativo' }[activeTarget];
   return `<!-- A. Contexto: onde aplicar, lista e estado da cascata -->
       <div class="ajeito-section ajeito-section--behaviors ajeito-hud-context">
+        <details id="ajeito-hud-scope-details">
+        <summary id="ajeito-hud-scope-summary">Onde aplicar · ${escapeHtml(scope.label)}</summary>
         <div class="ajeito-context-group">
-          <span class="ajeito-context-label">Aplicar em</span>
-          <div class="ajeito-segmented ajeito-hud-scope" role="group" aria-label="Aplicar em">
-            <button type="button" class="ajeito-seg-btn ${record.targetScope === 'instance-only' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${record.targetScope === 'instance-only' ? 'true' : 'false'}" data-scope="instance-only" title="${instanceTitle}">${instanceLabel}</button>
+          <div class="ajeito-segmented ajeito-hud-scope" role="group" aria-label="Onde aplicar">
+            <button type="button" class="ajeito-seg-btn ${record.targetScope === 'instance-only' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${record.targetScope === 'instance-only' ? 'true' : 'false'}" data-scope="instance-only">Esta tela</button>
             <button type="button" class="ajeito-seg-btn ${record.targetScope === 'component-definition' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${record.targetScope === 'component-definition' ? 'true' : 'false'}" data-scope="component-definition" title="Altera o componente em todo o produto (inclui esta tela)">Componente</button>
             <button type="button" class="ajeito-seg-btn ${record.targetScope === 'design-system-and-docs' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${record.targetScope === 'design-system-and-docs' ? 'true' : 'false'}" data-scope="design-system-and-docs" title="Altera tokens, componente e esta tela, e atualiza o DESIGN.md">Design system</button>
           </div>
         </div>
 
         ${
-          record.listContext.isLikelyListItem
+          record.targetScope === 'instance-only' && record.listContext.isLikelyListItem
             ? `
         <div class="ajeito-context-group">
           <span class="ajeito-context-label">Lista</span>
@@ -48,10 +41,13 @@ export function renderHudContextSection(this: FloatingHUD, v: HudViewModel): str
         `
             : ''
         }
+        <p class="ajeito-scope-explanation">${scope.kind === 'component' ? 'Altera a definição do componente e pode afetar outras telas.' : scope.kind === 'design-system' ? 'Altera tokens compartilhados, o componente e a documentação do design system.' : 'Nesta tela, escolha quais itens recebem a alteração.'}</p>
+        </details>
 
-        <div class="ajeito-context-group" title="Cascata: ${activeTarget === 'default' ? 'Padrão' : `Padrão → :${activeTarget}`}">
+        <details id="ajeito-hud-state-details">
+        <summary id="ajeito-hud-state-summary">Estado · ${escapeHtml(stateLabel)}</summary>
+        <div class="ajeito-context-group">
           <div class="ajeito-context-label-row">
-            <span class="ajeito-context-label">Estado</span>
             <span class="ajeito-badge ajeito-badge--mono ajeito-bp-chip" title="Breakpoint ativo">${bpName} · ${winW}</span>
           </div>
           <div class="ajeito-segmented ajeito-segmented--states ajeito-behavior-chips" role="group" aria-label="Estado">
@@ -73,15 +69,15 @@ export function renderHudContextSection(this: FloatingHUD, v: HudViewModel): str
         `
             : ''
         }
+        </details>
 
         ${
           impactNotes.length > 0
             ? `
-        <div class="ajeito-behavior-warning" title="${escapeHtml(impactNotes.join('\n'))}">
-          <span class="ajeito-behavior-warning-icon" aria-hidden="true">${AjeitoIcons.alertTriangle(12)}</span>
-          <span class="ajeito-behavior-warning-text">${escapeHtml(summarizeImpactNote(impactNotes[0]))}</span>
-          ${impactNotes.length > 1 ? `<span class="ajeito-behavior-warning-more">+${impactNotes.length - 1}</span>` : ''}
-        </div>
+        <details id="ajeito-hud-impact-details">
+          <summary id="ajeito-hud-impact-summary">Ver impactos (${impactNotes.length})</summary>
+          <ul>${impactNotes.map((note) => `<li>${escapeHtml(note)}</li>`).join('')}</ul>
+        </details>
         `
             : ''
         }

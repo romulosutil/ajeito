@@ -54,16 +54,15 @@ describe('Histórico de Refazer (Redo) e Persistência de Sessão em localStorag
       assert.match(bundleContent, /clearSession\(/);
     });
 
-    it('TopBar renderiza botões de Undo, Redo e Limpar com controle de estado disabled', () => {
-      assert.match(topbarTs, /id="ajeito-btn-undo"/);
-      assert.match(topbarTs, /id="ajeito-btn-redo"/);
-      assert.match(topbarTs, /id="ajeito-btn-clear"/);
-      assert.match(topbarTs, /!this\.store\.canUndo\(\) \? 'disabled' : ''/);
-      assert.match(topbarTs, /!this\.store\.canRedo\(\) \? 'disabled' : ''/);
-
-      assert.match(bundleContent, /id="ajeito-btn-undo"/);
-      assert.match(bundleContent, /id="ajeito-btn-redo"/);
-      assert.match(bundleContent, /id="ajeito-btn-clear"/);
+    it('TopBar declara as ações de histórico e confirma o descarte', () => {
+      for (const source of [topbarTs, bundleContent]) {
+        assert.match(source, /["']undo["']\s*,\s*["']Desfazer["']/);
+        assert.match(source, /["']redo["']\s*,\s*["']Refazer["']/);
+        assert.match(source, /["']clear["']\s*,\s*["']Descartar alterações["']/);
+        assert.match(source, /undo \? ["']{2} : ["']disabled["']/);
+        assert.match(source, /redo \? ["']{2} : ["']disabled["']/);
+        assert.match(source, /Descartar o rascunho/);
+      }
     });
 
     it('Shadow DOM possui estilização adequada para botões disabled na TopBar', () => {

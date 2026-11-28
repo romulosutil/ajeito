@@ -80,9 +80,10 @@ export function loadSessionStoreClass({ window, document, extra = {} } = {}) {
  * (`tailwind-colors`, `edit-target`) + `session-store` + `icons` + `floating-hud` concatenados,
  * com stubs só para o que depende do navegador/React (fiber-inspector, selection-engine, event-shield).
  */
-let hudCodeCache = null;
+let canEditText = null;
 
 export function loadFloatingHudClasses({ window, document, HTMLElement, extra = {} } = {}) {
+  canEditText ??= new Function(`${bundleStyleCode('src-canvas/core/selection-engine.ts')}\nreturn SelectionEngine.canEditText;`)();
   const deps = {
     window,
     document,
@@ -96,6 +97,7 @@ export function loadFloatingHudClasses({ window, document, HTMLElement, extra = 
     extractComponentStack: () => [],
     findReactFiberOnElement: () => null,
     SelectionEngine: {
+      canEditText,
       detectListContext: () => ({
         isLikelyListItem: false,
         siblingCount: 1,
@@ -117,6 +119,7 @@ export function loadFloatingHudClasses({ window, document, HTMLElement, extra = 
   const code = [
     pure('src-canvas/core/tailwind-colors.ts'),
     pure('src-canvas/core/edit-target.ts'),
+    bundleStyleCode('src-canvas/core/drag-input.ts'),
     sessionStoreBundleCode(),
     bundleStyleCode('src-canvas/ui/icons.ts'),
     // Módulos do HUD (src-canvas/ui/floating-hud/*) em ordem topológica + a entrada floating-hud.ts.

@@ -30,6 +30,28 @@ export class SessionStorePersistence extends SessionStoreUndoRedo {
       if (typeof state.userNotes === 'string') this.userNotes = state.userNotes;
       if (typeof state.editModeEnabled === 'boolean') this.editModeEnabled = state.editModeEnabled;
 
+      const previewOrders = new Map<HTMLElement, ChildNode[]>();
+      if (Array.isArray(state.childOrders) && typeof document !== 'undefined') {
+        for (const [parent, nodes] of this.originalChildOrders) this.applyChildOrder(parent, nodes);
+        for (const item of state.childOrders) {
+          if (!item || typeof item.parentSelector !== 'string' || !Array.isArray(item.order)) continue;
+          let parent: HTMLElement | null;
+          try {
+            parent = document.querySelector<HTMLElement>(item.parentSelector);
+          } catch {
+            continue;
+          }
+          if (!parent) continue;
+          const original = Array.from(parent.childNodes);
+          if (
+            item.order.length !== original.length || new Set(item.order).size !== original.length ||
+            item.order.some((index) => !Number.isInteger(index) || index < 0 || index >= original.length)
+          ) continue;
+          this.originalChildOrders.set(parent, original);
+          previewOrders.set(parent, item.order.map((index) => original[index]));
+        }
+      }
+
       let restoredCount = 0;
 
       if (Array.isArray(state.records) && typeof document !== 'undefined') {
@@ -44,6 +66,11 @@ export class SessionStorePersistence extends SessionStoreUndoRedo {
 
           const rec = this.ensureRecord(el);
           rec.targetScope = item.targetScope || 'instance-only';
+          if (item.listScope === 'single-item' || item.listScope === 'all-items') {
+            rec.listContext.listScope = item.listScope;
+          } else if (item.textDiff?.changed && rec.listContext.isLikelyListItem) {
+            rec.listContext.listScope = 'single-item';
+          }
           if (item.canvasActions) rec.canvasActions = item.canvasActions;
           if (item.geometryDiff) rec.geometryDiff = item.geometryDiff;
           if (item.layoutAction) rec.layoutAction = item.layoutAction;
@@ -69,9 +96,9 @@ export class SessionStorePersistence extends SessionStoreUndoRedo {
 
           // Se tiver texto editado, re-aplica
           if (item.textDiff?.changed) {
-            if (item.textDiff.currentHtml) {
+            if (typeof item.textDiff.currentHtml === 'string') {
               el.innerHTML = item.textDiff.currentHtml;
-            } else if (item.textDiff.current) {
+            } else if (typeof item.textDiff.current === 'string') {
               el.textContent = item.textDiff.current;
             }
           }
@@ -114,12 +141,16 @@ export class SessionStorePersistence extends SessionStoreUndoRedo {
           newText: item.newText,
           previousHtml: item.previousHtml,
           newHtml: item.newHtml,
+          textDetails: item.textDetails ?? (typeof item.newHtml === 'string'
+            ? { originalHtml: item.previousHtml, currentHtml: item.newHtml }
+            : undefined),
           previousDiffEntry: item.previousDiffEntry,
           parent,
           parentSelector: item.parentSelector,
           previousIndex: item.previousIndex,
           newIndex: item.newIndex,
           previousSiblingIndex: item.previousSiblingIndex,
+          previousLayoutAction: item.previousLayoutAction,
           addedFlags: item.addedFlags,
           removedFlags: item.removedFlags,
           geometryKey: item.geometryKey,
@@ -146,6 +177,9 @@ export class SessionStorePersistence extends SessionStoreUndoRedo {
           if (entry) this.redoStack.push(entry);
         }
       }
+
+      // Os seletores de registros e do histórico referenciam a ordem original da página.
+      for (const [parent, nodes] of previewOrders) this.applyChildOrder(parent, nodes);
 
       this.emitChange();
       // Só sobrou redo (desfez tudo): também é uma sessão restaurada
@@ -207,6 +241,7 @@ export class SessionStorePersistence extends SessionStoreUndoRedo {
       }
     }
     this.records.clear();
+    this.originalChildOrders.clear();
     this.undoStack = [];
     this.redoStack = [];
     // A nota foi junto no payload: mantê-la a reenviaria no próximo "Ajeitar código"
@@ -225,14 +260,16 @@ export class SessionStorePersistence extends SessionStoreUndoRedo {
         // Restaura o inline ORIGINAL (não o computed "before", que deixava ex. font-size: 18px
         // fixo no style e anulava classes responsivas/hover depois do "Limpar").
         this.restoreOriginalInlineStyles(el, rec);
-        if (rec.textDiff?.originalHtml) {
+        if (typeof rec.textDiff?.originalHtml === 'string') {
           el.innerHTML = rec.textDiff.originalHtml;
-        } else if (rec.textDiff?.original) {
+        } else if (typeof rec.textDiff?.original === 'string') {
           el.textContent = rec.textDiff.original;
         }
       }
+      for (const [parent, nodes] of this.originalChildOrders) this.applyChildOrder(parent, nodes);
     }
     this.records.clear();
+    this.originalChildOrders.clear();
     this.undoStack = [];
     this.redoStack = [];
     this.userNotes = '';

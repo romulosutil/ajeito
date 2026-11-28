@@ -60,7 +60,7 @@ describe('Ajeito CLI — install e update', () => {
 
       assert.equal(r.status, 0);
       assert.ok(r.out.includes('Nenhuma instalação do Ajeito encontrada'));
-      assert.ok(r.out.includes('npx ajeito install'));
+      assert.ok(r.out.includes('npx --yes github:romulosutil/ajeito install'));
     } finally {
       fs.rmSync(tmpEmpty, { recursive: true, force: true });
     }

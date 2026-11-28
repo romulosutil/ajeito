@@ -9,7 +9,7 @@
 
 ## 1.1 Itens Executáveis (não são só mentais)
 
-Além dos 5 pontos abaixo, o ciclo roda poucos comandos reais (`CLI` = caminho resolvido no `SKILL.md`). Caminho rápido: `status` → ler a janela do arquivo → `Edit` → `verify`.
+Além dos 5 pontos abaixo, o ciclo roda poucos comandos reais (`CLI` = caminho resolvido no `SKILL.md`). Caminho rápido: `status` → ler a janela do arquivo → `Edit` → reler as linhas editadas → `verify`.
 
 | # | Item | Comando / ação | Critério de pronto |
 | :--- | :--- | :--- | :--- |
@@ -74,6 +74,7 @@ Antes de declarar que as edições do Ajeito foram aplicadas no código-fonte, o
 * **Ação Corretiva:**
   - Remova a classe antiga.
   - Decomponha shorthands (`p-4` + `px-6` $\rightarrow$ `py-4 px-6`).
+  - Releia o atributo gravado. Confirme que a classe nova e as classes vizinhas continuam separadas por espaços, inclusive variantes de estado e breakpoint.
 
 ### Ponto 3: Harmonização de Estados Interativos (`hover:`, `focus:`, `dark:`)
 * **Critério de Falha:** O estilo base foi alterado, mas o pseudo-estado continuou com a cor anterior ou gerou contraste ilegível:

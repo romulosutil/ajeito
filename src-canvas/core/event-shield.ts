@@ -132,10 +132,12 @@ export class EventShield {
       return;
     }
 
-    // Se o usuário está editando texto inline com contentEditable, permite posicionar o cursor
-    if (this.isInlineEditingText) {
+    // O cursor é posicionado por mousedown. No duplo clique, preserve a seleção nativa de palavras,
+    // sempre bloqueando a propagação para os handlers da página.
+    if (this.isInlineEditingText && e.type === 'dblclick') {
       const target = e.target as HTMLElement | null;
       if (target && (target.isContentEditable || (typeof target.closest === 'function' && target.closest('[contenteditable="true"]')))) {
+        e.stopImmediatePropagation();
         return;
       }
     }
@@ -165,13 +167,26 @@ export class EventShield {
 
   private handleKeydown(e: KeyboardEvent): void {
     if (!this.active) return;
+    if (e.isComposing || e.keyCode === 229) return;
+    const insideUi = EventShield.isEventInsideAjeitoUI(e);
+    const dialogOpen = insideUi && e.composedPath?.().some((node) =>
+      (node as HTMLDialogElement).nodeName === 'DIALOG' && (node as HTMLDialogElement).open);
+    const layersShortcut = e.altKey && (e.key.toLowerCase() === 'l' || e.code === 'KeyL');
+    if (layersShortcut && !dialogOpen && !this.isInlineEditingText && this.callbacks.onToggleLayersShortcut &&
+      !(insideUi ? EventShield.isTextEntryTarget(e) : EventShield.isEditableKeyTarget(e))) {
+      e.preventDefault();
+      e.stopPropagation();
+      this.callbacks.onToggleLayersShortcut();
+      return;
+    }
+    if (dialogOpen) return;
 
     // Se o foco está num input dentro do #ajeito-root ou em edição de texto inline, não intercepta digitação
-    if (EventShield.isEventInsideAjeitoUI(e) || this.isInlineEditingText) {
+    if (insideUi || this.isInlineEditingText) {
       // Foco em controle NÃO textual do HUD (color, range, botões, scrubber em exibição): o undo/redo
       // global funciona. Em campo de texto/number digitável, durante edição inline ou com menu aberto,
       // o Ctrl+Z segue nativo.
-      if (!this.isInlineEditingText && EventShield.isEventInsideAjeitoUI(e) && !EventShield.isTextEntryTarget(e)) {
+      if (!this.isInlineEditingText && insideUi && !EventShield.isTextEntryTarget(e)) {
         if (this.dispatchUndoRedo(e)) return;
       }
       // Durante a edição inline o Esc pertence ao editor (cancelEdit). Se o shield fechasse o HUD
@@ -192,9 +207,6 @@ export class EventShield {
       return;
     }
 
-    // IME (composição): Enter confirma o candidato, nunca é "selecionar filho/pai".
-    if (e.isComposing && e.key === 'Enter') return;
-
     // Atalho Global: Shift+Enter para subir na hierarquia para o container/componente Pai (estilo Figma)
     if (e.key === 'Enter' && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && this.callbacks.onSelectParentShortcut) {
       e.preventDefault();
@@ -208,15 +220,6 @@ export class EventShield {
       e.preventDefault();
       e.stopPropagation();
       this.callbacks.onSelectChildShortcut();
-      return;
-    }
-
-    // Atalho Global: Alt+L para alternar gaveta de árvore de camadas (Layers)
-    // e.code cobre macOS, onde Option+L gera key "¬"
-    if ((e.altKey && e.key.toLowerCase() === 'l' || e.altKey && e.code === 'KeyL') && this.callbacks.onToggleLayersShortcut) {
-      e.preventDefault();
-      e.stopPropagation();
-      this.callbacks.onToggleLayersShortcut();
       return;
     }
 

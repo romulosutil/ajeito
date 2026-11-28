@@ -101,7 +101,9 @@ describe('CSS Cascade & Behavior Subordination Engine (Cores, Peso, Borda, Taman
     });
 
     it('FloatingHUD subordina Cores, Tipografia, Bordas e Espaçamento à Cascata de Estado', () => {
-      assert.match(floatingHudTs, /Cascata: \$\{activeTarget === 'default'/);
+      assert.match(floatingHudTs, /id="ajeito-hud-state-summary"/);
+      assert.match(floatingHudTs, /data-state-target="default"/);
+      assert.match(floatingHudTs, /data-state-target="hover"/);
       assert.match(floatingHudTs, /data-prop="fontWeight"/);
       assert.match(floatingHudTs, /data-prop="fontSize"/);
       assert.match(floatingHudTs, /data-prop="borderWidth"/);

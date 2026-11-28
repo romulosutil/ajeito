@@ -45,9 +45,11 @@ describe('Floating HUD Layout & Styling (Regressão Bug HUD Horizontal Overflow)
     assert.match(shadowHostTs, /\.ajeito-section\s*\{[^}]*flex-shrink:\s*0/);
   });
 
-  it('garante que positionNearElement calcula com largura do HUD em 320px', () => {
-    assert.match(floatingHudTs, /const hudWidth = 320;/);
-    assert.match(bundleContent, /const hudWidth = 320;/);
+  it('limita a largura do HUD à área disponível e mede a caixa renderizada', () => {
+    for (const source of [floatingHudTs, bundleContent]) {
+      assert.match(source, /Math\.min\(320, vw - 16\)/);
+      assert.match(source, /const hud = this\.hudEl\.getBoundingClientRect\(\)/);
+    }
   });
 
   it('permite arrastar continuamente no seletor de cor sem recriar o DOM (Regressão Color Drag)', () => {
@@ -399,21 +401,19 @@ describe('Exibição Contextual Inteligente & Memória do Usuário (Smart Contex
 });
 
 describe('Floating HUD Anti-Collision, Sticky Header & Scrollbar', () => {
-  it('implementa algoritmo de anti-colisão em positionNearElement com hudWidth=320, hudMargin=12 e safetyMargin=16', () => {
-    assert.match(floatingHudTs, /const hudWidth = 320;/);
-    assert.match(floatingHudTs, /const hudMargin = 12;/);
-    assert.match(floatingHudTs, /const safetyMargin = 16;/);
-    assert.match(floatingHudTs, /Math\.max\(64,\s*Math\.min\(top,\s*vh - hudHeight - 16\)\)/);
-    assert.match(floatingHudTs, /if\s*\(this\.userDraggedPosition\)/);
-
-    assert.match(bundleContent, /const hudWidth = 320;/);
-    assert.match(bundleContent, /const hudMargin = 12;/);
-    assert.match(bundleContent, /Math\.max\(64,\s*Math\.min\(top,\s*vh - hudHeight - 16\)\)/);
+  it('limita a posição automática ou arrastada ao espaço útil, incluindo zoom', () => {
+    for (const source of [floatingHudTs, bundleContent]) {
+      assert.match(source, /window\.visualViewport/);
+      assert.match(source, /const maxX = minX \+ vw - hud\.width - 16/);
+      assert.match(source, /const maxY = bottom - hud\.height/);
+      assert.match(source, /Math\.max\(minY, Math\.min\(maxY, y\)\)/);
+      assert.match(source, /this\.userDraggedPosition\?\.x/);
+    }
   });
 
   it('garante cabeçalho sticky (.ajeito-hud-sticky-header) e corpo com scroll isolado (.ajeito-hud-body)', () => {
     assert.match(floatingHudTs, /<div class="ajeito-hud-sticky-header">/);
-    assert.match(floatingHudTs, /<div class="ajeito-hud-body">/);
+    assert.match(floatingHudTs, /<div class="ajeito-hud-body" role="tabpanel"/);
     assert.match(bundleContent, /ajeito-hud-sticky-header/);
     assert.match(bundleContent, /ajeito-hud-body/);
 

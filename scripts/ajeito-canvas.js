@@ -20,24 +20,24 @@
    * Define a comunicação entre o Canvas Interativo no navegador (Main World)
    * e a Agent Skill no Claude Code / Cursor via localhost:4747.
    */
-  
+
        // Auto-correção de contraste WCAG (botão do HUD)
-  
+
   /**
    * Define ONDE a alteração de um componente deve ser aplicada pelo Agente:
    * - 'instance-only': Edita apenas a chamada na tela/página atual (Call-Site override via className/props).
    * - 'component-definition': Edita o arquivo base do componente (ex: src/components/ui/button.tsx) afetando todo o app.
    * - 'design-system-and-docs': Edita o componente base, atualiza tokens globais (globals.css / tailwind.config) E documenta no DESIGN.md.
    */
-  
-  
+
+
   /**
    * Define como o Agente deve tratar medidas quebradas (ex: 13px, 23px) e cores fora dos tokens:
    * - 'snap-to-system': Arredonda arrastes próximos para a escala do Design System (ex: Grid de 4pt/8pt, tokens de cor e variantes de Átomos).
    * - 'exact-pixel': Força o uso exato do valor arbitrário escolhido pelo usuário (ex: p-[13px], bg-[#1a2b3c]), mesmo fora do múltiplo de 8.
    */
-  
-  
+
+
   /**
    * Classificação em Design Atômico inferida pelo caminho do arquivo e complexidade do componente:
    * - 'atom': Componentes base indivisíveis (/ui/, /atoms/, Button, Input, Badge, Icon, Avatar).
@@ -45,13 +45,13 @@
    * - 'organism': Seções complexas (/organisms/, Header, PricingTable, Sidebar, HeroSection).
    * - 'page': Templates ou rotas (/app/, /pages/, /views/).
    */
-  
-  
+
+
   /**
    * Define se a edição em um item repetido (.map) vale para toda a lista ou apenas para o índice clicado.
    */
-  
-  
+
+
   /**
    * Categorias de comportamentos interativos detectados em um componente:
    * - 'clickable': Elementos clicáveis (onClick, button, a[href], role="button", cursor pointer).
@@ -63,8 +63,8 @@
    * - 'form-control': Elemento de controle de formulário nativo ou customizado (input, textarea, select, form).
    * - 'animated': Possui transições CSS ou animações vinculadas a mudanças de estado.
    */
-  
-  
+
+
   /**
    * Estado alvo ativo para edição visual no HUD:
    * - 'default': Edita o estilo base padrão do elemento.
@@ -73,78 +73,78 @@
    * - 'active': Edita a variante pressionada/ativa (classes active:*).
    * - 'open': Edita a variante condicional de estado aberto (classes data-[state=open]:* ou aria-expanded:*).
    */
-  
-  
+
+
   /**
    * Informações completas sobre comportamentos e estados detectados em um componente.
    * Utilizado pelo Canvas para renderizar badges e seletores de estado no HUD, e pelo
    * Agente (Claude/Gemini/Cursor) para harmonizar regras CSS sem quebrar interatividade.
    */
                               
-  
+
   /** Tema de cor ativo da página no momento da edição. */
-  
-  
+
+
   /**
    * Fronteira do elemento selecionado (opcional, 1.19+): `<iframe>` (caixa opaca, conteúdo não editável)
    * ou elemento dentro de Shadow DOM aberto (selectorPath relativo à shadow root).
    */
                                           
-  
+
   /** Como as instâncias iguais da página foram reconhecidas (ver `ElementModificationRecord.pageInstances`). */
        
-  
+
   /**
    * Eventos trafegados no Canal SSE Bidirecional entre Navegador, Servidor e Agente
    */
-  
-  
+
+
   /** Fase do ciclo de aplicação de um payload (`POST /apply` -> agente -> código). */
-  
-  
+
+
   /**
    * Evento SSE `apply-status` (1.22+): progresso da aplicação do último payload, emitido pelo servidor
    * (`queued`/`delivered` ao receber o `/apply`) e pelo agente (`working`/`done`/`failed`).
    */
-    
-  
+
+
   /**
    * Detalhes de um erro de sintaxe AST identificado antes da gravação em disco.
    */
-  
-  
+
+
   /**
    * Resultado da auditoria de sintaxe AST executada no Fast-Path / Handoff.
    */
-  
-  
+
+
   /**
    * Resultado da operação de gravação segura com proteção contra quebra de AST.
    */
-  
-  
+
+
   /** Geometria do registro (width/height/nudge/anchor/grid) e a chave de dimensão espelhada de `styleDiff`. */
-  
-  
+
+
   /** Opções de `recordStyleChange` (e de tudo que o encaminha: HUD, drag, undo/redo). */
-  
-  
+
+
   /** Detalhes opcionais de `recordTextChange` (HTML antes/depois, filhos preservados, interpolações). */
-  
-  
+
+
   /**
    * `CSSStyleDeclaration` (inline ou computada) lida/escrita por nome dinâmico de propriedade
    * (camelCase, vindo de `styleDiff`): o DOM tipa só as chaves conhecidas, daí o índice de string.
    */
-  
-  
+
+
   /**
    * Internals de framework (React Fiber, `type`, `_debugOwner`, `_debugInfo`, props; instância Vue):
    * API NÃO pública, o formato muda por versão e por bundler (Next/Vite), então não há tipo estável.
    * Ficam como `any` nomeado e sempre defensivo (checam `typeof`/`Array.isArray` antes de usar).
    */
-  
-  
+
+
   /** Objeto de props genérico (props React/Vue extraídas e higienizadas): chaves e valores arbitrários. */
 
   // ============================================================================
@@ -158,28 +158,28 @@
    * (`useCapture: true`), permitindo que o usuário clique em botões de Checkout/Login
    * para editá-los sem disparar as ações reais da aplicação.
    */
-  
-  
-  
+
+
+
   /** Tipos de <input> sem entrada de texto (sem undo nativo): Ctrl+Z vai para o undo global. */
   const NON_TEXT_INPUT_TYPES = new Set([
     'color', 'range', 'checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'image', 'hidden',
   ]);
-  
+
   class EventShield {
     active = false;
     isInlineEditingText = false;
     callbacks;
-  
+
     boundPointerInterceptor;
     boundKeydownInterceptor;
-  
+
     constructor(callbacks = {}) {
       this.callbacks = callbacks;
       this.boundPointerInterceptor = this.handlePointerOrFormEvent.bind(this);
       this.boundKeydownInterceptor = this.handleKeydown.bind(this);
     }
-  
+
     /**
      * Verifica se o evento originou dentro da UI isolada do próprio Ajeito (`#ajeito-root`).
      */
@@ -195,7 +195,7 @@
       const target = e.target;
       return Boolean(target && target.closest && target.closest('#ajeito-root'));
     }
-  
+
     /**
      * Alvo do teclado é um campo editável da PÁGINA (input/textarea/select/contenteditable)?
      * Usa o primeiro nó de composedPath() para enxergar dentro de Shadow DOM aberto.
@@ -212,7 +212,7 @@
       const tag = typeof el.tagName === 'string' ? el.tagName.toUpperCase() : '';
       return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
     }
-  
+
     /**
      * O alvo do teclado aceita digitação de texto (input textual/number editável, textarea, contenteditable)?
      * Nesses campos Ctrl+Z / Ctrl+Y pertencem ao undo NATIVO do campo. Controles não textuais do HUD
@@ -238,58 +238,60 @@
       }
       return false;
     }
-  
+
     enable() {
       if (this.active) return;
       this.active = true;
-  
+
       const blockedEvents = ['click', 'dblclick', 'submit', 'auxclick'];
       for (const evtName of blockedEvents) {
         window.addEventListener(evtName, this.boundPointerInterceptor, true);
       }
       window.addEventListener('keydown', this.boundKeydownInterceptor, true);
     }
-  
+
     disable() {
       if (!this.active) return;
       this.active = false;
-  
+
       const blockedEvents = ['click', 'dblclick', 'submit', 'auxclick'];
       for (const evtName of blockedEvents) {
         window.removeEventListener(evtName, this.boundPointerInterceptor, true);
       }
       window.removeEventListener('keydown', this.boundKeydownInterceptor, true);
     }
-  
+
     isActive() {
       return this.active;
     }
-  
+
     setInlineEditingText(editing) {
       this.isInlineEditingText = editing;
     }
-  
+
     handlePointerOrFormEvent(e) {
       if (!this.active) return;
-  
+
       // Nunca bloqueia interações dentro do HUD ou da TopBar do Ajeito
       if (EventShield.isEventInsideAjeitoUI(e)) {
         return;
       }
-  
-      // Se o usuário está editando texto inline com contentEditable, permite posicionar o cursor
-      if (this.isInlineEditingText) {
+
+      // O cursor é posicionado por mousedown. No duplo clique, preserve a seleção nativa de palavras,
+      // sempre bloqueando a propagação para os handlers da página.
+      if (this.isInlineEditingText && e.type === 'dblclick') {
         const target = e.target;
         if (target && (target.isContentEditable || (typeof target.closest === 'function' && target.closest('[contenteditable="true"]')))) {
+          e.stopImmediatePropagation();
           return;
         }
       }
-  
+
       e.preventDefault();
       e.stopPropagation();
       e.stopImmediatePropagation();
     }
-  
+
     /** Trata Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z e Ctrl/Cmd+Y. Retorna true se o evento foi consumido. */
     dispatchUndoRedo(e) {
       if (!(e.ctrlKey || e.metaKey) || typeof e.key !== 'string') return false;
@@ -307,16 +309,29 @@
       }
       return false;
     }
-  
+
     handleKeydown(e) {
       if (!this.active) return;
-  
+      if (e.isComposing || e.keyCode === 229) return;
+      const insideUi = EventShield.isEventInsideAjeitoUI(e);
+      const dialogOpen = insideUi && e.composedPath?.().some((node) =>
+        (node).nodeName === 'DIALOG' && (node).open);
+      const layersShortcut = e.altKey && (e.key.toLowerCase() === 'l' || e.code === 'KeyL');
+      if (layersShortcut && !dialogOpen && !this.isInlineEditingText && this.callbacks.onToggleLayersShortcut &&
+        !(insideUi ? EventShield.isTextEntryTarget(e) : EventShield.isEditableKeyTarget(e))) {
+        e.preventDefault();
+        e.stopPropagation();
+        this.callbacks.onToggleLayersShortcut();
+        return;
+      }
+      if (dialogOpen) return;
+
       // Se o foco está num input dentro do #ajeito-root ou em edição de texto inline, não intercepta digitação
-      if (EventShield.isEventInsideAjeitoUI(e) || this.isInlineEditingText) {
+      if (insideUi || this.isInlineEditingText) {
         // Foco em controle NÃO textual do HUD (color, range, botões, scrubber em exibição): o undo/redo
         // global funciona. Em campo de texto/number digitável, durante edição inline ou com menu aberto,
         // o Ctrl+Z segue nativo.
-        if (!this.isInlineEditingText && EventShield.isEventInsideAjeitoUI(e) && !EventShield.isTextEntryTarget(e)) {
+        if (!this.isInlineEditingText && insideUi && !EventShield.isTextEntryTarget(e)) {
           if (this.dispatchUndoRedo(e)) return;
         }
         // Durante a edição inline o Esc pertence ao editor (cancelEdit). Se o shield fechasse o HUD
@@ -326,7 +341,7 @@
         }
         return;
       }
-  
+
       // Campo editável da página: Enter, setas e Ctrl+Z pertencem ao campo (só Esc segue global).
       if (EventShield.isEditableKeyTarget(e)) {
         if (e.key === 'Escape' && this.callbacks.onEscapePressed) {
@@ -336,10 +351,7 @@
         }
         return;
       }
-  
-      // IME (composição): Enter confirma o candidato, nunca é "selecionar filho/pai".
-      if (e.isComposing && e.key === 'Enter') return;
-  
+
       // Atalho Global: Shift+Enter para subir na hierarquia para o container/componente Pai (estilo Figma)
       if (e.key === 'Enter' && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && this.callbacks.onSelectParentShortcut) {
         e.preventDefault();
@@ -347,7 +359,7 @@
         this.callbacks.onSelectParentShortcut();
         return;
       }
-  
+
       // Atalho Global: Enter para descer na hierarquia para o elemento/componente Filho (estilo Figma drill-down)
       if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && this.callbacks.onSelectChildShortcut) {
         e.preventDefault();
@@ -355,19 +367,10 @@
         this.callbacks.onSelectChildShortcut();
         return;
       }
-  
-      // Atalho Global: Alt+L para alternar gaveta de árvore de camadas (Layers)
-      // e.code cobre macOS, onde Option+L gera key "¬"
-      if ((e.altKey && e.key.toLowerCase() === 'l' || e.altKey && e.code === 'KeyL') && this.callbacks.onToggleLayersShortcut) {
-        e.preventDefault();
-        e.stopPropagation();
-        this.callbacks.onToggleLayersShortcut();
-        return;
-      }
-  
+
       // Atalho Global: Ctrl+Z / Cmd+Z (Desfazer) e Ctrl+Shift+Z / Cmd+Shift+Z / Ctrl+Y (Refazer)
       if (this.dispatchUndoRedo(e)) return;
-  
+
       // Atalho Global: Escape para limpar seleção atual
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -375,7 +378,7 @@
         this.callbacks.onEscapePressed?.();
         return;
       }
-  
+
       // Atalho: Setas do teclado para Nudge de espaçamento (1px normal, 8px com Shift)
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
         if (this.callbacks.onArrowNudge) {
@@ -388,6 +391,56 @@
         }
       }
     }
+  }
+
+  // ============================================================================
+  // MÓDULO: src-canvas/core/drag-input.ts
+  // ============================================================================
+
+  /**
+   * Liga toque e caneta aos controles de arraste que já usam eventos de mouse.
+   * O pointerdown cancelado suprime o mousedown de compatibilidade.
+   */
+
+
+  function bindDragStart(element, start) {
+    element.addEventListener('mousedown', (event) => {
+      if (event.button === 0) start(event);
+    });
+    element.addEventListener('pointerdown', (event) => {
+      if (event.pointerType !== 'mouse' && event.isPrimary && event.button === 0) start(event);
+    });
+  }
+
+  /** Observa somente o ponteiro que iniciou o gesto. Devolve o cleanup para cancelamentos externos. */
+  function listenForDrag(pointerId, move, end) {
+    const moveType = pointerId === undefined ? 'mousemove' : 'pointermove';
+    const upType = pointerId === undefined ? 'mouseup' : 'pointerup';
+    const matches = (event) => pointerId === undefined ||
+      ('pointerId' in event && event.pointerId === pointerId);
+    const cleanup = () => {
+      window.removeEventListener(moveType, onMove, true);
+      window.removeEventListener(upType, onUp, true);
+      window.removeEventListener('pointercancel', onCancel, true);
+      window.removeEventListener('blur', onBlur);
+    };
+    const finish = (event) => {
+      cleanup();
+      end(event);
+    };
+    const onMove = (event) => {
+      if (!matches(event)) return;
+      if (event.buttons === 0) finish(null);
+      else move(event);
+    };
+    const onUp = (event) => { if (matches(event)) finish(event); };
+    const onCancel = (event) => { if (matches(event)) finish(null); };
+    const onBlur = () => finish(null);
+    window.addEventListener(moveType, onMove, true);
+    window.addEventListener(upType, onUp, true);
+    if (pointerId !== undefined) window.addEventListener('pointercancel', onCancel, true);
+    window.addEventListener('blur', onBlur);
+    return cleanup;
   }
 
   // ============================================================================
@@ -1469,9 +1522,9 @@
   /**
    * Ajeito — Fiber Inspector: hierarquia de componentes React ligada ao DOM (breadcrumbs / salto) e seletor CSS determinístico.
    */
-  
-  
-  
+
+
+
   /**
    * Extrai a hierarquia de componentes React com seus respectivos nós DOM vinculados,
    * permitindo o Salto entre componentes React na navegação hierárquica (Breadcrumbs).
@@ -1480,7 +1533,7 @@
   function getReactComponentHierarchy(el, maxDepth = 6) {
     const items = [];
     const seenSignatures = new Set();
-  
+
     // 1. Resolução via React Fiber no elemento clicado ou em seus ancestrais
     const startFiber = findReactFiberOnElement(el);
     if (startFiber) {
@@ -1493,21 +1546,21 @@
             let fileName = null;
             let lineNumber = null;
             let columnNumber = null;
-  
+
             const debugSource = curr._debugSource || curr._debugOwner?._debugSource;
             if (debugSource && debugSource.fileName) {
               fileName = normalizeSourceFilePath(debugSource.fileName);
               lineNumber = typeof debugSource.lineNumber === 'number' ? debugSource.lineNumber : null;
               columnNumber = typeof debugSource.columnNumber === 'number' ? debugSource.columnNumber : null;
             }
-  
+
             if (!fileName && curr._debugStack && typeof curr._debugStack.stack === 'string') {
               const parsed = parseReact19DebugStack(curr._debugStack.stack);
               fileName = parsed.fileName;
               lineNumber = parsed.lineNumber;
               columnNumber = parsed.columnNumber;
             }
-  
+
             const sig = `${compName}@${domEl === el ? 'current' : domEl.tagName}`;
             if (!seenSignatures.has(sig)) {
               seenSignatures.add(sig);
@@ -1528,7 +1581,7 @@
         curr = curr.return;
       }
     }
-  
+
     // 2. Fallback via anotações de componentes no DOM (Vite Inspector, data-component, data-ajeito-component)
     if (items.length === 0) {
       let domCursor = el;
@@ -1541,7 +1594,7 @@
           domCursor.getAttribute('data-ajeito-source') ||
           domCursor.getAttribute('data-v-inspector') ||
           domCursor.getAttribute('data-astro-source-file');
-  
+
         if (dataCompName || dataSource) {
           let fileName = normalizeSourceFilePath(dataSource);
           let lineNumber = null;
@@ -1550,11 +1603,11 @@
             fileName = parts[0];
             lineNumber = parseInt(parts[1], 10) || null;
           }
-  
+
           const compName =
             dataCompName ||
             (fileName ? fileName.split('/').pop()?.replace(/\.[a-z]+$/i, '') || 'Component' : 'Component');
-  
+
           const sig = `${compName}@${domCursor.tagName}`;
           if (!seenSignatures.has(sig)) {
             seenSignatures.add(sig);
@@ -1574,10 +1627,10 @@
         domCursor = domCursor.parentElement;
       }
     }
-  
+
     return items;
   }
-  
+
   /**
    * Localiza o componente React ancestral direto (pai) cujo nó DOM seja diferente do elemento atual.
    */
@@ -1590,7 +1643,7 @@
     }
     return null;
   }
-  
+
   /**
    * Localiza o primeiro componente React filho dentro do elemento atual.
    */
@@ -1608,7 +1661,7 @@
     }
     return null;
   }
-  
+
   /**
    * Gera um seletor CSS determinístico e legível para localizar o elemento no DOM.
    */
@@ -1616,28 +1669,28 @@
     if (el.id && !el.id.startsWith('radix-') && !el.id.startsWith('headlessui-')) {
       return `#${CSS.escape(el.id)}`;
     }
-  
+
     const segments = [];
     let current = el;
-  
+
     while (current && current !== document.body && segments.length < 5) {
       let segment = current.tagName.toLowerCase();
-  
+
       if (current.id && !current.id.startsWith('radix-')) {
         segment += `#${CSS.escape(current.id)}`;
         segments.unshift(segment);
         break;
       }
-  
+
       // Pega até 2 classes semânticas (evitando classes com caracteres especiais arbitrários)
       const cleanClasses = Array.from(current.classList)
         .filter((c) => /^[a-zA-Z0-9_-]+$/.test(c) && !c.startsWith('ajeito-'))
         .slice(0, 2);
-  
+
       if (cleanClasses.length > 0) {
         segment += `.${cleanClasses.join('.')}`;
       }
-  
+
       const parent = current.parentElement;
       if (parent) {
         const siblings = Array.from(parent.children).filter(
@@ -1648,11 +1701,11 @@
           segment += `:nth-child(${idx})`;
         }
       }
-  
+
       segments.unshift(segment);
       current = parent;
     }
-  
+
     return segments.join(' > ');
   }
 
@@ -2622,14 +2675,14 @@
    * Átomo <-> Molécula <-> Organismo girando a roda do mouse com `Alt` pressionado,
    * subir para containers pais (Cards, Listas, Sections) e detectar listas repetidas.
    */
-  
-  
-  
-             
-  
+
+
+
+      
+
   /** Press sobre o selecionado (ou filho) cuja promoção ao pai só é decidida ao soltar. */
-  
-  
+
+
   const IGNORED_TAGS = new Set([
     'HTML',
     'HEAD',
@@ -2641,24 +2694,25 @@
     'BR',
     'ASTRO-DEV-TOOLBAR',
   ]);
-  
+
   class SelectionEngine {
     enabled = false;
     hoveredElement = null;
     selectedElement = null;
     selectedElements = [];
+    cancelTouchTap = null;
     lastHandledPointerTime = 0;
     lastPointerDownTime = 0;
     lastPointerDownTarget = null;
     pendingPromote = null;
     callbacks;
-  
+
     boundMouseMove;
     boundMouseDown;
     boundPointerDown;
     boundDoubleClick;
     boundWheelDrilldown;
-  
+
     constructor(callbacks) {
       this.callbacks = callbacks;
       this.boundMouseMove = this.handleMouseMove.bind(this);
@@ -2667,7 +2721,7 @@
       this.boundDoubleClick = this.handleDoubleClick.bind(this);
       this.boundWheelDrilldown = this.handleWheelDrilldown.bind(this);
     }
-  
+
     enable() {
       if (this.enabled) return;
       this.enabled = true;
@@ -2680,7 +2734,7 @@
       window.addEventListener('dblclick', this.boundDoubleClick, true);
       window.addEventListener('wheel', this.boundWheelDrilldown, { capture: true, passive: false });
     }
-  
+
     disable() {
       if (!this.enabled) return;
       this.enabled = false;
@@ -2691,25 +2745,31 @@
       window.removeEventListener('dblclick', this.boundDoubleClick, true);
       window.removeEventListener('wheel', this.boundWheelDrilldown, true);
       this.cancelPendingPromote();
+      this.cancelTouchTap?.();
+      this.cancelTouchTap = null;
       this.setHoveredElement(null);
     }
-  
+
     getSelectedElement() {
       return this.selectedElement;
     }
-  
+
     getSelectedElements() {
       return [...this.selectedElements];
     }
-  
+
+    isMultiSelectMode() {
+      return this.callbacks.isMultiSelectMode?.() ?? false;
+    }
+
     isElementSelected(el) {
       return this.selectedElements.includes(el);
     }
-  
+
     getHoveredElement() {
       return this.hoveredElement;
     }
-  
+
     selectElementProgrammatically(el, isMulti = false) {
       if (!el) {
         if (typeof document !== 'undefined') {
@@ -2723,7 +2783,7 @@
         this.callbacks.onMultiSelectChange?.([], null);
         return;
       }
-  
+
       if (isMulti) {
         const idx = this.selectedElements.indexOf(el);
         if (idx !== -1) {
@@ -2740,16 +2800,16 @@
         this.selectedElements = [el];
         this.selectedElement = el;
       }
-  
+
       const listCtx = this.selectedElement ? SelectionEngine.detectListContext(this.selectedElement) : null;
       this.callbacks.onSelectChange(this.selectedElement, listCtx, [...this.selectedElements]);
       this.callbacks.onMultiSelectChange?.([...this.selectedElements], this.selectedElement);
     }
-  
+
     toggleElementSelection(el) {
       this.selectElementProgrammatically(el, true);
     }
-  
+
     selectMultipleElements(els) {
       this.selectedElements = [...els];
       this.selectedElement = els[els.length - 1] || null;
@@ -2757,11 +2817,13 @@
       this.callbacks.onSelectChange(this.selectedElement, listCtx, [...this.selectedElements]);
       this.callbacks.onMultiSelectChange?.([...this.selectedElements], this.selectedElement);
     }
-  
+
     clearSelection() {
+      this.cancelTouchTap?.();
+      this.cancelTouchTap = null;
       this.selectElementProgrammatically(null);
     }
-  
+
     /**
      * Obtém a hierarquia de ancestrais visíveis de um elemento até o document.body
      * para exibição na barra de breadcrumbs.
@@ -2785,14 +2847,14 @@
       }
       return hierarchy;
     }
-  
+
     /**
      * Sobe um nível na árvore DOM (ex: do Átomo `<button>` ou link `<a>` para a Molécula `.card` pai).
      */
     selectParentElement() {
       const base = this.selectedElement || this.hoveredElement;
       if (!base) return null;
-  
+
       // Pai composto: no topo de uma shadow root ABERTA sobe para o host (web component da app).
       let parent = composedParentElement(base);
       while (parent && parent !== document.body && parent !== document.documentElement) {
@@ -2810,14 +2872,14 @@
       }
       return null;
     }
-  
+
     /**
      * Desce um nível na árvore DOM para o primeiro filho visível.
      */
     selectFirstChildElement() {
       const base = this.selectedElement || this.hoveredElement;
       if (!base) return null;
-  
+
       for (const child of Array.from(base.children)) {
         if (child instanceof HTMLElement && child.id !== 'ajeito-root' && !child.hasAttribute('data-ajeito-ignore')) {
           const rect = child.getBoundingClientRect();
@@ -2829,7 +2891,7 @@
       }
       return null;
     }
-  
+
     /**
      * Salto entre componentes React: sobe diretamente para o nó DOM do componente React pai,
      * saltando wrappers intermediários não-semânticos (divs, spans).
@@ -2837,32 +2899,32 @@
     selectParentComponent() {
       const base = this.selectedElement || this.hoveredElement;
       if (!base) return null;
-  
+
       const parentComp = findParentReactComponent(base);
       if (parentComp && parentComp.domElement) {
         this.selectElementProgrammatically(parentComp.domElement);
         return parentComp.domElement;
       }
-  
+
       return this.selectParentElement();
     }
-  
+
     /**
      * Salto entre componentes React: desce diretamente para o nó DOM do primeiro componente React filho.
      */
     selectChildComponent() {
       const base = this.selectedElement || this.hoveredElement;
       if (!base) return null;
-  
+
       const childComp = findChildReactComponent(base);
       if (childComp && childComp.domElement) {
         this.selectElementProgrammatically(childComp.domElement);
         return childComp.domElement;
       }
-  
+
       return this.selectFirstChildElement();
     }
-  
+
     /**
      * Navegação hierárquica ascendente combinada (Shift+Enter):
      * Tenta primeiro o salto para o componente React pai; se não houver componente distinto,
@@ -2871,7 +2933,7 @@
     selectParentComponentOrElement() {
       const base = this.selectedElement || this.hoveredElement;
       if (!base) return null;
-  
+
       const parentComp = findParentReactComponent(base);
       if (parentComp && parentComp.domElement && parentComp.domElement !== base) {
         this.selectElementProgrammatically(parentComp.domElement);
@@ -2881,7 +2943,7 @@
           isComponent: true,
         };
       }
-  
+
       const parent = this.selectParentElement();
       if (parent) {
         return {
@@ -2890,10 +2952,10 @@
           isComponent: false,
         };
       }
-  
+
       return null;
     }
-  
+
     /**
      * Navegação hierárquica descendente combinada (Enter):
      * Tenta primeiro o salto para o primeiro componente React filho; se não houver componente,
@@ -2902,7 +2964,7 @@
     selectChildComponentOrElement() {
       const base = this.selectedElement || this.hoveredElement;
       if (!base) return null;
-  
+
       const childComp = findChildReactComponent(base);
       if (childComp && childComp.domElement && childComp.domElement !== base) {
         this.selectElementProgrammatically(childComp.domElement);
@@ -2912,7 +2974,7 @@
           isComponent: true,
         };
       }
-  
+
       const child = this.selectFirstChildElement();
       if (child) {
         return {
@@ -2921,17 +2983,17 @@
           isComponent: false,
         };
       }
-  
+
       return null;
     }
-  
+
     /**
      * Obtém a hierarquia de componentes React para exibição nos Breadcrumbs.
      */
     static getReactComponentHierarchy(el, maxDepth = 6) {
       return getReactComponentHierarchy(el, maxDepth);
     }
-  
+
     /**
      * Detecta se um elemento faz parte de uma lista renderizada via `.map()` / `v-for`
      * analisando os elementos irmãos dentro do mesmo container pai.
@@ -2944,7 +3006,7 @@
       'active', 'selected', 'current', 'open', 'opened', 'disabled', 'checked', 'expanded', 'collapsed',
       'show', 'shown', 'visible', 'hover', 'focus', 'focused', 'highlight', 'highlighted',
     ]);
-  
+
     static meaningfulClasses(el) {
       return Array.from(el.classList).filter(
         (c) =>
@@ -2954,34 +3016,34 @@
           !c.startsWith('has-')
       );
     }
-  
+
     static sameClassSet(a, b) {
       const ac = Array.from(a.classList);
       return ac.length === b.classList.length && ac.every((c) => b.classList.contains(c));
     }
-  
-    static detectListContext(el) {
+
+    static detectListContext(el, onMatch) {
       const defaultCtx = {
         isLikelyListItem: false,
         siblingCount: 1,
         itemIndex: 0,
         listScope: 'all-items',
       };
-  
+
       // Verifica o próprio elemento ou o container imediato caso o usuário tenha clicado dentro de um card
       let candidate = el;
       for (let depth = 0; depth < 3 && candidate && candidate !== document.body; depth++) {
         const parent = candidate.parentElement;
         if (!parent) break;
-  
+
         const validChildren = Array.from(parent.children).filter(
           (c) => c instanceof HTMLElement && c.id !== 'ajeito-root'
         );
-  
+
         if (validChildren.length >= 2) {
           const targetTag = candidate.tagName;
           const targetClasses = SelectionEngine.meaningfulClasses(candidate);
-  
+
           const matchingSiblings = validChildren.filter((sib) => {
             if (sib.tagName !== targetTag) return false;
             if (sib === candidate) return true;
@@ -2992,8 +3054,9 @@
             // Sem classe significativa: só casa com irmão de conjunto de classes idêntico (inclui "sem classe")
             return SelectionEngine.sameClassSet(candidate, sib);
           });
-  
+
           if (matchingSiblings.length >= 2 && matchingSiblings.length >= validChildren.length * 0.6) {
+            onMatch?.(candidate, matchingSiblings);
             return {
               isLikelyListItem: true,
               siblingCount: matchingSiblings.length,
@@ -3004,26 +3067,26 @@
         }
         candidate = parent;
       }
-  
+
       return defaultCtx;
     }
-  
+
     resolveTargetElementAtPoint(clientX, clientY) {
       // Desce por shadow roots ABERTAS da app (equivale a composedPath()[0]); nunca na do #ajeito-root.
       const rawEl = deepElementFromPoint(document, clientX, clientY, SelectionEngine.isOpaqueShadowHost);
       if (!rawEl) return null;
-  
+
       // Camada travada no painel de camadas (e UI interna) usa data-ajeito-ignore: nem hover nem seleção
       // pelo canvas, para o elemento e todos os seus descendentes (atravessando hosts de shadow root).
       if (typeof rawEl.closest === 'function' && composedClosest(rawEl, '[data-ajeito-ignore]')) return null;
-  
+
       // Iframe sem hit-testing (modo edição): o ponto caiu no que está atrás do frame. Seleciona o próprio
       // <iframe> como caixa opaca; o conteúdo interno nunca é tocado.
       const frame = SelectionEngine.documentHasIframe() ? findIframeAtPoint(rawEl, clientX, clientY) : null;
       if (frame) {
         return composedClosest(frame, '[data-ajeito-ignore], #ajeito-root') ? null : frame;
       }
-  
+
       // Se for um elemento interno de um <svg> (<path>, <circle>, <rect>, <svg>), localiza o elemento clicável ou container HTML
       if (rawEl instanceof SVGElement) {
         const closestClickable = rawEl.closest('button, a, [role="button"]');
@@ -3038,13 +3101,13 @@
           return curr;
         }
       }
-  
+
       if (!(rawEl instanceof HTMLElement)) return null;
       if (rawEl.id === 'ajeito-root' || composedClosest(rawEl, '#ajeito-root')) return null;
       if (rawEl.closest('astro-dev-toolbar')) return null;
       if (rawEl.tagName.startsWith('ASTRO-')) return null;
       if (IGNORED_TAGS.has(rawEl.tagName)) return null;
-  
+
       // Tratamento de Stretched Link (Tailwind card pattern: <a class="absolute inset-0">)
       // Se o elemento clicado for um link <a> cujo tamanho cobre quase 100% do pai, o usuário clicou no card!
       if (rawEl.tagName === 'A' && rawEl.parentElement) {
@@ -3057,21 +3120,21 @@
             pRect.height > 24 &&
             Math.abs(aRect.width - pRect.width) <= 8 &&
             Math.abs(aRect.height - pRect.height) <= 8;
-  
+
           if (isStretchedOverlay && this.selectedElement !== parent) {
             return parent.closest('[data-ajeito-ignore]') ? null : parent;
           }
         }
       }
-  
+
       return rawEl;
     }
-  
+
     /** Host cuja shadow root não pertence à app (UI do Ajeito / camada travada): não descer nele. */
     static isOpaqueShadowHost(el) {
       return el.id === 'ajeito-root' || (typeof el.hasAttribute === 'function' && el.hasAttribute('data-ajeito-ignore'));
     }
-  
+
     /** Atalho barato: só procura iframe por geometria se a página tiver algum. */
     static documentHasIframe() {
       try {
@@ -3080,20 +3143,20 @@
         return false;
       }
     }
-  
+
     setHoveredElement(el) {
       if (this.hoveredElement === el) return;
       this.hoveredElement = el;
       this.callbacks.onHoverChange(el);
     }
-  
+
     handleMouseMove(e) {
       if (!this.enabled) return;
       if (EventShield.isEventInsideAjeitoUI(e)) {
         this.setHoveredElement(null);
         return;
       }
-  
+
       const target = this.resolveTargetElementAtPoint(e.clientX, e.clientY);
       if (target && (target.isContentEditable || (typeof target.closest === 'function' && target.closest('[contenteditable="true"]')))) {
         this.setHoveredElement(null);
@@ -3101,73 +3164,75 @@
       }
       this.setHoveredElement(target);
     }
-  
+
     handlePointerDown(e) {
-      if (!this.enabled || e.button !== 0) return;
+      if (!this.enabled || e.button !== 0 || e.isPrimary === false) return;
       if (EventShield.isEventInsideAjeitoUI(e)) return;
-  
+
       // Um novo press descarta qualquer promoção pendente de um press anterior que nunca foi solto.
       this.cancelPendingPromote();
-  
+      this.cancelTouchTap?.();
+      this.cancelTouchTap = null;
+
       const target = this.resolveTargetElementAtPoint(e.clientX, e.clientY);
-      if (target) {
-        if (target.isContentEditable || (typeof target.closest === 'function' && target.closest('[contenteditable="true"]'))) {
-          return;
-        }
-  
-        e.preventDefault();
-        e.stopPropagation();
-        const now = Date.now();
-        // Segundo pointerdown rápido no mesmo alvo = início de duplo clique: não sobe para o pai,
-        // senão a edição inline (dblclick) abriria no container em vez do texto clicado.
-        const isDoubleClickSequence = isDoublePress(
-          { time: this.lastPointerDownTime, target: this.lastPointerDownTarget },
-          now,
-          target
-        );
-        this.lastPointerDownTime = now;
-        this.lastPointerDownTarget = target;
-        this.lastHandledPointerTime = now;
-  
-        // Multi-seleção com Shift+Click (sem arraste)
-        if (e.shiftKey) {
-          this.selectElementProgrammatically(target, true);
-          return;
-        }
-  
-        // Se havia múltiplos elementos e o usuário clicou sem Shift, seleciona apenas este
-        if (this.selectedElements.length > 1) {
-          this.selectElementProgrammatically(target, false);
-          return;
-        }
-  
-        const mods = { shiftKey: e.shiftKey, altKey: e.altKey };
-  
-        // Press no elemento já selecionado (ou num filho): NÃO sobe para o pai agora. Se o usuário
-        // arrastar (>= 6px) o selecionado é movido sem perder a seleção; só um clique (soltar sem
-        // mover) promove ao container pai (Card / List / Div), resolvido em resolvePendingPromote.
-        if (
-          !isDoubleClickSequence &&
-          this.selectedElement &&
-          (target === this.selectedElement || this.selectedElement.contains(target))
-        ) {
-          this.beginPendingPromote(e.clientX, e.clientY, target, this.selectedElement);
-          this.callbacks.onPointerDownOnSelection?.(e.clientX, e.clientY, mods);
-          return;
-        }
-  
+      if (!target || target.isContentEditable || target.closest?.('[contenteditable="true"]')) return;
+
+      e.preventDefault();
+      e.stopPropagation();
+      this.lastHandledPointerTime = Date.now();
+      if (e.pointerType === 'touch') {
+        // O dedo pode estar começando a rolar. Só seleciona ao soltar sem deslocamento.
+        let moved = false;
+        const movedFromStart = (event) => resolvePressOutcome({
+          startX: e.clientX, startY: e.clientY, endX: event.clientX, endY: event.clientY,
+        }) === 'drag';
+        this.cancelTouchTap = listenForDrag(e.pointerId, (event) => { moved ||= movedFromStart(event); }, (event) => {
+          this.cancelTouchTap = null;
+          if (event && !moved && !movedFromStart(event) && target.isConnected) this.selectFromPress(e, target, false);
+        });
+        return;
+      }
+      this.selectFromPress(e, target, true);
+    }
+
+    selectFromPress(e, target, canDrag) {
+      const now = Date.now();
+      // Segundo press rápido no mesmo alvo mantém o texto para o dblclick.
+      const isDoubleClickSequence = isDoublePress(
+        { time: this.lastPointerDownTime, target: this.lastPointerDownTarget }, now, target
+      );
+      this.lastPointerDownTime = now;
+      this.lastPointerDownTarget = target;
+
+      if (e.shiftKey || this.isMultiSelectMode()) {
+        this.selectElementProgrammatically(target, true);
+        return;
+      }
+
+      if (this.selectedElements.length > 1) {
         this.selectElementProgrammatically(target, false);
-        this.callbacks.onPointerDownOnSelection?.(e.clientX, e.clientY, mods);
+        return;
+      }
+
+      if (!isDoubleClickSequence && this.selectedElement &&
+        (target === this.selectedElement || this.selectedElement.contains(target))) {
+        if (canDrag) this.beginPendingPromote(e, target, this.selectedElement);
+        else if (!this.selectParentElement()) this.selectElementProgrammatically(target, false);
+      } else {
+        this.selectElementProgrammatically(target, false);
+      }
+
+      if (canDrag) {
+        this.callbacks.onPointerDownOnSelection?.(e.clientX, e.clientY, {
+          shiftKey: e.shiftKey, altKey: e.altKey, pointerId: e.pointerId,
+        });
       }
     }
-  
-    /**
-     * Registra a promoção pendente e os ouvintes (window, captura) que a resolvem:
-     * pointermove marca "arrastou" ao passar do limiar; pointerup decide; pointercancel descarta.
-     */
-    beginPendingPromote(x, y, target, selected) {
+
+    /** Só sobe ao pai se o mesmo ponteiro soltar sem ter arrastado. */
+    beginPendingPromote(start, target, selected) {
       this.cancelPendingPromote();
-  
+
       const onMove = (ev) => {
         const pending = this.pendingPromote;
         if (!pending || pending.dragged) return;
@@ -3177,39 +3242,30 @@
             startY: pending.y,
             endX: ev.clientX,
             endY: ev.clientY,
-            threshold: PRESS_DRAG_THRESHOLD_PX,
           }) === 'drag'
         ) {
           pending.dragged = true;
         }
       };
-      const onUp = (ev) => this.resolvePendingPromote(ev.clientX, ev.clientY);
-      const onCancel = () => this.cancelPendingPromote();
-  
-      window.addEventListener('pointermove', onMove, true);
-      window.addEventListener('pointerup', onUp, true);
-      window.addEventListener('pointercancel', onCancel, true);
-  
       this.pendingPromote = {
-        x,
-        y,
+        x: start.clientX,
+        y: start.clientY,
         target,
         selected,
         dragged: false,
-        cleanup: () => {
-          window.removeEventListener('pointermove', onMove, true);
-          window.removeEventListener('pointerup', onUp, true);
-          window.removeEventListener('pointercancel', onCancel, true);
-        },
+        cleanup: listenForDrag(start.pointerId, onMove, (event) => {
+          if (event) this.resolvePendingPromote(event.clientX, event.clientY);
+          else this.cancelPendingPromote();
+        }),
       };
     }
-  
+
     resolvePendingPromote(endX, endY) {
       const pending = this.pendingPromote;
       if (!pending) return;
       this.cancelPendingPromote();
       if (!this.enabled) return;
-  
+
       const outcome = resolvePressOutcome({
         startX: pending.x,
         startY: pending.y,
@@ -3220,69 +3276,65 @@
       if (pending.dragged || outcome === 'drag') return;
       // A seleção mudou no meio do gesto (Esc, camadas, atalho): nada a promover.
       if (this.selectedElement !== pending.selected) return;
-  
+
       if (!this.selectParentElement()) {
         this.selectElementProgrammatically(pending.target, false);
       }
     }
-  
+
     cancelPendingPromote() {
       const pending = this.pendingPromote;
       this.pendingPromote = null;
       if (pending) pending.cleanup();
     }
-  
+
     handleMouseDown(e) {
       if (!this.enabled || e.button !== 0) return;
       if (EventShield.isEventInsideAjeitoUI(e)) return;
-  
+
       // Se o pointerdown acabou de processar este clique, ignora o mousedown sintético
       if (Date.now() - this.lastHandledPointerTime < 250) {
         return;
       }
-  
+
       const target = this.resolveTargetElementAtPoint(e.clientX, e.clientY);
       if (target) {
         if (target.isContentEditable || (typeof target.closest === 'function' && target.closest('[contenteditable="true"]'))) {
           return;
         }
-  
+
         e.preventDefault();
         e.stopPropagation();
-  
-        if (e.shiftKey) {
+
+        if (e.shiftKey || this.isMultiSelectMode()) {
           this.selectElementProgrammatically(target, true);
           return;
         }
-  
+
         this.selectElementProgrammatically(target, false);
       }
     }
-  
+
     handleDoubleClick(e) {
-      if (!this.enabled) return;
+      if (!this.enabled || this.isMultiSelectMode()) return;
       if (EventShield.isEventInsideAjeitoUI(e)) return;
-  
+
       const target = this.selectedElement || this.resolveTargetElementAtPoint(e.clientX, e.clientY);
-      const isVoidOrExcluded =
-        !target ||
-        IGNORED_TAGS.has(target.tagName) ||
-        ['IMG', 'VIDEO', 'CANVAS', 'HR', 'BR', 'IFRAME', 'AUDIO'].includes(target.tagName);
-      const hasText = Boolean(target && (target.textContent || '').trim().length > 0);
-      // Permite edição de texto em botões, títulos, spans, badges e cards com ícones filhos
-      const isAcceptableTextContainer =
-        target &&
-        !isVoidOrExcluded &&
-        hasText &&
-        (target.children.length <= 6 || Array.from(target.children).every((c) => ['SVG', 'I', 'SPAN', 'STRONG', 'B', 'EM', 'U', 'CODE', 'SMALL', 'A'].includes(c.tagName.toUpperCase())));
-  
-      if (target && isAcceptableTextContainer) {
+      if (SelectionEngine.canEditText(target)) {
         e.preventDefault();
         e.stopPropagation();
         this.callbacks.onDoubleClickInlineEdit(target);
       }
     }
-  
+
+    static canEditText(target) {
+      return Boolean(target && !IGNORED_TAGS.has(target.tagName) &&
+        !['IMG', 'VIDEO', 'CANVAS', 'HR', 'BR', 'IFRAME', 'AUDIO', 'INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) &&
+        (target.textContent || '').trim() &&
+        (target.children.length <= 6 || Array.from(target.children).every((child) =>
+          ['SVG', 'I', 'SPAN', 'STRONG', 'B', 'EM', 'U', 'CODE', 'SMALL', 'A'].includes(child.tagName.toUpperCase()))));
+    }
+
     /**
      * Scroll-Wheel Drill-down: Segurar `Alt` + Rolar o mouse navega pela hierarquia
      * (Rolar para cima = sobe para a Molécula/Organismo pai; Rolar para baixo = desce para o Átomo filho).
@@ -3290,14 +3342,14 @@
     handleWheelDrilldown(e) {
       if (!this.enabled || !e.altKey) return;
       if (EventShield.isEventInsideAjeitoUI(e)) return;
-  
+
       e.preventDefault();
       e.stopPropagation();
-  
+
       if (!this.selectedElement && this.hoveredElement) {
         this.selectElementProgrammatically(this.hoveredElement);
       }
-  
+
       if (e.deltaY < 0) {
         this.selectParentElement();
       } else if (e.deltaY > 0) {
@@ -4214,9 +4266,9 @@
    * (sólido/gradiente/imagem), auto-correção de cor e utilitários de conversão de cor.
    * Só métodos estáticos; é a base da cadeia de herança que forma `SessionStore`.
    */
-  
-  
-  
+
+
+
   class SessionStoreContrast {
     /**
      * Calcula a taxa de contraste WCAG 2.1 entre a cor do texto (`color`)
@@ -4240,27 +4292,27 @@
         style.cssText = savedCssText;
       }
     }
-  
+
     static computeElementContrastNow(el, customFgHex, customBgHex) {
       const computed = window.getComputedStyle(el);
       const fgRgb =
         (customFgHex ? SessionStoreContrast.parseCssColorToRgb(customFgHex) : null) ||
         SessionStoreContrast.parseCssColorToRgb(computed.color) || [15, 23, 42];
       const fgHex = SessionStoreContrast.rgbToHex(fgRgb[0], fgRgb[1], fgRgb[2]);
-  
+
       const sampling = SessionStoreContrast.resolveBackgroundSampling(el, customBgHex);
       const lumFg = SessionStoreContrast.relativeLuminance(fgRgb[0], fgRgb[1], fgRgb[2]);
-  
+
       let minRatio = Infinity;
       let maxRatio = -Infinity;
       let worstBgHex = sampling.primaryHex;
-  
+
       for (const bgHex of sampling.sampledBackgrounds) {
         const bgRgb = SessionStoreContrast.parseCssColorToRgb(bgHex) || [255, 255, 255];
         const lumBg = SessionStoreContrast.relativeLuminance(bgRgb[0], bgRgb[1], bgRgb[2]);
         const brightest = Math.max(lumFg, lumBg);
         const darkest = Math.min(lumFg, lumBg);
-        const ratio = Math.round(((brightest + 0.05) / (darkest + 0.05)) * 100) / 100;
+        const ratio = (brightest + 0.05) / (darkest + 0.05);
         if (ratio < minRatio) {
           minRatio = ratio;
           worstBgHex = bgHex;
@@ -4269,16 +4321,16 @@
           maxRatio = ratio;
         }
       }
-  
+
       if (minRatio === Infinity) {
         minRatio = 1.0;
         maxRatio = 1.0;
       }
-  
+
       const fontSizePx = parseFloat(computed.fontSize || '16');
       const fontWeight = parseInt(computed.fontWeight || '400', 10);
       const isLargeText = fontSizePx >= 24 || (fontSizePx >= 18.66 && fontWeight >= 700);
-  
+
       let wcagLevel = 'FAIL';
       if (minRatio >= 7.0) {
         wcagLevel = 'AAA';
@@ -4287,30 +4339,31 @@
       } else if (minRatio >= 3.0 && isLargeText) {
         wcagLevel = 'AA-Large';
       }
-  
+
       const autoFixResult = SessionStoreContrast.calculateAutoFixColor(
         fgHex,
         sampling.sampledBackgrounds,
         4.5,
         isLargeText
       );
-  
+      const reportedMin = Math.floor(minRatio * 100) / 100;
+
       return {
         foregroundHex: fgHex,
         backgroundHex: worstBgHex,
-        contrastRatio: minRatio,
+        contrastRatio: reportedMin,
         wcagLevel,
         isLargeText,
         backgroundType: sampling.backgroundType,
         sampledBackgrounds: sampling.sampledBackgrounds,
-        minContrastRatio: minRatio,
-        maxContrastRatio: maxRatio,
+        minContrastRatio: reportedMin,
+        maxContrastRatio: Math.floor(maxRatio * 100) / 100,
         worstBackgroundHex: worstBgHex,
         autoFixHex: autoFixResult.autoFixHex,
-        canAutoFix: minRatio < 4.5,
+        canAutoFix: minRatio < 4.5 && autoFixResult.achievedRatio >= 4.5,
       };
     }
-  
+
     /**
      * Resolve a amostragem de fundo do elemento analisando hierarquia DOM,
      * CSS gradients (linear, radial, conic), URLs de imagem de fundo e tags <img> sobrepostas.
@@ -4327,14 +4380,14 @@
           worstBackgroundHex: hex,
         };
       }
-  
+
       let curr = el;
       let foundGradientStr = null;
       let foundImageUrl = null;
       let foundImageEl = null;
       let foundSolidRgb = null;
       let foundGradientEl = null;
-  
+
       while (curr) {
         if (typeof window !== 'undefined' && window.getComputedStyle) {
           const comp = window.getComputedStyle(curr);
@@ -4349,7 +4402,7 @@
               if (!foundImageUrl) foundImageUrl = bgImg;
             }
           }
-  
+
           // Detecta <img> ou <picture> próximo atuando como camada de fundo
           if (!foundImageEl && curr.querySelector) {
             const img = curr.querySelector('img, picture');
@@ -4372,16 +4425,16 @@
               }
             }
           }
-  
+
           if (!foundSolidRgb) {
             const parsed = SessionStoreContrast.parseCssColorToRgb(comp.backgroundColor, true);
             if (parsed) foundSolidRgb = parsed;
           }
-  
+
           if (foundGradientStr || foundImageUrl || foundImageEl) {
             break;
           }
-  
+
           // Barreira opaca: um background-color sólido (alfa 1) cobre tudo o que está atrás dele.
           // Gradiente/url()/<img> de ancestrais ACIMA (ex.: seção com gradiente em volta de um card
           // branco) não aparecem sob o texto; o fallback sólido compõe até esta camada. O gradiente
@@ -4393,7 +4446,7 @@
         }
         curr = curr.parentElement;
       }
-  
+
       // 1. Caso Fundo com Gradiente
       if (foundGradientStr) {
         // Fundo sob o gradiente = background-color do próprio elemento + ancestrais (alpha blending)
@@ -4414,7 +4467,7 @@
           };
         }
       }
-  
+
       // 2. Caso Fundo com Imagem
       if (foundImageUrl || foundImageEl) {
         const sampledRgb = SessionStoreContrast.sampleImageBackground(foundImageEl || el);
@@ -4432,14 +4485,14 @@
           worstBackgroundHex: hexList[0],
         };
       }
-  
+
       // 3. Caso Fundo Sólido Padrão (com composição alfa de camadas translúcidas, ex.: bg-slate-800/60)
       const composited = SessionStoreContrast.compositeSolidBackground(el);
       const solidRgb = composited || foundSolidRgb;
       const solidHex = solidRgb
         ? SessionStoreContrast.rgbToHex(solidRgb[0], solidRgb[1], solidRgb[2])
         : '#ffffff';
-  
+
       return {
         backgroundType: 'solid',
         primaryHex: solidHex,
@@ -4447,7 +4500,7 @@
         worstBackgroundHex: solidHex,
       };
     }
-  
+
     /**
      * Compõe (alpha blending "source-over") os background-color translúcidos do elemento
      * e de seus ancestrais até encontrar uma camada opaca (ou o branco do canvas do navegador).
@@ -4472,7 +4525,7 @@
       }
       return compositeLayers(layers);
     }
-  
+
     /**
      * Amostra pixels de um elemento <img> ou imagem de fundo via Canvas 2D offscreen.
      */
@@ -4483,7 +4536,7 @@
           imgOrEl instanceof HTMLImageElement
             ? imgOrEl
             : (imgOrEl.querySelector('img'));
-  
+
         if (img && img.complete && img.naturalWidth > 0) {
           const canvas = document.createElement('canvas');
           canvas.width = 64;
@@ -4513,7 +4566,7 @@
       }
       return [];
     }
-  
+
     /**
      * Extrai e interpola pontos de cor a partir de definições de gradiente CSS
      * (linear-gradient, radial-gradient, conic-gradient) para amostragem fiel.
@@ -4521,7 +4574,7 @@
     static extractColorsFromCssString(cssStr, backdrop) {
       if (!cssStr) return [];
       const colors = [];
-  
+
       // 1. Cores RGBA / RGB
       const rgbRegex = /rgba?\(\s*\d+\s*[,\s]+\s*\d+\s*[,\s]+\s*\d+(?:\s*[,/\s]+\s*[\d.]+%?\s*)?\)/gi;
       let rgbMatch;
@@ -4546,7 +4599,7 @@
         const parsed = SessionStoreContrast.parseCssColorToRgb(rgbMatch[0]);
         if (parsed) colors.push(parsed);
       }
-  
+
       // 2. Cores Hex (#fff, #ffffff, #ffffffff)
       const hexRegex = /#(?:[0-9a-fA-F]{3,8})\b/g;
       let hexM;
@@ -4554,7 +4607,7 @@
         const parsed = SessionStoreContrast.parseCssColorToRgb(hexM[0]);
         if (parsed) colors.push(parsed);
       }
-  
+
       // 3. Cores HSL
       const hslRegex = /hsla?\(\s*[\d.]+\s*(?:deg)?[,\s]+[\d.]+%[,\s]+[\d.]+(?:%|\s*[,/\s]+[\d.]+%?)?\)/gi;
       let hslM;
@@ -4562,7 +4615,7 @@
         const parsed = SessionStoreContrast.parseCssColorToRgb(hslM[0]);
         if (parsed) colors.push(parsed);
       }
-  
+
       // Se houver 2 ou mais paradas, interpola pontos intermediários (50%) para amostragem contínua
       if (colors.length >= 2) {
         const interpolated = [];
@@ -4579,10 +4632,10 @@
         interpolated.push(colors[colors.length - 1]);
         return interpolated;
       }
-  
+
       return colors;
     }
-  
+
     /**
      * Calcula matematicamente o ajuste mínimo de tom/luminosidade na cor do texto
      * para atingir o contraste alvo WCAG (4.5:1 AA por padrão), preservando o matiz
@@ -4591,14 +4644,14 @@
     static calculateAutoFixColor(fgHex, backgroundHexes, targetRatio = 4.5, isLargeText = false) {
       const bgList = Array.isArray(backgroundHexes) ? backgroundHexes : [backgroundHexes];
       const safeBgList = bgList.length > 0 ? bgList : ['#ffffff'];
-  
+
       const bgRgbList = safeBgList.map((bg) => {
         return SessionStoreContrast.parseCssColorToRgb(bg) || [255, 255, 255];
       });
-  
+
       const fgRgb = SessionStoreContrast.parseCssColorToRgb(fgHex) || [15, 23, 42];
       const [h, s, origL] = SessionStoreContrast.rgbToHsl(fgRgb[0], fgRgb[1], fgRgb[2]);
-  
+
       const evalContrastAgainstAll = (testRgb) => {
         const lumFg = SessionStoreContrast.relativeLuminance(testRgb[0], testRgb[1], testRgb[2]);
         let minRatio = Infinity;
@@ -4608,7 +4661,7 @@
           const lumBg = SessionStoreContrast.relativeLuminance(bgRgb[0], bgRgb[1], bgRgb[2]);
           const brightest = Math.max(lumFg, lumBg);
           const darkest = Math.min(lumFg, lumBg);
-          const ratio = Math.round(((brightest + 0.05) / (darkest + 0.05)) * 100) / 100;
+          const ratio = (brightest + 0.05) / (darkest + 0.05);
           if (ratio < minRatio) {
             minRatio = ratio;
             worstHex = safeBgList[i];
@@ -4616,7 +4669,7 @@
         }
         return { minRatio, worstHex };
       };
-  
+
       // Se a cor atual já atinge o contraste exigido, preserva
       const currentEval = evalContrastAgainstAll(fgRgb);
       if (currentEval.minRatio >= targetRatio) {
@@ -4627,12 +4680,12 @@
           worstBackgroundHex: currentEval.worstHex,
         };
       }
-  
+
       // Calcula luminância média do fundo para priorizar escurecer vs clarear
       const avgBgLum =
         bgRgbList.reduce((acc, c) => acc + SessionStoreContrast.relativeLuminance(c[0], c[1], c[2]), 0) /
         bgRgbList.length;
-  
+
       // 1. Busca por Escurecimento (diminuir Lightness mantendo Tom/Saturação)
       let bestDarkenL = null;
       let bestDarkenRatio = 0;
@@ -4645,7 +4698,7 @@
           break; // Maior L que atinge targetRatio (menor alteração visual)
         }
       }
-  
+
       // 2. Busca por Clareamento (aumentar Lightness mantendo Tom/Saturação)
       let bestLightenL = null;
       let bestLightenRatio = 0;
@@ -4658,7 +4711,7 @@
           break; // Menor L que atinge targetRatio (menor alteração visual)
         }
       }
-  
+
       let chosenRgb = null;
       if (avgBgLum >= 0.179) {
         // Fundo predominantemente claro: prioriza escurecer
@@ -4675,17 +4728,17 @@
           chosenRgb = SessionStoreContrast.hslToRgb(h, s, bestDarkenL);
         }
       }
-  
+
       // Se mantendo a saturação ainda não alcança (ex: amarelo muito vivo ou fundo misto), desatura para preto ou branco
       if (!chosenRgb) {
         const blackEval = evalContrastAgainstAll([0, 0, 0]);
         const whiteEval = evalContrastAgainstAll([255, 255, 255]);
         chosenRgb = blackEval.minRatio >= whiteEval.minRatio ? [0, 0, 0] : [255, 255, 255];
       }
-  
+
       const finalEval = evalContrastAgainstAll(chosenRgb);
       const autoFixHex = SessionStoreContrast.rgbToHex(chosenRgb[0], chosenRgb[1], chosenRgb[2]);
-  
+
       return {
         autoFixHex,
         targetRatio,
@@ -4693,7 +4746,7 @@
         worstBackgroundHex: finalEval.worstHex,
       };
     }
-  
+
     static rgbToHsl(r, g, b) {
       const rn = r / 255;
       const gn = g / 255;
@@ -4703,7 +4756,7 @@
       let h = 0;
       let s = 0;
       const l = (max + min) / 2;
-  
+
       if (max !== min) {
         const d = max - min;
         s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
@@ -4721,17 +4774,17 @@
       }
       return [Math.round(h), Math.round(s * 100), Math.round(l * 100)];
     }
-  
+
     static hslToRgb(h, s, l) {
       const hn = (((h % 360) + 360) % 360) / 360;
       const sn = Math.max(0, Math.min(100, s)) / 100;
       const ln = Math.max(0, Math.min(100, l)) / 100;
-  
+
       if (sn === 0) {
         const val = Math.round(ln * 255);
         return [val, val, val];
       }
-  
+
       const hue2rgb = (p, q, t) => {
         let tc = t;
         if (tc < 0) tc += 1;
@@ -4741,16 +4794,16 @@
         if (tc < 2 / 3) return p + (q - p) * (2 / 3 - tc) * 6;
         return p;
       };
-  
+
       const q = ln < 0.5 ? ln * (1 + sn) : ln + sn - ln * sn;
       const p = 2 * ln - q;
       const r = Math.round(hue2rgb(p, q, hn + 1 / 3) * 255);
       const g = Math.round(hue2rgb(p, q, hn) * 255);
       const b = Math.round(hue2rgb(p, q, hn - 1 / 3) * 255);
-  
+
       return [r, g, b];
     }
-  
+
     static resolveEffectiveBackgroundRgb(el) {
       let curr = el;
       while (curr) {
@@ -4761,23 +4814,23 @@
       }
       return [255, 255, 255];
     }
-  
+
     static parseCssColorToRgb(cssColor, ignoreTransparent = false) {
       return parseCssColorToRgb(cssColor, ignoreTransparent);
     }
-  
+
     /**
      * Cor CSS com alfa (`[r, g, b, a]`): rgb/hsl/hex/nomes e oklab/oklch/lab/lch/color()/color-mix().
      */
     static parseCssColorToRgba(cssColor) {
       return parseCssColorToRgba(cssColor);
     }
-  
+
     static rgbToHex(r, g, b) {
       const toHex = (n) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0');
       return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
     }
-  
+
     static relativeLuminance(r, g, b) {
       const [rs, gs, bs] = [r, g, b].map((c) => {
         const s = c / 255;
@@ -4795,10 +4848,10 @@
    * Ajeito — Session Store (camada estática 2/2): paleta/tokens do Tailwind, conversão classe -> CSS,
    * pré-carga das classes existentes e inferência do `tailwindIntent`. Só métodos estáticos.
    */
-  
-  
-  
-  
+
+
+
+
   /**
    * Pilhas padrão de `font-sans` / `font-serif` / `font-mono` (iguais no Tailwind v3 e v4). A
    * comparação ignora aspas, caixa e espaços; `sans` aceita também a pilha sem as fontes de emoji.
@@ -4808,7 +4861,7 @@
     serif: 'ui-serif, Georgia, Cambria, "Times New Roman", Times, serif',
     mono: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace',
   };
-  
+
   function tailwindNormalizeFontStack(value) {
     return String(value || '')
       .replace(/["']/g, '')
@@ -4817,7 +4870,7 @@
       .trim()
       .toLowerCase();
   }
-  
+
   /** 'sans' | 'serif' | 'mono' quando `value` é exatamente a pilha padrão do Tailwind; senão null. */
   function tailwindFontStackKey(value) {
     const v = tailwindNormalizeFontStack(value);
@@ -4828,7 +4881,7 @@
     }
     return null;
   }
-  
+
   /** `Open Sans, serif` -> `Open_Sans,serif` (espaço vira `_`, `_` literal vira `\_`, vírgulas sem espaço). */
   function tailwindFontArbitrary(value) {
     return String(value || '')
@@ -4837,7 +4890,7 @@
       .replace(/_/g, '\\_')
       .replace(/\s+/g, '_');
   }
-  
+
   /** Inverso de `tailwindFontArbitrary` (conteúdo de `font-[...]`): `_` vira espaço, `\_` vira `_`. */
   function tailwindDecodeArbitrary(inner) {
     return String(inner || '')
@@ -4846,7 +4899,7 @@
       .replace(/\uE000/g, '_')
       .trim();
   }
-  
+
   class SessionStoreTailwind extends SessionStoreContrast {
     /**
      * Verifica se uma medida em pixels foge do Grid padrão de 4pt/8pt (ex: 13px, 19px).
@@ -4858,7 +4911,7 @@
       if (num === 0 || num === 1 || num === 2) return false;
       return num % 4 !== 0;
     }
-  
+
     /**
      * Retorna a paleta completa de cores oficiais do Tailwind CSS.
      */
@@ -4873,7 +4926,7 @@
       }
       return merged;
     }
-  
+
     /**
      * Cores do tema do projeto (tailwind.config v3 / `--color-*` do Tailwind v4): nome do token -> valor
      * CSS (hex quando opaca). Inclui nomes sem hífen (`primary`), que a grade de famílias não mostra.
@@ -4881,7 +4934,7 @@
     static getCustomTailwindColors() {
       return getCustomTailwindColors();
     }
-  
+
     /**
      * Cores do tema do projeto sem família/tom (`primary`, `brand`): nome -> hex. Complementa
      * `getTailwindPalette` (que só agrupa `família-tom`); o HUD as lista no grupo "Projeto".
@@ -4889,14 +4942,14 @@
     static getCustomTailwindFlatColors() {
       return getCustomTailwindFlatColors();
     }
-  
+
     /**
      * Resolve um token de cor do Tailwind (ex: "slate-900", "blue-500", "white") para seu valor hexadecimal.
      */
     static resolveTailwindColor(name) {
       return resolveTailwindColor(name);
     }
-  
+
     /**
      * Identifica se uma cor hexadecimal corresponde a um token oficial do Tailwind CSS. `property` (opcional)
      * desempata tokens do tema com o mesmo hex pela afinidade do nome (ver `findCustomTailwindToken`); tokens
@@ -4907,7 +4960,7 @@
       const lower = hex.toLowerCase().trim();
       if (lower === '#ffffff') return { family: 'base', shade: 'white', token: 'white', hex: '#ffffff' };
       if (lower === '#000000') return { family: 'base', shade: 'black', token: 'black', hex: '#000000' };
-  
+
       // Tema do projeto primeiro: é autoritativo (um `brand-500` vale mais que um `blue-500` igual)
       const customToken = findCustomTailwindToken(lower, property);
       if (customToken) {
@@ -4919,7 +4972,7 @@
           hex: lower,
         };
       }
-  
+
       for (const [family, shades] of Object.entries(TAILWIND_PALETTE)) {
         for (const [shade, h] of Object.entries(shades)) {
           if (h.toLowerCase() === lower) {
@@ -4929,7 +4982,7 @@
       }
       return null;
     }
-  
+
     /**
      * Gera o elemento HTML <datalist> com as cores oficiais do Tailwind CSS
      * para ser anexado ao DOM e lido pelo seletor nativo de cor (<input type="color" list="...">).
@@ -4950,19 +5003,19 @@
       }
       return `<datalist id="${id}">${options.join('')}</datalist>`;
     }
-  
+
     /**
      * Converte uma classe utilitária do Tailwind para propriedades e valores de estilo CSS.
      */
     static parseTailwindUtility(utility) {
       const u = utility.trim();
-  
+
       // 1. Background color
       if (u.startsWith('bg-')) {
         const col = resolveTailwindColor(u.slice(3));
         if (col) return { backgroundColor: col };
       }
-  
+
       // 2. Text color e Font size
       if (u.startsWith('text-')) {
         const rest = u.slice(5);
@@ -4986,7 +5039,7 @@
         const col = resolveTailwindColor(rest);
         if (col) return { color: col };
       }
-  
+
       // 3. Font weight
       if (u.startsWith('font-')) {
         const rest = u.slice(5);
@@ -5006,7 +5059,7 @@
         if (arb) return { fontWeight: arb[1] };
         const weightHint = rest.match(/^\[weight:(\d+)\]$/);
         if (weightHint) return { fontWeight: weightHint[1] };
-  
+
         // Família tipográfica: font-sans/serif/mono (pilhas padrão), font-[Inter,sans-serif],
         // font-['Open_Sans'], font-[family-name:var(--x)] e (v4) font-(family-name:--x)
         if (rest === 'sans' || rest === 'serif' || rest === 'mono') {
@@ -5023,7 +5076,7 @@
           if (decoded) return { fontFamily: decoded };
         }
       }
-  
+
       // 4. Border width, color, style
       if (u.startsWith('border-')) {
         const rest = u.slice(7);
@@ -5036,16 +5089,16 @@
         if (widths[rest]) return { borderWidth: widths[rest] };
         const arbWidth = rest.match(/^\[(\d+)px\]$/);
         if (arbWidth) return { borderWidth: `${arbWidth[1]}px` };
-  
+
         const styles = ['solid', 'dashed', 'dotted', 'double', 'none'];
         if (styles.includes(rest)) return { borderStyle: rest };
-  
+
         const col = resolveTailwindColor(rest);
         if (col) return { borderColor: col };
       } else if (u === 'border') {
         return { borderWidth: '1px' };
       }
-  
+
       // 5. Border radius
       if (u.startsWith('rounded-')) {
         const rest = u.slice(8);
@@ -5065,7 +5118,7 @@
       } else if (u === 'rounded') {
         return { borderRadius: '4px' };
       }
-  
+
       // 6. Padding
       if (u.startsWith('p-')) {
         const rest = u.slice(2);
@@ -5085,7 +5138,7 @@
         const arb = rest.match(/^\[(\d+)px\]$/);
         if (arb) return { padding: `${arb[1]}px`, paddingTop: `${arb[1]}px` };
       }
-  
+
       // 7. Gap
       if (u.startsWith('gap-')) {
         const rest = u.slice(4);
@@ -5102,7 +5155,7 @@
         const arb = rest.match(/^\[(\d+)px\]$/);
         if (arb) return { gap: `${arb[1]}px` };
       }
-  
+
       // 8. Opacity
       if (u.startsWith('opacity-')) {
         const rest = u.slice(8);
@@ -5119,13 +5172,13 @@
         const arb = rest.match(/^\[([0-9.]+)\]$/);
         if (arb) return { opacity: arb[1] };
       }
-  
+
       // 9. Cursor
       if (u.startsWith('cursor-')) {
         const rest = u.slice(7);
         return { cursor: rest };
       }
-  
+
       // 10. Transitions
       if (u.startsWith('transition-')) {
         const rest = u.slice(11);
@@ -5133,22 +5186,22 @@
       } else if (u === 'transition') {
         return { transitionProperty: 'all' };
       }
-  
+
       if (u.startsWith('duration-')) {
         const rest = u.slice(9);
         if (/^\d+$/.test(rest)) return { transitionDuration: `${rest}ms` };
         const arb = rest.match(/^\[(\d+)ms\]$/);
         if (arb) return { transitionDuration: `${arb[1]}ms` };
       }
-  
+
       if (u.startsWith('ease-')) {
         const rest = u.slice(5);
         return { transitionTimingFunction: rest === 'in-out' ? 'ease-in-out' : (rest === 'in' ? 'ease-in' : (rest === 'out' ? 'ease-out' : rest)) };
       }
-  
+
       return null;
     }
-  
+
     /**
      * Divide uma classe Tailwind em variantes, utilitária e marcador de importância, respeitando
      * colchetes/parênteses (`data-[state=open]:`, `bg-[color:var(--x)]`):
@@ -5192,19 +5245,19 @@
       }
       return { variants, utility, important };
     }
-  
+
     /** True quando a intenção/classe (ex.: "hover:!bg-red-500", "bg-red-500!") é marcada como importante. */
     static isImportantTailwindIntent(intent) {
       return intent ? SessionStoreTailwind.splitTailwindToken(intent).important : false;
     }
-  
+
     /** Marca a utilitária como importante com o `!` do v3 (vale no v3 e no v4): "hover:p-4" -> "hover:!p-4". */
     static markTailwindImportant(intent) {
       const parts = SessionStoreTailwind.splitTailwindToken(intent);
       if (parts.important) return intent;
       return [...parts.variants, `!${parts.utility}`].join(':');
     }
-  
+
     /**
      * Pré-carrega classes utilitárias existentes no HTML/JSX do elemento para a estrutura de cascata,
      * indexando estilos da base e de modificadores (:hover, :focus, :active, :disabled, open).
@@ -5219,7 +5272,7 @@
     static preloadExistingClasses(el, record) {
       const rawClass = typeof el.className === 'string' ? el.className : '';
       if (!rawClass.trim()) return;
-  
+
       record.cascadeDiffs = record.cascadeDiffs || {
         default: {},
         hover: {},
@@ -5228,7 +5281,7 @@
         open: {},
         disabled: {},
       };
-  
+
       // Variante -> [aba de estado, precedência dentro da aba]
       const stateVariants = {
         hover: ['hover', 1],
@@ -5243,11 +5296,11 @@
       };
       const seen = {};
       const tokens = rawClass.split(/\s+/).filter(Boolean);
-  
+
       for (const token of tokens) {
         const parts = SessionStoreTailwind.splitTailwindToken(token);
         if (parts.variants.length > 1) continue;
-  
+
         let stateTarget = 'default';
         let rank = 0;
         if (parts.variants.length === 1) {
@@ -5258,9 +5311,9 @@
           stateTarget = mapped[0];
           rank = mapped[1];
         }
-  
+
         record.cascadeDiffs[stateTarget] = record.cascadeDiffs[stateTarget] || {};
-  
+
         const parsed = SessionStoreTailwind.parseTailwindUtility(parts.utility);
         if (parsed) {
           for (const [prop, val] of Object.entries(parsed)) {
@@ -5284,7 +5337,7 @@
         }
       }
     }
-  
+
     /**
      * Infere a classe utilitária do Tailwind para valores de espaçamento, borda, dimensões e cores,
      * aplicando o modificador do estado alvo quando aplicável (ex: hover:bg-slate-800)
@@ -5292,7 +5345,7 @@
      */
     static inferTailwindIntent(cssProperty, value, stateTarget = 'default', options = {}) {
       let baseIntent;
-  
+
       // 1. Suporte a CSS Grid Columns e Rows
       if (cssProperty === 'gridColumn') {
         const v = value.trim();
@@ -5323,7 +5376,7 @@
           }
         }
       }
-  
+
       // Suporte a margens auto (ml-auto, mr-auto, mt-auto, mb-auto, mx-auto, m-auto)
       const trimmedVal = value.trim().toLowerCase();
       if (!baseIntent && (trimmedVal === 'auto' || trimmedVal === '0 auto')) {
@@ -5333,13 +5386,13 @@
         else if (cssProperty === 'marginBottom') baseIntent = 'mb-auto';
         else if (cssProperty === 'margin') baseIntent = trimmedVal === '0 auto' ? 'mx-auto' : 'm-auto';
       }
-  
+
       const numMatch = value.trim().match(/^(\d+(?:\.\d+)?)px$/);
       if (!baseIntent && numMatch) {
         const px = parseFloat(numMatch[1]);
         const scaleUnit = px / 4;
         const isScale = Number.isInteger(scaleUnit);
-  
+
         const prefixMap = {
           padding: 'p',
           paddingTop: 'pt',
@@ -5358,14 +5411,14 @@
           height: 'h',
           minHeight: 'min-h',
         };
-  
+
         const cornerPropMap = {
           borderTopLeftRadius: 'rounded-tl',
           borderTopRightRadius: 'rounded-tr',
           borderBottomRightRadius: 'rounded-br',
           borderBottomLeftRadius: 'rounded-bl',
         };
-  
+
         if (cornerPropMap[cssProperty]) {
           const prefix = cornerPropMap[cssProperty];
           const cornerMap = {
@@ -5552,16 +5605,16 @@
         else if (v === 'ease-in-out' || v.includes('0.4, 0, 0.2')) baseIntent = 'ease-in-out';
         else baseIntent = `ease-[${value}]`;
       }
-  
+
       if (!baseIntent) return undefined;
-  
+
       // Aplica o modificador correspondente ao estado alvo ativo
       if (stateTarget === 'hover') return `hover:${baseIntent}`;
       if (stateTarget === 'focus') return `focus:${baseIntent}`;
       if (stateTarget === 'active') return `active:${baseIntent}`;
       if (stateTarget === 'open') return `data-[state=open]:${baseIntent}`;
       if (stateTarget === 'disabled') return `disabled:${baseIntent}`;
-  
+
       return baseIntent;
     }
   }
@@ -5576,17 +5629,17 @@
    * `persistToLocalStorage`. Todos os demais métodos de instância herdam daqui. Também declara os
    * tipos públicos (entrada de undo/redo e formato serializado no localStorage).
    */
-  
-  
-  
+
+
+
                        
-  
+
   /**
    * Métodos implementados em subclasses (`state-preview.ts`) que `records.ts` (mais acima na cadeia de
    * herança) precisa chamar: declarados aqui só para o TypeScript (mesclagem de interface, sem código).
    */
-  
-  
+
+
   class SessionStoreBase extends SessionStoreTailwind {
     sessionId;
     records = new Map();
@@ -5615,17 +5668,51 @@
     preloadKeys = new WeakMap();
     /** Regras CSS de preview por id de elemento (criado sob demanda em `syncDynamicPreviewStylesheet`). */
     _previewCssMap;
-  
+
     constructor() {
       super();
       this.sessionId = `ajeito-${Date.now().toString(36)}`;
     }
-  
+
+    originalChildOrders = new Map();
+
+    applyChildOrder(parent, nodes) {
+      if (parent.childNodes.length !== nodes.length || nodes.some((node) => node.parentNode !== parent)) return;
+      for (const [index, node] of nodes.entries()) {
+        const current = parent.childNodes[index];
+        if (current !== node) parent.insertBefore(node, current);
+      }
+    }
+
+    getStorageSelector(el, fallback) {
+      const selectorPath = fallback || buildDeterministicSelector(el);
+      if (selectorPath.startsWith('#') || !this.originalChildOrders.size || !el.ownerDocument) {
+        return selectorPath;
+      }
+
+      // Seletores posicionais salvos devem encontrar os elementos na ordem original, antes do replay.
+      const segments = [];
+      let touched = false;
+      let node = el;
+      while (node.parentElement) {
+        const parent = node.parentElement;
+        const original = this.originalChildOrders.get(parent);
+        const originalIndex = original?.filter((child) => child.nodeType === 1).indexOf(node) ?? -1;
+        const index = originalIndex >= 0 ? originalIndex : Array.from(parent.children).indexOf(node);
+        touched ||= originalIndex >= 0;
+        segments.unshift(`:nth-child(${index + 1})`);
+        node = parent;
+      }
+      return touched && node === el.ownerDocument.documentElement
+        ? `:root > ${segments.join(' > ')}`
+        : selectorPath;
+    }
+
     onChange(listener) {
       this.changeListeners.add(listener);
       return () => this.changeListeners.delete(listener);
     }
-  
+
     emitChange() {
       // Operações em lote (ex.: `rollbackToUndoDepth`) suprimem as notificações intermediárias e emitem uma só no fim.
       if (this.emitSuppressionDepth > 0) return;
@@ -5633,75 +5720,75 @@
         listener();
       }
     }
-  
+
     getDesignFidelity() {
       return this.designFidelity;
     }
-  
+
     setDesignFidelity(mode) {
       this.designFidelity = mode;
       this.persistToLocalStorage();
       this.emitChange();
     }
-  
+
     getUserNotes() {
       return this.userNotes;
     }
-  
+
     setUserNotes(notes) {
       this.userNotes = notes;
       this.persistToLocalStorage();
     }
-  
+
     isEditMode() {
       return this.editModeEnabled;
     }
-  
+
     setEditMode(enabled) {
       this.editModeEnabled = enabled;
       this.persistToLocalStorage();
       this.emitChange();
     }
-  
+
     canUndo() {
       return this.undoStack.length > 0;
     }
-  
+
     canRedo() {
       return this.redoStack.length > 0;
     }
-  
+
     getUndoCount() {
       return this.undoStack.length;
     }
-  
+
     getRedoCount() {
       return this.redoStack.length;
     }
-  
+
     clearUndoRedo() {
       this.undoStack = [];
       this.redoStack = [];
       this.persistToLocalStorage();
       this.emitChange();
     }
-  
+
     enableAutoPersistence(enabled = true) {
       this.autoPersistenceEnabled = enabled;
     }
-  
+
     isAutoPersistenceEnabled() {
       return this.autoPersistenceEnabled;
     }
-  
+
     setStorageKey(key) {
       this.customStorageKey = key;
     }
-  
+
     setStorageProvider(storage) {
       this.customStorageProvider = storage;
     }
-  
+
     getStorageKey() {
       if (this.customStorageKey) return this.customStorageKey;
       const path =
@@ -5710,7 +5797,7 @@
           : '';
       return path ? `ajeito:session:${path}` : 'ajeito:session';
     }
-  
+
     getStorage() {
       if (this.customStorageProvider) {
         return this.customStorageProvider;
@@ -5720,7 +5807,7 @@
       }
       return null;
     }
-  
+
     /**
      * Contraste WCAG do elemento, resolvido pela classe concreta (`this.constructor`): o código dos
      * módulos superiores não pode referenciar `SessionStore` (dependência circular) e, assim, quem
@@ -5729,7 +5816,7 @@
     computeContrast(el) {
       return (this.constructor).computeElementContrast(el);
     }
-  
+
     /**
      * Persiste o estado completo da sessão no localStorage.
      */
@@ -5737,9 +5824,9 @@
       if (!this.autoPersistenceEnabled) return false;
       const storage = this.getStorage();
       if (!storage) return false;
-  
+
       const key = customKey || this.getStorageKey();
-  
+
       try {
         const activeRecords = [];
         for (const [el, rec] of this.records.entries()) {
@@ -5747,12 +5834,13 @@
           const hasText = Boolean(rec.textDiff?.changed);
           const hasGeo = Boolean(rec.geometryDiff && Object.keys(rec.geometryDiff).length > 0);
           const hasLayout = Boolean(rec.layoutAction);
-  
+
           if (hasStyles || hasText || hasGeo || hasLayout) {
             activeRecords.push({
-              selectorPath: rec.selectorPath || buildDeterministicSelector(el),
+              selectorPath: this.getStorageSelector(el, rec.selectorPath),
               tagName: rec.tagName,
               targetScope: rec.targetScope,
+              listScope: rec.listContext.listScope,
               originalClasses: rec.originalClasses,
               styleDiff: rec.styleDiff,
               cascadeDiffs: rec.cascadeDiffs,
@@ -5763,7 +5851,7 @@
             });
           }
         }
-  
+
         // Preferências (fidelidade, modo Interagindo) NÃO são lixo de sessão: se diferirem do padrão,
         // vivem na MESMA chave, num estado "vazio" (sem registros/pilhas), e sobrevivem ao reload.
         // clearSession remove a sessão e re-persiste só as preferências (ver clearSession).
@@ -5778,10 +5866,10 @@
           storage.removeItem(key);
           return true;
         }
-  
+
         // Local de propósito: os testes extraem este método isolado do bundle (sem helpers/estáticos).
         const serializeEntry = (entry) => ({
-          selectorPath: entry.selectorPath || (entry.element ? buildDeterministicSelector(entry.element) : ''),
+          selectorPath: this.getStorageSelector(entry.element, entry.selectorPath),
           type: entry.type,
           cssProperty: entry.cssProperty,
           previousInlineValue: entry.previousInlineValue,
@@ -5791,11 +5879,13 @@
           newText: entry.newText,
           previousHtml: entry.previousHtml,
           newHtml: entry.newHtml,
+          textDetails: entry.textDetails,
           previousDiffEntry: entry.previousDiffEntry,
-          parentSelector: entry.parent ? (entry.parentSelector || buildDeterministicSelector(entry.parent)) : undefined,
+          parentSelector: entry.parent ? this.getStorageSelector(entry.parent, entry.parentSelector) : undefined,
           previousIndex: entry.previousIndex,
           newIndex: entry.newIndex,
           previousSiblingIndex: entry.previousSiblingIndex,
+          previousLayoutAction: entry.previousLayoutAction,
           addedFlags: entry.addedFlags,
           removedFlags: entry.removedFlags,
           geometryKey: entry.geometryKey,
@@ -5806,7 +5896,15 @@
         });
         const serializedUndo = this.undoStack.map(serializeEntry);
         const serializedRedo = this.redoStack.map(serializeEntry);
-  
+        const childOrders = [];
+        for (const [parent, original] of this.originalChildOrders) {
+          if (parent.isConnected === false || parent.childNodes.length !== original.length) continue;
+          const originalIndex = new Map(original.map((node, index) => [node, index]));
+          const order = Array.from(parent.childNodes, (node) => originalIndex.get(node) ?? -1);
+          if (order.includes(-1) || order.every((index, position) => index === position)) continue;
+          childOrders.push({ parentSelector: this.getStorageSelector(parent), order });
+        }
+
         const state = {
           version: 1,
           sessionId: this.sessionId,
@@ -5818,8 +5916,9 @@
           records: activeRecords,
           undoStack: serializedUndo,
           redoStack: serializedRedo,
+          childOrders: childOrders.length > 0 ? childOrders : undefined,
         };
-  
+
         try {
           storage.setItem(key, JSON.stringify(state));
         } catch {
@@ -5842,9 +5941,9 @@
    * Ajeito — Session Store (registros): criação/consulta de `ElementModificationRecord`, contagem de
    * modificações reais, flags de ação, escopo (instance/component/list) e limpeza de registros vazios.
    */
-  
-  
-  
+
+
+
   class SessionStoreRecords extends SessionStoreBase {
     /**
      * Quantos elementos têm modificação REAL. Registros vazios (ensureRecord de seleção, aba de
@@ -5860,7 +5959,7 @@
       }
       return n;
     }
-  
+
     /**
      * O elemento tem um nó de texto DIRETO não-vazio (não conta texto só dos descendentes)?
      * Container que só embrulha outros elementos (ex.: div com padding editado) responde false.
@@ -5874,7 +5973,7 @@
       }
       return false;
     }
-  
+
     /**
      * O diff do registro toca alguma propriedade que muda o contraste do elemento ou do texto dentro
      * dele (cor, fundo, gradiente, opacidade), em qualquer estado (`hover:color` conta)?
@@ -5887,7 +5986,7 @@
       }
       return false;
     }
-  
+
     /**
      * Função pura do alerta de contraste: a modificação só conta no toast/alerta quando o FAIL é
      * relevante, isto é, o elemento tem texto direto OU o diff mexe em cor/fundo/opacidade.
@@ -5898,7 +5997,7 @@
       if (!rec.accessibilityCheck || rec.accessibilityCheck.wcagLevel !== 'FAIL') return false;
       return hasDirectText || SessionStoreRecords.touchesContrastProps(rec);
     }
-  
+
     static hasModifications(rec) {
       return (
         Object.keys(rec.styleDiff).length > 0 ||
@@ -5907,15 +6006,15 @@
         Boolean(rec.layoutAction)
       );
     }
-  
+
     getRecordForElement(el) {
       return this.records.get(el);
     }
-  
+
     getRecord(el) {
       return this.records.get(el);
     }
-  
+
     /**
      * Cria ou recupera o registro de modificação para um elemento DOM.
      */
@@ -5926,24 +6025,24 @@
         this.syncPreloadedClasses(el, existing);
         return existing;
       }
-  
+
       // Guarda o atributo style original (antes de qualquer preview do Ajeito) para que
       // Undo total / Limpar devolvam o elemento exatamente ao estado inicial.
       if (!this.originalStyleAttrs.has(el) && typeof el.getAttribute === 'function') {
         this.originalStyleAttrs.set(el, el.getAttribute('style') || '');
       }
-  
+
       this.counter += 1;
       const parent = el.parentElement;
       const parentComputed = parent ? window.getComputedStyle(parent) : null;
       const stack = extractComponentStack(el);
       const listContext = listContextOverride || SelectionEngine.detectListContext(el);
       const behaviorContext = detectComponentBehaviors(el);
-  
+
       const record = {
         id: `ajeito-${this.counter}`,
         tagName: el.tagName.toLowerCase(),
-        selectorPath: buildDeterministicSelector(el),
+        selectorPath: this.getStorageSelector(el),
         componentStack: stack,
         targetScope: 'instance-only',
         listContext,
@@ -5968,14 +6067,14 @@
           disabled: {},
         },
       };
-  
+
       SessionStoreTailwind.preloadExistingClasses(el, record);
       this.preloadKeys.set(el, SessionStoreRecords.preloadKeyFor(el));
-  
+
       this.records.set(el, record);
       return record;
     }
-  
+
     /**
      * Anota a fronteira do elemento (iframe opaco / Shadow DOM aberto) no registro. `null` remove.
      * Não conta como modificação: só acompanha o registro no payload quando houver edição real.
@@ -5987,12 +6086,12 @@
       if (ctx) record.boundaryContext = ctx;
       else delete record.boundaryContext;
     }
-  
+
     /** Snapshot das classes do pré-carregamento: `className` atual + versão das cores do tema do projeto. */
     static preloadKeyFor(el) {
       return `${typeof el.className === 'string' ? el.className : ''}|${getTailwindCustomVersion()}`;
     }
-  
+
     /**
      * Refaz o pré-carregamento das classes de `el` se elas mudaram desde o snapshot (HMR trocou
      * `className`/`class`, ou as cores do tema chegaram depois). Devolve true se recalculou.
@@ -6002,7 +6101,7 @@
       const record = this.records.get(el);
       return record ? this.syncPreloadedClasses(el, record) : false;
     }
-  
+
     syncPreloadedClasses(el, record) {
       const key = SessionStoreRecords.preloadKeyFor(el);
       const previous = this.preloadKeys.get(el);
@@ -6012,7 +6111,7 @@
       }
       if (previous === key) return false;
       this.preloadKeys.set(el, key);
-  
+
       // 1. Descarta o que o snapshot antigo pré-carregou (os overrides do usuário não têm isPreloaded)
       const droppedProps = new Set();
       for (const branch of Object.values(record.cascadeDiffs || {})) {
@@ -6035,7 +6134,7 @@
       }
       return true;
     }
-  
+
     /** Flags que uma ação adicionou/removeu (para o undo/redo inverter exatamente isso). */
     static flagDelta(before, after) {
       const added = after.filter((f) => !before.includes(f));
@@ -6045,31 +6144,33 @@
         removedFlags: removed.length > 0 ? removed : undefined,
       };
     }
-  
+
     addActionFlag(record, action) {
       if (!record.canvasActions.includes(action)) {
         record.canvasActions.push(action);
       }
     }
-  
+
     /**
      * Atualiza o escopo de aplicação (`instance-only`, `component-definition`, `design-system-and-docs`).
      */
     setElementTargetScope(el, scope) {
       const record = this.ensureRecord(el);
       record.targetScope = scope;
+      this.persistToLocalStorage();
       this.emitChange();
     }
-  
+
     /**
      * Atualiza o escopo de lista (`all-items` vs `single-item`).
      */
     setElementListScope(el, listScope) {
       const record = this.ensureRecord(el);
       record.listContext.listScope = listScope;
+      this.persistToLocalStorage();
       this.emitChange();
     }
-  
+
     cleanupEmptyRecord(el) {
       const rec = this.records.get(el);
       if (!rec) return;
@@ -6082,7 +6183,7 @@
         this.records.delete(el);
       }
     }
-  
+
     /**
      * Devolve ao elemento os valores inline originais de todas as propriedades que o preview
      * do Ajeito escreveu (inclusive as pré-carregadas das classes, ex.: font-weight/color),
@@ -6098,7 +6199,7 @@
       for (const k of Object.keys(rec.styleDiff || {})) {
         props.add(k.includes(':') ? k.split(':').pop(): k);
       }
-  
+
       const originalAttr = this.originalStyleAttrs.get(el) ?? '';
       const tmp = document.createElement('div');
       tmp.setAttribute('style', originalAttr);
@@ -6111,7 +6212,7 @@
       if (!originalAttr && el.getAttribute('style') === '') {
         el.removeAttribute('style');
       }
-  
+
       el.removeAttribute?.('data-ajeito-state-target');
       el.removeAttribute?.('data-ajeito-editing-base');
       const id = (el.getAttribute?.('data-ajeito-id')) || rec.id;
@@ -6132,9 +6233,9 @@
    * preview ao vivo no inline style + folha de simulação, estilo efetivo (base -> estado) e leitura do
    * computed do elemento SEM estado.
    */
-  
-  
-  
+
+
+
   class SessionStoreStatePreview extends SessionStoreRecords {
     /**
      * Atualiza o estado interativo alvo da edição no HUD ('default', 'hover', 'focus', 'active', 'open').
@@ -6146,7 +6247,7 @@
       this.applyStatePreview(el, target);
       this.emitChange();
     }
-  
+
     /**
      * Aplica a cascata CSS no inline style do elemento para simulação ao vivo do estado ativo
      * e sincroniza as regras de :hover / :focus / :active na folha de estilo de preview
@@ -6155,12 +6256,12 @@
     applyStatePreview(el, target) {
       const record = this.records.get(el);
       if (!record) return;
-  
+
       // Atribui ID determinístico para escopo da folha dinâmica
       if (typeof el.setAttribute === 'function' && !el.getAttribute('data-ajeito-id')) {
         el.setAttribute('data-ajeito-id', record.id);
       }
-  
+
       if (target !== 'default') {
         if (typeof el.setAttribute === 'function') {
           el.setAttribute('data-ajeito-state-target', target);
@@ -6176,7 +6277,7 @@
           el.setAttribute('data-ajeito-editing-base', 'true');
         }
       }
-  
+
       // Propriedades registradas em qualquer nível da cascata
       const propsToApply = new Set();
       if (record.cascadeDiffs) {
@@ -6189,7 +6290,7 @@
           }
         }
       }
-  
+
       // 1. Aplica o nível base (default). Sem diff no base, a propriedade volta ao valor INLINE
       // AUTORAL (ex.: style="color:red" do próprio HTML), nunca a '' (isso apagava o style autoral).
       for (const prop of propsToApply) {
@@ -6204,7 +6305,7 @@
       if (propsToApply.has('backgroundColor') && !propsToApply.has('backgroundImage')) {
         el.style.backgroundImage = this.getAuthorialInline(el, 'backgroundImage');
       }
-  
+
       // 2. Se o estado selecionado for uma pseudo-classe (hover, focus, active, open, disabled), aplica seus overrides subordinados
       if (target !== 'default' && record.cascadeDiffs?.[target]) {
         for (const [prop, diff] of Object.entries(record.cascadeDiffs[target])) {
@@ -6214,11 +6315,11 @@
           el.style.backgroundImage = 'none';
         }
       }
-  
+
       // 3. Sincroniza a folha de estilo de simulação dinâmica para preservar :hover e :focus reais
       this.syncDynamicPreviewStylesheet(el, record, target);
     }
-  
+
     /**
      * Valor inline AUTORAL (style="..." original do HTML/JSX, anterior a qualquer preview do Ajeito)
      * de uma propriedade. '' quando o elemento não tinha essa propriedade inline.
@@ -6235,7 +6336,7 @@
       }
       return String((probe.style)[prop] || '');
     }
-  
+
     /**
      * Solta o preview de estado de um elemento que deixou de ser editado (outro elemento selecionado
      * ou desseleção): reaplica só o nível default, remove os atributos de edição, zera o estado
@@ -6255,7 +6356,7 @@
       }
       if (record) this.syncDynamicPreviewStylesheet(el, record, 'default');
     }
-  
+
     /**
      * Escreve o valor do diff no inline do preview. Override do usuário marcado importante (`!bg-red-500`
      * herdado da classe da página) é escrito com prioridade `important`; sem isso a classe `!` da página
@@ -6275,7 +6376,7 @@
       }
       el.style[prop] = value;
     }
-  
+
     /**
      * Converte tokens internos da cascata em CSS válido para o style inline do preview.
      * `transitionProperty` guarda tokens do Tailwind ("colors", "shadow"); escrevê-los crus gerava
@@ -6294,7 +6395,7 @@
       if (v === 'shadow') return 'box-shadow';
       return value;
     }
-  
+
     /**
      * Monta o shorthand `transition` com duração/easing em CADA propriedade da lista.
      * `transition: color, background-color 200ms ease` só anima a última (as demais ficam 0s).
@@ -6307,7 +6408,7 @@
       if (props.length === 0 || props.includes('none')) return 'none';
       return props.map((p) => `${p} ${duration} ${easing}`).join(', ');
     }
-  
+
     syncDynamicPreviewStylesheet(el, record, activeTarget = record.behaviorContext?.activeStateTarget || 'default') {
       if (typeof document === 'undefined') return;
       let sheet = document.getElementById('ajeito-preview-sheet');
@@ -6316,24 +6417,24 @@
         sheet.id = 'ajeito-preview-sheet';
         document.head?.appendChild(sheet);
       }
-  
+
       const id = el.getAttribute ? el.getAttribute('data-ajeito-id') || record.id : record.id;
       // Em edição (atributos de estado presentes) só as regras da aba ativa; solto, todas.
       const isEditing =
         typeof el.getAttribute === 'function' &&
         Boolean(el.getAttribute('data-ajeito-state-target') || el.getAttribute('data-ajeito-editing-base'));
       const css = buildPreviewCss(record, id, activeTarget, isEditing, SessionStoreStatePreview.toInlinePreviewValue);
-  
+
       const previewMap = (this._previewCssMap = this._previewCssMap || new Map());
       previewMap.set(id, css);
-  
+
       let fullCss = '';
       for (const r of previewMap.values()) {
         fullCss += r + '\n';
       }
       sheet.textContent = fullCss;
     }
-  
+
     /**
      * Remove uma sobrescrita específica de um estado subordinado, fazendo a propriedade
      * voltar a herdar o valor da base na cascata CSS.
@@ -6341,15 +6442,15 @@
     removeStateStyleOverride(el, cssProperty, target) {
       const record = this.records.get(el);
       if (!record || !record.cascadeDiffs?.[target]) return;
-  
+
       delete record.cascadeDiffs[target][cssProperty];
       delete record.styleDiff[`${target}:${cssProperty}`];
-  
+
       this.resetInlineIfUnused(el, record, cssProperty);
       this.applyStatePreview(el, record.behaviorContext.activeStateTarget);
       this.emitChange();
     }
-  
+
     /**
      * applyStatePreview só itera propriedades que ainda existem na cascata; quando a última
      * ocorrência de `prop` some (override removido ou valor revertido ao original), o inline que o
@@ -6368,7 +6469,7 @@
         if (!hasImage) el.style.backgroundImage = this.getAuthorialInline(el, 'backgroundImage');
       }
     }
-  
+
     /**
      * Obtém o estilo efetivo considerando a cascata CSS (Base -> Estado Ativo)
      * e indica se o valor exibido é herdado da base ou sobrescrito no estado.
@@ -6378,7 +6479,7 @@
       // HMR pode ter trocado as classes do elemento: o pré-carregamento é refeito antes de ler
       if (record) this.syncPreloadedClasses(el, record);
       const activeTarget = target || record?.behaviorContext?.activeStateTarget || 'default';
-  
+
       // 1. Se estiver em estado pseudo-classe e houver override específico para esse estado
       if (activeTarget !== 'default' && record?.cascadeDiffs?.[activeTarget]?.[cssProperty]) {
         const diff = record.cascadeDiffs[activeTarget][cssProperty];
@@ -6405,7 +6506,7 @@
           isPreloaded: Boolean(diff.isPreloaded),
         };
       }
-  
+
       // 2. Herança da Base (default)
       if (record?.cascadeDiffs?.default?.[cssProperty]) {
         const diff = record.cascadeDiffs.default[cssProperty];
@@ -6416,7 +6517,7 @@
           isPreloaded: Boolean(diff.isPreloaded),
         };
       }
-  
+
       // 3. Sem diff em nenhum nível: valor do base SEM estado. O computed do próprio elemento
       // refletiria :hover/:focus/:disabled REAIS (cursor sobre o botão) e o preview do Ajeito.
       const val = this.readBaseComputed(el, cssProperty) || el.style[cssProperty] || '';
@@ -6425,7 +6526,7 @@
         isInherited: activeTarget !== 'default',
       };
     }
-  
+
     /**
      * Computed style de uma propriedade no elemento SEM nenhum estado (hover/focus/active/disabled)
      * e sem o preview do Ajeito: lê um clone raso (sem data-ajeito-*, sem disabled, com o style
@@ -6458,7 +6559,7 @@
         ? String((window.getComputedStyle(el))[cssProperty] || '')
         : '';
     }
-  
+
     readComputedOnCleanClone(el, cssProperty) {
       if (
         typeof document === 'undefined' ||
@@ -7072,16 +7173,16 @@
    * Ajeito — Session Store (texto e layout): edição de texto inline, nudge de posição, animação FLIP e
    * reordenação de irmãos no DOM (com `layoutAction` para o agente).
    */
-  
-  
-  
+
+
+
   class SessionStoreTextLayoutRecords extends SessionStoreStyleRecords {
     /**
      * Registra edição de texto inline (`dblclick`), com suporte à preservação cirúrgica de nós filhos
      * (ícones JSX, badges e slots), detecção de interpolações dinâmicas e formatação rich-text.
      */
     recordTextChange(el, originalText, newText, details) {
-      if (originalText === newText && (!details?.originalHtml || details.originalHtml === details.currentHtml)) {
+      if (originalText === newText && (details?.originalHtml === undefined || details.originalHtml === details.currentHtml)) {
         return;
       }
       const record = this.ensureRecord(el);
@@ -7089,7 +7190,7 @@
       const flagsBefore = [...record.canvasActions];
       const hasPreserved = Boolean(details?.preservedChildren && details.preservedChildren.length > 0);
       const hasInterp = Boolean(details?.hasInterpolations);
-  
+
       let suggested = details?.suggestedReplacement;
       if (!suggested) {
         if (hasPreserved) {
@@ -7102,25 +7203,25 @@
           suggested = `Substitua o texto '${originalText.trim()}' por '${newText.trim()}'.`;
         }
       }
-  
+
       // Voltou ao texto ORIGINAL (a→b→a): nada a reportar. O undo ainda restaura o textDiff anterior.
       const revertsToOriginal =
         Boolean(existing?.changed) &&
         existing.original === newText &&
-        (!existing.originalHtml || !details?.currentHtml || existing.originalHtml === details.currentHtml);
-  
+        (existing.originalHtml === undefined || details?.currentHtml === undefined || existing.originalHtml === details.currentHtml);
+
       if (revertsToOriginal) {
         delete record.textDiff;
         record.canvasActions = record.canvasActions.filter((a) => a !== 'text-edited');
         this.pushTextUndo(el, record, existing, flagsBefore, originalText, newText, details);
         return;
       }
-  
+
       record.textDiff = {
         changed: true,
         original: existing ? existing.original : originalText,
         current: newText,
-        originalHtml: existing?.originalHtml || details?.originalHtml,
+        originalHtml: existing?.originalHtml ?? details?.originalHtml,
         currentHtml: details?.currentHtml,
         hasPreservedChildren: hasPreserved,
         preservedChildren: details?.preservedChildren || existing?.preservedChildren || [],
@@ -7129,16 +7230,16 @@
         richTextTags: details?.richTextTags || existing?.richTextTags || [],
         suggestedReplacement: suggested,
       };
-  
+
       // Quando o usuário edita o texto de um card em lista, o padrão natural é apenas aquele card
       if (record.listContext.isLikelyListItem) {
         record.listContext.listScope = 'single-item';
       }
       this.addActionFlag(record, 'text-edited');
-  
+
       this.pushTextUndo(el, record, existing, flagsBefore, originalText, newText, details);
     }
-  
+
     pushTextUndo(el, record, previousTextDiff, flagsBefore, originalText, newText, details) {
       this.undoStack.push({
         element: el,
@@ -7152,15 +7253,15 @@
         previousTextDiff,
         ...SessionStoreRecords.flagDelta(flagsBefore, record.canvasActions),
       });
-  
+
       if (!this.isPerformingRedo) {
         this.redoStack = [];
       }
-  
+
       this.persistToLocalStorage();
       this.emitChange();
     }
-  
+
     /**
      * Registra deslocamento visual (Nudge por arraste com Alt ou setas do teclado)
      * com tradução arquitetural inteligente para auto-margin (ml-auto, mt-auto),
@@ -7169,7 +7270,7 @@
     recordNudgeOffset(el, deltaX, deltaY, exactValueRequested, override) {
       const record = this.ensureRecord(el);
       record.geometryDiff = record.geometryDiff || {};
-  
+
       // O deslocamento reportado é o TOTAL acumulado em relação às margens originais (styleDiff),
       // não só o delta da última tecla/arraste. Antes, 2× → (1px cada) virava "ml-[1px]" e um nudge
       // vertical seguinte apagava o eixo X da sugestão.
@@ -7184,19 +7285,19 @@
         deltaX = totalFromDiff('marginLeft', deltaX);
         deltaY = totalFromDiff('marginTop', deltaY);
       }
-  
+
       const toTw = (prefix, px) => {
         if (px === 0) return '';
         const unit = px / 4;
         return Number.isInteger(unit) && unit > 0 ? `${prefix}-${unit}` : `${prefix}-[${px}px]`;
       };
-  
+
       let layoutTranslation = override?.layoutTranslation || 'margin';
       let suggestedCss = override?.suggestedCss;
       let suggestedParentCss = override?.suggestedParentCss;
       let autoMarginDirection = override?.autoMarginDirection;
       let gapValuePx = override?.gapValuePx;
-  
+
       const parent = el.parentElement;
       if (!override?.layoutTranslation && parent && parent !== document.body) {
         const parentComputed = window.getComputedStyle(parent);
@@ -7205,14 +7306,14 @@
         const flexDir = parentComputed.flexDirection;
         const isRow = isGrid || (isFlex && !flexDir.startsWith('column'));
         const isColumn = isFlex && flexDir.startsWith('column');
-  
+
         const siblings = Array.from(parent.children).filter(
           (c) => c instanceof HTMLElement && c !== el && c.id !== 'ajeito-root'
         );
-  
+
         const elRect = el.getBoundingClientRect();
         const parentRect = parent.getBoundingClientRect();
-  
+
         // 1. Árvore de Decisão: Empurrão de Extremidade (Auto-Margin)
         if (isFlex) {
           if (isRow && deltaX > 0) {
@@ -7249,7 +7350,7 @@
             }
           }
         }
-  
+
         // 2. Árvore de Decisão: Afastamento entre Irmãos (Gap)
         if (layoutTranslation === 'margin' && (isFlex || isGrid) && siblings.length >= 1) {
           if (isRow && Math.abs(deltaX) >= 4) {
@@ -7279,13 +7380,13 @@
           }
         }
       }
-  
+
       if (!suggestedCss) {
         suggestedCss = [toTw('mt', Math.round(deltaY)), toTw('ml', Math.round(deltaX))]
           .filter(Boolean)
           .join(' ') || 'mt-0';
       }
-  
+
       const nudgeResult = {
         deltaX: Math.round(deltaX),
         deltaY: Math.round(deltaY),
@@ -7296,7 +7397,7 @@
         autoMarginDirection,
         gapValuePx,
       };
-  
+
       record.geometryDiff.nudgeOffset = nudgeResult;
       this.addActionFlag(record, 'drag-nudged');
       // Persiste também a sugestão de nudge (antes o localStorage ficava um passo atrás).
@@ -7304,107 +7405,48 @@
       this.emitChange();
       return nudgeResult;
     }
-  
-    /**
-     * Executa animação fluida FLIP (First, Last, Invert, Play) ao alterar elementos no DOM.
-     * Transiciona os irmãos suavemente de sua posição inicial para a posição final com curva de interpolação bezier.
-     */
-    static animateFlip(container, mutateFn, duration = 260) {
-      return new Promise((resolve) => {
-        if (
-          typeof window === 'undefined' ||
-          typeof requestAnimationFrame === 'undefined' ||
-          !container ||
-          typeof container.getBoundingClientRect !== 'function'
-        ) {
-          mutateFn();
-          resolve();
-          return;
-        }
-  
-        const children = Array.from(container.children).filter(
-          (c) => c instanceof HTMLElement && c.id !== 'ajeito-root'
-        );
-  
-        // 1. FIRST: Coordenadas iniciais
-        const firstRects = new Map();
-        for (const child of children) {
+
+    static flipAnimations = new WeakMap();
+
+    /** Anima os deslocamentos visuais dos irmãos após uma mutação de layout. */
+    static async animateFlip(container, mutateFn, duration = 260) {
+      if (typeof window === 'undefined' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+        mutateFn();
+        return;
+      }
+
+      const firstRects = new Map();
+      for (const child of Array.from(container.children)) {
+        if (child instanceof HTMLElement && child.id !== 'ajeito-root' && typeof child.animate === 'function') {
           firstRects.set(child, child.getBoundingClientRect());
         }
-  
-        // 2. LAST: Mutação no DOM
-        mutateFn();
-  
-        // 3. INVERT: Mede coordenadas finais e calcula delta
-        const toAnimate = [];
-        for (const child of children) {
-          const first = firstRects.get(child);
-          if (!first) continue;
-          const last = child.getBoundingClientRect();
-          const dx = first.left - last.left;
-          const dy = first.top - last.top;
-  
-          if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
-            toAnimate.push({ el: child, dx, dy });
-            child.style.transition = 'none';
-            child.style.transform = `translate(${dx}px, ${dy}px)`;
-            child.style.willChange = 'transform';
-          }
-        }
-  
-        if (toAnimate.length === 0) {
-          resolve();
-          return;
-        }
-  
-        // 4. PLAY: No frame seguinte, remove o transform e aplica a transição suave
-        requestAnimationFrame(() => {
-          for (const item of toAnimate) {
-            void item.el.offsetWidth; // Força reflow síncrono do layout
-          }
-  
-          requestAnimationFrame(() => {
-            let completed = 0;
-            const total = toAnimate.length;
-            const cleanup = (el) => {
-              el.style.transition = '';
-              el.style.transform = '';
-              el.style.willChange = '';
-              completed++;
-              if (completed >= total) {
-                resolve();
-              }
-            };
-  
-            for (const item of toAnimate) {
-              item.el.style.transition = `transform ${duration}ms cubic-bezier(0.2, 0, 0, 1)`;
-              item.el.style.transform = '';
-  
-              let cleaned = false;
-              const handler = (evt) => {
-                if (evt.target === item.el && (evt).propertyName === 'transform') {
-                  if (cleaned) return;
-                  cleaned = true;
-                  item.el.removeEventListener('transitionend', handler);
-                  cleanup(item.el);
-                }
-              };
-  
-              item.el.addEventListener('transitionend', handler);
-  
-              // Timeout de segurança caso o transitionend não seja disparado
-              setTimeout(() => {
-                if (cleaned) return;
-                cleaned = true;
-                item.el.removeEventListener('transitionend', handler);
-                cleanup(item.el);
-              }, duration + 60);
-            }
-          });
-        });
+      }
+
+      const active = SessionStoreTextLayoutRecords.flipAnimations;
+      // Mede a posição visível antes de cancelar o movimento anterior (ex.: undo durante a animação).
+      for (const child of firstRects.keys()) active.get(child)?.cancel();
+      mutateFn();
+
+      const finished = [];
+      const offsets = Array.from(firstRects, ([child, first]) => {
+        const last = child.getBoundingClientRect();
+        return { child, dx: first.left - last.left, dy: first.top - last.top };
       });
+      for (const { child, dx, dy } of offsets) {
+        if (Math.abs(dx) <= 0.5 && Math.abs(dy) <= 0.5) continue;
+        // A translação soma à do app e termina sem escrever no atributo style dos elementos.
+        const animation = child.animate(
+          [{ translate: `${dx}px ${dy}px`, composite: 'add' }, { translate: '0px 0px', composite: 'add' }],
+          { duration, easing: 'cubic-bezier(0.2, 0, 0, 1)' },
+        );
+        active.set(child, animation);
+        finished.push(animation.finished.catch(() => {}).then(() => {
+          if (active.get(child) === animation) active.delete(child);
+        }));
+      }
+      await Promise.all(finished);
     }
-  
+
     /**
      * Reordena fisicamente o elemento no DOM dentro do container pai com animação fluida FLIP,
      * detecta se é uma iteração de lista .map() (inclusive chaves do React Fiber)
@@ -7421,7 +7463,7 @@
       // Posição serializável do irmão seguinte (entre os filhos, sem o próprio el); -1 = era o último
       const elPos = siblings.indexOf(el);
       const previousSiblingIndex = elPos >= 0 ? (elPos < siblings.length - 1 ? elPos : -1) : undefined;
-  
+
       // Detecção de lista (.map() / v-for / React Fiber)
       const listCtx = SelectionEngine.detectListContext(el);
       const fiber = findReactFiberOnElement(el);
@@ -7432,7 +7474,13 @@
       });
       const hasAnyKeys = siblingKeys.some((k) => k !== null);
       const isMapList = listCtx.isLikelyListItem || hasAnyKeys;
-  
+
+      const record = this.ensureRecord(el);
+      const previousLayoutAction = record.layoutAction;
+      if (!this.originalChildOrders.has(parent)) {
+        this.originalChildOrders.set(parent, Array.from(parent.childNodes));
+      }
+
       // Mutação DOM sob Animação Fluida FLIP
       SessionStoreTextLayoutRecords.animateFlip(parent, () => {
         if (newIndex > previousIndex) {
@@ -7441,8 +7489,7 @@
           parent.insertBefore(el, targetSibling);
         }
       });
-  
-      const record = this.ensureRecord(el);
+
       const flagsBefore = [...record.canvasActions];
       record.layoutAction = {
         type: 'reorder-in-parent',
@@ -7456,19 +7503,19 @@
           ? `Reordenar item de índice ${previousIndex} (${itemKey ? `key: "${itemKey}"` : 'item'}) para índice ${newIndex} no array de dados do .map()`
           : `Mover nó JSX de índice ${previousIndex} para índice ${newIndex} no container pai`,
       };
-  
+
       if (isMapList) {
         record.listContext.isLikelyListItem = true;
         record.listContext.itemIndex = newIndex;
         record.listContext.isMapIteration = true;
         record.listContext.itemKey = itemKey;
       }
-  
+
       this.addActionFlag(record, 'reordered');
-  
+
       this.undoStack.push({
         element: el,
-        selectorPath: buildDeterministicSelector(el),
+        selectorPath: record.selectorPath,
         type: 'reorder',
         parent,
         parentSelector: buildDeterministicSelector(parent),
@@ -7476,14 +7523,15 @@
         newIndex,
         previousSibling,
         previousSiblingIndex,
+        previousLayoutAction,
         targetSibling: newIndex > previousIndex ? targetSibling.nextSibling : targetSibling,
         ...SessionStoreRecords.flagDelta(flagsBefore, record.canvasActions),
       });
-  
+
       if (!this.isPerformingRedo) {
         this.redoStack = [];
       }
-  
+
       this.persistToLocalStorage();
       this.emitChange();
     }
@@ -7497,9 +7545,9 @@
    * Ajeito — Session Store (undo/redo): `undoLastAction` e `redoLastAction` (estilo, texto e reorder),
    * revertendo flags, geometria e efeitos automáticos gravados em cada `UndoEntry`.
    */
-  
-  
-  
+
+
+
   class SessionStoreUndoRedo extends SessionStoreTextLayoutRecords {
     /**
      * Desfaz a última alteração realizada na sessão (`Ctrl+Z`).
@@ -7507,7 +7555,7 @@
     undoLastAction() {
       const last = this.undoStack.pop();
       if (!last) return null;
-  
+
       // Inverte flags de canvasActions e a chave de geometryDiff (width/height) tocadas pela ação desfeita.
       // (Local de propósito: os testes extraem este método isolado do bundle.)
       const restoreFlagsAndGeometry = (rec) => {
@@ -7527,7 +7575,7 @@
           if (!rec.canvasActions.includes(f)) rec.canvasActions.push(f);
         }
       };
-  
+
       if (last.type === 'style' && last.cssProperty) {
         const prop = last.cssProperty;
         (last.element.style)[prop] = last.previousInlineValue || '';
@@ -7610,18 +7658,19 @@
         });
         const rec = this.records.get(element);
         if (rec) {
-          delete rec.layoutAction;
+          if (last.previousLayoutAction) rec.layoutAction = last.previousLayoutAction;
+          else delete rec.layoutAction;
           restoreFlagsAndGeometry(rec);
           this.cleanupEmptyRecord(element);
         }
       }
-  
+
       this.redoStack.push(last);
       this.persistToLocalStorage();
       this.emitChange();
       return last.element;
     }
-  
+
     /**
      * Reverte (e DESCARTA) as entradas de undo acima de `depth`: usa a mesma lógica de `undoLastAction`, mas
      * não deixa as entradas desfeitas na pilha redo (o gesto revertido "nunca aconteceu") e notifica/persiste
@@ -7630,7 +7679,7 @@
     rollbackToUndoDepth(depth) {
       const target = Number.isFinite(depth) ? Math.max(0, Math.floor(depth)) : Infinity;
       if (this.undoStack.length <= target) return;
-  
+
       this.emitSuppressionDepth++;
       try {
         while (this.undoStack.length > target) {
@@ -7641,18 +7690,18 @@
       } finally {
         this.emitSuppressionDepth--;
       }
-  
+
       this.persistToLocalStorage();
       this.emitChange();
     }
-  
+
     /**
      * Refaz a última alteração desfeita na sessão (`Ctrl+Shift+Z` / `Ctrl+Y`).
      */
     redoLastAction() {
       const entry = this.redoStack.pop();
       if (!entry) return null;
-  
+
       this.isPerformingRedo = true;
       try {
         if (entry.type === 'style' && entry.cssProperty && entry.newValue !== undefined) {
@@ -7675,7 +7724,7 @@
       } finally {
         this.isPerformingRedo = false;
       }
-  
+
       this.persistToLocalStorage();
       this.emitChange();
       return entry.element;
@@ -7690,9 +7739,9 @@
    * Ajeito — Session Store (persistência): restauração do estado salvo no localStorage (re-aplica os
    * diffs no DOM), limpeza do storage e `clearSession`. A gravação (`persistToLocalStorage`) fica em base.ts.
    */
-  
-  
-  
+
+
+
   class SessionStorePersistence extends SessionStoreUndoRedo {
     /**
      * Restaura o estado da sessão a partir do localStorage, aplicando modificações de volta ao DOM.
@@ -7700,23 +7749,45 @@
     restoreFromLocalStorage(customKey) {
       const storage = this.getStorage();
       if (!storage) return false;
-  
+
       const key = customKey || this.getStorageKey();
-  
+
       try {
         const raw = storage.getItem(key);
         if (!raw) return false;
-  
+
         const state = JSON.parse(raw);
         if (!state || state.version !== 1) return false;
-  
+
         if (state.sessionId) this.sessionId = state.sessionId;
         if (state.designFidelity) this.designFidelity = state.designFidelity;
         if (typeof state.userNotes === 'string') this.userNotes = state.userNotes;
         if (typeof state.editModeEnabled === 'boolean') this.editModeEnabled = state.editModeEnabled;
-  
+
+        const previewOrders = new Map();
+        if (Array.isArray(state.childOrders) && typeof document !== 'undefined') {
+          for (const [parent, nodes] of this.originalChildOrders) this.applyChildOrder(parent, nodes);
+          for (const item of state.childOrders) {
+            if (!item || typeof item.parentSelector !== 'string' || !Array.isArray(item.order)) continue;
+            let parent;
+            try {
+              parent = document.querySelector(item.parentSelector);
+            } catch {
+              continue;
+            }
+            if (!parent) continue;
+            const original = Array.from(parent.childNodes);
+            if (
+              item.order.length !== original.length || new Set(item.order).size !== original.length ||
+              item.order.some((index) => !Number.isInteger(index) || index < 0 || index >= original.length)
+            ) continue;
+            this.originalChildOrders.set(parent, original);
+            previewOrders.set(parent, item.order.map((index) => original[index]));
+          }
+        }
+
         let restoredCount = 0;
-  
+
         if (Array.isArray(state.records) && typeof document !== 'undefined') {
           for (const item of state.records) {
             // Item nulo/malformado não pode abortar a restauração dos válidos seguintes
@@ -7726,9 +7797,14 @@
               el = document.querySelector(item.selectorPath);
             } catch {}
             if (!el) continue;
-  
+
             const rec = this.ensureRecord(el);
             rec.targetScope = item.targetScope || 'instance-only';
+            if (item.listScope === 'single-item' || item.listScope === 'all-items') {
+              rec.listContext.listScope = item.listScope;
+            } else if (item.textDiff?.changed && rec.listContext.isLikelyListItem) {
+              rec.listContext.listScope = 'single-item';
+            }
             if (item.canvasActions) rec.canvasActions = item.canvasActions;
             if (item.geometryDiff) rec.geometryDiff = item.geometryDiff;
             if (item.layoutAction) rec.layoutAction = item.layoutAction;
@@ -7742,7 +7818,7 @@
             }
             if (item.styleDiff) rec.styleDiff = item.styleDiff;
             if (item.textDiff) rec.textDiff = item.textDiff;
-  
+
             // Re-aplica estilos inline no elemento
             if (item.styleDiff) {
               for (const [prop, diff] of Object.entries(item.styleDiff)) {
@@ -7751,27 +7827,27 @@
                 }
               }
             }
-  
+
             // Se tiver texto editado, re-aplica
             if (item.textDiff?.changed) {
-              if (item.textDiff.currentHtml) {
+              if (typeof item.textDiff.currentHtml === 'string') {
                 el.innerHTML = item.textDiff.currentHtml;
-              } else if (item.textDiff.current) {
+              } else if (typeof item.textDiff.current === 'string') {
                 el.textContent = item.textDiff.current;
               }
             }
-  
+
             // Re-aplica a cascata UMA vez, no estado ativo do elemento (normalmente "default").
             // Antes, iterava todos os estados e o último (disabled) ficava "preso" no preview.
             if (item.cascadeDiffs) {
               this.applyStatePreview(el, rec.behaviorContext?.activeStateTarget || 'default');
             }
-  
+
             rec.accessibilityCheck = this.computeContrast(el);
             restoredCount++;
           }
         }
-  
+
         // Reconecta uma entrada serializada ao DOM real; null (nula/malformada/elemento sumiu) é pulada.
         // Local de propósito: os testes extraem este método isolado do bundle (sem helpers/estáticos).
         const deserializeEntry = (item) => {
@@ -7799,12 +7875,16 @@
             newText: item.newText,
             previousHtml: item.previousHtml,
             newHtml: item.newHtml,
+            textDetails: item.textDetails ?? (typeof item.newHtml === 'string'
+              ? { originalHtml: item.previousHtml, currentHtml: item.newHtml }
+              : undefined),
             previousDiffEntry: item.previousDiffEntry,
             parent,
             parentSelector: item.parentSelector,
             previousIndex: item.previousIndex,
             newIndex: item.newIndex,
             previousSiblingIndex: item.previousSiblingIndex,
+            previousLayoutAction: item.previousLayoutAction,
             addedFlags: item.addedFlags,
             removedFlags: item.removedFlags,
             geometryKey: item.geometryKey,
@@ -7814,7 +7894,7 @@
             previousTextDiff: item.previousTextDiff,
           };
         };
-  
+
         // Restaura pilhas de Undo e Redo conectando aos elementos reais
         if (Array.isArray(state.undoStack) && typeof document !== 'undefined') {
           this.undoStack = [];
@@ -7823,7 +7903,7 @@
             if (entry) this.undoStack.push(entry);
           }
         }
-  
+
         if (Array.isArray(state.redoStack) && typeof document !== 'undefined') {
           this.redoStack = [];
           for (const item of state.redoStack) {
@@ -7831,7 +7911,10 @@
             if (entry) this.redoStack.push(entry);
           }
         }
-  
+
+        // Os seletores de registros e do histórico referenciam a ordem original da página.
+        for (const [parent, nodes] of previewOrders) this.applyChildOrder(parent, nodes);
+
         this.emitChange();
         // Só sobrou redo (desfez tudo): também é uma sessão restaurada
         return restoredCount > 0 || this.undoStack.length > 0 || this.redoStack.length > 0;
@@ -7839,7 +7922,7 @@
         return false;
       }
     }
-  
+
     /**
      * Remove os dados da sessão gravados no localStorage.
      */
@@ -7868,7 +7951,7 @@
         }
       } catch {}
     }
-  
+
     /**
      * Chamado depois que o `POST /apply` foi aceito: as modificações enviadas viram responsabilidade
      * do agente. Esquece os registros em memória e as pilhas de Undo/Redo (senão o próximo envio
@@ -7892,6 +7975,7 @@
         }
       }
       this.records.clear();
+      this.originalChildOrders.clear();
       this.undoStack = [];
       this.redoStack = [];
       // A nota foi junto no payload: mantê-la a reenviaria no próximo "Ajeitar código"
@@ -7899,7 +7983,7 @@
       this.clearLocalStorage();
       this.emitChange();
     }
-  
+
     /**
      * Limpa todas as modificações da sessão atual e remove dados persistidos no localStorage.
      * Se resetDom for true, desfaz as alterações visuais aplicadas nos elementos DOM da página.
@@ -7910,14 +7994,16 @@
           // Restaura o inline ORIGINAL (não o computed "before", que deixava ex. font-size: 18px
           // fixo no style e anulava classes responsivas/hover depois do "Limpar").
           this.restoreOriginalInlineStyles(el, rec);
-          if (rec.textDiff?.originalHtml) {
+          if (typeof rec.textDiff?.originalHtml === 'string') {
             el.innerHTML = rec.textDiff.originalHtml;
-          } else if (rec.textDiff?.original) {
+          } else if (typeof rec.textDiff?.original === 'string') {
             el.textContent = rec.textDiff.original;
           }
         }
+        for (const [parent, nodes] of this.originalChildOrders) this.applyChildOrder(parent, nodes);
       }
       this.records.clear();
+      this.originalChildOrders.clear();
       this.undoStack = [];
       this.redoStack = [];
       this.userNotes = '';
@@ -7937,20 +8023,48 @@
    * A implementação é uma cadeia de herança por responsabilidade (contrast -> tailwind-statics -> base ->
    * records -> state-preview -> style-records -> text-layout-records -> undo-redo -> persistence -> store).
    */
-  
-  
-  
+
+
+
   /** Conta as instâncias iguais de um elemento na página (injetado pelo bootstrap; ver core/page-instances). */
-  
-  
+
+
   class SessionStore extends SessionStorePersistence {
     pageInstanceCounter = null;
-  
+
+    /** Separa os rascunhos de abas da mesma página e migra a sessão salva antes desse isolamento. */
+    isolateTabDraft() {
+      const previousKey = this.getStorageKey();
+      try {
+        const tabKey = 'ajeito:tab';
+        let tabId = sessionStorage.getItem(tabKey);
+        let cloned = false;
+        try {
+          cloned = Boolean(tabId && window.opener?.sessionStorage.getItem(tabKey) === tabId);
+        } catch {
+          // O opener de outra origem não compartilha este storage.
+        }
+        if (!tabId || cloned) {
+          tabId = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+          sessionStorage.setItem(tabKey, tabId);
+        }
+        const key = `${previousKey}:${tabId}`;
+        const legacy = localStorage.getItem(previousKey);
+        if (legacy && !localStorage.getItem(key)) {
+          localStorage.setItem(key, legacy);
+          localStorage.removeItem(previousKey);
+        }
+        this.setStorageKey(key);
+      } catch {
+        // A sessão em memória funciona quando o navegador desabilita storage.
+      }
+    }
+
     /** Liga a contagem de instâncias iguais (`pageInstances`) recalculada a cada `buildPayload`. */
     setPageInstanceCounter(counter) {
       this.pageInstanceCounter = counter;
     }
-  
+
     /**
      * Exporta o payload completo da sessão para enviar via `POST /apply` ao servidor do Ajeito.
      */
@@ -7975,7 +8089,7 @@
         }
         activeModifications.push(rec);
       }
-  
+
       return {
         sessionId: this.sessionId,
         timestamp: new Date().toISOString(),
@@ -7991,7 +8105,7 @@
         modifications: activeModifications.map((rec) => SessionStore.slimRecordForPayload(rec)),
       };
     }
-  
+
     /**
      * Contraste do elemento no nível default da cascata. Se o HUD está mostrando outra aba
      * (Hover/Foco...), o inline do preview tem os valores desse estado: troca para default só
@@ -8011,7 +8125,7 @@
         this.applyStatePreview(el, active);
       }
     }
-  
+
     /**
      * Quantas modificações do payload têm contraste abaixo do WCAG AA que vale alertar (ver
      * `isContrastAlertRelevant`): container sem texto direto e sem diff de cor/fundo/opacidade não
@@ -8027,7 +8141,109 @@
       }
       return n;
     }
-  
+
+    /** Separa o rascunho do lote que já foi persistido pelo controle de envio. */
+    detachApplyDraft(payload) {
+      const sent = new Set(payload.modifications.map((mod) => mod.id));
+      const elements = new Set();
+      for (const [el, rec] of this.records) {
+        if (!sent.has(rec.id)) continue;
+        elements.add(el);
+        this.releaseStatePreview(el);
+        this.records.delete(el);
+        this.baseComputedCache.delete(el);
+        // O próximo rascunho parte da prévia do lote que está em andamento.
+        this.originalStyleAttrs.set(el, el.getAttribute('style') || '');
+        if (rec.layoutAction && el.parentElement) this.originalChildOrders.delete(el.parentElement);
+      }
+      this.undoStack = this.undoStack.filter((entry) => !elements.has(entry.element));
+      this.redoStack = this.redoStack.filter((entry) => !elements.has(entry.element));
+      if (this.userNotes.trim() === (payload.userNotes || '')) this.userNotes = '';
+      this.persistToLocalStorage();
+      this.emitChange();
+    }
+
+    /** Reaplica o que estiver livre no rascunho e mantém o lote intacto para cópia. */
+    recoverApplyDraft(payload) {
+      let restored = 0;
+      let skipped = 0;
+      for (const sent of payload.modifications) {
+        let el;
+        try {
+          el = document.querySelector(sent.selectorPath);
+        } catch {
+          el = null;
+        }
+        if (!el || el.tagName.toLowerCase() !== sent.tagName.toLowerCase()) {
+          skipped++;
+          continue;
+        }
+        const current = this.ensureRecord(el);
+        const hasNewer = SessionStore.hasModifications(current);
+        if (hasNewer && (
+          current.targetScope !== sent.targetScope || current.listContext.listScope !== sent.listContext.listScope
+        )) {
+          skipped++;
+          continue;
+        }
+        const branches = { ...sent.cascadeDiffs, default: sent.styleDiff };
+        for (const [state, diffs] of Object.entries(branches)) {
+          const target = state;
+          for (const [property, diff] of Object.entries(diffs || {})) {
+            if (diff.isPreloaded) continue;
+            const newer = target === 'default' ? current.styleDiff[property] : current.cascadeDiffs?.[target]?.[property];
+            if (newer && !newer.isPreloaded) {
+              skipped++;
+              continue;
+            }
+            this.recordStyleChange(el, property, diff.after, {
+              stateTarget: target,
+              tailwindIntent: diff.tailwindIntent,
+              exactValueRequested: diff.exactValueRequested,
+              tokenName: diff.tokenName,
+            });
+            const recovered = target === 'default' ? current.styleDiff[property] : current.cascadeDiffs?.[target]?.[property];
+            if (!recovered || recovered.isPreloaded) {
+              const branch = target === 'default' ? current.styleDiff : ((current.cascadeDiffs ??= {})[target] ??= {});
+              branch[property] = { ...diff };
+              this.applyStatePreview(el, current.behaviorContext.activeStateTarget);
+            }
+            restored++;
+          }
+        }
+        const edit = sent.textDiff;
+        if (edit?.changed) {
+          if (current.textDiff?.changed) skipped++;
+          else {
+            this.recordTextChange(el, edit.original, edit.current, edit);
+            if (edit.currentHtml !== undefined) el.innerHTML = edit.currentHtml;
+            else el.textContent = edit.current;
+            restored++;
+          }
+        }
+        const layout = sent.layoutAction;
+        if (layout && el.parentElement) {
+          const index = Array.from(el.parentElement.children).indexOf(el);
+          if (current.layoutAction || index !== layout.previousIndex) skipped++;
+          else {
+            this.recordReorderInParent(el, el.parentElement, index, layout.newIndex);
+            restored++;
+          }
+        }
+        if (!hasNewer) {
+          current.canvasActions = [...sent.canvasActions];
+          if (sent.geometryDiff) current.geometryDiff = structuredClone(sent.geometryDiff);
+        }
+        this.setElementTargetScope(el, sent.targetScope);
+        if (sent.listContext.listScope) this.setElementListScope(el, sent.listContext.listScope);
+      }
+      if (!this.userNotes && payload.userNotes) {
+        this.setUserNotes(payload.userNotes);
+        this.emitChange();
+      }
+      return { restored, skipped };
+    }
+
     /**
      * Remove redundância do registro antes do envio ao agente: `memoizedProps` é apenas um alias
      * ergonômico de `props` nos frames do `componentStack`. `behaviorContext.componentProps` é mantido
@@ -8538,9 +8754,9 @@
    * Ajeito — Floating HUD: helpers puros
    * Escape de HTML, rótulos pt-BR, normalizadores de CSS e item de menu de presets (sem estado).
    */
-  
-  
-  
+
+
+
   function escapeHtml(str) {
     return String(str ?? '')
       .replace(/&/g, '&amp;')
@@ -8549,10 +8765,10 @@
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
   }
-  
+
   /** Variantes de toast aceitas pelo HUD (espelha `AjeitoToastVariant` do shadow host). */
-  
-  
+
+
   /** Rótulos curtos (sentence case) dos papéis do Design Atômico. */
   const ROLE_LABELS = {
     atom: 'Átomo',
@@ -8560,14 +8776,14 @@
     organism: 'Organismo',
     page: 'Página',
   };
-  
+
   /** Rótulos de escopo (glossário da UI). */
   const SCOPE_LABELS = {
     'instance-only': 'Esta tela',
     'component-definition': 'Componente',
     'design-system-and-docs': 'Design system',
   };
-  
+
   /**
    * "Lista → Só este" num item de lista: a lista tem precedência sobre as instâncias iguais da página,
    * então "Esta tela" altera só o item escolhido (HUD, contornos e plano não anunciam as outras).
@@ -8576,7 +8792,18 @@
     const ctx = rec?.listContext;
     return !!ctx && ctx.isLikelyListItem === true && ctx.listScope === 'single-item';
   }
-  
+
+  function resolveEffectiveScope(rec) {
+    if (rec.targetScope === 'component-definition') return { kind: 'component', label: 'Componente em todo o produto' };
+    if (rec.targetScope === 'design-system-and-docs') return { kind: 'design-system', label: 'Tokens, componente, tela e documentação' };
+    if (isSingleListItem(rec)) return { kind: 'single', label: 'Só este item' };
+    const list = rec.listContext;
+    if (list?.isLikelyListItem && list.siblingCount > 1) return { kind: 'list', label: `${list.siblingCount} itens da lista` };
+    const count = rec.pageInstances?.count;
+    if (count && count > 1) return { kind: 'page', label: `${count} instâncias iguais nesta tela` };
+    return { kind: 'single', label: 'Só este item' };
+  }
+
   const FONT_WEIGHT_LABELS = {
     '100': 'Fino',
     '200': 'Extraleve',
@@ -8588,7 +8815,7 @@
     '800': 'Extranegrito',
     '900': 'Black',
   };
-  
+
   const CURSOR_LABELS = {
     default: 'Padrão',
     auto: 'Automático',
@@ -8596,7 +8823,7 @@
     'not-allowed': 'Bloqueado',
     text: 'Texto',
   };
-  
+
   const TRANSITION_PROP_LABELS = {
     none: 'Nenhuma',
     colors: 'Cores',
@@ -8604,7 +8831,7 @@
     opacity: 'Opacidade',
     transform: 'Transformação',
   };
-  
+
   const TRANSITION_EASE_LABELS = {
     linear: 'Linear',
     'ease-in': 'Entrada',
@@ -8612,10 +8839,10 @@
     'ease-in-out': 'Entrada e saída',
     ease: 'Suave',
   };
-  
+
   /** Tooltip único do prefixo arrastável (scrubber) dos fields numéricos. */
   const SCRUBBER_HINT = 'Arraste para ajustar · Shift ×10 · Alt precisão';
-  
+
   /** Normaliza `transition-property` computado para uma das chaves de preset. */
   function normalizeTransitionProp(value) {
     const v = String(value || '').trim().toLowerCase();
@@ -8627,7 +8854,7 @@
     if (v === 'colors') return 'colors';
     return v;
   }
-  
+
   /** Converte uma duração CSS (`0.2s`, `200ms`) em milissegundos inteiros. */
   function durationToMs(value) {
     const v = String(value || '').split(',')[0].trim().toLowerCase();
@@ -8635,7 +8862,7 @@
     if (Number.isNaN(num)) return null;
     return Math.round(v.endsWith('ms') ? num : num * 1000);
   }
-  
+
   /** Texto curto do badge de contraste: "AA 4.8" / "Falha 3.1". */
   function formatContrastBadgeText(contrast) {
     const level =
@@ -8644,7 +8871,7 @@
     // Trunca (não arredonda): 4.47 reprovado não pode aparecer como "Falha 4.5"
     return `${level} ${Number.isFinite(ratio) ? (Math.floor(ratio * 10) / 10).toFixed(1) : '—'}`;
   }
-  
+
   /** Resume uma nota de impacto (fiber-inspector) numa linha curta; a nota completa vai para o tooltip. */
   function summarizeImpactNote(note) {
     const text = String(note || '');
@@ -8657,7 +8884,7 @@
     if (!first) return 'Revise o impacto nos estados.';
     return first.length > 60 ? `${first.slice(0, 57)}…` : `${first}.`;
   }
-  
+
   /**
    * Item do menu de presets. `attrs` carrega os mesmos `data-prop`/`data-transition-*`
    * que os antigos chips usavam, para reaproveitar a mesma lógica de aplicação.
@@ -8665,12 +8892,12 @@
   function renderMenuItem(attrs, label, isCurrent, hint = '') {
     return `<button type="button" class="ajeito-menu-item${isCurrent ? ' ajeito-menu-item--current' : ''}" role="menuitemradio" aria-checked="${isCurrent ? 'true' : 'false'}" tabindex="-1" ${attrs}><span class="ajeito-menu-item-check" aria-hidden="true">${AjeitoIcons.check(12)}</span><span class="ajeito-menu-item-label">${label}</span>${hint ? `<span class="ajeito-menu-item-hint">${hint}</span>` : ''}</button>`;
   }
-  
+
   /** Valor mínimo aceito pelos campos numéricos/scrubbers do HUD (fontSize >= 1px; demais >= 0px). */
   function getScrubberMinValue(cssProp) {
     return cssProp === 'fontSize' ? 1 : 0;
   }
-  
+
   /** Contexto compartilhado pelos módulos `bind-*`: o alvo capturado no render e os helpers de gravação. */
 
   // ============================================================================
@@ -8681,9 +8908,9 @@
    * Ajeito — Floating HUD: geração de código
    * Dev Mode: classe de CSS Module, regra `.module.css`, merge de classes Tailwind e diff de JSX.
    */
-  
-  
-  
+
+
+
   function detectCssModuleClass(rawClasses, componentName, tagName) {
     if (rawClasses) {
       const list = rawClasses.trim().split(/\s+/);
@@ -8691,11 +8918,11 @@
         // 1. Next.js / Webpack / CRA: Component_local__hash (ex: Button_button__1a2b3)
         const m1 = cls.match(/^[A-Za-z0-9-]+_([a-zA-Z][a-zA-Z0-9_-]*)__[a-zA-Z0-9_-]+$/);
         if (m1) return { className: m1[1], isExistingModule: true };
-  
+
         // 2. Vite / Rollup: _local_hash_index ou _local_hash (ex: _button_1x8e2_1)
         const m2 = cls.match(/^_([a-zA-Z][a-zA-Z0-9_-]*)_[a-zA-Z0-9]{4,}(?:_\d+)?$/);
         if (m2) return { className: m2[1], isExistingModule: true };
-  
+
         // 3. Scoped genérico: local_hash (ex: button_8f32a) evitando utilitários do Tailwind
         const m3 = cls.match(/^([a-zA-Z][a-zA-Z0-9-]*)_[a-f0-9]{4,}$/i);
         if (m3 && !/^(bg|text|border|p|m|gap|rounded|w|h|flex|grid)_/.test(cls)) {
@@ -8703,13 +8930,13 @@
         }
       }
     }
-  
+
     // Fallback semântico a partir do nome do componente ou da tag
     if (componentName && componentName !== 'Unknown' && !/^(div|span|button|section|article)$/i.test(componentName)) {
       const c = componentName.charAt(0).toLowerCase() + componentName.slice(1);
       return { className: c, isExistingModule: false };
     }
-  
+
     if (tagName) {
       const t = tagName.toLowerCase();
       const tagMap = {
@@ -8736,10 +8963,10 @@
       };
       return { className: tagMap[t] || t, isExistingModule: false };
     }
-  
+
     return { className: 'root', isExistingModule: false };
   }
-  
+
   function getCssModuleFileName(fileName, componentName) {
     if (fileName) {
       const base = fileName.split(/[\\/]/).pop() || '';
@@ -8750,7 +8977,7 @@
     const name = componentName && componentName !== 'Unknown' ? componentName : 'Component';
     return `${name}.module.css`;
   }
-  
+
   /**
    * Resolve o arquivo `.module.css` real do elemento, em ordem de confiabilidade:
    *  1. Vite (dev): a folha injetada `<style data-vite-dev-id="/src/Foo.module.css">` que contém a classe com hash;
@@ -8761,7 +8988,7 @@
   function resolveCssModuleFileName(rawClasses, fileName, componentName, doc) {
     const tokens = (rawClasses || '').trim().split(/\s+/).filter(Boolean);
     const targetDoc = doc ?? (typeof document !== 'undefined' ? document : null);
-  
+
     if (targetDoc && tokens.length > 0) {
       try {
         const sheets = targetDoc.querySelectorAll('style[data-vite-dev-id]');
@@ -8778,15 +9005,15 @@
         /* ignora e segue para heurísticas */
       }
     }
-  
+
     for (const token of tokens) {
       const m = token.match(/^([A-Za-z0-9-]+)_[a-zA-Z][a-zA-Z0-9_-]*__[a-zA-Z0-9_-]+$/);
       if (m) return `${m[1]}.module.css`;
     }
-  
+
     return getCssModuleFileName(fileName, componentName);
   }
-  
+
   const CSS_PROP_MAP = {
     backgroundColor: 'background-color',
     borderRadius: 'border-radius',
@@ -8819,40 +9046,40 @@
     transitionDuration: 'transition-duration',
     transitionTimingFunction: 'transition-timing-function',
   };
-  
+
   /** Arredonda valores medidos do navegador (ex.: 13.3333px -> 13.33px) para ficarem legíveis no diff. */
   function tidyCssValue(value) {
     return value.replace(/(\d+\.\d{3,})(px|rem|em|%)?/g, (_m, num, unit) => {
       return `${parseFloat(parseFloat(num).toFixed(2))}${unit || ''}`;
     });
   }
-  
+
   function toKebabCase(prop) {
     if (CSS_PROP_MAP[prop]) return CSS_PROP_MAP[prop];
     return prop.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`);
   }
-  
+
   function generateCssModuleRule(record, className) {
     const diffLines = [];
     const cleanLines = [];
     let hasStyles = false;
-  
+
     // 1. Bloco Principal (.className)
     const baseDiffs = record.cascadeDiffs?.default || {};
     const baseEntries = Object.entries(baseDiffs).filter(([_, d]) => !d.isPreloaded);
-  
+
     const nudge = record.geometryDiff?.nudgeOffset;
     // geometryDiff espelha width/height/minHeight de cascadeDiffs.default: só emite aqui o que o
     // bloco base ainda não trouxe (senão a propriedade sairia duplicada).
     const baseProps = new Set(baseEntries.map(([prop]) => prop));
     const geomW = baseProps.has('width') ? undefined : record.geometryDiff?.width;
     const geomH = baseProps.has('height') || baseProps.has('minHeight') ? undefined : record.geometryDiff?.height;
-  
+
     const hasBaseContent = baseEntries.length > 0 || Boolean(nudge) || Boolean(geomW) || Boolean(geomH);
-  
+
     diffLines.push(`.${className} {`);
     cleanLines.push(`.${className} {`);
-  
+
     if (hasBaseContent) {
       hasStyles = true;
       for (const [prop, diff] of baseEntries) {
@@ -8863,12 +9090,12 @@
         diffLines.push(`+  ${kebab}: ${tidyCssValue(diff.after)};`);
         cleanLines.push(`  ${kebab}: ${tidyCssValue(diff.after)};`);
       }
-  
+
       if (nudge && (nudge.deltaX !== 0 || nudge.deltaY !== 0)) {
         diffLines.push(`+  transform: translate(${nudge.deltaX}px, ${nudge.deltaY}px);`);
         cleanLines.push(`  transform: translate(${nudge.deltaX}px, ${nudge.deltaY}px);`);
       }
-  
+
       if (geomW) {
         diffLines.push(`+  width: ${tidyCssValue(geomW.after)};`);
         cleanLines.push(`  width: ${tidyCssValue(geomW.after)};`);
@@ -8881,10 +9108,10 @@
       diffLines.push(`   /* Nenhuma propriedade base alterada */`);
       cleanLines.push(`   /* Nenhuma propriedade base alterada */`);
     }
-  
+
     diffLines.push(`}`);
     cleanLines.push(`}`);
-  
+
     // 2. Estados Interativos (:hover, :focus, :active, etc.)
     const stateSelectors = {
       hover: `.${className}:hover`,
@@ -8893,7 +9120,7 @@
       open: `.${className}[data-state="open"]`,
       disabled: `.${className}:disabled`,
     };
-  
+
     if (record.cascadeDiffs) {
       for (const [state, sel] of Object.entries(stateSelectors)) {
         const branch = record.cascadeDiffs[state];
@@ -8918,7 +9145,7 @@
         }
       }
     }
-  
+
     return {
       rules: diffLines.join('\n'),
       diffLines,
@@ -8926,7 +9153,7 @@
       hasStyles,
     };
   }
-  
+
   function mergeTailwindClasses(originalClasses, newClasses) {
     if (!originalClasses || !originalClasses.trim()) {
       return (newClasses || []).join(' ');
@@ -8934,14 +9161,14 @@
     if (!newClasses || newClasses.length === 0) {
       return originalClasses.trim();
     }
-  
+
     const origTokens = originalClasses.trim().split(/\s+/);
-  
+
     const getUtilityPrefix = (cls) => {
       const parts = cls.split(':');
       const base = parts.pop() || '';
       const modifier = parts.join(':');
-  
+
       let category = '';
       if (base.startsWith('bg-')) category = 'bg';
       else if (base.startsWith('text-')) category = base.match(/^text-(xs|sm|base|lg|xl|\d+xl|\[\d+px\])$/) ? 'text-size' : 'text-color';
@@ -8963,13 +9190,13 @@
       else if (base.startsWith('translate-x-')) category = 'translate-x';
       else if (base.startsWith('translate-y-')) category = 'translate-y';
       else category = base;
-  
+
       return modifier ? `${modifier}:${category}` : category;
     };
-  
+
     const finalClasses = [];
     const handledNew = new Set();
-  
+
     for (const token of origTokens) {
       const tokenCat = getUtilityPrefix(token);
       const repIdx = newClasses.findIndex((nc) => getUtilityPrefix(nc) === tokenCat);
@@ -8983,17 +9210,17 @@
         finalClasses.push(token);
       }
     }
-  
+
     for (const nc of newClasses) {
       if (!handledNew.has(nc)) {
         finalClasses.push(nc);
         handledNew.add(nc);
       }
     }
-  
+
     return finalClasses.join(' ');
   }
-  
+
   function generateJsxDiffSnippet(record, primaryFrame, format, el) {
     const isCustom =
       primaryFrame.componentName &&
@@ -9002,9 +9229,9 @@
       /^[A-Z]/.test(primaryFrame.componentName);
     const jsxTag = isCustom ? primaryFrame.componentName : record.tagName;
     const isSelfClosing = /^(input|img|br|hr|meta|link)$/i.test(record.tagName);
-  
+
     const origClasses = (record.originalClasses || '').trim();
-  
+
     // Compila classes novas do Tailwind
     const compiledTailwind = [];
     if (record.cascadeDiffs) {
@@ -9023,14 +9250,14 @@
         compiledTailwind.push(nudgeCls);
       }
     }
-  
+
     const cssMod = detectCssModuleClass(record.originalClasses, primaryFrame.componentName, record.tagName);
     const cssRule = generateCssModuleRule(record, cssMod.className);
-  
+
     let beforeTag = '';
     let afterTag = '';
     let tagChanged = false;
-  
+
     if (format === 'tailwind') {
       const afterClasses = mergeTailwindClasses(origClasses, compiledTailwind);
       beforeTag = origClasses ? `<${jsxTag} className="${origClasses}">` : `<${jsxTag}>`;
@@ -9044,22 +9271,22 @@
       afterTag = `<${jsxTag} className={styles.${cssMod.className}}>`;
       tagChanged = beforeTag !== afterTag;
     }
-  
+
     const textChanged = Boolean(
       record.textDiff &&
       record.textDiff.original !== record.textDiff.current &&
       record.textDiff.original.trim() !== record.textDiff.current.trim()
     );
-  
+
     const layoutAction = record.layoutAction;
-  
+
     const hasChanges =
       (format === 'tailwind' ? tagChanged : (tagChanged || cssRule.hasStyles)) ||
       textChanged ||
       Boolean(layoutAction);
-  
+
     const diffLines = [];
-  
+
     if (!hasChanges) {
       diffLines.push(`// Nenhum diff ainda. Ajuste estilos, dimensões ou texto no canvas.`);
       if (isSelfClosing) {
@@ -9091,7 +9318,7 @@
         } else {
           diffLines.push(`  ${afterTag}`);
         }
-  
+
         // Reordenação de nós / .map()
         if (layoutAction) {
           if (layoutAction.isMapList) {
@@ -9102,7 +9329,7 @@
             diffLines.push(`+   {/* Nova posição: nó #${layoutAction.newIndex + 1} */}`);
           }
         }
-  
+
         // Conteúdo / Texto
         if (textChanged) {
           diffLines.push(`-   ${record.textDiff.original}`);
@@ -9111,12 +9338,12 @@
           const text = el.children.length > 0 ? '{children}' : (el.textContent?.trim() || '{children}');
           diffLines.push(`    ${text}`);
         }
-  
+
         // Tag de Fechamento
         diffLines.push(`  </${jsxTag}>`);
       }
     }
-  
+
     const rawDiff = diffLines.join('\n');
     const formattedHtml = diffLines
       .map((line) => {
@@ -9132,7 +9359,7 @@
         return `<div class="ajeito-diff-line ajeito-diff-line--ctx">${escapeHtml(line)}</div>`;
       })
       .join('');
-  
+
     return { rawDiff, formattedHtml, hasChanges };
   }
 
@@ -9145,9 +9372,9 @@
    * `position: fixed` no ui-layer, teclado ↑↓/Home/End/Enter/Esc. O preset grava no alvo capturado ao ABRIR o menu
    * (`openMenu.editCtx`), nunca na seleção do momento do clique. Funções com `this` = FloatingHUD.
    */
-  
-  
-  
+
+
+
   function createFieldMenu() {
     if (typeof document === 'undefined' || typeof document.createElement !== 'function') return;
     const menu = document.createElement('div');
@@ -9156,10 +9383,10 @@
     menu.hidden = true;
     this.uiLayer.appendChild(menu);
     this.menuEl = menu;
-  
+
     // Rolar o corpo do HUD reposiciona o menu junto do field
     this.hudEl.addEventListener('scroll', () => this.positionFieldMenu(), true);
-  
+
     menu.addEventListener('click', (e) => {
       const item = (e.target)?.closest('.ajeito-menu-item');
       if (!item) return;
@@ -9177,7 +9404,7 @@
         (this.hudEl.querySelector(`[data-field-menu="${key}"]`))?.focus?.();
       }
     });
-  
+
     menu.addEventListener('keydown', (e) => {
       const items = Array.from(menu.querySelectorAll('.ajeito-menu-item'));
       if (items.length === 0) return;
@@ -9190,7 +9417,7 @@
         next.classList.add('ajeito-menu-item--focused');
         next.focus({ preventScroll: true });
       };
-  
+
       if (e.key === 'ArrowDown') {
         e.preventDefault();
         focusAt(idx + 1);
@@ -9214,7 +9441,7 @@
       }
     });
   }
-  
+
   function toggleFieldMenu(key, trigger, editCtx) {
     if (this.openMenu && this.openMenu.key === key) {
       this.closeFieldMenu();
@@ -9222,34 +9449,34 @@
     }
     this.openFieldMenu(key, trigger, true, editCtx);
   }
-  
+
   function openFieldMenu(key, trigger, focusItem = true, editCtx = this.renderEditCtx) {
     const menu = this.menuEl;
     const html = this.fieldMenus.get(key);
     if (!menu || !html) return;
-  
+
     if (this.openMenu && this.openMenu.trigger !== trigger) {
       this.openMenu.trigger.setAttribute('aria-expanded', 'false');
     }
-  
+
     // Enquanto o menu está aberto, o Esc pertence a ele (o EventShield não limpa a seleção)
     let suppressedShield = this.openMenu?.suppressedShield || false;
     if (!suppressedShield && !this.activeInlineEdit) {
       this.shield.setInlineEditingText(true);
       suppressedShield = true;
     }
-  
+
     if (menu.innerHTML !== html) menu.innerHTML = html;
     menu.hidden = false;
     trigger.setAttribute('aria-expanded', 'true');
     this.openMenu = { key, trigger, suppressedShield, editCtx };
     this.positionFieldMenu();
-  
+
     if (typeof window !== 'undefined') {
       window.addEventListener('pointerdown', this.boundMenuOutsidePointer, true);
       window.addEventListener('resize', this.boundMenuViewportChange);
     }
-  
+
     if (focusItem) {
       const target =
         (menu.querySelector('.ajeito-menu-item--current')) ||
@@ -9260,7 +9487,7 @@
       }
     }
   }
-  
+
   function positionFieldMenu() {
     const menu = this.menuEl;
     if (!menu || !this.openMenu || menu.hidden) return;
@@ -9270,11 +9497,11 @@
     const rect = anchor.getBoundingClientRect();
     const vw = typeof window !== 'undefined' ? window.innerWidth : 1024;
     const vh = typeof window !== 'undefined' ? window.innerHeight : 768;
-  
+
     menu.style.minWidth = `${Math.round(Math.max(120, rect.width))}px`;
     const menuW = menu.offsetWidth || Math.max(120, rect.width);
     const menuH = menu.offsetHeight || 160;
-  
+
     let left = rect.left;
     left = Math.max(8, Math.min(vw - menuW - 8, left));
     let top = rect.bottom + 4;
@@ -9284,7 +9511,7 @@
     menu.style.left = `${Math.round(left)}px`;
     menu.style.top = `${Math.round(top)}px`;
   }
-  
+
   function handleMenuOutsidePointer(e) {
     if (!this.openMenu || !this.menuEl) return;
     const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
@@ -9293,7 +9520,7 @@
     if (path.includes(this.openMenu.trigger)) return;
     this.closeFieldMenu();
   }
-  
+
   function closeFieldMenu() {
     const state = this.openMenu;
     this.openMenu = null;
@@ -9312,7 +9539,7 @@
       }
     }
   }
-  
+
   /** Aplica o preset escolhido num item de menu (mesmos data-attrs dos antigos chips). */
   function applyPresetFromItem(item, ctx) {
     const data = item.dataset;
@@ -9517,6 +9744,7 @@
           protectedElements.push({
             el: childEl,
             prevContentEditable: childEl.getAttribute('contenteditable'),
+            hadInlineStyle: childEl.hasAttribute('style'),
             prevUserSelect: childEl.style.userSelect,
             prevPointerEvents: childEl.style.pointerEvents,
           });
@@ -9652,7 +9880,7 @@
     }
 
     const cleanupProtectedElements = () => {
-      protectedElements.forEach(({ el: child, prevContentEditable, prevUserSelect, prevPointerEvents }) => {
+      protectedElements.forEach(({ el: child, prevContentEditable, hadInlineStyle, prevUserSelect, prevPointerEvents }) => {
         if (prevContentEditable !== null) {
           child.setAttribute('contenteditable', prevContentEditable);
         } else {
@@ -9661,6 +9889,7 @@
         child.removeAttribute('data-ajeito-preserved');
         child.style.userSelect = prevUserSelect;
         child.style.pointerEvents = prevPointerEvents;
+        if (!hadInlineStyle && !child.style.cssText) child.removeAttribute('style');
       });
     };
 
@@ -9744,6 +9973,20 @@
     };
 
     const onKey = (e) => {
+      if (e.isComposing || e.keyCode === 229) return;
+      const restoreFocus = () => {
+        const edit = this.hudEl?.querySelector('#ajeito-hud-edit-text');
+        const target = edit?.getClientRects().length ? edit : this.hudEl?.querySelector('#ajeito-hud-close');
+        target?.focus({ preventScroll: true });
+      };
+      // Em um <button contenteditable>, o Chrome usa Espaço para ativar o botão.
+      // Insira o espaço pelo editor para preservar a seleção e o undo nativos.
+      if (el.tagName === 'BUTTON' && e.key === ' ' && !e.isComposing && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (typeof document.execCommand === 'function') document.execCommand('insertText', false, ' ');
+        return;
+      }
       const isMac = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform);
       const mod = isMac ? e.metaKey : e.ctrlKey;
 
@@ -9772,10 +10015,12 @@
         if (!e.shiftKey) {
           e.preventDefault();
           finishEdit();
+          restoreFocus();
         }
       } else if (e.key === 'Escape') {
         e.preventDefault();
         cancelEdit();
+        restoreFocus();
       }
     };
 
@@ -9801,10 +10046,10 @@
    * Presets Tailwind (Sans/Serif/Mono), rótulos pt-BR e validação do valor personalizado.
    * Importado pelos testes via `stripTypes`: sem enums e sem parameter properties.
    */
-  
+
   /** Stacks oficiais do Tailwind (`font-sans`, `font-serif`, `font-mono`) com o rótulo exibido no HUD. */
-  
-  
+
+
   const FONT_FAMILY_PRESETS = [
     {
       key: 'sans',
@@ -9825,10 +10070,10 @@
       intent: 'font-mono',
     },
   ];
-  
+
   /** Rótulo do item "sem sobrescrita": o elemento mantém a família que o app dele define. */
   const FONT_FAMILY_DEFAULT_LABEL = 'Padrão do elemento';
-  
+
   /** Normaliza uma lista de famílias para comparação (sem aspas, minúscula, sem espaços em volta das vírgulas). */
   function normalizeFontFamilyList(value) {
     return String(value || '')
@@ -9839,7 +10084,7 @@
       .filter(Boolean)
       .join(',');
   }
-  
+
   /** Chave do preset Tailwind (`sans` | `serif` | `mono`) cujo stack é igual ao valor, ou `null`. */
   function classifyFontFamily(value) {
     const normalized = normalizeFontFamilyList(value);
@@ -9847,13 +10092,13 @@
     const hit = FONT_FAMILY_PRESETS.find((p) => normalizeFontFamilyList(p.value) === normalized);
     return hit ? hit.key : null;
   }
-  
+
   /** Primeira família da lista, sem aspas (`"Inter", sans-serif` -> `Inter`). */
   function firstFontFamilyName(value) {
     const first = splitFontFamilyList(String(value || ''))[0] || '';
     return first.replace(/^["']|["']$/g, '').trim();
   }
-  
+
   /** Texto exibido no field Família: preset (Sans/Serif/Mono), 1ª família do valor próprio ou o padrão. */
   function fontFamilyLabel(value, hasOverride) {
     if (!hasOverride) return FONT_FAMILY_DEFAULT_LABEL;
@@ -9862,7 +10107,7 @@
     if (preset) return preset.label;
     return firstFontFamilyName(value) || FONT_FAMILY_DEFAULT_LABEL;
   }
-  
+
   /** Divide uma lista de famílias por vírgulas FORA de aspas e parênteses. */
   function splitFontFamilyList(value) {
     const parts = [];
@@ -9894,16 +10139,16 @@
     parts.push(current.trim());
     return parts;
   }
-  
+
    
-  
+
   const FONT_FAMILY_MAX_LENGTH = 200;
   /** Identificador CSS (nome de família sem aspas): não começa com dígito; aceita Unicode e hífens. */
   const FONT_IDENT = '-?[A-Za-z_\\u00A0-\\uFFFF][\\w\\u00A0-\\uFFFF-]*';
   const UNQUOTED_FAMILY_RE = new RegExp('^' + FONT_IDENT + '(?:\\s+' + FONT_IDENT + ')*$');
   const QUOTED_FAMILY_RE = /^(?:"[^"\\\n]+"|'[^'\\\n]+')$/;
   const VAR_FAMILY_RE = /^var\(\s*--[\w-]+\s*(?:,\s*[^()]+)?\)$/;
-  
+
   /**
    * Valida o valor digitado no campo de família personalizada. Aceita só uma lista de famílias CSS
    * (nomes, nomes entre aspas, genéricas e `var(--x)`); recusa tudo o que pudesse escapar da declaração
@@ -9940,12 +10185,12 @@
    * Ajeito — Floating HUD: presets dos menus
    * Monta o HTML dos menus de presets (gap, padding, peso, tamanho, borda, raio, opacidade, cursor, transição).
    */
-  
-  
-  
+
+
+
   /** Valores atuais (lidos da cascata) que marcam o item corrente de cada menu. */
          
-  
+
   /** Registra em `fieldMenus` o HTML dos presets de cada field (mesmos data-attrs dos antigos chips). */
   function registerFieldMenuPresets(values) {
     const {
@@ -10069,7 +10314,7 @@
         .join('')
     );
   }
-  
+
   /**
    * Menu do field Família: "Padrão do elemento" (remove a sobrescrita) + Sans/Serif/Mono do Tailwind.
    * Os presets carregam o valor CSS do stack e a intenção Tailwind (`font-sans`...) nos data-attrs.
@@ -10095,12 +10340,12 @@
    * Ajeito — Floating HUD: view-model do render
    * Lê a cascata efetiva e deriva todos os valores que os templates do painel usam (sem escrever HTML).
    */
-  
-  
-  
+
+
+
   /** Resultado de `buildHudViewModel`: tudo o que os templates do painel precisam. */
-  
-  
+
+
   /**
    * Deriva os valores do render a partir da cascata efetiva do elemento. Efeitos colaterais, na mesma ordem de
    * sempre: `hudEl.dataset.scope`, limpeza de `fieldMenus` e registro dos presets de cada menu.
@@ -10113,10 +10358,10 @@
       fileName: null,
     };
     const activeTarget = record.behaviorContext.activeStateTarget || 'default';
-  
+
     // Borda temática por escopo no HUD
     this.hudEl.dataset.scope = record.targetScope;
-  
+
     // Lê estilos efetivos com base na cascata CSS (Base -> Pseudo-classes/Estados)
     const bgStyle = this.store.getEffectiveStyle(el, 'backgroundColor', activeTarget);
     const fgStyle = this.store.getEffectiveStyle(el, 'color', activeTarget);
@@ -10133,7 +10378,7 @@
     const transPropStyle = this.store.getEffectiveStyle(el, 'transitionProperty', activeTarget);
     const transDurStyle = this.store.getEffectiveStyle(el, 'transitionDuration', activeTarget);
     const transEaseStyle = this.store.getEffectiveStyle(el, 'transitionTimingFunction', activeTarget);
-  
+
     // Fundo próprio transparente (ex.: <h2> dentro de card escuro): o contraste e o swatch
     // devem usar o fundo efetivo herdado dos ancestrais, nunca um #FFFFFF fictício.
     const ownBgRgb = SessionStore.parseCssColorToRgb(bgStyle.value, true);
@@ -10161,17 +10406,17 @@
     const borderHex = SessionStore.rgbToHex(
       ...(SessionStore.parseCssColorToRgb(borderColorStyle.value, true) || [203, 213, 225])
     );
-  
+
     // Menu de presets aberto antes do re-render: reabre no field equivalente (ou fecha se sumiu)
     const reopenMenuKey = this.openMenu ? this.openMenu.key : null;
     this.fieldMenus.clear();
-  
+
     // Reconhecimento de Tokens Oficiais da Paleta Tailwind CSS (tailwind.config)
     // A propriedade desempata tokens de mesmo hex (`ink` no Texto, `page` no Fundo; nunca `selection-text`)
     const bgToken = SessionStore.findTailwindToken(bgOwnHex, 'backgroundColor');
     const fgToken = SessionStore.findTailwindToken(fgHex, 'color');
     const borderToken = SessionStore.findTailwindToken(borderHex, 'borderColor');
-  
+
     const palette = SessionStore.getTailwindPalette();
     // Cores do tema sem família/tom (`primary`, `brand`) não cabem na grade `família-tom`: ganham o grupo "Projeto".
     const projectColors = SessionStore.getCustomTailwindFlatColors();
@@ -10185,7 +10430,7 @@
     const activePaletteHex = (
       this.activePaletteTarget === 'bg' ? bgOwnHex : this.activePaletteTarget === 'fg' ? fgHex : borderHex
     ).toLowerCase();
-  
+
     const renderFamilyBtn = (id, label, dotColor, isActive) =>
       `<button type="button" class="ajeito-palette-family-btn ${isActive ? 'ajeito-palette-family-btn--active' : ''}" data-palette-family="${id}" aria-pressed="${isActive ? 'true' : 'false'}" aria-label="${label}" title="${label}"><span class="ajeito-family-dot" style="--swatch:${dotColor};"></span></button>`;
     const paletteFamiliesHtml =
@@ -10195,7 +10440,7 @@
         )
         .join('') +
       (projectEntries.length > 0 ? renderFamilyBtn(PROJECT_GROUP, 'Projeto', projectEntries[0][1], isProjectGroup) : '');
-  
+
     const renderPaletteShade = (tokenName, hex) => {
       const isCurrentVal = activePaletteHex === hex.toLowerCase();
       const activeClass = isCurrentVal ? 'ajeito-palette-swatch-btn--active' : '';
@@ -10208,7 +10453,7 @@
       ).join('') +
       renderPaletteShade('white', '#ffffff') +
       renderPaletteShade('black', '#000000');
-  
+
     const contrast = SessionStore.computeElementContrast(el, fgHex, bgIsInherited ? undefined : bgHex);
     const wcagPass = contrast.wcagLevel !== 'FAIL';
     const wcagClass = wcagPass ? 'ajeito-wcag-badge--pass' : 'ajeito-wcag-badge--fail';
@@ -10223,7 +10468,7 @@
       contrast.backgroundType && contrast.backgroundType !== 'solid'
         ? `Contraste WCAG 2.1 em ${contrast.backgroundType === 'gradient' ? 'gradiente' : 'imagem'}: mín. ${contrast.minContrastRatio}:1 (${contrast.worstBackgroundHex}), máx. ${contrast.maxContrastRatio}:1 em ${contrast.sampledBackgrounds?.length || 0} pontos`
         : `Contraste WCAG 2.1: ${contrast.contrastRatio}:1 entre texto (${contrast.foregroundHex}) e fundo (${contrast.backgroundHex})${contrast.wcagLevel === 'AA-Large' ? ' · AA só para texto grande' : ''}`;
-  
+
     const currentPadding = Math.round(parseFloat(paddingStyle.value || '0'));
     const currentRadius = Math.round(parseFloat(radiusStyle.value || '0'));
     const currentGap = Math.round(parseFloat(gapStyle.value || '0')) || 0;
@@ -10243,7 +10488,7 @@
     const currentTransProp = normalizeTransitionProp(transPropStyle.value || 'none');
     const currentTransDurMs = durationToMs(transDurStyle.value || '200ms');
     const currentTransEase = String(transEaseStyle.value || 'ease-in-out').split(',')[0].trim();
-  
+
     // Layout: direção/centralização reais lidas do estilo computado
     const computedLayout =
       typeof window !== 'undefined' && typeof window.getComputedStyle === 'function' ? window.getComputedStyle(el) : null;
@@ -10253,12 +10498,12 @@
     const isColumnDir = isFlexLayout && flexDir.startsWith('column');
     const isCentered =
       isFlexLayout && computedLayout?.alignItems === 'center' && computedLayout?.justifyContent === 'center';
-  
+
     // Breakpoint ativo (escala Tailwind) para a cascata responsiva
     const winW = window.innerWidth;
     const bpName =
       winW >= 1536 ? '2xl' : winW >= 1280 ? 'xl' : winW >= 1024 ? 'lg' : winW >= 768 ? 'md' : winW >= 640 ? 'sm' : 'xs';
-  
+
     // Status de herança vs sobrescrita no header das seções (só fora do estado Padrão)
     const renderInheritanceBadge = (isOverridden, revertKey) => {
       if (activeTarget === 'default') {
@@ -10269,7 +10514,7 @@
       }
       return '<span class="ajeito-section-inherited" title="Herdado do estado Padrão">Herdado</span>';
     };
-  
+
     const colorsStatusHtml =
       renderInheritanceBadge(!bgStyle.isInherited || !fgStyle.isInherited, 'colors') +
       // Seção recolhida: o problema de contraste continua visível no header (some quando aberta)
@@ -10279,7 +10524,7 @@
     const spacingStatusHtml = renderInheritanceBadge(!paddingStyle.isInherited || !gapStyle.isInherited, 'spacing');
     const opacityStatusHtml = renderInheritanceBadge(!opacityStyle.isInherited || !cursorStyle.isInherited, 'opacity');
     const transitionStatusHtml = renderInheritanceBadge(!transPropStyle.isInherited || !transDurStyle.isInherited || !transEaseStyle.isInherited, 'transitions');
-  
+
     // Trilha hierárquica (Breadcrumbs DOM)
     const crumbSeparator = `<span class="ajeito-crumb-sep" aria-hidden="true">${AjeitoIcons.chevronRight(10)}</span>`;
     const hierarchy = SelectionEngine.getElementHierarchy(el, 5);
@@ -10295,7 +10540,7 @@
         return `<button type="button" class="${cls}" data-ancestor-idx="${hierarchy.indexOf(ancestor)}" title="Selecionar &lt;${tag}&gt;"${isCurrent ? ' aria-current="true"' : ''}>${escapeHtml(name)}</button>`;
       })
       .join(crumbSeparator);
-  
+
     // Trilha de Componentes React (Salto entre componentes React)
     const reactHierarchy = SelectionEngine.getReactComponentHierarchy(el, 5);
     const hasReactHierarchy = reactHierarchy.length > 0;
@@ -10316,13 +10561,13 @@
           })
           .join(crumbSeparator)
       : '';
-  
+
     // Verifica se elemento possui estado de foco
     const hasFocusState =
       record.behaviorContext.detectedStates.includes('focus') ||
       record.behaviorContext.detectedStates.includes('focus-visible') ||
       (record.cascadeDiffs && record.cascadeDiffs.focus && Object.keys(record.cascadeDiffs.focus).length > 0);
-  
+
     // Estados que o elemento já possui (ponto no segmento correspondente)
     const detectedStates = record.behaviorContext.detectedStates || [];
     const behavioralClasses = record.behaviorContext.behavioralClasses || [];
@@ -10348,9 +10593,9 @@
     const stateDot = (st) => (stateExists[st] ? '<span class="ajeito-state-dot" aria-hidden="true"></span>' : '');
     const stateTitle = (base, st) => (stateExists[st] ? `${base} · já definido` : base);
     const statePressed = (st) => (activeTarget === st ? 'true' : 'false');
-  
+
     const impactNotes = record.behaviorContext.cssImpactNotes || [];
-  
+
     // Lista de classes do Tailwind compiladas para o Dev Mode
     const compiledTailwindClasses = [];
     if (record.cascadeDiffs) {
@@ -10369,13 +10614,13 @@
         compiledTailwindClasses.push(nudgeCls);
       }
     }
-  
+
     // Preparação dos dados para o Dev Mode (JSX Diff & CSS Modules)
     const cssModInfo = detectCssModuleClass(record.originalClasses, primaryFrame.componentName, record.tagName);
     const cssModFileName = resolveCssModuleFileName(record.originalClasses, primaryFrame.fileName, primaryFrame.componentName);
     const cssRuleResult = generateCssModuleRule(record, cssModInfo.className);
     const jsxDiffResult = generateJsxDiffSnippet(record, primaryFrame, this.devModeFormat, el);
-  
+
     const cssModHtml = cssRuleResult.diffLines
       .map((line) => {
         if (line.startsWith('- ')) {
@@ -10390,14 +10635,14 @@
         return `<div class="ajeito-diff-line ajeito-diff-line--ctx">${escapeHtml(line)}</div>`;
       })
       .join('');
-  
+
     const propsCount = primaryFrame.props ? Object.keys(primaryFrame.props).length : 0;
     const frameLine = 'lineNumber' in primaryFrame && primaryFrame.lineNumber ? `:${primaryFrame.lineNumber}` : '';
     const fileTooltip = primaryFrame.fileName ? `${primaryFrame.fileName}${frameLine}` : `<${record.tagName}>`;
     const roleKey = String(primaryFrame.atomicRole || 'atom');
     const roleLabel = ROLE_LABELS[roleKey] || roleKey;
-  
-  
+
+
     // ---------------------------------------------------------------------
     // Menus de presets dos fields (mesmos data-attrs dos antigos chips)
     // ---------------------------------------------------------------------
@@ -10416,21 +10661,21 @@
       currentTransDurMs,
       currentTransEase,
     });
-  
+
     const fontWeightLabel = FONT_WEIGHT_LABELS[currentFontWeight] || currentFontWeight;
     const familyLabel = fontFamilyLabel(currentFontFamily, !fontFamilyIsDefault);
     const cursorLabel = CURSOR_LABELS[currentCursor] || currentCursor;
     const transPropLabel = TRANSITION_PROP_LABELS[currentTransProp] || currentTransProp;
     const transDurLabel = currentTransDurMs === null ? '—' : `${currentTransDurMs} ms`;
     const transEaseLabel = TRANSITION_EASE_LABELS[currentTransEase] || currentTransEase;
-  
+
     const scopeIcon =
       record.targetScope === 'design-system-and-docs'
         ? AjeitoIcons.bookOpen(10)
         : record.targetScope === 'component-definition'
           ? AjeitoIcons.component(10)
           : AjeitoIcons.mapPin(10);
-  
+
     return {
      el, record, primaryFrame, activeTarget, bgIsInherited, bgOwnHex, bgAlphaPct, bgSwatchCss, fgHex,
      borderHex, reopenMenuKey, bgToken, fgToken, borderToken, currentFamily, paletteFamiliesHtml,
@@ -10574,17 +10819,22 @@
    * Ajeito — Floating HUD: seções de propriedades
    * Accordions Layout · Cor · Texto · Borda · Aparência · Transição (templates HTML).
    */
-  
-  
-  
+
+
+
   /** Accordion Layout (direção, centralizar, gap, padding). */
   function renderLayoutSection(v) {
     const { currentPadding, currentGap, isRowDir, isColumnDir, isCentered, spacingStatusHtml } = v;
+    const rect = this.activeElement?.getBoundingClientRect();
     return this.renderAccordionSection(
             'spacing',
             'Layout',
             spacingStatusHtml,
             `
+            ${rect ? `<div class="ajeito-prop-grid">${(['width', 'height']).map((dimension) => {
+              const label = dimension === 'width' ? 'Largura' : 'Altura';
+              return `<label class="ajeito-prop"><span class="ajeito-prop-caption">${label} (px)</span><input class="ajeito-field ajeito-field-input" id="ajeito-dimension-${dimension}" data-resize-dimension="${dimension}" type="number" min="0" value="${Math.round(rect[dimension])}"></label>`;
+            }).join('')}</div>` : ''}
             <div class="ajeito-prop">
               <span class="ajeito-prop-caption">Direção</span>
               <div class="ajeito-prop-row">
@@ -10602,7 +10852,7 @@
             `
     );
   }
-  
+
   /** Accordion Cor (fundo, texto, contraste WCAG, paleta Tailwind). */
   function renderColorsSection(v) {
     const {
@@ -10641,7 +10891,7 @@
               <span class="ajeito-wcag-badge ${wcagClass}" title="${escapeHtml(contrastTooltip)}">${contrastTypeIcon}${formatContrastBadgeText(contrast)}</span>
               <button type="button" class="ajeito-btn ajeito-btn--ghost ajeito-autofix-btn" id="ajeito-btn-autofix-color" title="Corrigir contraste para 4.5:1 (${contrast.autoFixHex || ''})"${canAutoFix ? '' : ' hidden'}>${AjeitoIcons.wand2(12)}Corrigir</button>
             </div>
-  
+
             <!-- Painel da paleta oficial Tailwind -->
             <div class="ajeito-tailwind-palette-panel" id="ajeito-palette-panel"${this.isPaletteOpen ? '' : ' hidden'}>
               <div class="ajeito-palette-header">
@@ -10662,7 +10912,7 @@
             `
     );
   }
-  
+
   /** Accordion Texto (família, peso e tamanho). */
   function renderTypographySection(v) {
     const { currentFontSize, typoStatusHtml, fontWeightLabel, familyLabel, fontFamilyCustomValue } = v;
@@ -10671,6 +10921,7 @@
             'Texto',
             typoStatusHtml,
             `
+            ${SelectionEngine.canEditText(this.activeElement) ? '<button type="button" class="ajeito-btn" id="ajeito-hud-edit-text">Editar texto</button>' : ''}
             <div class="ajeito-prop-grid">
               <div class="ajeito-prop ajeito-prop--wide">
                 <span class="ajeito-prop-caption">Família</span>
@@ -10692,7 +10943,7 @@
             `
     );
   }
-  
+
   /** Accordion Borda (espessura, cor e raio). */
   function renderBordersSection(v) {
     const { borderHex, borderToken, currentRadius, currentBorderWidth, borderStatusHtml } = v;
@@ -10716,7 +10967,7 @@
             `
     );
   }
-  
+
   /** Accordion Aparência (opacidade e cursor). */
   function renderAppearanceSection(v) {
     const { currentOpacityPct, opacityStatusHtml, cursorLabel } = v;
@@ -10732,7 +10983,7 @@
             `
     );
   }
-  
+
   /** Accordion Transição (propriedade, duração e curva). */
   function renderTransitionSection(v) {
     const { transitionStatusHtml, transPropLabel, transDurLabel, transEaseLabel } = v;
@@ -10767,29 +11018,22 @@
     const {
       record, activeTarget, winW, bpName, hasFocusState, stateDot, stateTitle, statePressed, impactNotes,
     } = v;
-    // Instâncias iguais na página (contadas na seleção): "Esta tela" altera todas elas,
-    // exceto com "Lista → Só este", que tem precedência e restringe ao item escolhido.
-    const singleItem = isSingleListItem(record);
-    const instances = !singleItem && record.pageInstances && record.pageInstances.count > 1 ? record.pageInstances.count : 0;
-    const instanceTitle = singleItem
-      ? 'Altera só este item nesta página'
-      : instances
-        ? `Altera as ${instances} instâncias iguais nesta página`
-        : 'Altera só nesta página';
-    const instanceLabel = instances ? `Esta tela · ${instances}` : 'Esta tela';
+    const scope = resolveEffectiveScope(record);
+    const stateLabel = { default: 'Padrão', hover: 'Hover', focus: 'Foco', disabled: 'Desativado', open: 'Aberto', active: 'Ativo' }[activeTarget];
     return `<!-- A. Contexto: onde aplicar, lista e estado da cascata -->
         <div class="ajeito-section ajeito-section--behaviors ajeito-hud-context">
+          <details id="ajeito-hud-scope-details">
+          <summary id="ajeito-hud-scope-summary">Onde aplicar · ${escapeHtml(scope.label)}</summary>
           <div class="ajeito-context-group">
-            <span class="ajeito-context-label">Aplicar em</span>
-            <div class="ajeito-segmented ajeito-hud-scope" role="group" aria-label="Aplicar em">
-              <button type="button" class="ajeito-seg-btn ${record.targetScope === 'instance-only' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${record.targetScope === 'instance-only' ? 'true' : 'false'}" data-scope="instance-only" title="${instanceTitle}">${instanceLabel}</button>
+            <div class="ajeito-segmented ajeito-hud-scope" role="group" aria-label="Onde aplicar">
+              <button type="button" class="ajeito-seg-btn ${record.targetScope === 'instance-only' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${record.targetScope === 'instance-only' ? 'true' : 'false'}" data-scope="instance-only">Esta tela</button>
               <button type="button" class="ajeito-seg-btn ${record.targetScope === 'component-definition' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${record.targetScope === 'component-definition' ? 'true' : 'false'}" data-scope="component-definition" title="Altera o componente em todo o produto (inclui esta tela)">Componente</button>
               <button type="button" class="ajeito-seg-btn ${record.targetScope === 'design-system-and-docs' ? 'ajeito-seg-btn--active' : ''}" aria-pressed="${record.targetScope === 'design-system-and-docs' ? 'true' : 'false'}" data-scope="design-system-and-docs" title="Altera tokens, componente e esta tela, e atualiza o DESIGN.md">Design system</button>
             </div>
           </div>
 
           ${
-            record.listContext.isLikelyListItem
+            record.targetScope === 'instance-only' && record.listContext.isLikelyListItem
               ? `
           <div class="ajeito-context-group">
             <span class="ajeito-context-label">Lista</span>
@@ -10801,10 +11045,13 @@
           `
               : ''
           }
+          <p class="ajeito-scope-explanation">${scope.kind === 'component' ? 'Altera a definição do componente e pode afetar outras telas.' : scope.kind === 'design-system' ? 'Altera tokens compartilhados, o componente e a documentação do design system.' : 'Nesta tela, escolha quais itens recebem a alteração.'}</p>
+          </details>
 
-          <div class="ajeito-context-group" title="Cascata: ${activeTarget === 'default' ? 'Padrão' : `Padrão → :${activeTarget}`}">
+          <details id="ajeito-hud-state-details">
+          <summary id="ajeito-hud-state-summary">Estado · ${escapeHtml(stateLabel)}</summary>
+          <div class="ajeito-context-group">
             <div class="ajeito-context-label-row">
-              <span class="ajeito-context-label">Estado</span>
               <span class="ajeito-badge ajeito-badge--mono ajeito-bp-chip" title="Breakpoint ativo">${bpName} · ${winW}</span>
             </div>
             <div class="ajeito-segmented ajeito-segmented--states ajeito-behavior-chips" role="group" aria-label="Estado">
@@ -10826,15 +11073,15 @@
           `
               : ''
           }
+          </details>
 
           ${
             impactNotes.length > 0
               ? `
-          <div class="ajeito-behavior-warning" title="${escapeHtml(impactNotes.join('\n'))}">
-            <span class="ajeito-behavior-warning-icon" aria-hidden="true">${AjeitoIcons.alertTriangle(12)}</span>
-            <span class="ajeito-behavior-warning-text">${escapeHtml(summarizeImpactNote(impactNotes[0]))}</span>
-            ${impactNotes.length > 1 ? `<span class="ajeito-behavior-warning-more">+${impactNotes.length - 1}</span>` : ''}
-          </div>
+          <details id="ajeito-hud-impact-details">
+            <summary id="ajeito-hud-impact-summary">Ver impactos (${impactNotes.length})</summary>
+            <ul>${impactNotes.map((note) => `<li>${escapeHtml(note)}</li>`).join('')}</ul>
+          </details>
           `
               : ''
           }
@@ -10884,28 +11131,47 @@
    * Ajeito — Floating HUD: listeners de navegação e cascata
    * Todos recebem `HudBindContext` (alvo capturado no render); funções com `this` = FloatingHUD.
    */
-  
-  
-  
-  
+
+
+
+
   /** Fechar, accordions (clique/teclado), abas Design/Código e formato do Dev Mode. */
   function bindHeaderAndTabs(b) {
     const { el } = b;
     // Fechar HUD
     this.hudEl.querySelector('#ajeito-hud-close')?.addEventListener('click', () => {
-      this.showForElement(null);
+      if (this.onClose) this.onClose();
+      else this.showForElement(null);
     });
-  
+    this.hudEl.querySelector('#ajeito-hud-edit-text')?.addEventListener('click', () => {
+      this.enableInlineTextEdit(el);
+    });
+    for (const field of this.hudEl.querySelectorAll('[data-resize-dimension]')) {
+      const dimension = field.dataset.resizeDimension === 'width' ? 'width' : 'height';
+      const commit = () => {
+        if (!b.isLive() || field.value === field.defaultValue) return;
+        if (field.value === '' || !field.validity.valid) { field.value = field.defaultValue; return; }
+        field.defaultValue = field.value;
+        this.onResizeDimension?.(el, dimension, field.valueAsNumber);
+      };
+      field.addEventListener('change', commit);
+      field.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' || e.isComposing) return;
+        e.preventDefault();
+        commit();
+      });
+    }
+
     // Alternar Accordions (Clique e Acessibilidade por Teclado: Enter / Espaço)
     this.hudEl.querySelectorAll('.ajeito-accordion-header').forEach((header) => {
       const sectionId = header.dataset.accordionHeader;
       if (!sectionId) return;
-  
+
       const toggle = () => {
         const item = this.hudEl.querySelector(`.ajeito-accordion-item[data-accordion-id="${sectionId}"]`);
         const body = item?.querySelector('.ajeito-accordion-body');
         const willBeOpen = !this.openSections.has(sectionId);
-  
+
         if (willBeOpen) {
           this.openSections.add(sectionId);
           item?.classList.add('ajeito-accordion-item--open');
@@ -10920,21 +11186,21 @@
             this.closeFieldMenu();
           }
         }
-  
+
         this.recordUserSectionOverride(el, sectionId, willBeOpen);
       };
-  
+
       // Ações no header (reverter, corrigir contraste) não alternam a seção
       const isHeaderAction = (target) =>
         Boolean((target)?.closest?.('.ajeito-revert-btn, button'));
-  
+
       header.addEventListener('click', (e) => {
         if (isHeaderAction(e.target)) {
           return;
         }
         toggle();
       });
-  
+
       header.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           if (isHeaderAction(e.target)) {
@@ -10945,15 +11211,22 @@
         }
       });
     });
-  
+
     // Alternar Abas (Design vs Dev Mode)
     this.hudEl.querySelectorAll('[data-hud-tab]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        this.currentTab = (btn.dataset.hudTab) || 'design';
+      const activate = (tab) => {
+        this.currentTab = tab;
         this.renderContent();
+        this.hudEl.querySelector(`#ajeito-hud-tab-${tab}`)?.focus();
+      };
+      btn.addEventListener('click', () => activate(btn.dataset.hudTab === 'dev' ? 'dev' : 'design'));
+      btn.addEventListener('keydown', (e) => {
+        if (!['Home', 'End', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+        e.preventDefault();
+        activate(e.key === 'Home' ? 'design' : e.key === 'End' ? 'dev' : this.currentTab === 'design' ? 'dev' : 'design');
       });
     });
-  
+
     // Alternar Formato no Dev Mode (Tailwind vs CSS Modules)
     this.hudEl.querySelectorAll('[data-dev-format]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -10962,7 +11235,7 @@
       });
     });
   }
-  
+
   /** Aba Código: copiar diff JSX, regra CSS Module, classes Tailwind e props. */
   function bindCodeCopy(b) {
     const { el, record } = b;
@@ -10971,7 +11244,7 @@
       atomicRole: 'atom',
       fileName: null,
     };
-  
+
     // Copiar (aba Código): ícone vira "Copiado" por 1,5 s e volta ao estado original
     const flashCopied = (btn) => {
       if (!btn) return;
@@ -10996,33 +11269,33 @@
         this.onToast?.('Não foi possível copiar. Selecione o texto e copie manualmente.', 'error');
       }
     };
-  
+
     // Copiar Diff JSX ao Vivo no Dev Mode
     this.hudEl.querySelector('#ajeito-copy-jsx')?.addEventListener('click', () => {
       const jsxDiff = generateJsxDiffSnippet(record, primaryFrame, this.devModeFormat, el);
       void copyToClipboard(jsxDiff.rawDiff, '#ajeito-copy-jsx');
     });
-  
+
     // Copiar Regra CSS Module no Dev Mode
     this.hudEl.querySelector('#ajeito-copy-cssmodule')?.addEventListener('click', () => {
       const cssMod = detectCssModuleClass(record.originalClasses, primaryFrame.componentName, record.tagName);
       const rule = generateCssModuleRule(record, cssMod.className);
       void copyToClipboard(rule.cleanCss, '#ajeito-copy-cssmodule');
     });
-  
+
     // Copiar classes Tailwind no Dev Mode
     this.hudEl.querySelector('#ajeito-copy-tw')?.addEventListener('click', () => {
       const snippet = this.hudEl.querySelector('#ajeito-tw-classes-preview')?.textContent?.trim() || '';
       void copyToClipboard(snippet, '#ajeito-copy-tw');
     });
-  
+
     // Copiar Props do Componente no Dev Mode
     this.hudEl.querySelector('#ajeito-copy-props')?.addEventListener('click', () => {
       const snippet = this.hudEl.querySelector('#ajeito-props-snippet')?.textContent?.trim() || '';
       void copyToClipboard(snippet, '#ajeito-copy-props');
     });
   }
-  
+
   /** Gatilhos dos menus de presets, breadcrumbs DOM/React, saltos pai/filho e anel de foco. */
   function bindMenusAndBreadcrumbs(b) {
     const { el, ctx, edit } = b;
@@ -11041,13 +11314,13 @@
         }
       });
     });
-  
+
     // Trilha de uma linha: mantém o item atual visível (rolagem horizontal escondida)
     const trail = this.hudEl.querySelector('.ajeito-breadcrumbs-trail');
     if (trail) {
       trail.scrollLeft = trail.scrollWidth;
     }
-  
+
     // Cliques nos Breadcrumbs DOM
     const hierarchy = SelectionEngine.getElementHierarchy(el, 5);
     this.hudEl.querySelectorAll('[data-ancestor-idx]').forEach((btn) => {
@@ -11059,7 +11332,7 @@
         }
       });
     });
-  
+
     // Cliques nos Breadcrumbs de Componentes React (Salto entre componentes React)
     const reactHierarchy = SelectionEngine.getReactComponentHierarchy(el, 5);
     this.hudEl.querySelectorAll('[data-react-comp-idx]').forEach((btn) => {
@@ -11071,16 +11344,16 @@
         }
       });
     });
-  
+
     // Botões de Ação Rápida de Salto na Barra de Breadcrumbs (Shift+Enter / Enter)
     this.hudEl.querySelector('#ajeito-jump-parent')?.addEventListener('click', () => {
       this.onJumpParent?.();
     });
-  
+
     this.hudEl.querySelector('#ajeito-jump-child')?.addEventListener('click', () => {
       this.onJumpChild?.();
     });
-  
+
     // Ação: Adicionar Estado de Foco (Borda / Ring)
     this.hudEl.querySelector('#ajeito-action-add-focus')?.addEventListener('click', () => {
       this.store.setElementStateTarget(el, 'focus');
@@ -11091,34 +11364,28 @@
       this.onUpdateOverlay();
     });
   }
-  
+
   /** Arrastar o HUD pelo título e botões de escopo, lista e estado da cascata. */
   function bindDragAndCascadeContext(b) {
     const { el } = b;
     // Arrastar HUD pela barra de título
     const dragHeader = this.hudEl.querySelector('#ajeito-hud-drag');
-    dragHeader?.addEventListener('mousedown', (e) => {
-      if ((e.target).closest('#ajeito-hud-close')) return;
-      e.preventDefault();
-      const rect = this.hudEl.getBoundingClientRect();
-      const offsetX = e.clientX - rect.left;
-      const offsetY = e.clientY - rect.top;
-  
-      const onMove = (moveEvt) => {
-        const x = Math.max(8, Math.min(window.innerWidth - rect.width - 8, moveEvt.clientX - offsetX));
-        const y = Math.max(8, Math.min(window.innerHeight - rect.height - 8, moveEvt.clientY - offsetY));
-        this.userDraggedPosition = { x, y };
-        this.hudEl.style.left = `${x}px`;
-        this.hudEl.style.top = `${y}px`;
-      };
-      const onUp = () => {
-        window.removeEventListener('mousemove', onMove, true);
-        window.removeEventListener('mouseup', onUp, true);
-      };
-      window.addEventListener('mousemove', onMove, true);
-      window.addEventListener('mouseup', onUp, true);
-    });
-  
+    if (dragHeader) {
+      bindDragStart(dragHeader, (e) => {
+        if ((e.target).closest('#ajeito-hud-close')) return;
+        e.preventDefault();
+        const rect = this.hudEl.getBoundingClientRect();
+        const offsetX = e.clientX - rect.left;
+        const offsetY = e.clientY - rect.top;
+
+        listenForDrag(e.pointerId, (moveEvt) => {
+          if (!b.isLive()) return;
+          this.userDraggedPosition = { x: moveEvt.clientX - offsetX, y: moveEvt.clientY - offsetY };
+          this.reposition();
+        }, () => {});
+      });
+    }
+
     // Botões de Escopo (TargetScopeMode)
     this.hudEl.querySelectorAll('[data-scope]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -11128,7 +11395,7 @@
         this.onUpdateOverlay();
       });
     });
-  
+
     // Botões de Escopo de Lista (ListScopeMode)
     this.hudEl.querySelectorAll('[data-list-scope]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -11139,7 +11406,7 @@
         this.onUpdateOverlay();
       });
     });
-  
+
     // Botões de Estado Alvo (InteractiveStateTarget: default, hover, focus, active, open)
     this.hudEl.querySelectorAll('[data-state-target]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -11153,7 +11420,7 @@
       });
     });
   }
-  
+
   /** Reverter uma seção do estado ativo para o valor herdado do Padrão. */
   function bindCascadeRevert(b) {
     const { el, record } = b;
@@ -11164,7 +11431,7 @@
         const section = btn.dataset.revert;
         const target = record.behaviorContext.activeStateTarget;
         if (target === 'default') return;
-  
+
         if (section === 'colors') {
           this.store.removeStateStyleOverride(el, 'backgroundColor', target);
           this.store.removeStateStyleOverride(el, 'color', target);
@@ -11188,7 +11455,7 @@
           this.store.removeStateStyleOverride(el, 'transitionDuration', target);
           this.store.removeStateStyleOverride(el, 'transitionTimingFunction', target);
         }
-  
+
         this.renderContent();
         this.onUpdateOverlay();
       });
@@ -11512,29 +11779,30 @@
       input.addEventListener('change', handleInputOrChange);
 
       // Micro-interação de Arraste Infinito com Pointer Lock API e Teclas Modificadoras
-      label.addEventListener('mousedown', (e) => {
-        // Apenas botão principal (esquerdo)
-        if (e.button !== 0) return;
+      bindDragStart(label, (e) => {
         e.preventDefault();
         e.stopPropagation();
+        this.activeScrub?.cancel();
 
         const initialVal = parseFloat(input.value) || 0;
+        const undoDepth = this.store.getUndoCount();
         let virtualVal = initialVal;
         let lastApplied = initialVal;
         let lastClientX = e.clientX;
         let isDragging = true;
+        let hadPointerLock = false;
+        const usePointerLock = e.pointerId === undefined;
 
-        // Solicita Pointer Lock API para arraste infinito além dos limites da tela
-        try {
-          // Navegadores novos devolvem Promise; os antigos, void
-          const lockPromise = label.requestPointerLock?.();
-          if (lockPromise && typeof lockPromise.catch === 'function') {
-            lockPromise.catch(() => {
-              // Silencioso se negado pelo navegador (ex: permissões de iframe ou restrição de foco)
-            });
+        // No mouse, mantém o arraste infinito. Toque/caneta usam o deslocamento na tela.
+        if (usePointerLock) {
+          try {
+            const lockPromise = label.requestPointerLock?.();
+            if (lockPromise && typeof lockPromise.catch === 'function') {
+              lockPromise.catch(() => {});
+            }
+          } catch {
+            // O arraste comum continua quando o navegador recusa o Pointer Lock.
           }
-        } catch {
-          // Fallback gracioso caso Pointer Lock não seja suportado no ambiente
         }
 
         // Estilos visuais e cursor de arraste ativo
@@ -11565,7 +11833,8 @@
 
           // Arraste Infinito: prioriza movementX nativo do Pointer Lock API; fallback para clientX delta
           let dx = 0;
-          if (typeof moveEvt.movementX === 'number' && !Number.isNaN(moveEvt.movementX) && moveEvt.movementX !== 0) {
+          if (usePointerLock && typeof moveEvt.movementX === 'number' &&
+            !Number.isNaN(moveEvt.movementX) && moveEvt.movementX !== 0) {
             dx = moveEvt.movementX;
           } else {
             dx = moveEvt.clientX - lastClientX;
@@ -11634,16 +11903,14 @@
           isDragging = false;
           if (this.activeScrub === scrubHandle) this.activeScrub = null;
 
-          window.removeEventListener('mousemove', onMove, true);
-          window.removeEventListener('mouseup', onUp, true);
+          stopTrackingDrag();
           document.removeEventListener('pointerlockchange', onLockChange);
-          document.removeEventListener('pointerlockerror', onLockChange);
           window.removeEventListener('keydown', onKeyDown, true);
 
           const rootNode = label.getRootNode();
-          const isLocked = document.pointerLockElement === label ||
+          const isLocked = usePointerLock && (document.pointerLockElement === label ||
             (rootNode && rootNode.pointerLockElement === label) ||
-            Boolean(document.pointerLockElement);
+            Boolean(document.pointerLockElement));
 
           if (isLocked) {
             try {
@@ -11667,32 +11934,33 @@
         };
 
         // Handle do scrub em andamento: showForElement o cancela se a seleção mudar no meio do arraste
-        const scrubHandle = { cancel: () => cleanupDrag(false) };
-        this.activeScrub?.cancel();
+        const scrubHandle = { cancel: () => {
+          cleanupDrag(false);
+          this.store.rollbackToUndoDepth(undoDepth);
+          this.onUpdateOverlay();
+          if (isLive()) this.renderContent();
+        } };
         this.activeScrub = scrubHandle;
-
-        const onUp = () => {
-          cleanupDrag();
-        };
 
         const onLockChange = () => {
           const rootNode = label.getRootNode();
           const currentLock = (rootNode && rootNode.pointerLockElement) || document.pointerLockElement;
-          if (!currentLock && isDragging) {
-            cleanupDrag();
-          }
+          if (currentLock) hadPointerLock = true;
+          else if (hadPointerLock && isDragging) scrubHandle.cancel();
         };
 
         const onKeyDown = (keyEvt) => {
-          if (keyEvt.key === 'Escape') {
-            cleanupDrag();
+          if (keyEvt.key === 'Escape' && !keyEvt.isComposing) {
+            keyEvt.preventDefault();
+            scrubHandle.cancel();
           }
         };
 
-        window.addEventListener('mousemove', onMove, true);
-        window.addEventListener('mouseup', onUp, true);
-        document.addEventListener('pointerlockchange', onLockChange);
-        document.addEventListener('pointerlockerror', onLockChange);
+        const stopTrackingDrag = listenForDrag(e.pointerId, onMove, (upEvent) => {
+          if (upEvent) cleanupDrag();
+          else scrubHandle.cancel();
+        });
+        if (usePointerLock) document.addEventListener('pointerlockchange', onLockChange);
         window.addEventListener('keydown', onKeyDown, true);
       });
     };
@@ -11712,16 +11980,16 @@
    * Ajeito — Floating HUD: fields de opacidade e layout
    * Opacidade em %, direção do flex e centralização.
    */
-  
-  
-  
-  
+
+
+
+
   /** Opacidade digitada em % (0–100) -> opacity 0–1. */
   function bindOpacityField(b) {
     const { ctx, edit } = b;
     // Transições e presets (Grid 4pt/8pt -> exactValueRequested: false) vêm dos menus dos fields:
     // ver applyPresetFromItem(), que grava no alvo capturado ao abrir o menu (multi-seleção).
-  
+
     // Opacidade digitada em % (0–100) -> opacity 0–1
     const opacityInput = this.hudEl.querySelector('#ajeito-input-opacity');
     if (opacityInput) {
@@ -11745,7 +12013,7 @@
       opacityInput.addEventListener('change', handleOpacityInput);
     }
   }
-  
+
   /**
    * Família tipográfica personalizada: campo de texto com validação. Grava só em `change`/Enter (digitar
    * "Int" a cada tecla empilharia lixo no undo); enquanto digita só mostra o aviso de valor inválido.
@@ -11758,7 +12026,7 @@
     if (!input) return;
     const hint = this.hudEl.querySelector('#ajeito-font-family-hint');
     const renderedValue = input.value;
-  
+
     const setInvalid = (message) => {
       input.setAttribute('aria-invalid', 'true');
       if (hint) {
@@ -11773,13 +12041,13 @@
         hint.hidden = true;
       }
     };
-  
+
     input.addEventListener('input', () => {
       const result = validateFontFamilyInput(input.value);
       if (result.ok || result.reason === 'empty') clearInvalid();
       else setInvalid(result.message || 'Valor inválido.');
     });
-  
+
     const commit = () => {
       const result = validateFontFamilyInput(input.value);
       if (!result.ok) {
@@ -11814,7 +12082,7 @@
       }
     });
   }
-  
+
   /** Direção do flex e centralização. */
   function bindFlexControls(b) {
     const { isLive, edit } = b;
@@ -11829,7 +12097,7 @@
         this.onUpdateOverlay();
       });
     });
-  
+
     // Centralizar (toggle): liga centraliza nos dois eixos; desliga volta ao alinhamento padrão
     const centerBtn = this.hudEl.querySelector('[data-flex-center]');
     centerBtn?.addEventListener('click', () => {
@@ -11855,10 +12123,10 @@
    * Ajeito — Floating HUD: listeners do painel
    * Captura o alvo de edição (`ctx`) e delega cada grupo de controles aos módulos `bind-*`.
    */
-  
-  
-  
-  
+
+
+
+
   /**
    * Liga os controles do painel recém-renderizado.
    *
@@ -11868,7 +12136,7 @@
    */
   function bindHUDListeners(el) {
     const record = this.store.ensureRecord(el);
-  
+
     const ctx = this.captureEditContext(el, record);
     this.renderEditCtx = ctx;
     // Painel ainda vigente? Falso = controle órfão: grava no alvo capturado, mas não toca no painel atual.
@@ -11877,7 +12145,7 @@
       this.applyEdit(ctx, prop, val, options);
     const stateTargetNow = () => this.resolveEditStateTarget(ctx);
     const b = { el, record, ctx, isLive, edit, stateTargetNow };
-  
+
     bindHeaderAndTabs.call(this, b);
     bindCodeCopy.call(this, b);
     bindMenusAndBreadcrumbs.call(this, b);
@@ -11912,16 +12180,36 @@
 
     const v = buildHudViewModel.call(this, el);
     const { reopenMenuKey } = v;
+    const sameTarget = this.renderEditCtx?.primary === el;
+    const active = (this.hudEl.getRootNode()).activeElement;
+    const control = sameTarget && active instanceof HTMLElement && this.hudEl.contains(active) ? active : null;
+    const identity = control && ['id', 'data-hud-tab', 'data-accordion-header', 'data-scope', 'data-list-scope',
+      'data-state-target', 'data-field-menu', 'data-palette-family', 'data-palette-target', 'data-palette-token',
+      'data-flex-dir', 'data-dev-format']
+      .map((attr) => [attr, control.getAttribute(attr)]).find(([, value]) => value);
+    const openDetails = sameTarget ? Array.from(this.hudEl.querySelectorAll('details[open][id]'), (detail) => detail.id) : [];
+    const panelId = `#ajeito-hud-panel-${this.currentTab}`;
+    const scrollTop = sameTarget ? this.hudEl.querySelector(panelId)?.scrollTop || 0 : 0;
 
     this.hudEl.innerHTML = `${renderHudHeader.call(this, v)}
 
-        <div class="ajeito-hud-body">
+        <div class="ajeito-hud-body" role="tabpanel" id="ajeito-hud-panel-${this.currentTab}" aria-labelledby="ajeito-hud-tab-${this.currentTab}">
         ${this.currentTab === 'dev' ? renderHudCodeTab.call(this, v) : renderHudDesignTab.call(this, v)}
         </div>
+        <div role="tabpanel" id="ajeito-hud-panel-${this.currentTab === 'dev' ? 'design' : 'dev'}" aria-labelledby="ajeito-hud-tab-${this.currentTab === 'dev' ? 'design' : 'dev'}" hidden></div>
         ${SessionStore.generateTailwindColorDatalistHtml('ajeito-tailwind-palette')}
       `;
 
+    for (const id of openDetails) this.hudEl.querySelector(`#${id}`)?.setAttribute('open', '');
     bindHUDListeners.call(this, el);
+    const panel = this.hudEl.querySelector(panelId);
+    if (panel) panel.scrollTop = scrollTop;
+    if (identity) {
+      const [attr, value] = identity;
+      const next = this.hudEl.querySelector(`[${attr}="${CSS.escape(value)}"]`);
+      next?.focus({ preventScroll: true });
+    }
+    this.reposition();
 
     // Mantém o menu de presets aberto sobre o field equivalente; fecha se o field sumiu
     if (reopenMenuKey) {
@@ -11955,14 +12243,13 @@
 
           ${
             this.allSelectedElements.length > 1
-              ? `<div class="ajeito-hud-multi-banner">${AjeitoIcons.layers(12)}<span>${this.allSelectedElements.length} itens selecionados</span></div>`
+              ? `<div class="ajeito-hud-multi-banner"><span>${this.allSelectedElements.length} itens selecionados · Primário: ${escapeHtml(primaryFrame.componentName)}${this.activeElement?.id ? ` #${escapeHtml(this.activeElement.id)}` : ''}. Estilos editam o conjunto. Texto, dimensões e alcance editam o primário. Estado escolhe a variante dos estilos do conjunto.</span></div>`
               : ''
           }
 
           <!-- Abas: Design | Código -->
           <div class="ajeito-hud-tabs" role="tablist" aria-label="Painel">
-            <button type="button" role="tab" class="ajeito-hud-tab ${this.currentTab === 'design' ? 'ajeito-hud-tab--active' : ''}" aria-selected="${this.currentTab === 'design' ? 'true' : 'false'}" data-hud-tab="design">Design</button>
-            <button type="button" role="tab" class="ajeito-hud-tab ${this.currentTab === 'dev' ? 'ajeito-hud-tab--active' : ''}" aria-selected="${this.currentTab === 'dev' ? 'true' : 'false'}" data-hud-tab="dev">Código</button>
+            ${(['design', 'dev']).map((tab) => `<button type="button" role="tab" id="ajeito-hud-tab-${tab}" aria-controls="ajeito-hud-panel-${tab}" tabindex="${this.currentTab === tab ? 0 : -1}" class="ajeito-hud-tab ${this.currentTab === tab ? 'ajeito-hud-tab--active' : ''}" aria-selected="${this.currentTab === tab}" data-hud-tab="${tab}">${tab === 'design' ? 'Design' : 'Código'}</button>`).join('')}
           </div>
 
           <!-- Trilha única (React quando existir; senão DOM) + saltos pai/filho -->
@@ -11999,12 +12286,12 @@
    * `./floating-hud/*` (menus, controles, edição inline, view-model, templates e listeners): cada módulo exporta
    * funções com `this: FloatingHUD`, chamadas pelos métodos da classe via `.call(this)`.
    */
-  
-  
-  
-  
-  
-  
+
+
+
+
+
+
   class FloatingHUD {
     uiLayer;
     store;
@@ -12014,9 +12301,11 @@
     onJumpParent;
     onJumpChild;
     onToast;
-  
+    onClose;
+    onResizeDimension;
+
     hudEl;
-  
+
     // Menu de presets dos fields (um único elemento no ui-layer: nunca fica órfão em re-render)
     menuEl = null;
     fieldMenus = new Map();
@@ -12040,12 +12329,12 @@
     devModeFormat = 'tailwind';
     inlineToolbarEl = null;
     activeInlineEdit = null;
-  
+
     // Paleta Oficial Tailwind CSS & Seleção de Tokens
     isPaletteOpen = false;
     selectedPaletteFamily = 'blue';
     activePaletteTarget = 'bg';
-  
+
     // Seções em Accordion Colapsáveis (Persistência durante a sessão)
     openSections = new Set([
       'colors',
@@ -12053,17 +12342,17 @@
       'borders',
       'spacing',
     ]);
-  
+
     // Memória de Preferências do Usuário (User Override por elemento ou por tipo)
     userExpandedSections = new Map();
-  
+
     /**
      * Infere as seções ideais para o elemento com base na semântica DOM e Design Atômico.
      */
     inferOptimalOpenSections(el, role, activeStateTarget) {
       return inferOptimalOpenSections(el, role, activeStateTarget);
     }
-  
+
     /**
      * Aplica a exibição contextual inteligente respeitando eventuais overrides manuais do usuário.
      */
@@ -12076,11 +12365,11 @@
       };
       const activeTarget = record.behaviorContext?.activeStateTarget || 'default';
       const optimal = this.inferOptimalOpenSections(el, primaryFrame.atomicRole, activeTarget);
-  
+
       const typeKey = (el.tagName || '').toLowerCase();
       const elementOverride = this.userExpandedSections.get(el);
       const typeOverride = typeKey ? this.userExpandedSections.get(typeKey) : undefined;
-  
+
       if (elementOverride) {
         this.openSections = new Set(elementOverride);
       } else if (typeOverride) {
@@ -12088,12 +12377,12 @@
       } else {
         this.openSections = new Set(optimal);
       }
-  
+
       if (activeTarget === 'disabled') {
         this.openSections.add('disabled');
       }
     }
-  
+
     /**
      * Registra a preferência manual do usuário ao expandir/colapsar uma seção de accordion.
      */
@@ -12103,17 +12392,17 @@
       } else {
         this.openSections.delete(sectionId);
       }
-  
+
       // Grava para a instância específica do elemento
       this.userExpandedSections.set(el, new Set(this.openSections));
-  
+
       // Grava também para a chave de tipo (tagName)
       const typeKey = (el.tagName || '').toLowerCase();
       if (typeKey) {
         this.userExpandedSections.set(typeKey, new Set(this.openSections));
       }
     }
-  
+
     constructor(uiLayer, store, shield, onUpdateOverlay, onSelectElement, onJumpParent, onJumpChild, onToast) {
       this.uiLayer = uiLayer;
       this.store = store;
@@ -12123,78 +12412,84 @@
       this.onJumpParent = onJumpParent;
       this.onJumpChild = onJumpChild;
       this.onToast = onToast;
-  
+
       this.hudEl = document.createElement('div');
       this.hudEl.className = 'ajeito-hud';
       this.hudEl.style.display = 'none';
       this.hudEl.style.flexDirection = 'column';
       this.uiLayer.appendChild(this.hudEl);
-  
+      this.hudEl.addEventListener('toggle', () => this.reposition(), true);
+
       this.boundMenuOutsidePointer = (e) => this.handleMenuOutsidePointer(e);
       this.boundMenuViewportChange = () => this.closeFieldMenu();
       this.createFieldMenu();
+      if (typeof window !== 'undefined') {
+        window.addEventListener('resize', () => this.reposition());
+        window.visualViewport?.addEventListener('resize', () => this.reposition());
+        window.visualViewport?.addEventListener('scroll', () => this.reposition());
+      }
     }
-  
+
     // ---------------------------------------------------------------------------
     // Delegação: a lógica vive em `./floating-hud/*` (funções com `this` = FloatingHUD)
     // ---------------------------------------------------------------------------
-  
+
     renderAccordionSection(sectionId, title, statusHtml, bodyHtml) {
       return renderAccordionSection.call(this, sectionId, title, statusHtml, bodyHtml);
     }
-  
+
     /** Menu de presets dos fields (position: fixed no ui-layer, teclado ↑↓/Enter/Esc). */
     createFieldMenu() {
       createFieldMenu.call(this);
     }
-  
+
     toggleFieldMenu(key, trigger, editCtx) {
       toggleFieldMenu.call(this, key, trigger, editCtx);
     }
-  
+
     openFieldMenu(key, trigger, focusItem = true, editCtx = this.renderEditCtx) {
       openFieldMenu.call(this, key, trigger, focusItem, editCtx);
     }
-  
+
     positionFieldMenu() {
       positionFieldMenu.call(this);
     }
-  
+
     handleMenuOutsidePointer(e) {
       handleMenuOutsidePointer.call(this, e);
     }
-  
+
     closeFieldMenu() {
       closeFieldMenu.call(this);
     }
-  
+
     /** Aplica o preset escolhido num item de menu (mesmos data-attrs dos antigos chips). */
     applyPresetFromItem(item, ctx) {
       applyPresetFromItem.call(this, item, ctx);
     }
-  
+
     /** Field numérico 24px estilo Figma: [prefixo/scrubber][input mono][unidade][menu de presets]. */
     renderNumberField(opts) {
       return renderNumberField.call(this, opts);
     }
-  
+
     /** Field-dropdown: o field inteiro abre o menu de opções. */
     renderSelectField(label, valueLabel, menuKey) {
       return renderSelectField.call(this, label, valueLabel, menuKey);
     }
-  
+
     findFirstEditableTextNode(node) {
       return findFirstEditableTextNode.call(this, node);
     }
-  
+
     toggleInlineCodeFormat(containerEl) {
       toggleInlineCodeFormat.call(this, containerEl);
     }
-  
+
     removeInlineToolbar() {
       removeInlineToolbar.call(this);
     }
-  
+
     /**
      * Ativa edição de texto inline (`contentEditable`) ao dar duplo clique em um elemento de texto/botão,
      * garantindo a preservação cirúrgica de nós filhos JSX (ícones SVG, badges e slots), detecção
@@ -12203,23 +12498,23 @@
     enableInlineTextEdit(el) {
       enableInlineTextEdit.call(this, el);
     }
-  
+
     renderContent() {
       renderContent.call(this);
     }
-  
+
     bindHUDListeners(el) {
       bindHUDListeners.call(this, el);
     }
-  
+
     isInlineEditing() {
       return Boolean(this.activeInlineEdit);
     }
-  
+
     getInlineEditingElement() {
       return this.activeInlineEdit ? this.activeInlineEdit.element : null;
     }
-  
+
     finishCurrentInlineEdit() {
       if (this.activeInlineEdit) {
         const active = this.activeInlineEdit;
@@ -12227,7 +12522,7 @@
         active.finish();
       }
     }
-  
+
     cancelCurrentInlineEdit() {
       if (this.activeInlineEdit) {
         const active = this.activeInlineEdit;
@@ -12235,7 +12530,7 @@
         active.cancel();
       }
     }
-  
+
     showForElement(el, listContext = null, allSelected) {
       if (this.activeInlineEdit && this.activeInlineEdit.element !== el) {
         this.finishCurrentInlineEdit();
@@ -12273,7 +12568,7 @@
         }
         return;
       }
-  
+
       const primary = el || this.allSelectedElements[0];
       const rec = this.store.ensureRecord(primary, listContext);
       if (detectCssModuleClass(rec.originalClasses).isExistingModule) {
@@ -12283,9 +12578,8 @@
       this.hudEl.style.display = 'flex';
       this.hudEl.style.flexDirection = 'column';
       this.renderContent();
-      this.positionNearElement(primary);
     }
-  
+
     /**
      * Snapshot do alvo de edição do painel que está sendo desenhado. É o ÚNICO lugar que lê a seleção
      * viva para fins de escrita e só é chamado no render (bindHUDListeners): todo handler de controle
@@ -12299,7 +12593,7 @@
         record.behaviorContext?.activeStateTarget || 'default'
       );
     }
-  
+
     /**
      * Aba de estado em que a edição deve cair: a que o painel exibia ao renderizar o controle (trocar de
      * aba sempre re-renderiza, então equivale à aba atual do painel vigente). Em controle órfão é a
@@ -12309,7 +12603,7 @@
     resolveEditStateTarget(ctx) {
       return (ctx.stateTarget) || 'default';
     }
-  
+
     /** Grava `prop` APENAS nos elementos do snapshot (ignora removidos do DOM), na aba de estado do snapshot. */
     applyEdit(ctx, prop, val, options) {
       const stateTarget = options?.stateTarget ?? this.resolveEditStateTarget(ctx);
@@ -12321,7 +12615,7 @@
         (target, p, v, o) => this.store.recordStyleChange(target, p, v, o)
       );
     }
-  
+
     /**
      * Remove a sobrescrita de `prop` APENAS nos elementos do snapshot, devolvendo cada um ao valor original
      * dele ("Padrão do elemento"). Na aba Padrão regrava o `before` do diff do usuário (o store trata como
@@ -12342,50 +12636,32 @@
         this.store.recordStyleChange(target, prop, diff.before, { stateTarget: 'default' });
       }
     }
-  
+
     refresh() {
       if (!this.activeElement) return;
       this.renderContent();
     }
-  
-    positionNearElement(el) {
-      if (this.userDraggedPosition) {
-        this.hudEl.style.left = `${this.userDraggedPosition.x}px`;
-        this.hudEl.style.top = `${this.userDraggedPosition.y}px`;
-        return;
-      }
-  
-      const rect = el.getBoundingClientRect();
-      const vw = window.innerWidth;
-      const vh = window.innerHeight;
-      const hudWidth = 320;
-      const hudMargin = 12;
-      const safetyMargin = 16;
-  
-      const hudRect = this.hudEl.getBoundingClientRect();
-      const hudHeight = hudRect.height || this.hudEl.offsetHeight || 380;
-  
-      // Eixo Horizontal (X):
-      // 1. Prioridade 1: posicionar à direita do elemento
-      let left = rect.right + hudMargin;
-      if (left + hudWidth > vw - safetyMargin || left < safetyMargin) {
-        // 2. Se transbordar a borda direita (ou estiver fora à esquerda), tentar à esquerda
-        left = rect.left - hudWidth - hudMargin;
-        if (left < safetyMargin || left + hudWidth > vw - safetyMargin) {
-          // 3. Se ambos colidirem (ex: elemento 100% da largura), alinhar à borda interna direita com margem de 16px
-          left = Math.max(safetyMargin, vw - hudWidth - safetyMargin);
-        }
-      }
-  
-      // Eixo Vertical (Y): alinhar topo do HUD com topo do elemento e aplicar clamp rigoroso
-      let top = rect.top;
-      top = Math.max(64, Math.min(top, vh - hudHeight - 16));
-      // A toolbar fica no rodapé (bottom 12px + 44px): o HUD termina acima dela
-      const toolbarReserve = 64;
-      if (top + hudHeight > vh - toolbarReserve) {
-        top = Math.max(64, vh - toolbarReserve - hudHeight);
-      }
-  
+
+    reposition() {
+      if (!this.activeElement || this.hudEl.style.display === 'none') return;
+      const viewport = window.visualViewport;
+      const vw = viewport?.width || window.innerWidth;
+      const vh = viewport?.height || window.innerHeight;
+      const minX = (viewport?.offsetLeft || 0) + 8;
+      const minY = (viewport?.offsetTop || 0) + 8;
+      const bottom = minY + vh - 124;
+      const compact = vw < 680;
+      this.hudEl.style.width = `${Math.min(320, vw - 16)}px`;
+      this.hudEl.style.maxHeight = `${Math.max(80, bottom - minY)}px`;
+      const hud = this.hudEl.getBoundingClientRect();
+      const target = this.activeElement.getBoundingClientRect();
+      const maxX = minX + vw - hud.width - 16;
+      const maxY = bottom - hud.height;
+      const naturalX = target.right + 12 <= maxX ? target.right + 12 : target.left - hud.width - 12;
+      const x = compact ? maxX : this.userDraggedPosition?.x ?? (naturalX >= minX ? naturalX : maxX);
+      const y = compact ? maxY : this.userDraggedPosition?.y ?? target.top;
+      const left = Math.max(minX, Math.min(maxX, x));
+      const top = Math.max(minY, Math.min(maxY, y));
       this.hudEl.style.left = `${Math.round(left)}px`;
       this.hudEl.style.top = `${Math.round(top)}px`;
     }
@@ -12487,32 +12763,34 @@
    * de classificação atômica (`[Átomo] Button`), ícones SVG inline (`AjeitoIcons`),
    * cor dinâmica (Azul vs Violeta de Componente Base) e 8 alças interativas para redimensionar.
    */
-  
-  
-  
-  
+
+
+
+
   class SelectionOverlay {
     overlayLayer;
     store;
     onAfterResize;
     onSelectAncestor;
-  
+
     hoverBox;
     hoverBadge;
-  
+
     selectBox;
     selectBadge;
+    selectBadgeContent;
+    moveGrip;
     dimPill;
     multiBadge;
     secondarySelectBoxes = [];
     /** Contornos tracejados das outras instâncias iguais do selecionado (alcance de "Esta tela"). */
     instanceOutlines;
-  
+
     currentHovered = null;
     currentSelected = null;
     currentSelectedList = [];
     rafId = null;
-  
+
     // Estado de arraste de redimensionamento
     isResizing = false;
     /** Elemento que está sendo redimensionado: capturado no início do arraste (a seleção pode mudar no meio). */
@@ -12527,11 +12805,11 @@
     contentBoxExtraH = 0;
     // Último estado de "proporção travada" gravado no store durante o arraste atual
     lastRecordedRatioLock = false;
-  
+
     // Trava de proporção (Aspect Ratio Lock)
     isAspectRatioLocked = false;
     initialAspectRatio = 1;
-  
+
     // Estado inicial para compensação de âncora nos eixos O/N
     startMarginLeft = 0;
     startMarginTop = 0;
@@ -12540,7 +12818,7 @@
     isPositionedAbsolute = false;
     hasExplicitLeft = false;
     hasExplicitTop = false;
-  
+
     // Contexto de container CSS Grid
     isGridParent = false;
     gridColCount = 1;
@@ -12549,21 +12827,21 @@
     gridRowCount = 1;
     gridRowTrackHeight = 0;
     gridRowGap = 0;
-  
+
     // Metadados visuais de feedback durante o arraste
     activeAnchorCompX = 0;
     activeAnchorCompY = 0;
     activeColSpan = 1;
     activeRowSpan = 1;
     activeResponsiveWarning = null;
-  
-    constructor(overlayLayer, store, onAfterResize, onSelectAncestor) {
+
+    constructor(overlayLayer, store, onAfterResize, onSelectAncestor, onMoveStart) {
       this.overlayLayer = overlayLayer;
       this.store = store;
       this.onAfterResize = onAfterResize;
       this.onSelectAncestor = onSelectAncestor;
       this.instanceOutlines = new InstanceOutlines(overlayLayer);
-  
+
       // 1. Constrói Hover Box
       this.hoverBox = document.createElement('div');
       this.hoverBox.className = 'ajeito-hover-box';
@@ -12571,48 +12849,63 @@
       this.hoverBadge.className = 'ajeito-hover-badge';
       this.hoverBox.appendChild(this.hoverBadge);
       this.overlayLayer.appendChild(this.hoverBox);
-  
+
       // 2. Constrói Selection Box + 8 Handles
       this.selectBox = document.createElement('div');
       this.selectBox.className = 'ajeito-select-box';
-  
+
       this.selectBadge = document.createElement('div');
       this.selectBadge.className = 'ajeito-select-badge';
+      this.selectBadgeContent = document.createElement('span');
+      this.selectBadgeContent.style.display = 'contents';
+      this.moveGrip = document.createElement('span');
+      this.moveGrip.className = 'ajeito-select-badge-btn ajeito-move-grip';
+      this.moveGrip.title = 'Arraste para mover o elemento';
+      this.moveGrip.innerHTML = `${AjeitoIcons.hand(16)}<span>Mover</span>`;
+      if (onMoveStart) {
+        this.moveGrip.addEventListener('pointerdown', (event) => {
+          if (!event.isPrimary || event.button !== 0) return;
+          event.preventDefault();
+          event.stopPropagation();
+          onMoveStart(event);
+        });
+      }
+      this.selectBadge.append(this.moveGrip, this.selectBadgeContent);
       this.selectBox.appendChild(this.selectBadge);
-  
+
       this.dimPill = document.createElement('div');
       this.dimPill.className = 'ajeito-dim-pill';
       this.selectBox.appendChild(this.dimPill);
-  
+
       const directions = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
       for (const dir of directions) {
         const handle = document.createElement('div');
         handle.className = `ajeito-handle ajeito-handle--${dir}`;
         handle.dataset.dir = dir;
-        handle.addEventListener('mousedown', (e) => this.startResizeDrag(e, dir));
+        bindDragStart(handle, (e) => this.startResizeDrag(e, dir));
         this.selectBox.appendChild(handle);
       }
-  
+
       this.overlayLayer.appendChild(this.selectBox);
-  
+
       // 3. Constrói Badge de Resumo de Multi-seleção
       this.multiBadge = document.createElement('div');
       this.multiBadge.className = 'ajeito-multi-badge';
       this.multiBadge.style.display = 'none';
       this.overlayLayer.appendChild(this.multiBadge);
-  
+
       // Sincroniza posição em scroll/resize da janela
       const syncBound = () => this.scheduleSync();
       window.addEventListener('scroll', syncBound, true);
       window.addEventListener('resize', syncBound, true);
     }
-  
+
     setHoveredElement(el) {
       if (this.isResizing) return;
       this.currentHovered = el && el !== this.currentSelected && !this.currentSelectedList.includes(el) ? el : null;
       this.scheduleSync();
     }
-  
+
     setSelectedElement(el, allSelected) {
       this.currentSelected = el;
       this.currentSelectedList = allSelected && allSelected.length > 0 ? [...allSelected] : (el ? [el] : []);
@@ -12621,7 +12914,7 @@
       }
       this.scheduleSync();
     }
-  
+
     setSelectedElements(allSelected, primary = null) {
       this.currentSelectedList = [...allSelected];
       this.currentSelected = primary || allSelected[allSelected.length - 1] || null;
@@ -12630,12 +12923,12 @@
       }
       this.scheduleSync();
     }
-  
+
     /** Outras instâncias iguais do elemento selecionado (sem ele); lista vazia apaga os contornos. */
     setPageInstances(others) {
       this.instanceOutlines.setElements(others);
     }
-  
+
     toggleAspectRatioLock() {
       this.isAspectRatioLocked = !this.isAspectRatioLocked;
       if (this.currentSelected) {
@@ -12644,7 +12937,7 @@
       this.scheduleSync();
       return this.isAspectRatioLocked;
     }
-  
+
     setAspectRatioLocked(locked) {
       this.isAspectRatioLocked = locked;
       if (this.currentSelected) {
@@ -12652,11 +12945,11 @@
       }
       this.scheduleSync();
     }
-  
+
     isAspectLocked() {
       return this.isAspectRatioLocked;
     }
-  
+
     scheduleSync() {
       if (this.rafId !== null) return;
       this.rafId = requestAnimationFrame(() => {
@@ -12664,10 +12957,10 @@
         this.renderBoxes();
       });
     }
-  
+
     renderBoxes() {
       this.instanceOutlines.sync();
-  
+
       // Atualiza Hover Box
       if (this.currentHovered && document.body.contains(this.currentHovered)) {
         const rect = this.currentHovered.getBoundingClientRect();
@@ -12676,7 +12969,7 @@
         this.hoverBox.style.left = `${rect.left}px`;
         this.hoverBox.style.width = `${rect.width}px`;
         this.hoverBox.style.height = `${rect.height}px`;
-  
+
         const stack = extractComponentStack(this.currentHovered, 1);
         const topFrame = stack[0];
         const hoverBehavior = detectComponentBehaviors(this.currentHovered);
@@ -12688,7 +12981,7 @@
       } else {
         this.hoverBox.style.display = 'none';
       }
-  
+
       // Atualiza Selection Box
       if (this.currentSelected && document.body.contains(this.currentSelected)) {
         const rect = this.currentSelected.getBoundingClientRect();
@@ -12697,14 +12990,16 @@
         this.selectBox.style.left = `${rect.left}px`;
         this.selectBox.style.width = `${rect.width}px`;
         this.selectBox.style.height = `${rect.height}px`;
-  
+        this.selectBox.style.setProperty('--ajeito-handle-hit-x', `${Math.max(1, rect.width / 2 - 1)}px`);
+        this.selectBox.style.setProperty('--ajeito-handle-hit-y', `${Math.max(1, rect.height / 2 - 1)}px`);
+
         const stack = extractComponentStack(this.currentSelected, 2);
         const primary = stack[0] || {
           componentName: `<${this.currentSelected.tagName.toLowerCase()}>`,
           atomicRole: 'atom',
           fileName: null,
         };
-  
+
         const roleLabels = {
           atom: 'Átomo',
           molecule: 'Molécula',
@@ -12712,15 +13007,15 @@
           page: 'Página',
         };
         const roleText = roleLabels[primary.atomicRole] || 'Elemento';
-  
+
         const rec = this.store.getRecordForElement(this.currentSelected);
         const isComponentScope =
           rec?.targetScope === 'component-definition' || rec?.targetScope === 'design-system-and-docs';
-  
+
         // Cor Dinâmica estilo Figma: Violeta para Componente Mestre/DS e Azul para Instância
         this.selectBox.classList.toggle('ajeito-select-box--component', isComponentScope);
         this.selectBox.classList.toggle('ajeito-select-box--instance', !isComponentScope);
-  
+
         // Escopo e papel não aparecem no badge (vivem no HUD); ficam no tooltip
         const scopeLabel =
           rec?.targetScope === 'component-definition'
@@ -12730,7 +13025,7 @@
               : 'Esta tela';
         this.selectBadge.title = `${roleText} · ${scopeLabel}`;
         this.dimPill.classList.toggle('ajeito-dim-pill--component', isComponentScope);
-  
+
         // Comportamento interativo vira só o ícone zap (detalhes no tooltip)
         const behaviorInfo = rec?.behaviorContext;
         const behaviorPill = behaviorInfo?.hasBehaviors
@@ -12740,7 +13035,7 @@
               }${behaviorInfo.activeStateTarget !== 'default' ? ` · editando ${behaviorInfo.activeStateTarget}` : ''}`
             )}">${AjeitoIcons.zap(10)}</span>`
           : '';
-  
+
         // Botão rápido para subir para o Pai direto na Badge
         const parentEl = this.currentSelected.parentElement;
         const parentTag = parentEl ? parentEl.tagName.toLowerCase() : '';
@@ -12748,18 +13043,19 @@
           parentEl && parentEl !== document.body && parentEl !== document.documentElement
             ? `<button type="button" class="ajeito-select-badge-btn" id="ajeito-badge-parent" aria-label="Selecionar pai (${parentTag})" title="Selecionar pai (${parentTag})">${AjeitoIcons.cornerLeftUp(12)}</button>`
             : '';
-  
+
         const rscPill = primary.isServerComponent
           ? `<span class="ajeito-rsc-pill ajeito-rsc-pill--server" title="${String(primary.rscReason || 'React Server Component (RSC)').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)}">RSC</span>`
           : '';
-  
-        this.selectBadge.innerHTML = `
+
+        this.moveGrip.hidden = this.currentSelectedList.length > 1 || !parentEl || parentEl === document.body;
+        this.selectBadgeContent.innerHTML = `
           <span class="ajeito-select-badge-name">${escapeHtmlLabel(primary.componentName)}</span>
           ${rscPill}
           ${behaviorPill}
           ${parentBtnHtml}
         `;
-  
+
         // Listener para o botão de subir nível
         if (parentBtnHtml) {
           this.selectBadge.querySelector('#ajeito-badge-parent')?.addEventListener('click', (e) => {
@@ -12770,26 +13066,27 @@
             }
           });
         }
-  
+
         // Ajusta badge se o elemento estiver colado no topo da viewport
         this.selectBadge.style.top = rect.top < 28 ? '4px' : '-24px';
-  
+        this.selectBadge.classList.toggle('ajeito-select-badge--above', rect.top >= 54);
+
         const widthPx = Math.round(rect.width);
         const heightPx = Math.round(rect.height);
-  
+
         let gridBadge = '';
         if (this.isGridParent && this.gridColCount > 1) {
           const spanText = this.activeColSpan >= this.gridColCount ? 'full' : `${this.activeColSpan}`;
           gridBadge = `<span class="ajeito-dim-badge" title="CSS Grid: ${this.gridColCount} colunas">${AjeitoIcons.grid(10)} col-${spanText}/${this.gridColCount}</span>`;
         }
-  
+
         let guardBadge = '';
         if (this.activeResponsiveWarning) {
           guardBadge = `<span class="ajeito-dim-badge" data-tone="warning" title="Guarda responsiva: largura acima de 340px adaptada">${this.activeResponsiveWarning}</span>`;
         } else if (primary.atomicRole !== 'atom' && (this.isResizing || rec?.geometryDiff?.height?.responsiveGuard)) {
           guardBadge = `<span class="ajeito-dim-badge" title="Guarda de altura: usa min-height">min-h</span>`;
         }
-  
+
         let anchorBadge = '';
         if (this.isResizing && (this.activeAnchorCompX !== 0 || this.activeAnchorCompY !== 0)) {
           const axes =
@@ -12800,7 +13097,7 @@
                 : 'N';
           anchorBadge = `<span class="ajeito-dim-badge" data-tone="muted" title="Âncora compensada (O = oeste, N = norte)">${AjeitoIcons.anchor(10)} ${axes}</span>`;
         }
-  
+
         let nudgeBadge = '';
         const nudge = rec?.geometryDiff?.nudgeOffset;
         if (nudge) {
@@ -12812,16 +13109,16 @@
             nudgeBadge = `<span class="ajeito-dim-badge" title="Nudge de margem: ${nudge.suggestedCss}">${nudge.suggestedCss}</span>`;
           }
         }
-  
+
         const lockIcon = this.isAspectRatioLocked ? AjeitoIcons.lock(10) : AjeitoIcons.unlock(10);
         const lockTitle = this.isAspectRatioLocked ? 'Destravar proporção' : 'Travar proporção (Shift)';
         const lockBtnClass = `ajeito-ratio-lock-btn ${
           this.isAspectRatioLocked ? 'ajeito-ratio-lock-btn--active' : ''
         }`;
         const lockButtonHtml = `<button type="button" class="${lockBtnClass}" id="ajeito-btn-ratio-lock" aria-label="${lockTitle}" aria-pressed="${this.isAspectRatioLocked}" title="${lockTitle}">${lockIcon}</button>`;
-  
+
         this.dimPill.innerHTML = `<span class="ajeito-dim-value"><span>${widthPx} × ${heightPx}</span>${lockButtonHtml}</span>${gridBadge}${guardBadge}${anchorBadge}${nudgeBadge}`;
-  
+
         this.dimPill.querySelector('#ajeito-btn-ratio-lock')?.addEventListener('click', (ev) => {
           ev.stopPropagation();
           ev.preventDefault();
@@ -12830,14 +13127,14 @@
       } else {
         this.selectBox.style.display = 'none';
       }
-  
+
       // 3. Renderiza Caixas Secundárias e Badge de Multi-seleção
       const isMulti = this.currentSelectedList.length > 1;
       if (isMulti) {
         const validSecondary = this.currentSelectedList.filter(
           (el) => el !== this.currentSelected && document.body.contains(el)
         );
-  
+
         // Garante que existam caixas secundárias suficientes
         while (this.secondarySelectBoxes.length < validSecondary.length) {
           const box = document.createElement('div');
@@ -12848,7 +13145,7 @@
           this.overlayLayer.appendChild(box);
           this.secondarySelectBoxes.push(box);
         }
-  
+
         // Posiciona as caixas secundárias
         validSecondary.forEach((secEl, idx) => {
           const secBox = this.secondarySelectBoxes[idx];
@@ -12858,18 +13155,18 @@
           secBox.style.left = `${secRect.left}px`;
           secBox.style.width = `${secRect.width}px`;
           secBox.style.height = `${secRect.height}px`;
-  
+
           const badge = secBox.querySelector('.ajeito-select-badge');
           if (badge) {
             badge.textContent = `<${secEl.tagName.toLowerCase()}>`;
           }
         });
-  
+
         // Esconde caixas secundárias excedentes
         for (let i = validSecondary.length; i < this.secondarySelectBoxes.length; i++) {
           this.secondarySelectBoxes[i].style.display = 'none';
         }
-  
+
         // Atualiza Badge Geral de Multi-seleção
         const allValid = this.currentSelectedList.filter((el) => document.body.contains(el));
         if (allValid.length > 1) {
@@ -12880,7 +13177,7 @@
             if (r.top < minTop) minTop = r.top;
             if (r.left < minLeft) minLeft = r.left;
           }
-  
+
           this.multiBadge.style.display = 'inline-flex';
           this.multiBadge.style.top = `${Math.max(8, minTop - 28)}px`;
           this.multiBadge.style.left = `${Math.max(8, minLeft)}px`;
@@ -12895,25 +13192,50 @@
         this.multiBadge.style.display = 'none';
       }
     }
-  
+
     startResizeDrag(e, dir) {
-      if (!this.currentSelected) return;
+      if (!this.currentSelected || this.isResizing) return;
       e.preventDefault();
       e.stopPropagation();
-  
-      this.isResizing = true;
-      this.resizeDir = dir;
+
       this.startX = e.clientX;
       this.startY = e.clientY;
-  
-      const el = this.currentSelected;
+      this.prepareResize(this.currentSelected, dir);
+      listenForDrag(e.pointerId, (moveEvt) => this.handleResizeMove(moveEvt), () => this.finishResize());
+    }
+
+    resizeDimension(el, dimension, value) {
+      if (this.isResizing || !Number.isFinite(value) || value < 0 || el.isConnected === false) return;
+      this.startX = 0;
+      this.startY = 0;
+      this.prepareResize(el, dimension === 'width' ? 'e' : 's');
+      this.handleResizeMove({
+        clientX: dimension === 'width' ? value - this.startWidth : 0,
+        clientY: dimension === 'height' ? value - this.startHeight : 0,
+        altKey: false,
+        shiftKey: false,
+      }, true);
+      this.finishResize();
+    }
+
+    finishResize() {
+      const resized = this.resizeTarget;
+      this.isResizing = false;
+      this.resizeDir = null;
+      this.resizeTarget = null;
+      if (resized) this.onAfterResize?.(resized);
+    }
+
+    prepareResize(el, dir) {
+      this.isResizing = true;
+      this.resizeDir = dir;
       this.resizeTarget = el;
       const rect = el.getBoundingClientRect();
       this.startWidth = rect.width;
       this.startHeight = rect.height;
       this.initialAspectRatio =
         rect.width > 0 && rect.height > 0 ? rect.width / rect.height : 1;
-  
+
       // 1. Inspeciona CSS Computed para compensação de âncora nos eixos O/N
       const computed = window.getComputedStyle(el);
       // getBoundingClientRect() é a caixa de borda; com content-box o `width`/`height` CSS é só o
@@ -12940,26 +13262,26 @@
       this.activeAnchorCompX = 0;
       this.activeAnchorCompY = 0;
       this.activeResponsiveWarning = null;
-  
+
       // 2. Inspeciona se o container pai é CSS Grid para suporte a col-span / row-span
       const parent = el.parentElement;
       const parentComputed = parent ? window.getComputedStyle(parent) : null;
       this.isGridParent = parentComputed ? parentComputed.display.includes('grid') : false;
-  
+
       if (this.isGridParent && parentComputed && parent) {
         const templateCols = parentComputed.gridTemplateColumns;
         const colTracks = templateCols ? templateCols.split(/\s+/).filter(Boolean) : [];
         this.gridColCount = Math.max(1, colTracks.length);
         this.gridColGap =
           parseFloat(parentComputed.columnGap || parentComputed.gap || '0') || 0;
-  
+
         const parentWidth = parent.getBoundingClientRect().width;
         const parsedColTrack = colTracks[0] ? parseFloat(colTracks[0]) : 0;
         this.gridColTrackWidth =
           parsedColTrack > 0
             ? parsedColTrack
             : (parentWidth - this.gridColGap * (this.gridColCount - 1)) / this.gridColCount;
-  
+
         const templateRows = parentComputed.gridTemplateRows;
         const rowTracks = templateRows ? templateRows.split(/\s+/).filter(Boolean) : [];
         this.gridRowCount = Math.max(1, rowTracks.length);
@@ -12971,67 +13293,42 @@
         this.gridColCount = 1;
         this.gridRowCount = 1;
       }
-  
-      const onMove = (moveEvt) => {
-        // Soltou o botão fora da janela/aba (mouseup perdido): encerra o arraste em vez de seguir o cursor.
-        if (moveEvt.buttons === 0) {
-          onUp();
-          return;
-        }
-        this.handleResizeMove(moveEvt);
-      };
-      const onUp = () => {
-        const resized = this.resizeTarget;
-        this.isResizing = false;
-        this.resizeDir = null;
-        this.resizeTarget = null;
-        window.removeEventListener('mousemove', onMove, true);
-        window.removeEventListener('mouseup', onUp, true);
-        window.removeEventListener('blur', onUp);
-        if (resized && this.onAfterResize) {
-          this.onAfterResize(resized);
-        }
-      };
-  
-      window.addEventListener('mousemove', onMove, true);
-      window.addEventListener('mouseup', onUp, true);
-      // Perda de foco (Alt+Tab, menu de contexto, DevTools) não entrega mouseup: sem isto isResizing ficaria preso
-      window.addEventListener('blur', onUp);
+
     }
-  
-    handleResizeMove(e) {
+
+    handleResizeMove(e, fromField = false) {
       const el = this.resizeTarget;
       // O alvo é o elemento capturado no início do arraste, nunca a seleção atual: trocar a seleção no
       // meio do gesto não pode redimensionar o outro elemento. Elemento removido do DOM encerra a escrita.
       if (!this.isResizing || !el || !this.resizeDir || el.isConnected === false) return;
       const dx = e.clientX - this.startX;
       const dy = e.clientY - this.startY;
-  
+
       // Modos de fidelidade e proporção
       const isShiftHeld = e.shiftKey;
       const isAltHeld = e.altKey;
       const isExactFidelity = this.store.getDesignFidelity() === 'exact-pixel';
       const isExactMode = isAltHeld || isExactFidelity;
-  
+
       // Trava de proporção: ativada pelo botão toggle do HUD/dimPill OU pela tecla Shift
-      const isProportional = this.isAspectRatioLocked || isShiftHeld;
-  
+      const isProportional = !fromField && (this.isAspectRatioLocked || isShiftHeld);
+
       const snapValue = (raw) => {
         const clamped = Math.max(16, Math.round(raw));
         if (isExactMode) return clamped;
         return Math.max(16, Math.round(clamped / 4) * 4);
       };
-  
+
       const affectsWidth = ['e', 'ne', 'se', 'w', 'nw', 'sw'].includes(this.resizeDir);
       const affectsHeight = ['s', 'se', 'sw', 'n', 'ne', 'nw'].includes(this.resizeDir);
       const isCorner = ['nw', 'ne', 'se', 'sw'].includes(this.resizeDir);
-  
+
       const signX = this.resizeDir.includes('w') ? -1 : 1;
       const signY = this.resizeDir.includes('n') ? -1 : 1;
-  
+
       let targetW = this.startWidth;
       let targetH = this.startHeight;
-  
+
       // 1. CÁLCULO BASE DAS DIMENSÕES (COM TRAVA DE PROPORÇÃO)
       // Grava a trava só quando ela muda durante o arraste (Shift segurado/solto) e reflete o estado
       // do último movimento: Shift temporário não deixa "proporção travada" persistente no store.
@@ -13065,7 +13362,7 @@
           targetH = snapValue(this.startHeight + dy * signY);
         }
       }
-  
+
       // 2. GUARDS RESPONSIVOS (Anti-Overflow, Viewport Clamping & Papel Atômico)
       const maxSafeViewportW = Math.max(200, window.innerWidth - 16);
       if (targetW > maxSafeViewportW) {
@@ -13074,26 +13371,32 @@
         if (isProportional) targetH = snapValue(targetW / this.initialAspectRatio);
       }
       targetH = Math.max(16, targetH);
-  
+
       const stack = extractComponentStack(el, 1);
       const primaryRole = stack[0]?.atomicRole || 'atom';
-  
+
       this.activeResponsiveWarning = null;
       if (targetW > 340 && primaryRole !== 'atom') {
         this.activeResponsiveWarning = 'max-w guard';
       }
-  
+
       // Valores CSS a gravar: com content-box, tamanho visual (borda) menos padding+borda
       const cssWidth = Math.max(0, targetW - this.contentBoxExtraW);
       const cssHeight = Math.max(0, targetH - this.contentBoxExtraH);
-  
+
       // Dimensões resolvidas pela malha do Grid (col-span/row-span) não usam a largura/altura
       // arrastada; a compensação de âncora O/N não pode usar targetW/targetH nesses eixos.
       let widthHandledByGrid = false;
       let heightHandledByGrid = false;
-  
+
       // 3. SUPORTE A CSS GRID (col-span-* e row-span-*)
-      if (this.isGridParent && this.gridColCount > 1 && !isExactMode && affectsWidth) {
+      if (fromField && this.isGridParent && this.gridRowCount > 1 && !isExactMode && affectsHeight) {
+        const effectiveTrack = Math.max(20, this.gridRowTrackHeight + this.gridRowGap);
+        const span = Math.min(this.gridRowCount, Math.max(1, Math.round((targetH + this.gridRowGap / 2) / effectiveTrack)));
+        this.store.recordGridSpan(el, 'row', span, this.gridRowCount, { exactValueRequested: false });
+        el.style.height = '';
+        heightHandledByGrid = true;
+      } else if (this.isGridParent && this.gridColCount > 1 && !isExactMode && affectsWidth) {
         widthHandledByGrid = true;
         const effectiveTrack = Math.max(20, this.gridColTrackWidth + this.gridColGap);
         const spanCols = Math.min(
@@ -13101,14 +13404,14 @@
           Math.max(1, Math.round((targetW + this.gridColGap / 2) / effectiveTrack))
         );
         this.activeColSpan = spanCols;
-  
+
         this.store.recordGridSpan(el, 'column', spanCols, this.gridColCount, {
           exactValueRequested: false,
         });
-  
+
         // Limpa inline width fixo para não concorrer com as colunas do Grid
         el.style.width = '';
-  
+
         // Se houver redimensionamento vertical associado em grid
         if (affectsHeight || isProportional) {
           if (this.gridRowCount > 1) {
@@ -13140,7 +13443,7 @@
             exactValueRequested: isExactMode,
           });
         }
-  
+
         if (affectsHeight || isProportional) {
           // Regra de Ouro: Moléculas, Organismos e Páginas usam minHeight para prevenir corte de conteúdo
           const heightProp = primaryRole === 'atom' ? 'height' : 'minHeight';
@@ -13150,14 +13453,14 @@
           });
         }
       }
-  
+
       // 4. COMPENSAÇÃO DE ÂNCORA NOS EIXOS O/N (Oeste / Norte)
       // Garante que ao puxar alças Oeste (w, nw, sw) ou Norte (n, nw, ne),
       // o lado oposto permaneça matematicamente fixo na tela.
       const compensatedAxes = [];
       let deltaXCompensation = 0;
       let deltaYCompensation = 0;
-  
+
       // Eixo Oeste (W): o lado Leste (East) deve permanecer ancorado.
       // Em Grid, a largura vira col-span (o item continua preso à trilha): compensar com margem
       // negativa gerava "margin-left: -164px", que só ESTICAVA o card por cima do vizinho.
@@ -13165,7 +13468,7 @@
         const deltaW = targetW - this.startWidth;
         deltaXCompensation = -deltaW;
         compensatedAxes.push('west');
-  
+
         if (this.isPositionedAbsolute && this.hasExplicitLeft) {
           const nextLeft = Math.round(this.startLeft - deltaW);
           this.store.recordStyleChange(el, 'left', `${nextLeft}px`, {
@@ -13182,13 +13485,13 @@
           });
         }
       }
-  
+
       // Eixo Norte (N): o lado Sul (South) deve permanecer ancorado
       if (this.resizeDir.includes('n') && !heightHandledByGrid) {
         const deltaH = targetH - this.startHeight;
         deltaYCompensation = -deltaH;
         compensatedAxes.push('north');
-  
+
         if (this.isPositionedAbsolute && this.hasExplicitTop) {
           const nextTop = Math.round(this.startTop - deltaH);
           this.store.recordStyleChange(el, 'top', `${nextTop}px`, {
@@ -13205,7 +13508,7 @@
           });
         }
       }
-  
+
       if (compensatedAxes.length > 0) {
         const method =
           this.isPositionedAbsolute && (this.hasExplicitLeft || this.hasExplicitTop)
@@ -13221,7 +13524,7 @@
         this.activeAnchorCompX = deltaXCompensation;
         this.activeAnchorCompY = deltaYCompensation;
       }
-  
+
       this.scheduleSync();
     }
   }
@@ -13899,9 +14202,6 @@
           white-space: nowrap;
           pointer-events: auto;
         }
-        .ajeito-select-badge:empty {
-          display: none;
-        }
         .ajeito-select-badge-name {
           min-width: 0;
           padding-right: 4px;
@@ -13939,6 +14239,7 @@
         .ajeito-select-badge-btn:hover {
           background: rgba(255, 255, 255, 0.2);
         }
+        .ajeito-move-grip { display: none; touch-action: none; user-select: none; }
 
         .ajeito-role-pill {
           display: inline-flex;
@@ -13993,30 +14294,60 @@
         /* 8 Alças de Redimensionamento (Handles): 7×7 brancas, borda 1px da cor do escopo */
         .ajeito-handle {
           position: absolute;
-          width: 7px;
-          height: 7px;
-          background: var(--ajeito-handle-fill);
-          border: 1px solid var(--ajeito-select-color, var(--ajeito-accent));
-          border-radius: 1px;
+          --ajeito-hit-x: 50%;
+          --ajeito-hit-y: 50%;
+          width: min(var(--ajeito-handle-size, 20px), var(--ajeito-handle-hit-x, 20px));
+          height: min(var(--ajeito-handle-size, 20px), var(--ajeito-handle-hit-y, 20px));
+          transform: translate(calc(-1 * var(--ajeito-hit-x)), calc(-1 * var(--ajeito-hit-y)));
           pointer-events: auto;
-          transition: transform var(--ajeito-duration-fast) var(--ajeito-ease);
+          touch-action: none;
         }
-        .ajeito-handle:hover {
-          transform: scale(1.3);
-        }
-        .ajeito-handle--nw { top: -4.25px; left: -4.25px; cursor: nwse-resize; }
-        .ajeito-handle--n  { top: -4.25px; left: calc(50% - 3.5px); cursor: ns-resize; }
-        .ajeito-handle--ne { top: -4.25px; right: -4.25px; cursor: nesw-resize; }
-        .ajeito-handle--e  { top: calc(50% - 3.5px); right: -4.25px; cursor: ew-resize; }
-        .ajeito-handle--se { bottom: -4.25px; right: -4.25px; cursor: nwse-resize; }
-        .ajeito-handle--s  { bottom: -4.25px; left: calc(50% - 3.5px); cursor: ns-resize; }
-        .ajeito-handle--sw { bottom: -4.25px; left: -4.25px; cursor: nesw-resize; }
-        .ajeito-handle--w  { top: calc(50% - 3.5px); left: -4.25px; cursor: ew-resize; }
-        /* Área de toque maior que o desenho da alça */
         .ajeito-handle::after {
           content: '';
           position: absolute;
-          inset: -4px;
+          top: var(--ajeito-hit-y);
+          left: var(--ajeito-hit-x);
+          width: min(7px, 100%);
+          height: min(7px, 100%);
+          background: var(--ajeito-handle-fill);
+          border: 1px solid var(--ajeito-select-color, var(--ajeito-accent));
+          border-radius: 1px;
+          transform: translate(-50%, -50%);
+          pointer-events: none;
+        }
+        .ajeito-handle:hover::after { transform: translate(-50%, -50%) scale(1.2); }
+        .ajeito-handle--nw, .ajeito-handle--n, .ajeito-handle--ne { --ajeito-hit-y: 72%; }
+        .ajeito-handle--sw, .ajeito-handle--s, .ajeito-handle--se { --ajeito-hit-y: 28%; }
+        .ajeito-handle--nw, .ajeito-handle--w, .ajeito-handle--sw { --ajeito-hit-x: 72%; }
+        .ajeito-handle--ne, .ajeito-handle--e, .ajeito-handle--se { --ajeito-hit-x: 28%; }
+        .ajeito-handle--nw { top: 0; left: 0; cursor: nwse-resize; }
+        .ajeito-handle--n  { top: 0; left: 50%; cursor: ns-resize; }
+        .ajeito-handle--ne { top: 0; left: 100%; cursor: nesw-resize; }
+        .ajeito-handle--e  { top: 50%; left: 100%; cursor: ew-resize; }
+        .ajeito-handle--se { top: 100%; left: 100%; cursor: nwse-resize; }
+        .ajeito-handle--s  { top: 100%; left: 50%; cursor: ns-resize; }
+        .ajeito-handle--sw { top: 100%; left: 0; cursor: nesw-resize; }
+        .ajeito-handle--w  { top: 50%; left: 0; cursor: ew-resize; }
+
+        @media (any-pointer: coarse) {
+          .ajeito-select-badge { height: 44px; z-index: 1; }
+          .ajeito-select-badge--above { transform: translateY(-28px); }
+          .ajeito-select-badge-btn { width: 44px; height: 44px; }
+          .ajeito-move-grip:not([hidden]) {
+            display: inline-flex;
+            width: auto;
+            min-width: 44px;
+            gap: 4px;
+            padding-inline: 6px;
+            cursor: grab;
+          }
+          .ajeito-handle { --ajeito-handle-size: 44px; }
+          .ajeito-handle--nw, .ajeito-handle--n, .ajeito-handle--ne { --ajeito-hit-y: 86%; }
+          .ajeito-handle--sw, .ajeito-handle--s, .ajeito-handle--se { --ajeito-hit-y: 14%; }
+          .ajeito-handle--nw, .ajeito-handle--w, .ajeito-handle--sw { --ajeito-hit-x: 86%; }
+          .ajeito-handle--ne, .ajeito-handle--e, .ajeito-handle--se { --ajeito-hit-x: 14%; }
+          #ajeito-hud-drag, #ajeito-hud-edit-text { min-height: 44px; }
+          #ajeito-hud-close { min-width: 44px; min-height: 44px; }
         }
 
         /* Pílula de Dimensão: valor mono "W × H" na cor do escopo + badges extras neutros */
@@ -14131,6 +14462,16 @@
         .ajeito-ui-layer .ajeito-hud {
           max-height: calc(100vh - 136px);
         }
+        .ajeito-hud-context details { padding: 4px 0; }
+        .ajeito-hud-context summary {
+          cursor: pointer;
+          min-height: 24px;
+          color: #f8fafc;
+          font-weight: var(--ajeito-weight-medium);
+        }
+        .ajeito-hud-context details ul, .ajeito-scope-explanation { margin: 4px 0; }
+        .ajeito-hud .ajeito-hud-multi-banner { white-space: normal; height: auto; }
+        .ajeito-hud-tab--active, .ajeito-seg-btn--active { color: #f8fafc; }
         /* Elementos com [hidden] somem mesmo quando a classe define display (icon-btn, btn, field) */
         .ajeito-hud [hidden] {
           display: none !important;
@@ -14201,6 +14542,7 @@
           min-height: var(--ajeito-control-h);
           margin-right: -4px;
           cursor: grab;
+          touch-action: none;
           flex-shrink: 0;
         }
         .ajeito-hud-header:active {
@@ -15134,6 +15476,7 @@
 
         /* Scrubber (compõe com .ajeito-field: label = prefixo arrastável) */
         .ajeito-scrubber-label {
+          touch-action: pan-y;
           display: inline-flex;
           align-items: center;
           justify-content: center;
@@ -15400,6 +15743,17 @@
           flex-shrink: 0;
         }
 
+        #ajeito-btn-multi-select { display: none; }
+        @media (any-pointer: coarse) {
+          #ajeito-btn-multi-select { display: inline-flex; }
+          .ajeito-topbar {
+            height: 56px;
+            --ajeito-toolbar-btn: 44px;
+          }
+          .ajeito-topbar button { min-width: 44px; min-height: 44px; }
+          .ajeito-send-more, .ajeito-send-status { margin-bottom: 12px; }
+        }
+
         .ajeito-topbar-group {
           display: flex;
           align-items: center;
@@ -15408,6 +15762,102 @@
 
         .ajeito-topbar .ajeito-icon-btn:focus-visible,
         .ajeito-topbar .ajeito-btn:focus-visible {
+          outline-offset: -2px;
+        }
+        .ajeito-topbar .ajeito-btn[aria-pressed="true"] {
+          background: #334155;
+          color: #f8fafc;
+        }
+        .ajeito-topbar .ajeito-btn--primary,
+        .ajeito-send-dialog .ajeito-btn--primary {
+          background: #1d4ed8;
+          color: #fff;
+        }
+        .ajeito-topbar .ajeito-btn--primary:hover,
+        .ajeito-send-dialog .ajeito-btn--primary:hover {
+          background: #1e40af;
+        }
+        .ajeito-topbar .ajeito-badge-counter {
+          min-width: 24px;
+          height: 28px;
+          background: #334155;
+          color: #f8fafc;
+        }
+        .ajeito-send-status {
+          position: fixed;
+          bottom: 62px;
+          left: 50%;
+          transform: translateX(-50%);
+          width: max-content;
+          max-width: min(530px, calc(100vw - 16px));
+          display: flex;
+          align-items: center;
+          gap: 6px;
+          padding: 4px 8px;
+          border-radius: var(--ajeito-radius-md);
+          color: #e2e8f0;
+          background: var(--ajeito-bg-surface);
+          box-shadow: var(--ajeito-shadow-menu);
+          font-size: var(--ajeito-text-sm);
+          z-index: var(--ajeito-z-toolbar);
+        }
+        .ajeito-send-status:has(span:empty):not(:has(button)) { display: none; }
+        .ajeito-send-status button { pointer-events: auto; }
+        .ajeito-send-more {
+          position: fixed;
+          bottom: 116px;
+          left: 50%;
+          transform: translateX(-50%);
+          display: grid;
+          gap: 4px;
+          padding: 8px;
+          max-height: calc(100dvh - 130px);
+          overflow: auto;
+          pointer-events: auto;
+          background: var(--ajeito-bg-surface);
+          border-radius: var(--ajeito-radius-md);
+          box-shadow: var(--ajeito-shadow-menu);
+          z-index: var(--ajeito-z-drawer);
+        }
+        .ajeito-send-more[hidden], .ajeito-compact-actions { display: none; }
+        .ajeito-toolbar-compact .ajeito-topbar-secondary, .ajeito-toolbar-compact .ajeito-topbar-brand { display: none; }
+        .ajeito-toolbar-compact .ajeito-compact-actions { display: grid; gap: 4px; }
+        .ajeito-send-dialog {
+          position: fixed;
+          inset: 0;
+          margin: auto;
+          box-sizing: border-box;
+          width: min(580px, calc(100vw - 24px));
+          max-height: calc(100dvh - 24px);
+          padding: 16px;
+          border: 1px solid #475569;
+          border-radius: var(--ajeito-radius-lg);
+          background: var(--ajeito-bg-surface);
+          color: #f8fafc;
+          font-size: var(--ajeito-text-md);
+          pointer-events: auto;
+          overflow: auto;
+          overflow-wrap: anywhere;
+          user-select: text;
+        }
+        .ajeito-send-dialog::backdrop { background: #0008; }
+        .ajeito-send-dialog h2, .ajeito-send-dialog h3 { margin: 0 0 8px; }
+        .ajeito-send-dialog p, .ajeito-send-dialog ul { margin: 0 0 10px; }
+        .ajeito-send-dialog .ajeito-apply-plan-list { max-height: none; }
+        .ajeito-send-dialog button { margin: 4px 4px 4px 0; }
+        .ajeito-send-dialog textarea {
+          display: block;
+          width: 100%;
+          min-height: 150px;
+          color: #f8fafc;
+          background: var(--ajeito-bg-control);
+          user-select: text;
+        }
+        .ajeito-send-entry { padding: 8px 0; border-bottom: 1px solid #475569; }
+        .ajeito-send-dialog :focus-visible, .ajeito-send-more :focus-visible,
+        .ajeito-send-status :focus-visible, .ajeito-topbar :focus-visible,
+        .ajeito-hud summary:focus-visible, .ajeito-layer-item:focus-visible {
+          outline: 2px solid #93c5fd;
           outline-offset: -2px;
         }
 
@@ -15455,13 +15905,6 @@
           background: var(--ajeito-warning);
         }
 
-        /* Descartar: segundo clique confirma (estado armado em vermelho semântico) */
-        .ajeito-topbar .ajeito-topbar-clear--armed,
-        .ajeito-topbar .ajeito-topbar-clear--armed:hover {
-          background: var(--ajeito-danger-soft);
-          color: var(--ajeito-danger-text);
-        }
-
         /* Primário "Ajeitar código" */
         .ajeito-topbar-apply {
           margin-left: 2px;
@@ -15469,7 +15912,7 @@
         }
         .ajeito-topbar-apply[aria-disabled="true"] {
           background: var(--ajeito-bg-active);
-          color: var(--ajeito-text-tertiary);
+          color: #cbd5e1;
           cursor: default;
         }
         .ajeito-topbar-apply[aria-disabled="true"]:hover {
@@ -15480,49 +15923,10 @@
           opacity: 0.7;
         }
 
-        .ajeito-spin {
-          display: inline-flex;
-          animation: ajeito-spin 0.8s linear infinite;
-        }
         @keyframes ajeito-spin {
           to { transform: rotate(360deg); }
         }
 
-        /* Status do agente: linha discreta acima da cápsula */
-        .ajeito-agent-status-badge {
-          position: fixed;
-          bottom: 62px;
-          left: 50%;
-          transform: translateX(-50%);
-          display: none;
-          align-items: center;
-          gap: 6px;
-          max-width: min(360px, calc(100vw - 32px));
-          height: 22px;
-          padding: 0 var(--ajeito-space-2);
-          border-radius: var(--ajeito-radius-pill);
-          background: var(--ajeito-bg-surface);
-          box-shadow: var(--ajeito-shadow-menu);
-          color: var(--ajeito-text-secondary);
-          font-size: var(--ajeito-text-sm);
-          font-weight: var(--ajeito-weight-regular);
-          white-space: nowrap;
-          pointer-events: auto;
-          z-index: 20;
-        }
-        .ajeito-agent-status-badge--visible {
-          display: inline-flex;
-        }
-        .ajeito-agent-status-icon {
-          display: inline-flex;
-          flex-shrink: 0;
-          color: var(--ajeito-text-tertiary);
-        }
-        .ajeito-agent-status-text {
-          min-width: 0;
-          overflow: hidden;
-          text-overflow: ellipsis;
-        }
 
         .ajeito-badge-counter {
           display: inline-flex;
@@ -15558,7 +15962,7 @@
           transition: border-color var(--ajeito-duration-fast) var(--ajeito-ease);
         }
         .ajeito-notes-input::placeholder {
-          color: var(--ajeito-text-tertiary);
+          color: #a9b6c7;
         }
         .ajeito-notes-input:hover {
           border-color: var(--ajeito-border-default);
@@ -15568,8 +15972,13 @@
           border-color: var(--ajeito-border-focus);
         }
         @media (max-width: 640px) {
+          .ajeito-topbar { gap: 1px; padding: 4px; }
+          .ajeito-topbar .ajeito-topbar-secondary, .ajeito-topbar-brand { display: none; }
+          .ajeito-topbar > .ajeito-btn, .ajeito-topbar .ajeito-mode-btn { padding-inline: 6px; }
+          .ajeito-compact-actions { display: grid; gap: 4px; }
+          .ajeito-send-more { width: min(280px, calc(100vw - 24px)); }
           .ajeito-notes-input {
-            width: 112px;
+            width: 100%;
           }
           .ajeito-topbar .ajeito-icon-btn--lg,
           .ajeito-topbar-brand {
@@ -15598,7 +16007,7 @@
           z-index: var(--ajeito-z-toast);
         }
         /* Com o status do agente visível, os toasts sobem para não cobri-lo */
-        .ajeito-ui-layer:has(.ajeito-agent-status-badge--visible) ~ .ajeito-toast-container {
+        .ajeito-ui-layer:has(.ajeito-send-status:not(:has(span:empty))) ~ .ajeito-toast-container {
           bottom: 94px;
         }
         .ajeito-toast {
@@ -15670,6 +16079,7 @@
           border: 1.5px solid var(--ajeito-accent);
           pointer-events: auto;
           cursor: pointer;
+          touch-action: none;
           box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
           transition: transform var(--ajeito-duration-fast) var(--ajeito-ease);
         }
@@ -15684,6 +16094,7 @@
           background: var(--ajeito-spacing-guide);
           border-radius: 999px;
           pointer-events: auto;
+          touch-action: none;
           box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
           transition: transform var(--ajeito-duration-fast) var(--ajeito-ease);
         }
@@ -15699,6 +16110,15 @@
           width: 4px;
           height: 24px;
           cursor: ew-resize;
+        }
+        @media (any-pointer: coarse) {
+          .ajeito-radius-dot::before, .ajeito-padding-bar::before {
+            content: '';
+            position: absolute;
+            inset: -7px;
+          }
+          .ajeito-layer-item { min-height: 44px; }
+          .ajeito-inline-toolbar .ajeito-inline-action { min-width: 44px; min-height: 44px; }
         }
         .ajeito-padding-shade {
           position: absolute;
@@ -16602,520 +17022,844 @@
   }
 
   // ============================================================================
-  // MÓDULO: src-canvas/ui/topbar-bridge.ts
+  // MÓDULO: src-canvas/ui/apply-attempts.ts
+  // ============================================================================
+
+  const CONFIRMATION_MS = 10 * 60 * 1000;
+  const PHASE_ORDER = [
+      'queued',
+      'delivered',
+      'working',
+      'done',
+      'failed'
+  ];
+  const APPLY_PHASE_LABELS = {
+      sending: 'Enviando',
+      queued: 'Na fila',
+      delivered: 'Agente recebeu',
+      working: 'Aplicando',
+      done: 'Concluído',
+      failed: 'Falhou',
+      uncertain: 'Sem confirmação'
+  };
+  class ApplyAttempts {
+      store;
+      serverUrl;
+      onChange;
+      attempts = [];
+      queue = null;
+      deadline;
+      constructor(store, serverUrl, onChange) {
+          this.store = store;
+          this.serverUrl = serverUrl;
+          this.onChange = onChange;
+      }
+      get key() {
+          return `${this.store.getStorageKey()}:envios`;
+      }
+      save(attempts = this.attempts) {
+          try {
+              sessionStorage.setItem(this.key, JSON.stringify(attempts));
+              return true;
+          } catch  {
+              return false;
+          }
+      }
+      restore() {
+          try {
+              const raw = JSON.parse(sessionStorage.getItem(this.key) || '[]');
+              if (Array.isArray(raw)) this.attempts = raw.filter((item)=>item && typeof item.id === 'string');
+          } catch  {}
+          for (const attempt of this.attempts){
+              if (attempt.phase === 'sending') attempt.phase = 'uncertain';
+          }
+          this.changed();
+      }
+      changed(attempt) {
+          this.save();
+          this.onChange(attempt);
+          clearTimeout(this.deadline);
+          let next = Infinity;
+          const now = Date.now();
+          for (const item of this.attempts){
+              if (item.phase === 'queued') next = Math.min(next, item.expiresAt ?? item.startedAt + CONFIRMATION_MS);
+              if (item.phase === 'working' || item.phase === 'delivered') next = Math.min(next, (item.deliveryAt ?? item.startedAt) + CONFIRMATION_MS);
+          }
+          if (Number.isFinite(next)) {
+              this.deadline = setTimeout(()=>{
+                  const at = Date.now();
+                  for (const item of this.attempts){
+                      const until = item.phase === 'queued' ? item.expiresAt ?? item.startedAt + CONFIRMATION_MS : (item.deliveryAt ?? item.startedAt) + CONFIRMATION_MS;
+                      if ([
+                          'queued',
+                          'working',
+                          'delivered'
+                      ].includes(item.phase) && at >= until) {
+                          this.markUncertain(item, 'O prazo de acompanhamento terminou. Você pode recuperar ou copiar o pedido.');
+                      }
+                  }
+              }, Math.max(0, next - now));
+          }
+      }
+      markUncertain(item, message) {
+          item.phase = 'uncertain';
+          item.message = message;
+          this.changed(item);
+      }
+      handleStatus(event) {
+          if (event?.attemptId && event.phase === 'queued' && event.expiresAt && event.expiresAt > Date.now()) {
+              this.queue = {
+                  attemptId: event.attemptId,
+                  expiresAt: event.expiresAt
+              };
+          } else if (event?.attemptId === this.queue?.attemptId) {
+              this.queue = null;
+          }
+          const item = this.attempts.find((attempt)=>attempt.id === event?.attemptId);
+          const phase = event?.phase;
+          if (!item || !phase || !PHASE_ORDER.includes(phase)) return false;
+          if (event.sessionId && event.sessionId !== item.sessionId) return false;
+          if (item.phase === 'done' || item.phase === 'failed') return true;
+          if (PHASE_ORDER.indexOf(phase) < PHASE_ORDER.indexOf(item.phase)) return true;
+          if (phase === 'queued' && event.expiresAt !== undefined && event.expiresAt <= Date.now()) {
+              this.markUncertain(item, 'O prazo da fila terminou.');
+              return true;
+          }
+          if (item.phase === phase && item.message === event.message && item.expiresAt === event.expiresAt) return true;
+          item.phase = phase;
+          if ((phase === 'delivered' || phase === 'working') && !item.deliveryAt) item.deliveryAt = event.at || Date.now();
+          item.message = event.message;
+          item.expiresAt = event.expiresAt;
+          if (phase === 'done') item.payload = null;
+          if (phase !== 'queued' && this.queue?.attemptId === item.id) this.queue = null;
+          this.changed(item);
+          return true;
+      }
+      release(id) {
+          const item = this.attempts.find((attempt)=>attempt.id === id);
+          if (!item) return;
+          item.released = true;
+          this.changed(item);
+      }
+      async refresh() {
+          const pending = this.attempts.filter((item)=>item.payload && item.phase !== 'failed');
+          const ids = pending.map((item)=>item.id);
+          if (!ids.length) ids.push('');
+          await Promise.all(ids.map(async (id, index)=>{
+              try {
+                  const response = await fetch(`${this.serverUrl}/apply-status?attemptId=${encodeURIComponent(id)}`, {
+                      signal: AbortSignal.timeout(2500)
+                  });
+                  if (!response.ok) return;
+                  const data = await response.json();
+                  if (index === 0) this.queue = data.queue ?? null;
+                  if (data.status && data.status.attemptId === id) {
+                      const item = pending[index];
+                      this.handleStatus(data.status);
+                      if (item?.payload) this.onChange(item);
+                  } else {
+                      const item = pending[index];
+                      if (item && item.phase !== 'sending' && item.phase !== 'uncertain' && item.phase !== 'done' && item.phase !== 'failed') {
+                          this.markUncertain(item, 'O servidor não tem mais o resultado desta tentativa.');
+                      }
+                  }
+              } catch  {}
+          }));
+          return this.queue?.expiresAt && this.queue.expiresAt > Date.now() ? this.queue : null;
+      }
+      async submit(draft, replace) {
+          if (this.attempts.some((item)=>item.phase === 'sending')) return false;
+          const id = crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), (n)=>n.toString(16).padStart(2, '0')).join('');
+          const payload = JSON.parse(JSON.stringify({
+              ...draft,
+              attemptId: id
+          }));
+          const item = {
+              id,
+              payload,
+              sessionId: payload.sessionId,
+              startedAt: Date.now(),
+              phase: 'sending'
+          };
+          const nextAttempts = [
+              item,
+              ...this.attempts.filter((entry)=>entry.payload)
+          ];
+          if (!this.save(nextAttempts)) return false;
+          this.attempts = nextAttempts;
+          this.store.detachApplyDraft(payload);
+          this.changed(item);
+          try {
+              const url = new URL(`${this.serverUrl}/apply`);
+              if (replace) url.searchParams.set('replace', replace);
+              const response = await fetch(url, {
+                  method: 'POST',
+                  headers: {
+                      'Content-Type': 'application/json'
+                  },
+                  body: JSON.stringify(payload),
+                  signal: AbortSignal.timeout(2500)
+              });
+              if (response.ok) {
+                  item.acceptedAt = Date.now();
+                  this.save();
+              }
+              if (item.phase === 'done' || item.phase === 'failed') return true;
+              if (!response.ok) {
+                  if (response.status >= 500) throw new Error('Resposta inconclusiva.');
+                  item.phase = 'failed';
+                  item.message = response.status === 409 ? 'Já existe outro pedido na fila. Recupere este lote para revisar e confirmar a substituição.' : 'O servidor recusou o envio. Você pode recuperar ou copiar o pedido.';
+                  this.changed(item);
+                  return true;
+              }
+              const data = await response.json();
+              if (data?.status?.attemptId === id && this.handleStatus(data.status)) return true;
+              if (item.phase === 'sending') this.markUncertain(item, 'O servidor aceitou o pedido sem informar o identificador da tentativa.');
+          } catch  {
+              if (item.phase === 'sending') {
+                  this.markUncertain(item, 'A resposta do envio não chegou. O agente pode ter recebido o pedido.');
+                  void this.refresh();
+              }
+          }
+          return true;
+      }
+  }
+
+  // ============================================================================
+  // MÓDULO: src-canvas/ui/apply-plan.ts
   // ============================================================================
 
   /**
-   * Ajeito — Toolbar & Ponte HTTP (`POST http://localhost:4747/apply`)
-   * Cápsula flutuante no rodapé central (só ícones 32px, estilo Figma UI3) que controla:
-   * 1. Marca + status do canal (ponto verde = agente escutando em `/wait`, âmbar = servidor conectado
-   *    sem agente escutando, cinza = servidor desconectado) e status do agente acima da cápsula.
-   * 2. Modo Editar / Interagir e Fidelidade (encaixar no grid 4/8 px vs pixel exato).
-   * 3. Camadas e Selecionar pai.
-   * 4. Desfazer, Refazer e Descartar alterações (com confirmação por segundo clique).
-   * 5. Nota rápida para o agente (`userNotes`) e o primário `Ajeitar código`, que envia o
-   *    `AjeitoPayload` via `POST /apply` (com fallback automático para a área de transferência).
+   * Ajeito — Plano de aplicação (montado no cliente, na hora do clique em "Ajeitar código")
+   * Resume o `AjeitoPayload` enviado em até 6 itens legíveis: componente, escopo, arquivo:linha, as
+   * mudanças ("padding 16→24px, fundo #fff→#111") e quantas instâncias iguais a tela tem. Mostrado no
+   * overlay de "aplicando" sem esperar o agente (LLM) responder.
    */
 
 
 
-     
-       
+   
 
-  /** Janela (ms) para o segundo clique confirmar o descarte das alterações. */
-  const CLEAR_CONFIRM_WINDOW_MS = 3000;
+  /** Máximo de itens exibidos no plano. */
+  const APPLY_PLAN_MAX_ITEMS = 6;
+  const MAX_CHANGES_PER_ITEM = 3;
 
+  const PROP_LABELS = {
+    backgroundColor: 'fundo',
+    color: 'cor',
+    borderColor: 'cor da borda',
+    fontSize: 'fonte',
+    fontWeight: 'peso',
+    fontFamily: 'família',
+    lineHeight: 'entrelinha',
+    letterSpacing: 'espaço entre letras',
+    borderRadius: 'raio',
+    borderWidth: 'borda',
+    opacity: 'opacidade',
+    width: 'largura',
+    height: 'altura',
+    textAlign: 'alinhamento',
+  };
+
+  const STATE_LABELS = {
+    hover: 'hover',
+    focus: 'foco',
+    active: 'ativo',
+    open: 'aberto',
+    disabled: 'desativado',
+  };
+
+  function kebab(prop) {
+    return prop.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+  }
+
+  function toHex(n) {
+    return Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0');
+  }
+
+  /** Valor curto para leitura: `rgb(255, 0, 0)` -> `#ff0000`, espaços colapsados, no máximo 18 caracteres. */
+  function compactCssValue(value) {
+    let v = String(value ?? '').trim().replace(/\s+/g, ' ');
+    const rgb = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/i.exec(v);
+    if (rgb) {
+      const alpha = rgb[4];
+      const a = alpha === undefined ? 1 : alpha.endsWith('%') ? parseFloat(alpha) / 100 : parseFloat(alpha);
+      v = `#${toHex(+rgb[1])}${toHex(+rgb[2])}${toHex(+rgb[3])}${a < 1 ? toHex(a * 255) : ''}`;
+    }
+    if (!v) return '—';
+    return v.length > 18 ? `${v.slice(0, 17)}…` : v;
+  }
+
+  function describeDiff(prop, diff, statePrefix = '') {
+    if (!diff || diff.isPreloaded) return null;
+    const before = String(diff.before ?? '');
+    const after = String(diff.after ?? '');
+    if (before === after) return null;
+    const label = `${statePrefix}${PROP_LABELS[prop] || kebab(prop)}`;
+    const px = /^(-?[\d.]+)px$/;
+    const b = px.exec(before.trim());
+    const a = px.exec(after.trim());
+    if (b && a) return `${label} ${b[1]}→${a[1]}px`;
+    return `${label} ${compactCssValue(before)}→${compactCssValue(after)}`;
+  }
+
+  /** Resumo curto das mudanças de um registro (no máximo 3, depois "+N"). */
+  function summarizeRecordChanges(rec) {
+    const parts = [];
+    for (const [prop, diff] of Object.entries(rec.styleDiff || {})) {
+      const d = describeDiff(prop, diff);
+      if (d) parts.push(d);
+    }
+    for (const [state, branch] of Object.entries(rec.cascadeDiffs || {})) {
+      if (state === 'default' || !branch) continue;
+      for (const [prop, diff] of Object.entries(branch)) {
+        const d = describeDiff(prop, diff, `${STATE_LABELS[state] || state}: `);
+        if (d) parts.push(d);
+      }
+    }
+    if (rec.textDiff?.changed) {
+      const text = String(rec.textDiff.current || '').trim().replace(/\s+/g, ' ');
+      parts.push(`texto "${text.length > 24 ? `${text.slice(0, 23)}…` : text}"`);
+    }
+    if (rec.layoutAction?.type === 'reorder-in-parent') parts.push('nova ordem');
+    if (parts.length === 0) return 'ajustes visuais';
+    const shown = parts.slice(0, MAX_CHANGES_PER_ITEM).join(', ');
+    return parts.length > MAX_CHANGES_PER_ITEM ? `${shown} +${parts.length - MAX_CHANGES_PER_ITEM}` : shown;
+  }
+
+  function shortFile(rec) {
+    const frame = rec.componentStack && rec.componentStack[0];
+    if (!frame || !frame.fileName) return null;
+    const base = String(frame.fileName).split(/[\\/]/).pop() || String(frame.fileName);
+    return frame.lineNumber ? `${base}:${frame.lineNumber}` : base;
+  }
+
+  /** Monta o plano a partir do payload enviado (sem DOM, sem rede). */
+  function buildApplyPlan(payload, expanded = false) {
+    const mods = Array.isArray(payload?.modifications) ? payload.modifications : [];
+    const items = (expanded ? mods : mods.slice(0, APPLY_PLAN_MAX_ITEMS)).map((rec) => {
+      const frame = rec.componentStack && rec.componentStack[0];
+      return {
+        component: (frame && frame.componentName) || `<${rec.tagName || 'elemento'}>`,
+        scope: resolveEffectiveScope(rec).label,
+        file: shortFile(rec),
+        changes: summarizeRecordChanges(rec),
+        ...(expanded ? { details: describeReviewDetails(rec) } : {}),
+      };
+    });
+    return { items, more: Math.max(0, mods.length - items.length) };
+  }
+
+  function describeReviewDetails(rec) {
+    const details = [];
+    const branches = { ...rec.cascadeDiffs, default: rec.styleDiff };
+    for (const [state, diffs] of Object.entries(branches)) {
+      for (const [prop, diff] of Object.entries(diffs || {})) {
+        if (!diff || diff.isPreloaded || diff.before === diff.after) continue;
+        details.push(`${STATE_LABELS[state] || (state === 'default' ? 'Padrão' : state)} · ${PROP_LABELS[prop] || kebab(prop)} · ${diff.before || '—'} → ${diff.after || '—'}`);
+      }
+    }
+    if (rec.textDiff?.changed) details.push(`Padrão · texto · ${rec.textDiff.original} → ${rec.textDiff.current}`);
+    if (rec.layoutAction) details.push(`Padrão · posição · ${rec.layoutAction.previousIndex + 1} → ${rec.layoutAction.newIndex + 1}`);
+    if (rec.accessibilityCheck?.wcagLevel === 'FAIL') details.push(`Contraste abaixo de AA (${rec.accessibilityCheck.contrastRatio}:1)`);
+    if (rec.boundaryContext?.warning) details.push(rec.boundaryContext.warning);
+    for (const dimension of [rec.geometryDiff?.width, rec.geometryDiff?.height]) {
+      const warning = dimension?.responsiveGuard?.warningNote;
+      if (warning) details.push(warning);
+    }
+    return details;
+  }
+
+  /** HTML do plano (tudo escapado: nomes de componente e arquivos vêm da página do usuário). */
+  function renderApplyPlanHtml(plan) {
+    if (!plan.items.length) return '';
+    const lis = plan.items
+      .map((it) => {
+        const meta = [it.scope, it.file].filter(Boolean).map((m) => escapeHtmlLabel(m)).join(' · ');
+        return `<li class="ajeito-apply-plan-item"><div class="ajeito-apply-plan-head"><span class="ajeito-apply-plan-name">${escapeHtmlLabel(
+          it.component
+        )}</span><span class="ajeito-apply-plan-meta">${meta}</span></div><div class="ajeito-apply-plan-changes">${escapeHtmlLabel(
+          it.changes
+        )}</div>${it.details?.length ? `<details><summary>Ver mudanças</summary><ul>${it.details.map((detail) => `<li>${escapeHtmlLabel(detail)}</li>`).join('')}</ul></details>` : ''}</li>`;
+      })
+      .join('');
+    const more = plan.more > 0 ? `<li class="ajeito-apply-plan-more">e mais ${plan.more}</li>` : '';
+    return lis + more;
+  }
+
+  // ============================================================================
+  // MÓDULO: src-canvas/ui/topbar-bridge.ts
+  // ============================================================================
+
+  const SELECT_ELEMENT_HINT = 'Clique em um elemento ou abra Camadas (Alt+L) para selecioná-lo.';
   class TopBarBridge {
-    uiLayer;
-    store;
-    callbacks;
-    serverPort;
-
-    barEl;
-    agentStatusEl;
-    editModeEnabled = true;
-    layersDrawerOpen = false;
-    isSubmitting = false;
-    /** Overlay de "aplicando" aberto: o Ajeitar código fica desabilitado até destravar. */
-    applyLocked = false;
-    sseConnected = false;
-    /** Agentes aguardando em `GET /wait` (evento SSE `agent-listening`); `null` = desconhecido (servidor antigo). */
-    agentListeners = null;
-    agentStatusMsg = null;
-    clearArmed = false;
-    clearArmTimer = null;
-
-    constructor(uiLayer, store, callbacks, serverPort = 4747) {
-      this.uiLayer = uiLayer;
-      this.store = store;
-      this.callbacks = callbacks;
-      this.serverPort = serverPort;
-
-      // Status do agente: linha discreta ACIMA da cápsula (fora dela, pois a cápsula rola na horizontal)
-      this.agentStatusEl = document.createElement('div');
-      this.agentStatusEl.className = 'ajeito-agent-status-badge';
-      this.agentStatusEl.id = 'ajeito-agent-status-badge';
-      this.agentStatusEl.setAttribute('role', 'status');
-      this.agentStatusEl.setAttribute('aria-live', 'polite');
-      this.uiLayer.appendChild(this.agentStatusEl);
-
-      this.barEl = document.createElement('div');
-      this.barEl.className = 'ajeito-topbar';
-      this.barEl.setAttribute('role', 'toolbar');
-      this.barEl.setAttribute('aria-label', 'Ajeito');
-      this.uiLayer.appendChild(this.barEl);
-
-      this.editModeEnabled = this.store.isEditMode();
-
-      this.store.onChange(() => this.render());
-      this.renderAgentStatus();
-      this.render();
-    }
-
-    isEditMode() {
-      return this.editModeEnabled;
-    }
-
-    setLayersOpen(open) {
-      this.layersDrawerOpen = open;
-      const btn = this.barEl.querySelector('#ajeito-btn-layers');
-      if (btn) {
-        btn.classList.toggle('ajeito-icon-btn--active', open);
-        btn.setAttribute('aria-pressed', String(open));
-      }
-    }
-
-    setSSEStatus(connected) {
-      this.sseConnected = connected;
-      // A contagem pertence ao stream que caiu; o servidor reenvia o valor atual ao reconectar.
-      if (!connected) this.agentListeners = null;
-      this.syncBrandStatus();
-    }
-
-    /** Quantos agentes aguardam em `GET /wait` (evento SSE `agent-listening`). */
-    setAgentListeners(count) {
-      this.agentListeners = typeof count === 'number' && Number.isFinite(count) && count >= 0 ? count : null;
-      this.syncBrandStatus();
-    }
-
-    isAgentIdle() {
-      return this.sseConnected && this.agentListeners === 0;
-    }
-
-    syncBrandStatus() {
-      const brand = this.barEl.querySelector('#ajeito-sse-status');
-      if (!brand) return;
-      brand.classList.toggle('ajeito-sse-pill--connected', this.sseConnected);
-      brand.classList.toggle('ajeito-sse-pill--idle', this.isAgentIdle());
-      const label = this.getBrandLabel();
-      brand.setAttribute('title', label);
-      brand.setAttribute('aria-label', label);
-    }
-
-    /** Tela travada pelo overlay de "aplicando" (ApplyLock): desabilita o Ajeitar código. */
-    setApplyLocked(locked) {
-      if (this.applyLocked === locked) return;
-      this.applyLocked = locked;
-      this.render();
-    }
-
-    isApplyLocked() {
-      return this.applyLocked;
-    }
-
-    setAgentStatus(msg) {
-      this.agentStatusMsg = msg;
-      this.renderAgentStatus();
-    }
-
-    renderAgentStatus() {
-      const msg = this.agentStatusMsg;
-      this.agentStatusEl.classList.toggle('ajeito-agent-status-badge--visible', Boolean(msg));
-      if (msg) {
-        this.agentStatusEl.innerHTML = `<span class="ajeito-agent-status-icon" aria-hidden="true">${AjeitoIcons.bot(12)}</span><span class="ajeito-agent-status-text"></span>`;
-        const text = this.agentStatusEl.querySelector('.ajeito-agent-status-text');
-        text.textContent = msg;
-        this.agentStatusEl.title = msg;
-      } else {
-        this.agentStatusEl.innerHTML = '';
-        this.agentStatusEl.removeAttribute('title');
-      }
-    }
-
-    getBrandLabel() {
-      if (!this.sseConnected) return 'Ajeito · servidor desconectado';
-      if (this.agentListeners === null) return 'Ajeito · conectado ao servidor';
-      return this.agentListeners > 0
-        ? 'Ajeito · agente escutando'
-        : 'Ajeito · agente fora de escuta (peça no chat)';
-    }
-
-    render() {
-      // A fonte da verdade é o store: o modo pode ter sido restaurado do localStorage depois
-      // do construtor (antes, após reload em "Interagindo" a topbar mostrava "Editando").
-      this.editModeEnabled = this.store.isEditMode();
-      const modCount = this.store.getModificationCount();
-      const fidelity = this.store.getDesignFidelity();
-      const isSnap = fidelity === 'snap-to-system';
-      const canClear = !(modCount === 0 && !this.store.canUndo() && !this.store.canRedo());
-      if (!canClear) this.disarmClear(false);
-
-      // Preserva foco (e seleção do campo de nota) entre re-renders via innerHTML
-      const focusState = this.captureFocus();
-
-      const brandLabel = this.getBrandLabel();
-      const fidelityTitle = isSnap ? 'Encaixar no grid 4/8 px' : 'Valores livres (pixel exato)';
-      const clearLabel = this.clearArmed ? 'Clique de novo para descartar' : 'Descartar alterações';
-      const clearTitle = this.clearArmed
-        ? 'Clique de novo para descartar'
-        : 'Limpar todas as alterações e resetar sessão';
-      const applyEmpty = modCount === 0;
-      const applyTitle = this.applyLocked
-        ? 'Ajeitar código · aguarde o agente terminar de aplicar'
-        : applyEmpty
-        ? 'Ajeitar código · faça um ajuste visual primeiro'
-        : `Ajeitar código · enviar ${modCount} ${modCount === 1 ? 'elemento' : 'elementos'} ao agente`;
-
-      this.barEl.innerHTML = `
-        <span class="ajeito-topbar-brand ${this.sseConnected ? 'ajeito-sse-pill--connected' : ''} ${this.isAgentIdle() ? 'ajeito-sse-pill--idle' : ''}" id="ajeito-sse-status" role="img" aria-label="${brandLabel}" title="${brandLabel}">
-          ${AjeitoIcons.sparkles(16)}
-          <span class="ajeito-sse-dot" aria-hidden="true"></span>
-        </span>
-
-        <div class="ajeito-divider" aria-hidden="true"></div>
-
-        <div class="ajeito-topbar-group" role="group" aria-label="Modo">
-          <button type="button" class="ajeito-icon-btn ajeito-icon-btn--lg" id="ajeito-btn-mode" aria-label="Editar" title="Editar elementos" aria-pressed="${this.editModeEnabled}">
-            ${AjeitoIcons.cursorClick(16)}
-          </button>
-          <button type="button" class="ajeito-icon-btn ajeito-icon-btn--lg" id="ajeito-btn-mode-interact" aria-label="Interagir" title="Interagir com a página" aria-pressed="${!this.editModeEnabled}">
-            ${AjeitoIcons.hand(16)}
-          </button>
-          <button type="button" class="ajeito-icon-btn ajeito-icon-btn--lg" id="ajeito-btn-fidelity" aria-label="Encaixar no grid 4/8 px" title="${fidelityTitle}" aria-pressed="${isSnap}">
-            ${AjeitoIcons.magnet(16)}
-          </button>
-        </div>
-
-        <div class="ajeito-divider" aria-hidden="true"></div>
-
-        <div class="ajeito-topbar-group" role="group" aria-label="Navegação">
-          <button type="button" class="ajeito-icon-btn ajeito-icon-btn--lg ${this.layersDrawerOpen ? 'ajeito-icon-btn--active' : ''}" id="ajeito-btn-layers" aria-label="Camadas" title="Camadas (Alt+L)" aria-pressed="${this.layersDrawerOpen}">
-            ${AjeitoIcons.layers(16)}
-          </button>
-          <button type="button" class="ajeito-icon-btn ajeito-icon-btn--lg" id="ajeito-btn-parent" aria-label="Selecionar elemento pai" title="Selecionar elemento pai">
-            ${AjeitoIcons.cornerLeftUp(16)}
-          </button>
-        </div>
-
-        <div class="ajeito-divider" aria-hidden="true"></div>
-
-        <div class="ajeito-topbar-group" role="group" aria-label="Histórico">
-          <button type="button" class="ajeito-icon-btn ajeito-icon-btn--lg" id="ajeito-btn-undo" aria-label="Desfazer" title="Desfazer (Ctrl+Z)" ${!this.store.canUndo() ? 'disabled' : ''}>
-            ${AjeitoIcons.rotateCcw(16)}
-          </button>
-          <button type="button" class="ajeito-icon-btn ajeito-icon-btn--lg" id="ajeito-btn-redo" aria-label="Refazer" title="Refazer (Ctrl+Shift+Z)" ${!this.store.canRedo() ? 'disabled' : ''}>
-            ${AjeitoIcons.rotateCw(16)}
-          </button>
-          <button type="button" class="ajeito-icon-btn ajeito-icon-btn--lg ${this.clearArmed ? 'ajeito-topbar-clear--armed' : ''}" id="ajeito-btn-clear" aria-label="${clearLabel}" title="${clearTitle}" ${!canClear ? 'disabled' : ''}>
-            ${AjeitoIcons.trash2(16)}
-          </button>
-        </div>
-
-        <div class="ajeito-divider" aria-hidden="true"></div>
-
-        <input
-          type="text"
-          class="ajeito-notes-input"
-          id="ajeito-input-notes"
-          placeholder="Nota para o agente"
-          aria-label="Nota para o agente (opcional)"
-          title="Nota para o agente (opcional)"
-          value="${this.escapeAttr(this.store.getUserNotes())}"
-        />
-
-        <button
-          type="button"
-          class="ajeito-btn ajeito-btn--lg ajeito-btn--primary ajeito-topbar-apply"
-          id="ajeito-btn-apply"
-          ${this.isSubmitting ? 'disabled aria-busy="true"' : this.applyLocked ? 'disabled' : ''}
-          ${applyEmpty && !this.isSubmitting ? 'aria-disabled="true"' : ''}
-          title="${applyTitle}"
-        >
-          ${
-            this.isSubmitting
-              ? `<span class="ajeito-spin" aria-hidden="true">${AjeitoIcons.loader(14)}</span><span>Enviando…</span>`
-              : `<span>Ajeitar código</span>${
-                  applyEmpty ? '' : `<span class="ajeito-badge-counter">${modCount}</span>`
-                }`
-          }
-        </button>
-      `;
-
-      this.bindEvents();
-      this.restoreFocus(focusState);
-    }
-
-    captureFocus() {
-      const root = this.barEl.getRootNode();
-      const active = (root).activeElement;
-      if (!active || !active.id || !this.barEl.contains(active)) return null;
-      if (active instanceof HTMLInputElement) {
-        return { id: active.id, start: active.selectionStart, end: active.selectionEnd };
-      }
-      return { id: active.id, start: null, end: null };
-    }
-
-    restoreFocus(state) {
-      if (!state) return;
-      const el = this.barEl.querySelector(`#${state.id}`);
-      if (!el || (el).disabled) return;
-      el.focus({ preventScroll: true });
-      if (el instanceof HTMLInputElement && state.start !== null) {
-        try {
-          el.setSelectionRange(state.start, state.end ?? state.start);
-        } catch {
-          // input sem suporte a seleção: ignora
-        }
-      }
-    }
-
-    setMode(enabled) {
-      if (enabled === this.editModeEnabled) return;
-      this.editModeEnabled = enabled;
-      this.store.setEditMode(this.editModeEnabled);
-      this.callbacks.onToggleEditMode(this.editModeEnabled);
-      this.render();
-    }
-
-    disarmClear(rerender) {
-      if (this.clearArmTimer) {
-        clearTimeout(this.clearArmTimer);
-        this.clearArmTimer = null;
-      }
-      if (!this.clearArmed) return;
-      this.clearArmed = false;
-      if (rerender) this.render();
-    }
-
-    bindEvents() {
-      // 1. Modo Editar vs Interagir (estado visível no segmentado; sem toast de eco)
-      this.barEl.querySelector('#ajeito-btn-mode')?.addEventListener('click', () => {
-        this.setMode(true);
-      });
-      this.barEl.querySelector('#ajeito-btn-mode-interact')?.addEventListener('click', () => {
-        this.setMode(false);
-      });
-
-      // 2. Fidelidade (Grid 4/8 px vs Pixel exato) — estado visível em aria-pressed
-      this.barEl.querySelector('#ajeito-btn-fidelity')?.addEventListener('click', () => {
-        const next =
-          this.store.getDesignFidelity() === 'snap-to-system'
-            ? 'exact-pixel'
-            : 'snap-to-system';
-        this.store.setDesignFidelity(next);
-      });
-
-      // 2.5 Alternar Gaveta de Camadas (Layers)
-      this.barEl.querySelector('#ajeito-btn-layers')?.addEventListener('click', () => {
-        this.callbacks.onToggleLayers?.();
-      });
-
-      // 3. Subir para elemento Pai
-      this.barEl.querySelector('#ajeito-btn-parent')?.addEventListener('click', () => {
-        this.callbacks.onSelectParent();
-      });
-
-      // 4. Desfazer (Undo)
-      this.barEl.querySelector('#ajeito-btn-undo')?.addEventListener('click', () => {
-        this.callbacks.onUndo();
-      });
-
-      // 4.5 Refazer (Redo)
-      this.barEl.querySelector('#ajeito-btn-redo')?.addEventListener('click', () => {
-        this.callbacks.onRedo();
-      });
-
-      // 4.8 Descartar alterações (localStorage) — exige segundo clique em até 3 s
-      this.barEl.querySelector('#ajeito-btn-clear')?.addEventListener('click', () => {
-        if (!this.clearArmed) {
-          this.clearArmed = true;
-          this.clearArmTimer = setTimeout(() => this.disarmClear(true), CLEAR_CONFIRM_WINDOW_MS);
+      uiLayer;
+      store;
+      callbacks;
+      barEl;
+      statusEl;
+      moreEl;
+      dialog;
+      dialogTrigger = '';
+      editModeEnabled = true;
+      layersOpen = false;
+      multiSelectEnabled = false;
+      sseConnected = false;
+      agentListeners = null;
+      agentMessage = '';
+      hasSelection = false;
+      submitting = false;
+      checkingQueue = false;
+      applyLocked = false;
+      tracker;
+      constructor(uiLayer, store, callbacks, serverUrl = 'http://localhost:4747') {
+          this.uiLayer = uiLayer;
+          this.store = store;
+          this.callbacks = callbacks;
+          this.statusEl = document.createElement('div');
+          this.statusEl.className = 'ajeito-send-status';
+          this.barEl = document.createElement('div');
+          this.barEl.className = 'ajeito-topbar';
+          this.barEl.setAttribute('role', 'toolbar');
+          this.barEl.setAttribute('aria-label', 'Ajeito');
+          this.moreEl = document.createElement('div');
+          this.moreEl.className = 'ajeito-send-more';
+          this.moreEl.id = 'ajeito-more-actions';
+          this.moreEl.hidden = true;
+          this.dialog = document.createElement('dialog');
+          this.dialog.className = 'ajeito-send-dialog';
+          this.dialog.setAttribute('aria-labelledby', 'ajeito-send-dialog-title');
+          this.dialog.setAttribute('data-ajeito-scroll', 'true');
+          this.dialog.addEventListener('close', ()=>this.focusControl(this.dialogTrigger));
+          this.uiLayer.append(this.statusEl, this.barEl, this.moreEl, this.dialog);
+          this.tracker = new ApplyAttempts(this.store, serverUrl, (attempt)=>{
+              this.render();
+              if (attempt && (!this.submitting || attempt.phase === 'done' || attempt.phase === 'failed')) {
+                  this.callbacks.onApplyChange?.(attempt);
+              }
+          });
+          this.store.onChange(()=>this.render());
+          window.visualViewport?.addEventListener('resize', ()=>this.positionToolbar());
+          window.visualViewport?.addEventListener('scroll', ()=>this.positionToolbar());
+          this.positionToolbar();
           this.render();
-          return;
-        }
-        this.disarmClear(false);
-        if (this.callbacks.onClearSession) {
-          this.callbacks.onClearSession();
-        } else {
-          this.store.clearSession(true);
-          this.callbacks.onToast('Alterações descartadas.', 'info');
-        }
-        this.render();
-      });
-
-      // 5. Notas do usuário
-      const notesInput = this.barEl.querySelector('#ajeito-input-notes');
-      notesInput?.addEventListener('input', () => {
-        this.store.setUserNotes(notesInput.value);
-      });
-
-      // 6. Enviar para o Agente (`POST /apply`)
-      this.barEl.querySelector('#ajeito-btn-apply')?.addEventListener('click', () => {
-        void this.submitPayloadToAgent();
-      });
-    }
-
-    /**
-     * Constrói e envia o payload para o servidor Ajeito local em `POST /apply`.
-     * Se o servidor não responder, copia automaticamente em formato Markdown para a área de transferência.
-     * Se o servidor aceitar mas nenhum agente estiver em `ajeito wait` (`deliveredToListeners: 0`), o
-     * payload fica na fila do servidor: avisa (sem "Enviado"), copia como reserva e mantém o localStorage.
-     */
-    async submitPayloadToAgent() {
-      if (this.isSubmitting || this.applyLocked) return;
-      const payload = this.store.buildPayload();
-
-      if (payload.modifications.length === 0) {
-        this.callbacks.onToast(
-          'Faça pelo menos 1 ajuste visual antes de ajeitar o código.',
-          'warning'
-        );
-        return;
       }
-
-      // Só conta FAIL relevante: elemento com texto direto ou com diff de cor/fundo/opacidade.
-      const contrastFailures = this.store.countContrastAlerts(payload);
-      if (contrastFailures > 0) {
-        this.callbacks.onToast(
-          `Contraste abaixo do WCAG AA em ${contrastFailures} ${
-            contrastFailures === 1 ? 'elemento' : 'elementos'
-          }. O agente recebe o alerta.`,
-          'warning',
-          4000
-        );
+      positionToolbar() {
+          const viewport = window.visualViewport;
+          if (!viewport) return;
+          const center = viewport.offsetLeft + viewport.width / 2;
+          const offset = window.innerHeight - viewport.offsetTop - viewport.height;
+          const touch = window.matchMedia?.('(any-pointer: coarse)').matches;
+          const compact = viewport.width <= (touch ? 920 : 640);
+          this.barEl.classList.toggle('ajeito-toolbar-compact', compact);
+          this.moreEl.classList.toggle('ajeito-toolbar-compact', compact);
+          for (const [el, bottom] of [
+              [
+                  this.barEl,
+                  12
+              ],
+              [
+                  this.statusEl,
+                  62
+              ],
+              [
+                  this.moreEl,
+                  116
+              ]
+          ]){
+              el.style.left = `${center}px`;
+              el.style.bottom = `${bottom + Math.max(0, offset)}px`;
+              el.style.maxWidth = `${Math.max(0, viewport.width - 16)}px`;
+          }
       }
-
-      this.isSubmitting = true;
-      this.render();
-
-      // `null` = servidor offline/erro HTTP; `undefined` = aceito sem o campo (servidor antigo ou corpo ilegível)
-      let delivered = null;
-      try {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 2500);
-
-        const response = await fetch(`http://localhost:${this.serverPort}/apply`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify(payload),
-          signal: controller.signal,
-        });
-
-        clearTimeout(timeoutId);
-
-        if (response.ok) {
-          delivered = await this.readDeliveredCount(response);
-        }
-      } catch {
-        delivered = null;
+      restoreAttempts() {
+          this.tracker.restore();
+          if (this.sseConnected) void this.tracker.refresh();
       }
-
-      try {
-        if (delivered === null) {
-          // Fallback: copia para a área de transferência do usuário em bloco Markdown
-          await this.copyPayloadToClipboard(payload, 'offline');
-        } else if (delivered === 0) {
-          // Ninguém em `ajeito wait`: o servidor enfileirou (TTL 15 min). Não é "Enviado" e o
-          // localStorage fica, para o usuário não perder os ajustes se a fila expirar.
-          this.setAgentListeners(0);
-          await this.copyPayloadToClipboard(payload, 'queued');
-          this.callbacks.onApplyAccepted?.(payload, 0);
-        } else {
-          // `delivered > 0`, ou servidor antigo sem o campo / corpo ilegível: sucesso como antes.
-          const n = payload.modifications.length;
-          this.callbacks.onToast(
-            `Enviado ao agente · ${n} ${n === 1 ? 'elemento' : 'elementos'}`,
-            'success'
-          );
-          // Entregue: esquece registros e Undo/Redo (sem reverter as prévias) e limpa o storage,
-          // senão o próximo clique reenviava tudo com o contraste antigo.
-          this.store.markPayloadSent();
-          this.callbacks.onApplyAccepted?.(payload, delivered);
-        }
-      } finally {
-        this.isSubmitting = false;
-        this.render();
+      handleApplyStatus(event) {
+          if (this.tracker.handleStatus(event)) return;
+          if (!event?.attemptId && (event?.phase === 'done' || event?.phase === 'failed') && event.message) {
+              this.setAgentStatus(event.message);
+          }
       }
-    }
-
-    /** Lê `deliveredToListeners` da resposta de `/apply`; `undefined` se ausente ou corpo ilegível. */
-    async readDeliveredCount(response) {
-      try {
-        if (typeof response.json !== 'function') return undefined;
-        const body = (await response.json());
-        const n = body ? body.deliveredToListeners : undefined;
-        return typeof n === 'number' && Number.isFinite(n) ? n : undefined;
-      } catch {
-        return undefined;
+      ownsAttempt(id) {
+          return this.tracker.attempts.some((attempt)=>attempt.id === id);
       }
-    }
-
-    async copyPayloadToClipboard(payload, reason = 'offline') {
-      const markdown = [
-        '✨ **Bora ajeitar!** Aplique este payload do Ajeito Canvas no código-fonte:',
-        '```json',
-        JSON.stringify(payload, null, 2),
-        '```',
-      ].join('\n');
-
-      const queued = reason === 'queued';
-      const offlineMsg = queued
-        ? 'Nenhum agente escutando. Payload na fila (15 min) e copiado: peça no chat para aplicar o Ajeito ou cole.'
-        : 'Servidor offline. Payload copiado — cole no chat.';
-      const toastMs = queued ? 8000 : 4500;
-
-      try {
-        if (navigator.clipboard?.writeText) {
-          await navigator.clipboard.writeText(markdown);
-          this.callbacks.onToast(offlineMsg, 'warning', toastMs);
-          return;
-        }
-      } catch {
-        // fallback abaixo se permissão negada
+      releaseApply(id) {
+          this.tracker.release(id);
       }
-
-      const textarea = document.createElement('textarea');
-      textarea.value = markdown;
-      textarea.style.position = 'fixed';
-      textarea.style.opacity = '0';
-      document.body.appendChild(textarea);
-      textarea.select();
-      try {
-        const ok = document.execCommand('copy');
-        if (!ok) throw new Error('execCommand copy falhou');
-        this.callbacks.onToast(offlineMsg, 'warning', toastMs);
-      } catch {
-        this.callbacks.onToast(
-          queued
-            ? 'Nenhum agente escutando. Payload na fila (15 min): peça no chat para aplicar o Ajeito.'
-            : 'Servidor offline e não deu para copiar. Inicie o servidor e tente de novo.',
-          queued ? 'warning' : 'error',
-          queued ? 8000 : 5000
-        );
-      } finally {
-        textarea.remove();
+      isEditMode() {
+          return this.editModeEnabled;
       }
-    }
-
-    escapeAttr(str) {
-      return str
-        .replace(/&/g, '&amp;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;')
-        .replace(/</g, '&lt;');
-    }
+      isMultiSelectMode() {
+          return this.editModeEnabled && this.multiSelectEnabled;
+      }
+      setLayersOpen(open) {
+          this.layersOpen = open;
+          this.barEl.querySelector('#ajeito-btn-layers')?.setAttribute('aria-pressed', String(open));
+      }
+      setHasSelection(selected) {
+          if (selected === this.hasSelection) return;
+          this.hasSelection = selected;
+          this.renderStatus();
+      }
+      setSSEStatus(connected) {
+          this.sseConnected = connected;
+          if (!connected) this.agentListeners = null;
+          else void this.tracker.refresh();
+          this.syncConnection();
+      }
+      setAgentListeners(count) {
+          this.agentListeners = count;
+          this.syncConnection();
+      }
+      syncConnection() {
+          const brand = this.barEl.querySelector('#ajeito-sse-status');
+          brand?.classList.toggle('ajeito-sse-pill--connected', this.sseConnected);
+          brand?.classList.toggle('ajeito-sse-pill--idle', this.agentListeners === 0);
+          this.renderStatus();
+      }
+      setApplyLocked(locked) {
+          this.applyLocked = locked;
+      }
+      isApplyLocked() {
+          return this.applyLocked;
+      }
+      canShowApplyOverlay() {
+          return !this.dialog.open && this.moreEl.hidden && !this.submitting && !this.checkingQueue;
+      }
+      setAgentStatus(msg) {
+          this.agentMessage = msg || '';
+          this.renderStatus();
+      }
+      dismissInner() {
+          if (this.dialog.open) {
+              this.dialog.close();
+              return true;
+          }
+          if (!this.moreEl.hidden) {
+              this.toggleMore(false);
+              return true;
+          }
+          return false;
+      }
+      renderStatus() {
+          const attempt = this.tracker.attempts[0];
+          const connection = !this.sseConnected ? 'Servidor desconectado' : this.agentListeners === 0 ? 'Agente fora de escuta' : '';
+          const empty = this.store.getModificationCount() === 0;
+          const hint = this.editModeEnabled && empty && !attempt ? this.hasSelection ? 'Edite uma cor ou um texto para habilitar o envio.' : `${SELECT_ELEMENT_HINT} Faça um ajuste para enviar.` : '';
+          const phase = attempt ? APPLY_PHASE_LABELS[attempt.phase] : '';
+          const next = `<span role="status">${[
+              phase,
+              connection,
+              this.agentMessage && !attempt ? this.agentMessage : '',
+              hint
+          ].filter(Boolean).map(escapeHtmlLabel).join(' · ')}</span>
+        ${this.tracker.attempts.length ? '<button type="button" class="ajeito-btn" id="ajeito-apply-history">Envios</button>' : ''}`;
+          if (this.statusEl.dataset.content === next) return;
+          const hadFocus = this.getActive()?.id === 'ajeito-apply-history';
+          this.statusEl.dataset.content = next;
+          this.statusEl.innerHTML = next;
+          this.statusEl.querySelector('#ajeito-apply-history')?.addEventListener('click', ()=>this.showHistory());
+          if (hadFocus) this.focusControl('ajeito-apply-history');
+      }
+      render() {
+          this.editModeEnabled = this.store.isEditMode();
+          const count = this.store.getModificationCount();
+          const active = this.getActive();
+          const focusId = active && this.barEl.contains(active) ? active.id : '';
+          const noteSelection = active instanceof HTMLInputElement ? [
+              active.selectionStart,
+              active.selectionEnd
+          ] : null;
+          this.barEl.innerHTML = `
+        <span class="ajeito-topbar-brand" id="ajeito-sse-status" aria-hidden="true">${AjeitoIcons.sparkles(16)}<span class="ajeito-sse-dot"></span></span>
+        <div class="ajeito-topbar-group" role="group" aria-label="Modo">
+          <button type="button" class="ajeito-btn ajeito-mode-btn" id="ajeito-btn-mode" aria-pressed="${this.editModeEnabled}">Editar</button>
+          <button type="button" class="ajeito-btn ajeito-mode-btn" id="ajeito-btn-mode-interact" aria-pressed="${!this.editModeEnabled}">Interagir</button>
+        </div>
+        ${this.iconButton('layers', 'Camadas', AjeitoIcons.layers(16), `aria-pressed="${this.layersOpen}"`)}
+        ${this.editModeEnabled ? `<button type="button" class="ajeito-btn" id="ajeito-btn-multi-select" aria-label="Selecionar vários elementos"
+            aria-pressed="${this.multiSelectEnabled}">Selecionar vários</button>` : ''}
+        <div class="ajeito-topbar-group ajeito-topbar-secondary">${this.secondaryButtons()}</div>
+        <input type="text" class="ajeito-notes-input ajeito-topbar-secondary" id="ajeito-input-notes" placeholder="Nota para o agente"
+          aria-label="Nota para o agente (opcional)" value="${escapeHtmlLabel(this.store.getUserNotes())}">
+        <button type="button" class="ajeito-btn" id="ajeito-btn-more" aria-expanded="${!this.moreEl.hidden}" aria-controls="ajeito-more-actions">Mais</button>
+        <button type="button" class="ajeito-btn ajeito-badge-counter" id="ajeito-btn-review" aria-label="Revisar alterações (${count})"
+          title="Revisar alterações" aria-disabled="${count === 0}">${count}</button>
+        <button type="button" class="ajeito-btn ajeito-btn--lg ajeito-btn--primary ajeito-topbar-apply" id="ajeito-btn-apply"
+          aria-disabled="${count === 0 || this.submitting}" aria-busy="${this.submitting}">Ajeitar código</button>`;
+          this.bindSecondary(this.barEl);
+          this.onClick('mode', ()=>this.setMode(true));
+          this.onClick('mode-interact', ()=>this.setMode(false));
+          this.onClick('layers', ()=>this.callbacks.onToggleLayers?.());
+          this.onClick('multi-select', ()=>{
+              this.multiSelectEnabled = !this.multiSelectEnabled;
+              this.barEl.querySelector('#ajeito-btn-multi-select')?.setAttribute('aria-pressed', String(this.multiSelectEnabled));
+          });
+          this.onClick('more', ()=>this.toggleMore(this.moreEl.hidden));
+          this.onClick('review', ()=>this.requestReview(true));
+          this.onClick('apply', ()=>this.requestReview(false));
+          this.syncConnection();
+          const next = this.focusControl(focusId);
+          if (next instanceof HTMLInputElement && noteSelection) next.setSelectionRange(noteSelection[0], noteSelection[1]);
+      }
+      iconButton(id, label, icon, attrs = '', prefix = '') {
+          return `<button type="button" class="ajeito-icon-btn ajeito-icon-btn--lg" id="ajeito-btn-${prefix}${id}"
+        aria-label="${label}" title="${label}" ${attrs}>${icon}</button>`;
+      }
+      secondaryButtons(prefix = '') {
+          const snap = this.store.getDesignFidelity() === 'snap-to-system';
+          const undo = this.store.canUndo();
+          const redo = this.store.canRedo();
+          const clear = undo || redo || this.store.getModificationCount() > 0;
+          const rows = [
+              [
+                  'fidelity',
+                  'Encaixar no grid 4/8 px',
+                  AjeitoIcons.magnet(16),
+                  `aria-pressed="${snap}"`
+              ],
+              [
+                  'parent',
+                  'Selecionar elemento pai',
+                  AjeitoIcons.cornerLeftUp(16),
+                  ''
+              ],
+              [
+                  'undo',
+                  'Desfazer',
+                  AjeitoIcons.rotateCcw(16),
+                  undo ? '' : 'disabled'
+              ],
+              [
+                  'redo',
+                  'Refazer',
+                  AjeitoIcons.rotateCw(16),
+                  redo ? '' : 'disabled'
+              ],
+              [
+                  'clear',
+                  'Descartar alterações',
+                  AjeitoIcons.trash2(16),
+                  `aria-disabled="${!clear}"`
+              ]
+          ];
+          return rows.map(([id, label, icon, attrs])=>prefix ? `<button type="button" class="ajeito-btn" id="ajeito-btn-${prefix}${id}" ${attrs}>${label}</button>` : this.iconButton(id, label, icon, attrs)).join('');
+      }
+      onClick(id, listener, root = this.barEl) {
+          root.querySelector(`#ajeito-btn-${id}`)?.addEventListener('click', listener);
+      }
+      bindSecondary(root, prefix = '') {
+          const bind = (id, fn)=>this.onClick(prefix + id, fn, root);
+          bind('fidelity', ()=>{
+              const snap = this.store.getDesignFidelity() === 'snap-to-system';
+              this.store.setDesignFidelity(snap ? 'exact-pixel' : 'snap-to-system');
+              root.querySelector(`#ajeito-btn-${prefix}fidelity`)?.setAttribute('aria-pressed', String(!snap));
+          });
+          bind('parent', ()=>this.callbacks.onSelectParent());
+          bind('undo', ()=>{
+              this.callbacks.onUndo();
+              if (prefix) this.toggleMore(false);
+          });
+          bind('redo', ()=>{
+              this.callbacks.onRedo();
+              if (prefix) this.toggleMore(false);
+          });
+          bind('clear', ()=>this.confirmDiscard(`ajeito-btn-${prefix}clear`));
+          const notes = root.querySelector(`#ajeito-input-${prefix}notes`);
+          notes?.addEventListener('input', ()=>this.store.setUserNotes(notes.value));
+      }
+      getActive() {
+          return this.uiLayer.getRootNode().activeElement;
+      }
+      focusControl(id) {
+          if (!id) return null;
+          const control = this.uiLayer.querySelector(`#${id}`);
+          if (!control || control instanceof HTMLButtonElement && control.disabled || !control.getClientRects().length) return null;
+          control.focus({
+              preventScroll: true
+          });
+          return control;
+      }
+      setMode(enabled) {
+          if (this.editModeEnabled === enabled) return;
+          if (!enabled) this.multiSelectEnabled = false;
+          this.store.setEditMode(enabled);
+          this.callbacks.onToggleEditMode(enabled);
+      }
+      toggleMore(open) {
+          this.moreEl.hidden = !open;
+          this.barEl.querySelector('#ajeito-btn-more')?.setAttribute('aria-expanded', String(open));
+          if (!open) {
+              this.render();
+              this.focusControl('ajeito-btn-more');
+              return;
+          }
+          this.moreEl.innerHTML = `
+        <div class="ajeito-compact-actions">
+          <input type="text" class="ajeito-notes-input" id="ajeito-input-more-notes" placeholder="Nota para o agente"
+            aria-label="Nota para o agente (opcional)" value="${escapeHtmlLabel(this.store.getUserNotes())}">
+          ${this.secondaryButtons('more-')}
+        </div>
+        <button type="button" class="ajeito-btn" id="ajeito-btn-shortcuts">Ações e atalhos</button>
+        <button type="button" class="ajeito-btn" id="ajeito-btn-more-close">Fechar</button>`;
+          this.bindSecondary(this.moreEl, 'more-');
+          this.onClick('more-close', ()=>this.toggleMore(false), this.moreEl);
+          this.onClick('shortcuts', ()=>{
+              this.toggleMore(false);
+              this.showDialog('Ações e atalhos', `<ul>
+          <li>Alt+L abre ou fecha Camadas. Use setas para navegar e Enter ou Espaço para selecionar.</li>
+          <li>Selecionar vários permite adicionar ou remover itens no canvas e em Camadas. Shift+clique e Shift+Enter em Camadas também funcionam.</li>
+          <li>Duplo clique edita texto. Enter confirma e Esc cancela.</li>
+          <li>No canvas, Shift+Enter seleciona o pai, Enter seleciona o filho e as setas ajustam a posição.</li>
+          <li>Ctrl+Z ou Cmd+Z desfaz. Adicione Shift para refazer.</li>
+        </ul>`, 'ajeito-btn-more');
+          }, this.moreEl);
+          const first = this.moreEl.querySelector('#ajeito-input-more-notes');
+          (first?.getClientRects().length ? first : this.moreEl.querySelector('#ajeito-btn-shortcuts'))?.focus();
+      }
+      showDialog(title, body, trigger) {
+          this.dialogTrigger = trigger;
+          this.dialog.innerHTML = `<h2 id="ajeito-send-dialog-title">${escapeHtmlLabel(title)}</h2>${body}
+        <button type="button" class="ajeito-btn" data-close>Cancelar</button>`;
+          this.dialog.querySelector('[data-close]')?.addEventListener('click', ()=>this.dialog.close());
+          if (!this.dialog.open) this.dialog.showModal();
+          this.dialog.querySelector('[data-close]')?.focus();
+      }
+      confirmDiscard(trigger) {
+          const count = this.store.getModificationCount();
+          if (!count && !this.store.canUndo() && !this.store.canRedo()) return;
+          const pending = this.tracker.attempts.some((item)=>item.payload && item.phase !== 'failed');
+          this.showDialog('Descartar alterações', `<p>Descartar o rascunho de ${count} ${count === 1 ? 'elemento' : 'elementos'}?</p>
+        ${pending ? '<p>O envio em curso continua no agente.</p>' : ''}
+        <button type="button" class="ajeito-btn" data-confirm>Descartar alterações</button>`, trigger);
+          this.dialog.querySelector('[data-confirm]')?.addEventListener('click', ()=>{
+              this.dialog.close();
+              if (this.callbacks.onClearSession) this.callbacks.onClearSession();
+              else this.store.clearSession(true);
+          });
+      }
+      requestReview(explicit) {
+          if (this.submitting || this.checkingQueue || this.applyLocked || !this.store.getModificationCount()) return;
+          const payload = structuredClone(this.store.buildPayload());
+          if (!payload.modifications.length) return;
+          if (explicit || payload.modifications.some((mod)=>mod.targetScope !== 'instance-only')) {
+              const queue = this.tracker.queue;
+              this.review(payload, explicit ? 'ajeito-btn-review' : 'ajeito-btn-apply', queue && queue.expiresAt > Date.now() ? queue : undefined);
+          } else {
+              void this.confirmSend(payload, 'ajeito-btn-apply');
+          }
+      }
+      fingerprint(payload) {
+          const { timestamp: _timestamp, ...changes } = payload;
+          return JSON.stringify(changes);
+      }
+      review(payload, trigger, queue, updated = false) {
+          const plan = buildApplyPlan(payload, true);
+          this.showDialog('Revisar alterações', `
+        ${updated ? '<p role="status">O rascunho mudou. Confira a versão atual.</p>' : ''}
+        ${queue ? '<p>Já existe um pedido na fila. Enviar este lote substitui o pedido que aguarda o agente.</p>' : ''}
+        <p>${plan.items.length} ${plan.items.length === 1 ? 'elemento com alterações' : 'elementos com alterações'}</p>
+        ${payload.userNotes ? `<p>Nota para o agente · ${escapeHtmlLabel(payload.userNotes)}</p>` : ''}
+        ${plan.items.length > 1 ? '<button type="button" class="ajeito-btn" data-expand>Mostrar todos os detalhes</button>' : ''}
+        <ul class="ajeito-apply-plan-list">${renderApplyPlanHtml(plan)}</ul>
+        <button type="button" class="ajeito-btn ajeito-btn--primary" data-confirm>${queue ? 'Substituir e enviar' : 'Confirmar envio'}</button>`, trigger);
+          this.dialog.querySelector('[data-confirm]')?.addEventListener('click', ()=>void this.confirmSend(payload, trigger, queue));
+          this.dialog.querySelector('[data-expand]')?.addEventListener('click', ()=>{
+              for (const details of this.dialog.querySelectorAll('details'))details.open = true;
+          });
+      }
+      async confirmSend(reviewed, trigger, replacement) {
+          if (this.submitting || this.checkingQueue) return;
+          this.checkingQueue = true;
+          const dialogWasOpen = this.dialog.open;
+          const queue = await this.tracker.refresh();
+          this.checkingQueue = false;
+          if (dialogWasOpen && !this.dialog.open) return;
+          const current = structuredClone(this.store.buildPayload());
+          if (!current.modifications.length) {
+              if (this.dialog.open) this.dialog.close();
+              return;
+          }
+          const changed = this.fingerprint(reviewed) !== this.fingerprint(current);
+          if (changed || queue && queue.attemptId !== replacement?.attemptId) {
+              this.review(current, trigger, queue ?? undefined, changed);
+              return;
+          }
+          if (this.dialog.open) this.dialog.close();
+          const alerts = this.store.countContrastAlerts(current);
+          if (alerts) this.callbacks.onToast(`Contraste abaixo de AA em ${alerts} ${alerts === 1 ? 'elemento' : 'elementos'}.`, 'warning', 4000);
+          this.submitting = true;
+          this.render();
+          try {
+              if (!await this.tracker.submit(current, replacement?.attemptId)) {
+                  this.callbacks.onToast('O navegador não conseguiu guardar uma cópia recuperável do pedido.', 'error');
+                  this.showCopy(current, trigger);
+              }
+          } finally{
+              this.submitting = false;
+              this.render();
+              const latest = this.tracker.attempts[0];
+              if (latest) this.callbacks.onApplyChange?.(latest);
+          }
+      }
+      submitPayloadToAgent() {
+          this.requestReview(false);
+      }
+      showHistory() {
+          const trigger = 'ajeito-apply-history';
+          this.showDialog('Envios', this.tracker.attempts.map((item, i)=>`<section class="ajeito-send-entry">
+        <h3>${APPLY_PHASE_LABELS[item.phase]} · ${escapeHtmlLabel(new Date(item.startedAt).toLocaleTimeString('pt-BR'))}</h3>
+        ${item.message ? `<p>${escapeHtmlLabel(item.message)}</p>` : ''}
+        ${item.expiresAt ? `<p>Fila até ${escapeHtmlLabel(new Date(item.expiresAt).toLocaleTimeString('pt-BR'))}</p>` : ''}
+        ${item.payload ? `<button type="button" class="ajeito-btn" data-copy="${i}">Copiar alterações</button>
+          ${[
+                  'uncertain',
+                  'failed'
+              ].includes(item.phase) ? `<button type="button" class="ajeito-btn" data-recover="${i}">Recuperar alterações</button>` : ''}
+          <details><summary>Ver alterações</summary><ul class="ajeito-apply-plan-list">${renderApplyPlanHtml(buildApplyPlan(item.payload, true))}</ul></details>` : ''}
+        </section>`).join(''), trigger);
+          const snapshots = [
+              ...this.tracker.attempts
+          ];
+          for (const button of this.dialog.querySelectorAll('[data-copy], [data-recover]')){
+              const item = snapshots[Number(button.dataset.copy ?? button.dataset.recover)];
+              button.addEventListener('click', ()=>{
+                  if (!item.payload) return;
+                  if (button.dataset.copy !== undefined) void this.copy(item.payload, trigger);
+                  else {
+                      const result = this.store.recoverApplyDraft(item.payload);
+                      this.dialog.close();
+                      this.callbacks.onToast(result.skipped ? 'Os ajustes mais recentes foram preservados. O lote original segue disponível em Envios.' : 'Alterações recuperadas no rascunho.', 'info', 5000);
+                  }
+              });
+          }
+      }
+      copyText(payload) {
+          return [
+              'Aplique este payload do Ajeito no código-fonte.',
+              '```json',
+              JSON.stringify(payload, null, 2),
+              '```'
+          ].join('\n');
+      }
+      async copy(payload, trigger) {
+          try {
+              await navigator.clipboard.writeText(this.copyText(payload));
+              this.callbacks.onToast('Alterações copiadas.', 'success');
+          } catch  {
+              this.showCopy(payload, trigger);
+          }
+      }
+      showCopy(payload, trigger) {
+          this.showDialog('Copiar alterações', '<p>Selecione o texto abaixo e use Ctrl+C ou Cmd+C.</p><textarea readonly aria-label="Alterações para copiar"></textarea>', trigger);
+          const text = this.dialog.querySelector('textarea');
+          if (!text) return;
+          text.value = this.copyText(payload);
+          text.focus();
+          text.select();
+      }
   }
 
   // ============================================================================
@@ -17247,6 +17991,19 @@
       };
 
       this.overlayLayer.appendChild(this.containerEl);
+
+      let syncPending = false;
+      const scheduleSync = () => {
+        if (!this.selectedElement || syncPending) return;
+        syncPending = true;
+        requestAnimationFrame(() => {
+          syncPending = false;
+          this.syncPositions();
+        });
+      };
+      // A captura inclui a rolagem de contêineres internos.
+      window.addEventListener('scroll', scheduleSync, { capture: true, passive: true });
+      window.addEventListener('resize', scheduleSync);
     }
 
     setSelectedElement(el) {
@@ -17406,7 +18163,7 @@
       dot.className = `ajeito-radius-dot ajeito-radius-dot--${corner}`;
       dot.dataset.corner = corner;
       dot.title = `Raio · arraste para ajustar (Alt: só o canto ${CORNER_CONFIGS[corner].label} · Shift: livre)`;
-      dot.addEventListener('mousedown', (e) => this.startRadiusDrag(e, corner));
+      bindDragStart(dot, (e) => this.startRadiusDrag(e, corner));
       this.containerEl.appendChild(dot);
       return dot;
     }
@@ -17416,14 +18173,14 @@
       const isHorizontal = side === 'top' || side === 'bottom';
       bar.className = `ajeito-padding-bar ajeito-padding-bar--${isHorizontal ? 'h' : 'v'}`;
       bar.title = `Padding ${PADDING_SIDE_LABELS[side]} · arraste para ajustar (Alt: simétrico · Alt+Shift: 4 lados · Shift: livre)`;
-      bar.addEventListener('mousedown', (e) => this.startPaddingDrag(e, side));
+      bindDragStart(bar, (e) => this.startPaddingDrag(e, side));
       this.containerEl.appendChild(bar);
       return bar;
     }
 
     startRadiusDrag(e, corner) {
       const el = this.selectedElement;
-      if (!el) return;
+      if (!el || this.isDraggingGizmo) return;
       e.preventDefault();
       e.stopPropagation();
 
@@ -17448,11 +18205,6 @@
       this.tooltipPill.style.display = 'block';
 
       const onMove = (moveEvt) => {
-        // Soltou o botão fora da janela/aba (mouseup perdido): encerra o arraste em vez de seguir o cursor.
-        if (moveEvt.buttons === 0) {
-          onUp();
-          return;
-        }
         const isAlt = moveEvt.altKey || e.altKey;
         const startRadius = isAlt
           ? (startCornerRadius || startGlobalRadius)
@@ -17513,20 +18265,14 @@
       const onUp = () => {
         this.isDraggingGizmo = false;
         this.tooltipPill.style.display = 'none';
-        window.removeEventListener('mousemove', onMove, true);
-        window.removeEventListener('mouseup', onUp, true);
-        window.removeEventListener('blur', onUp);
       };
 
-      window.addEventListener('mousemove', onMove, true);
-      window.addEventListener('mouseup', onUp, true);
-      // Perda de foco (Alt+Tab, menu de contexto, DevTools) não entrega mouseup: sem isto o gizmo ficaria "preso"
-      window.addEventListener('blur', onUp);
+      listenForDrag(e.pointerId, onMove, onUp);
     }
 
     startPaddingDrag(e, side) {
       const el = this.selectedElement;
-      if (!el) return;
+      if (!el || this.isDraggingGizmo) return;
       e.preventDefault();
       e.stopPropagation();
 
@@ -17555,11 +18301,6 @@
       this.tooltipPill.style.display = 'block';
 
       const onMove = (moveEvt) => {
-        // Soltou o botão fora da janela/aba (mouseup perdido): encerra o arraste em vez de seguir o cursor.
-        if (moveEvt.buttons === 0) {
-          onUp();
-          return;
-        }
         let delta = 0;
         if (side === 'top') delta = moveEvt.clientY - startY;
         else if (side === 'bottom') delta = startY - moveEvt.clientY;
@@ -17743,15 +18484,9 @@
         this.paddingShadeEl.style.display = 'none';
         this.tooltipPill.style.display = 'none';
         this.tooltipPill.classList.remove('ajeito-gizmo-pill--guarded');
-        window.removeEventListener('mousemove', onMove, true);
-        window.removeEventListener('mouseup', onUp, true);
-        window.removeEventListener('blur', onUp);
       };
 
-      window.addEventListener('mousemove', onMove, true);
-      window.addEventListener('mouseup', onUp, true);
-      // Perda de foco não entrega mouseup (ver startRadiusDrag)
-      window.addEventListener('blur', onUp);
+      listenForDrag(e.pointerId, onMove, onUp);
     }
   }
 
@@ -17767,19 +18502,19 @@
    *    réguas vermelhas estilo Figma com a distância em pixels para os 4 lados do container e irmãos.
    * 3. Tradução semântica de Nudge para auto-margin (ml-auto, mt-auto) e gap (gap-*, gap-x-*, gap-y-*).
    */
-  
-  
-  
-  
-  
+
+
+
+
+
   class DragEngine {
     static animateFlip = SessionStore.animateFlip;
-  
+
     overlayLayer;
     store;
     onUpdateUI;
     onToast;
-  
+
     dropIndicatorEl;
     dropBadgeEl;
     distanceGuideTop;
@@ -17791,13 +18526,13 @@
     distanceLabelLeft;
     distanceLabelRight;
     siblingHighlightEl;
-  
+
     // Aliases para compatibilidade regressiva de testes
     distanceGuideH;
     distanceGuideV;
     distanceLabelH;
     distanceLabelV;
-  
+
     selectedElement = null;
     enabled = false;
     isDragging = false;
@@ -17814,17 +18549,17 @@
      * (profundidade da pilha undo) e dos estilos inline tocados. Permite REVERTER o gesto inteiro ao cancelar.
      */
     nudgeSession = null;
-  
+
     boundMouseDown;
     boundKeyDown;
     boundKeyUp;
-  
+
     constructor(overlayLayer, store, onUpdateUI, onToast) {
       this.overlayLayer = overlayLayer;
       this.store = store;
       this.onUpdateUI = onUpdateUI;
       this.onToast = onToast;
-  
+
       // 1. Indicador Azul de Drop para Reordenação Flex/Grid
       this.dropIndicatorEl = document.createElement('div');
       this.dropIndicatorEl.className = 'ajeito-drop-line';
@@ -17832,12 +18567,12 @@
       this.dropBadgeEl.className = 'ajeito-drop-badge';
       this.dropIndicatorEl.appendChild(this.dropBadgeEl);
       this.overlayLayer.appendChild(this.dropIndicatorEl);
-  
+
       // 2. Caixinha de destaque do irmão medido
       this.siblingHighlightEl = document.createElement('div');
       this.siblingHighlightEl.className = 'ajeito-distance-sibling-box';
       this.overlayLayer.appendChild(this.siblingHighlightEl);
-  
+
       // 3. Réguas Vermelhas de Distância Estilo Figma para os 4 lados (Top, Bottom, Left, Right)
       this.distanceGuideTop = document.createElement('div');
       this.distanceGuideTop.className = 'ajeito-distance-guide ajeito-distance-guide--v ajeito-distance-guide--top';
@@ -17845,39 +18580,39 @@
       this.distanceLabelTop.className = 'ajeito-distance-label';
       this.distanceGuideTop.appendChild(this.distanceLabelTop);
       this.overlayLayer.appendChild(this.distanceGuideTop);
-  
+
       this.distanceGuideBottom = document.createElement('div');
       this.distanceGuideBottom.className = 'ajeito-distance-guide ajeito-distance-guide--v ajeito-distance-guide--bottom';
       this.distanceLabelBottom = document.createElement('span');
       this.distanceLabelBottom.className = 'ajeito-distance-label';
       this.distanceGuideBottom.appendChild(this.distanceLabelBottom);
       this.overlayLayer.appendChild(this.distanceGuideBottom);
-  
+
       this.distanceGuideLeft = document.createElement('div');
       this.distanceGuideLeft.className = 'ajeito-distance-guide ajeito-distance-guide--h ajeito-distance-guide--left';
       this.distanceLabelLeft = document.createElement('span');
       this.distanceLabelLeft.className = 'ajeito-distance-label';
       this.distanceGuideLeft.appendChild(this.distanceLabelLeft);
       this.overlayLayer.appendChild(this.distanceGuideLeft);
-  
+
       this.distanceGuideRight = document.createElement('div');
       this.distanceGuideRight.className = 'ajeito-distance-guide ajeito-distance-guide--h ajeito-distance-guide--right';
       this.distanceLabelRight = document.createElement('span');
       this.distanceLabelRight.className = 'ajeito-distance-label';
       this.distanceGuideRight.appendChild(this.distanceLabelRight);
       this.overlayLayer.appendChild(this.distanceGuideRight);
-  
+
       // Aliases
       this.distanceGuideH = this.distanceGuideLeft;
       this.distanceGuideV = this.distanceGuideTop;
       this.distanceLabelH = this.distanceLabelLeft;
       this.distanceLabelV = this.distanceLabelTop;
-  
+
       this.boundMouseDown = this.handleMouseDown.bind(this);
       this.boundKeyDown = this.handleKeyDown.bind(this);
       this.boundKeyUp = this.handleKeyUp.bind(this);
     }
-  
+
     enable() {
       if (this.enabled) return;
       this.enabled = true;
@@ -17890,7 +18625,7 @@
       window.addEventListener('keydown', this.boundKeyDown, true);
       window.addEventListener('keyup', this.boundKeyUp, true);
     }
-  
+
     disable() {
       if (!this.enabled) return;
       this.enabled = false;
@@ -17900,25 +18635,25 @@
       window.removeEventListener('keyup', this.boundKeyUp, true);
       this.hideGuides();
     }
-  
+
     setInlineEditingProbe(probe) {
       this.isInlineEditingProbe = probe;
     }
-  
+
     setSelectedElement(el) {
       // Trocar a seleção no meio do arraste invalida o gesto (o alvo deixou de ser o selecionado).
       if (this.draggedEl && el !== this.draggedEl) this.cancelDrag();
       this.selectedElement = el;
       if (!el) this.hideGuides();
     }
-  
+
     showDistanceGuidesForElement(el) {
       const parent = el.parentElement;
       if (parent && parent !== document.body) {
         this.renderFigmaDistanceGuides(el, parent);
       }
     }
-  
+
     hideGuides() {
       this.dropIndicatorEl.style.display = 'none';
       this.distanceGuideTop.style.display = 'none';
@@ -17927,7 +18662,7 @@
       this.distanceGuideRight.style.display = 'none';
       if (this.siblingHighlightEl) this.siblingHighlightEl.style.display = 'none';
     }
-  
+
     handleKeyDown(e) {
       if (e.key === 'Escape' && this.dragCleanup) {
         this.cancelDrag();
@@ -17941,24 +18676,24 @@
         }
       }
     }
-  
+
     handleKeyUp(e) {
       if (!this.enabled) return;
       if (e.key === 'Alt' && !this.isDragging) {
         this.hideGuides();
       }
     }
-  
+
     /** Caminho legado (navegador sem PointerEvent): o mousedown chega normalmente. */
     handleMouseDown(e) {
       if (!this.enabled || e.button !== 0) return;
       if (EventShield.isEventInsideAjeitoUI(e)) return;
-  
+
       this.startDrag(e.clientX, e.clientY, { shiftKey: e.shiftKey, altKey: e.altKey });
       // Evita seleção nativa de texto / drag nativo enquanto o arraste do Ajeito está ativo.
       if (this.dragCleanup) e.preventDefault();
     }
-  
+
     /**
      * Inicia o gesto de arraste do elemento selecionado a partir de um press em (startX, startY).
      * Não faz hit-test (`elementFromPoint`): quem chama já resolveu a seleção, e algo da página
@@ -17968,7 +18703,7 @@
       const el = this.selectedElement;
       if (!this.enabled || !el) return;
       if (el === document.body || el === document.documentElement) return;
-  
+
       const parent = el.parentElement;
       const editable = Boolean(
         el.isContentEditable ||
@@ -17989,35 +18724,35 @@
       ) {
         return;
       }
-  
+
       // Um press novo sem soltar o anterior (pointerup perdido) nunca empilha listeners.
       this.cancelDrag();
-  
+
       const computed = window.getComputedStyle(el);
       const startMarginTop = parseFloat(computed.marginTop || '0') || 0;
       const startMarginLeft = parseFloat(computed.marginLeft || '0') || 0;
-  
+
       const siblings = Array.from(parent.children).filter(
         (c) => c instanceof HTMLElement && c.id !== 'ajeito-root'
       );
       const initialIndex = siblings.indexOf(el);
       let candidateTargetIndex = initialIndex;
       let hasMovedThreshold = false;
-  
+
       const listCtx = SelectionEngine.detectListContext(el);
       const fiber = findReactFiberOnElement(el);
       const isMapList = listCtx.isLikelyListItem || (fiber && fiber.key != null);
-  
+
       const onMove = (moveEvt) => {
         const dx = moveEvt.clientX - startX;
         const dy = moveEvt.clientY - startY;
-  
+
         if (!hasMovedThreshold && Math.hypot(dx, dy) < 6) {
           return;
         }
         hasMovedThreshold = true;
         this.isDragging = true;
-  
+
         // Modo A: Se o usuário segurar Alt (ou não tiver irmãos para reordenar), faz Nudge de espaçamento com réguas vermelhas estilo Figma
         if (moveEvt.altKey || siblings.length < 2) {
           this.dropIndicatorEl.style.display = 'none';
@@ -18026,13 +18761,13 @@
           this.restoreDragOpacity();
           const isExact = moveEvt.shiftKey || this.store.getDesignFidelity() === 'exact-pixel';
           const snap = (v) => (isExact ? Math.round(v) : Math.round(v / 4) * 4);
-  
+
           const nextMt = snap(startMarginTop + dy);
           const nextMl = snap(startMarginLeft + dx);
-  
+
           // Ponto de partida do gesto: capturado ANTES da primeira escrita (store + estilos inline).
           this.beginNudgeSession(el, parent);
-  
+
           this.store.recordStyleChange(el, 'marginTop', `${nextMt}px`, {
             actionType: 'drag-nudged',
             exactValueRequested: isExact,
@@ -18041,14 +18776,14 @@
             actionType: 'drag-nudged',
             exactValueRequested: isExact,
           });
-  
+
           const nudgeResult = this.store.recordNudgeOffset(
             el,
             nextMl - startMarginLeft,
             nextMt - startMarginTop,
             isExact
           );
-  
+
           if (nudgeResult.layoutTranslation === 'auto-margin') {
             if (nudgeResult.autoMarginDirection === 'left') {
               el.style.marginLeft = 'auto';
@@ -18086,30 +18821,30 @@
               exactValueRequested: isExact,
             });
           }
-  
+
           this.renderFigmaDistanceGuides(el, parent);
           this.onUpdateUI();
           return;
         }
-  
+
         // Modo B: Smart Reorder entre irmãos em Flex/Grid/Stack
         this.hideGuides();
         this.applyDragOpacity(el);
-  
+
         const parentComputed = window.getComputedStyle(parent);
         const isColumn =
           parentComputed.display.includes('flex') && parentComputed.flexDirection.startsWith('column');
         const isRow =
           parentComputed.display.includes('grid') ||
           (parentComputed.display.includes('flex') && !parentComputed.flexDirection.startsWith('column'));
-  
+
         let indicatorRect = null;
         let placeAfter = false;
-  
+
         if (isColumn) {
           let closestIdx = initialIndex;
           let minDistance = Infinity;
-  
+
           siblings.forEach((sib, idx) => {
             const r = sib.getBoundingClientRect();
             const centerX = r.left + r.width / 2;
@@ -18122,14 +18857,14 @@
               placeAfter = moveEvt.clientY > centerY;
             }
           });
-  
+
           // column-reverse: "abaixo" na tela é ANTES no DOM.
           const reversedDom = parentComputed.flexDirection === 'column-reverse';
           const domAfter = reversedDom ? !placeAfter : placeAfter;
           const targetSlot = domAfter ? closestIdx + 1 : closestIdx;
           candidateTargetIndex = targetSlot > initialIndex ? targetSlot - 1 : targetSlot;
           candidateTargetIndex = Math.max(0, Math.min(siblings.length - 1, candidateTargetIndex));
-  
+
           if (indicatorRect) {
             const r = indicatorRect;
             this.dropIndicatorEl.style.display = 'block';
@@ -18157,12 +18892,12 @@
               });
             }
           });
-  
+
           rows.sort((a, b) => a.top - b.top);
           for (const row of rows) {
             row.items.sort((a, b) => a.rect.left - b.rect.left);
           }
-  
+
           let targetRow = rows[0] || { top: 0, bottom: 0, items: [] };
           if (rows.length > 1) {
             if (moveEvt.clientY <= rows[0].top) {
@@ -18185,14 +18920,14 @@
               }
             }
           }
-  
+
           const rowItems = targetRow.items;
           let targetSlot = initialIndex;
-  
+
           if (rowItems.length > 0) {
             let closestItem = rowItems[0];
             let minItemDist = Infinity;
-  
+
             for (const it of rowItems) {
               const centerX = it.rect.left + it.rect.width / 2;
               const centerY = it.rect.top + it.rect.height / 2;
@@ -18202,7 +18937,7 @@
                 closestItem = it;
               }
             }
-  
+
             const centerX = closestItem.rect.left + closestItem.rect.width / 2;
             placeAfter = moveEvt.clientX > centerX;
             // row-reverse e direction: rtl (um dos dois, não ambos) invertem a ordem visual em
@@ -18213,10 +18948,10 @@
             targetSlot = domAfter ? closestItem.index + 1 : closestItem.index;
             indicatorRect = closestItem.rect;
           }
-  
+
           candidateTargetIndex = targetSlot > initialIndex ? targetSlot - 1 : targetSlot;
           candidateTargetIndex = Math.max(0, Math.min(siblings.length - 1, candidateTargetIndex));
-  
+
           if (indicatorRect) {
             const r = indicatorRect;
             this.dropIndicatorEl.style.display = 'block';
@@ -18226,7 +18961,7 @@
             this.dropIndicatorEl.style.left = `${placeAfter ? r.right + 2 : r.left - 4}px`;
           }
         }
-  
+
         if (isMapList) {
           this.dropIndicatorEl.classList.add('ajeito-drop-line--map');
           this.dropBadgeEl.textContent = `.map() #${candidateTargetIndex + 1}`;
@@ -18239,13 +18974,16 @@
           this.dropBadgeEl.style.display = 'block';
         }
       };
-  
-      const onUp = () => {
+
+      const onEnd = (event) => {
+        if (!event) {
+          this.cancelDrag();
+          return;
+        }
         const wasDragging = this.isDragging;
-        // Soltar CONFIRMA o gesto (inclusive o nudge já gravado): remove listeners, restaura opacity,
-        // esconde guias e zera isDragging sem reverter nada.
+        // Soltar confirma o ajuste já gravado durante o gesto.
         this.finishDrag();
-  
+
         if (wasDragging && candidateTargetIndex !== initialIndex && candidateTargetIndex >= 0) {
           this.store.recordReorderInParent(el, parent, initialIndex, candidateTargetIndex);
           if (this.onToast) {
@@ -18257,31 +18995,20 @@
           this.onUpdateUI();
         }
       };
-  
-      const usePointerEvents = typeof PointerEvent !== 'undefined';
-      const moveType = usePointerEvents ? 'pointermove' : 'mousemove';
-      const upType = usePointerEvents ? 'pointerup' : 'mouseup';
-      const onAbort = () => this.cancelDrag();
+
       const blockNativeSelection = (ev) => ev.preventDefault();
-  
-      window.addEventListener(moveType, onMove, true);
-      window.addEventListener(upType, onUp, true);
-      if (usePointerEvents) window.addEventListener('pointercancel', onAbort, true);
-      window.addEventListener('blur', onAbort, true);
+      const stopTracking = listenForDrag(mods.pointerId, onMove, onEnd);
       window.addEventListener('selectstart', blockNativeSelection, true);
       window.addEventListener('dragstart', blockNativeSelection, true);
-  
+
       this.draggedEl = el;
       this.dragCleanup = () => {
-        window.removeEventListener(moveType, onMove, true);
-        window.removeEventListener(upType, onUp, true);
-        if (usePointerEvents) window.removeEventListener('pointercancel', onAbort, true);
-        window.removeEventListener('blur', onAbort, true);
+        stopTracking();
         window.removeEventListener('selectstart', blockNativeSelection, true);
         window.removeEventListener('dragstart', blockNativeSelection, true);
       };
     }
-  
+
     applyDragOpacity(el) {
       if (!this.opacityBackup) {
         const priority =
@@ -18290,7 +19017,7 @@
       }
       el.style.opacity = '0.55';
     }
-  
+
     /** Restaura o opacity inline original; sem reorder aplicado não toca no estilo. */
     restoreDragOpacity() {
       const b = this.opacityBackup;
@@ -18302,7 +19029,7 @@
         b.el.style.opacity = b.value;
       }
     }
-  
+
     /**
      * CANCELA o arraste em andamento (Esc, pointercancel, blur, disable(), troca de seleção ou um novo
      * press sem pointerup): encerra o gesto e REVERTE o nudge gravado durante ele (margens, gap e
@@ -18312,13 +19039,13 @@
       this.rollbackNudgeSession();
       this.teardownDrag();
     }
-  
+
     /** Soltar o ponteiro: encerra o gesto mantendo o que foi gravado (nada é revertido). */
     finishDrag() {
       this.nudgeSession = null;
       this.teardownDrag();
     }
-  
+
     /** Remove listeners, restaura opacity, esconde guias e zera isDragging. */
     teardownDrag() {
       const cleanup = this.dragCleanup;
@@ -18329,15 +19056,15 @@
       if (cleanup || this.isDragging) this.hideGuides();
       this.isDragging = false;
     }
-  
+
     /** Propriedades inline que o nudge pode tocar (a margem, o display automático e o gap do pai). */
     static NUDGE_ELEMENT_PROPS = ['marginTop', 'marginLeft', 'marginRight', 'marginBottom', 'display'];
     static NUDGE_PARENT_PROPS = ['gap', 'columnGap', 'rowGap'];
-  
+
     static toKebab(prop) {
       return prop.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
     }
-  
+
     /** Marca o início do nudge do gesto (idempotente): profundidade do undo + estilos inline originais. */
     beginNudgeSession(el, parent) {
       if (this.nudgeSession) return;
@@ -18357,7 +19084,7 @@
         inline,
       };
     }
-  
+
     /**
      * Reverte o nudge do gesto: `store.rollbackToUndoDepth` desfaz e DESCARTA (sem poluir o redo) as
      * entradas gravadas desde o início do gesto; depois restaura os estilos inline capturados (cobre
@@ -18367,11 +19094,11 @@
       const session = this.nudgeSession;
       this.nudgeSession = null;
       if (!session) return;
-  
+
       if (session.undoDepth >= 0 && typeof this.store.rollbackToUndoDepth === 'function') {
         this.store.rollbackToUndoDepth(session.undoDepth);
       }
-  
+
       for (const { target, prop, value, priority } of session.inline) {
         const style = target.style;
         if (priority && typeof style.setProperty === 'function') {
@@ -18380,10 +19107,10 @@
           (style)[prop] = value;
         }
       }
-  
+
       this.onUpdateUI();
     }
-  
+
     /**
      * Calcula as distâncias em pixels para os 4 lados (Top, Bottom, Left, Right)
      * em relação aos irmãos mais próximos ou bordas do container pai.
@@ -18391,28 +19118,28 @@
     calculateDistanceGuides(el, parent) {
       const elRect = el.getBoundingClientRect();
       const parentRect = parent.getBoundingClientRect();
-  
+
       // Fórmulas exatas de fallback para o container pai
       let distTop = Math.max(0, Math.round(elRect.top - parentRect.top));
       let distLeft = Math.max(0, Math.round(elRect.left - parentRect.left));
       let distBottom = Math.max(0, Math.round(parentRect.bottom - elRect.bottom));
       let distRight = Math.max(0, Math.round(parentRect.right - elRect.right));
-  
+
       let topTarget = 'parent';
       let bottomTarget = 'parent';
       let leftTarget = 'parent';
       let rightTarget = 'parent';
-  
+
       let topSibling;
       let bottomSibling;
       let leftSibling;
       let rightSibling;
-  
+
       const siblings = Array.from(parent.children).filter(
         (c) =>
           c instanceof HTMLElement && c !== el && c.id !== 'ajeito-root' && c.offsetParent !== null
       );
-  
+
       // Só vale como "irmão" quem se sobrepõe na projeção do outro eixo; senão a medida é a do pai.
       // 1. Irmão superior mais próximo
       let minTopDist = Infinity;
@@ -18429,7 +19156,7 @@
           }
         }
       }
-  
+
       // 2. Irmão inferior mais próximo
       let minBottomDist = Infinity;
       for (const sib of siblings) {
@@ -18445,7 +19172,7 @@
           }
         }
       }
-  
+
       // 3. Irmão à esquerda mais próximo
       let minLeftDist = Infinity;
       for (const sib of siblings) {
@@ -18461,7 +19188,7 @@
           }
         }
       }
-  
+
       // 4. Irmão à direita mais próximo
       let minRightDist = Infinity;
       for (const sib of siblings) {
@@ -18477,7 +19204,7 @@
           }
         }
       }
-  
+
       return {
         distTop,
         distBottom,
@@ -18493,7 +19220,7 @@
         rightSibling,
       };
     }
-  
+
     /**
      * Desenha as linhas vermelhas tracejadas estilo Figma mostrando a distância em pixels
      * para os 4 lados (Top, Bottom, Left, Right) em relação ao container pai ou irmãos adjacentes.
@@ -18502,7 +19229,7 @@
       const elRect = el.getBoundingClientRect();
       const parentRect = parent.getBoundingClientRect();
       const meas = this.calculateDistanceGuides(el, parent);
-  
+
       // 1. Top Guide
       if (meas.distTop > 0) {
         this.distanceGuideTop.style.display = 'block';
@@ -18521,7 +19248,7 @@
       } else {
         this.distanceGuideTop.style.display = 'none';
       }
-  
+
       // 2. Bottom Guide
       if (meas.distBottom > 0) {
         this.distanceGuideBottom.style.display = 'block';
@@ -18536,7 +19263,7 @@
       } else {
         this.distanceGuideBottom.style.display = 'none';
       }
-  
+
       // 3. Left Guide
       if (meas.distLeft > 0) {
         this.distanceGuideLeft.style.display = 'block';
@@ -18555,7 +19282,7 @@
       } else {
         this.distanceGuideLeft.style.display = 'none';
       }
-  
+
       // 4. Right Guide
       if (meas.distRight > 0) {
         this.distanceGuideRight.style.display = 'block';
@@ -18570,7 +19297,7 @@
       } else {
         this.distanceGuideRight.style.display = 'none';
       }
-  
+
       // 5. Highlight no irmão medido
       const primarySibling =
         meas.leftSibling || meas.rightSibling || meas.topSibling || meas.bottomSibling;
@@ -18636,6 +19363,7 @@
     emptyStateEl;
 
     isOpen = false;
+    focusLayer = null;
     searchQuery = '';
     lastRevealedPrimary = null;
     collapsedNodes = new WeakSet();
@@ -18653,6 +19381,7 @@
 
       this.drawerEl = document.createElement('div');
       this.drawerEl.className = 'ajeito-layers-drawer';
+      this.drawerEl.inert = true;
       this.drawerEl.setAttribute('data-ajeito-ignore', 'true');
 
       // Constrói HTML estrutural da Gaveta
@@ -18694,12 +19423,14 @@
 
         <div class="ajeito-layers-footer">
           <span id="ajeito-layers-footer-status" title="Shift+Clique seleciona várias camadas">Nenhum selecionado</span>
+          <button type="button" class="ajeito-btn" id="ajeito-layers-edit" hidden>Editar seleção</button>
         </div>
       `;
 
       this.uiLayer.appendChild(this.drawerEl);
 
       this.treeContainerEl = this.drawerEl.querySelector('#ajeito-layers-tree');
+      this.treeContainerEl.setAttribute('aria-multiselectable', 'true');
       this.countEl = this.drawerEl.querySelector('#ajeito-layers-count');
       this.footerStatusEl = this.drawerEl.querySelector('#ajeito-layers-footer-status');
       this.searchInput = this.drawerEl.querySelector('#ajeito-layers-search');
@@ -18712,17 +19443,24 @@
       return this.isOpen;
     }
 
+    hasFocus() {
+      return this.drawerEl.contains((this.drawerEl.getRootNode()).activeElement);
+    }
+
     open() {
       if (this.isOpen) return;
       this.isOpen = true;
+      this.drawerEl.inert = false;
       this.drawerEl.classList.add('ajeito-layers-drawer--open');
       this.refreshTree();
       this.callbacks.onStateChange?.(true);
+      this.searchInput.focus({ preventScroll: true });
     }
 
     close() {
       if (!this.isOpen) return;
       this.isOpen = false;
+      this.drawerEl.inert = true;
       this.drawerEl.classList.remove('ajeito-layers-drawer--open');
       this.callbacks.onStateChange?.(false);
     }
@@ -18741,6 +19479,9 @@
      * Recarrega e renderiza a árvore de nós a partir de document.body
      */
     refreshTree() {
+      const active = (this.drawerEl.getRootNode()).activeElement;
+      const restoreTreeFocus = this.treeContainerEl.contains(active);
+      const action = active?.dataset.action;
       this.elementToItemMap.clear();
       this.treeContainerEl.innerHTML = '';
 
@@ -18765,18 +19506,28 @@
         const idStr = el.id ? `#${el.id}` : '';
         const classStr = Array.from(el.classList).slice(0, 2).map((c) => `.${c}`).join('');
 
+        const directText = Array.from(el.childNodes).filter((node) => node.nodeType === 3).map((node) => node.nodeValue).join(' ');
+        const accessibleName = (el.getAttribute('aria-labelledby') || '')
+          .split(/\s+/).map((id) => document.getElementById(id)?.textContent || '').join(' ').trim()
+          || el.getAttribute('aria-label') || el.getAttribute('alt')
+          || Array.from((el).labels ?? [], (label) => label.textContent).join(' ');
         const matchesSearch =
           !query ||
           tagName.includes(query) ||
           (componentName && componentName.toLowerCase().includes(query)) ||
           idStr.toLowerCase().includes(query) ||
-          classStr.toLowerCase().includes(query);
+          classStr.toLowerCase().includes(query) ||
+          directText.toLowerCase().includes(query) ||
+          accessibleName.toLowerCase().includes(query);
 
         // Container da Linha
         const itemRow = document.createElement('div');
         itemRow.className = 'ajeito-layer-item';
         itemRow.style.paddingLeft = `${Math.min(depth * 12 + 4, 136)}px`;
         itemRow.setAttribute('role', 'treeitem');
+        itemRow.setAttribute('aria-label', [componentName || tagName, idStr, (accessibleName || directText).trim().slice(0, 80)].filter(Boolean).join(' '));
+        itemRow.setAttribute('aria-level', String(depth + 1));
+        itemRow.tabIndex = -1;
         itemRow.dataset.tag = tagName;
 
         // Durante a busca o colapso é ignorado (a filtragem manda): senão descendentes de nós recolhidos nunca casam
@@ -18789,6 +19540,7 @@
 
         // Caret de Expandir/Recolher
         const hasChildren = validChildren.length > 0;
+        if (hasChildren && !query) itemRow.setAttribute('aria-expanded', String(!isCollapsed));
         const caretHtml = hasChildren
           ? `<span class="ajeito-layer-caret" data-action="toggle-collapse" role="button" aria-label="${isCollapsed ? 'Expandir' : 'Recolher'}" title="${isCollapsed ? 'Expandir' : 'Recolher'}">${
               isCollapsed ? AjeitoIcons.chevronRight(10) : AjeitoIcons.chevronDown(10)
@@ -18817,11 +19569,11 @@
 
         const eyeIcon = isHidden ? AjeitoIcons.eyeOff(12) : AjeitoIcons.eye(12);
         const lockIcon = isLocked ? AjeitoIcons.lock(12) : AjeitoIcons.unlock(12);
-        const eyeLabel = isHidden ? 'Mostrar' : 'Ocultar';
-        const lockLabel = isLocked ? 'Destravar' : 'Travar';
+        const eyeLabel = isHidden ? 'Mostrar na prévia' : 'Ocultar na prévia';
+        const lockLabel = isLocked ? 'Desbloquear seleção' : 'Bloquear seleção';
         if (isHidden) itemRow.classList.add('ajeito-layer-item--hidden');
         if (isLocked) itemRow.classList.add('ajeito-layer-item--locked');
-        if (isSelected) itemRow.setAttribute('aria-selected', 'true');
+        itemRow.setAttribute('aria-selected', String(isSelected));
 
         itemRow.innerHTML = `
           ${caretHtml}
@@ -18832,15 +19584,17 @@
             <span class="ajeito-layer-classes">${escapeHtmlLabel(`${idStr}${classStr}`)}</span>
           </div>
           <div class="ajeito-layer-tools">
-            <button type="button" class="ajeito-layer-btn ${isHidden ? 'ajeito-layer-btn--active' : ''}" data-action="toggle-visibility" aria-label="${eyeLabel}" title="${eyeLabel}" aria-pressed="${isHidden}">
+            <button type="button" tabindex="-1" class="ajeito-layer-btn ${isHidden ? 'ajeito-layer-btn--active' : ''}" data-action="toggle-visibility" aria-label="${eyeLabel}" title="${eyeLabel}" aria-pressed="${isHidden}">
               ${eyeIcon}
             </button>
-            <button type="button" class="ajeito-layer-btn ${isLocked ? 'ajeito-layer-btn--active' : ''}" data-action="toggle-lock" aria-label="${lockLabel}" title="${lockLabel}" aria-pressed="${isLocked}">
+            <button type="button" tabindex="-1" class="ajeito-layer-btn ${isLocked ? 'ajeito-layer-btn--active' : ''}" data-action="toggle-lock" aria-label="${lockLabel}" title="${lockLabel}" aria-pressed="${isLocked}">
               ${lockIcon}
             </button>
           </div>
         `;
 
+        itemRow.addEventListener('focusin', () => this.setFocusLayer(el));
+        itemRow.addEventListener('keydown', (event) => this.handleTreeKey(event, el));
         // Eventos de clique, seleção e hover no item da árvore
         itemRow.addEventListener('click', (e) => {
           const target = e.target;
@@ -18872,14 +19626,8 @@
           }
 
           e.stopPropagation();
-          if (this.lockedElements.has(el)) {
-            this.callbacks.onToast?.('Camada travada. Destrave para selecionar.', 'warning');
-            return;
-          }
-
-          // Multi-seleção com Shift+Click ou Seleção Única
-          const isShift = e.shiftKey;
-          this.selectionEngine.selectElementProgrammatically(el, isShift);
+          this.setFocusLayer(el, true);
+          this.selectLayer(el, e.shiftKey);
         });
 
         itemRow.addEventListener('mouseenter', () => {
@@ -18892,7 +19640,7 @@
           this.callbacks.onHoverElement?.(null);
         });
 
-        this.elementToItemMap.set(el, itemRow);
+        if (matchesSearch) this.elementToItemMap.set(el, itemRow);
 
         const wrapper = document.createElement('div');
         wrapper.className = 'ajeito-layer-node-wrapper';
@@ -18903,6 +19651,11 @@
         if (hasChildren && !isCollapsed) {
           const childrenGroup = document.createElement('div');
           childrenGroup.className = 'ajeito-layer-children';
+          childrenGroup.setAttribute('role', 'group');
+          if (!query) {
+            childrenGroup.id = `ajeito-layer-group-${totalCount}`;
+            itemRow.setAttribute('aria-owns', childrenGroup.id);
+          }
           for (const child of validChildren) {
             const childRow = buildNode(child, depth + 1);
             if (childRow) {
@@ -18916,6 +19669,7 @@
         if (query && !matchesSearch && !childMatchedAny) {
           return null;
         }
+        if (query && !matchesSearch) itemRow.remove();
 
         return wrapper;
       };
@@ -18936,17 +19690,94 @@
       this.emptyStateEl.hidden = !isEmpty;
       this.treeContainerEl.hidden = isEmpty;
       this.syncSelection(this.selectionEngine.getSelectedElements(), this.selectionEngine.getSelectedElement());
+      const old = this.focusLayer;
+      const fallback = this.selectionEngine.getSelectedElement();
+      const first = this.visibleLayers()[0];
+      this.focusLayer = null;
+      const target = old && this.elementToItemMap.has(old) ? old : fallback && this.elementToItemMap.has(fallback) ? fallback : first;
+      this.setFocusLayer(target);
+      if (restoreTreeFocus) {
+        const row = target && this.elementToItemMap.get(target);
+        (action && row?.querySelector(`button[data-action="${action}"]`) || row || this.searchInput).focus();
+      }
+    }
+
+    visibleLayers() {
+      return Array.from(this.elementToItemMap.keys());
+    }
+
+    setFocusLayer(el, focus = false) {
+      const row = el && this.elementToItemMap.get(el);
+      if (!el || !row) return;
+      if (this.focusLayer !== el) {
+        const previous = this.focusLayer && this.elementToItemMap.get(this.focusLayer);
+        if (previous) {
+          previous.tabIndex = -1;
+          for (const button of previous.querySelectorAll('button')) button.tabIndex = -1;
+        }
+        this.focusLayer = el;
+        row.tabIndex = 0;
+        for (const button of row.querySelectorAll('button')) button.tabIndex = 0;
+      }
+      if (focus) row.focus();
+    }
+
+    selectLayer(el, multiple) {
+      if (this.lockedElements.has(el)) {
+        this.callbacks.onToast?.('Camada bloqueada. Desbloqueie para selecionar.', 'warning');
+        return;
+      }
+      this.selectionEngine.selectElementProgrammatically(el, multiple || this.selectionEngine.isMultiSelectMode());
+    }
+
+    handleTreeKey(e, el) {
+      if (e.target !== this.elementToItemMap.get(el) || e.isComposing) return;
+      const list = this.visibleLayers();
+      const i = list.indexOf(el);
+      let next;
+      switch (e.key) {
+        case 'ArrowUp': next = list[i - 1]; break;
+        case 'ArrowDown': next = list[i + 1]; break;
+        case 'Home': next = list[0]; break;
+        case 'End': next = list[list.length - 1]; break;
+        case 'ArrowRight':
+          if (this.collapsedNodes.has(el) && !this.searchQuery) {
+            this.collapsedNodes.delete(el);
+            this.refreshTree();
+          } else if (list[i + 1] && el.contains(list[i + 1])) next = list[i + 1];
+          break;
+        case 'ArrowLeft':
+          if (!this.searchQuery && this.elementToItemMap.get(el)?.getAttribute('aria-expanded') === 'true') {
+            this.collapsedNodes.add(el);
+            this.refreshTree();
+          } else {
+            let parent = el.parentElement;
+            while (parent && !this.elementToItemMap.has(parent)) parent = parent.parentElement;
+            next = parent ?? undefined;
+          }
+          break;
+        case 'Enter':
+        case ' ':
+          this.selectLayer(el, e.shiftKey);
+          break;
+        default: return;
+      }
+      e.preventDefault();
+      if (next) this.setFocusLayer(next, true);
     }
 
     /**
      * Sincroniza classes visuais de seleção nos itens da árvore e faz scroll até o item ativo.
      */
     syncSelection(selectedElements, primary) {
+      const edit = this.drawerEl.querySelector('#ajeito-layers-edit');
+      if (edit) edit.hidden = !primary;
       for (const [el, itemRow] of this.elementToItemMap.entries()) {
         const isSelected = selectedElements.includes(el);
         const isPrimary = el === primary;
         itemRow.classList.toggle('ajeito-layer-item--selected', isSelected);
         itemRow.classList.toggle('ajeito-layer-item--primary', isPrimary);
+        itemRow.setAttribute('aria-selected', String(isSelected));
       }
 
       if (!primary) this.lastRevealedPrimary = null;
@@ -19015,6 +19846,10 @@
     }
 
     bindHeaderEvents() {
+      this.drawerEl.querySelector('#ajeito-layers-edit')?.addEventListener('click', () => {
+        this.close();
+        this.callbacks.onEditSelection?.();
+      });
       this.drawerEl.querySelector('#ajeito-layers-btn-refresh')?.addEventListener('click', () => {
         this.refreshTree();
       });
@@ -19026,6 +19861,11 @@
       this.searchInput.addEventListener('input', () => {
         this.searchQuery = this.searchInput.value;
         this.refreshTree();
+      });
+      this.searchInput.addEventListener('keydown', (e) => {
+        if (e.key !== 'ArrowDown' || e.isComposing) return;
+        e.preventDefault();
+        this.setFocusLayer(this.visibleLayers()[0], true);
       });
     }
   }
@@ -19042,9 +19882,9 @@
    * 3. Enviar eventos upstream para o servidor via POST /events sem requisições pesadas ou websockets externos
    * 4. Manter reconexão resiliente e atualizar status visual na TopBar
    */
-  
-  
-  
+
+
+
   class AjeitoSSEClient {
     eventSource = null;
     serverUrl;
@@ -19057,29 +19897,29 @@
     onStatusChange;
     pageLifecycleBound = false;
     suspendedByPageHide = false;
-  
+
     constructor(options = {}) {
       const port = options.serverPort || 4747;
       this.serverUrl = options.serverUrl || `http://localhost:${port}`;
       this.role = options.role || 'browser';
       this.onStatusChange = options.onStatusChange;
     }
-  
+
     connect() {
       if (typeof window === 'undefined' || typeof window.EventSource === 'undefined') {
         return;
       }
-  
+
       if (this.eventSource) {
         this.disconnect();
       }
-  
+
       this.bindPageLifecycle();
-  
+
       try {
         const url = `${this.serverUrl}/events?role=${this.role}`;
         this.eventSource = new EventSource(url);
-  
+
         this.eventSource.onopen = () => {
           this.isConnected = true;
           this.reconnectAttempts = 0;
@@ -19087,7 +19927,7 @@
             this.onStatusChange(true, this.clientId);
           }
         };
-  
+
         this.eventSource.onerror = () => {
           const wasConnected = this.isConnected;
           this.isConnected = false;
@@ -19100,7 +19940,7 @@
             this.scheduleReconnect();
           }
         };
-  
+
         // Handshake inicial enviado pelo servidor
         this.registerNativeListener('handshake', (raw) => {
           const data = raw;
@@ -19111,12 +19951,12 @@
             }
           }
         });
-  
+
         // Heartbeat periódico (ping)
         this.registerNativeListener('ping', () => {
           // Mantém canal ativo
         });
-  
+
         // Re-anexa quaisquer listeners previamente registrados (inclui 'handshake'/'ping':
         // os internos acima são separados, então não há duplicação de efeito).
         for (const eventName of this.listeners.keys()) {
@@ -19126,7 +19966,7 @@
         this.scheduleReconnect();
       }
     }
-  
+
     /**
      * bfcache: o Chrome pode congelar a página no back/forward cache com o
      * EventSource ainda aberto, e o servidor segue contando um cliente "fantasma".
@@ -19135,13 +19975,13 @@
     bindPageLifecycle() {
       if (this.pageLifecycleBound || typeof window.addEventListener !== 'function') return;
       this.pageLifecycleBound = true;
-  
+
       window.addEventListener('pagehide', () => {
         if (!this.eventSource && !this.reconnectTimer) return;
         this.disconnect();
         this.suspendedByPageHide = true;
       });
-  
+
       window.addEventListener('pageshow', (e) => {
         if (e && e.persisted && this.suspendedByPageHide) {
           this.suspendedByPageHide = false;
@@ -19149,7 +19989,7 @@
         }
       });
     }
-  
+
     registerNativeListener(eventName, handler) {
       if (!this.eventSource) return;
       this.eventSource.addEventListener(eventName, (e) => {
@@ -19160,7 +20000,7 @@
         handler(data);
       });
     }
-  
+
     attachNativeListener(eventName) {
       if (!this.eventSource) return;
       this.eventSource.addEventListener(eventName, (e) => {
@@ -19180,7 +20020,7 @@
         }
       });
     }
-  
+
     on(eventName, listener) {
       if (!this.listeners.has(eventName)) {
         this.listeners.set(eventName, new Set());
@@ -19191,14 +20031,14 @@
       this.listeners.get(eventName).add(listener);
       return () => this.off(eventName, listener);
     }
-  
+
     off(eventName, listener) {
       const set = this.listeners.get(eventName);
       if (set) {
         set.delete(listener);
       }
     }
-  
+
     /**
      * Envia evento upstream para o servidor via POST /events
      */
@@ -19221,20 +20061,20 @@
         return false;
       }
     }
-  
+
     /** URL base do servidor local (ex.: http://localhost:4747), usada também para GET /tailwind-theme. */
     getServerUrl() {
       return this.serverUrl;
     }
-  
+
     getConnected() {
       return this.isConnected;
     }
-  
+
     getClientId() {
       return this.clientId;
     }
-  
+
     scheduleReconnect() {
       if (this.reconnectTimer) return;
       const delay = Math.min(1000 * Math.pow(1.5, this.reconnectAttempts), 8000);
@@ -19244,7 +20084,7 @@
         this.connect();
       }, delay);
     }
-  
+
     disconnect() {
       this.suspendedByPageHide = false;
       if (this.reconnectTimer) {
@@ -19484,6 +20324,20 @@
     }
   }
 
+  /** A CLI grava o endereço do servidor na tag. Cópias locais do bundle mantêm o padrão. */
+  function resolveAjeitoServerUrl(scriptTag) {
+    const src = scriptTag?.getAttribute?.('src');
+    if (src) {
+      try {
+        const url = new URL(src);
+        if (url.protocol === 'http:' || url.protocol === 'https:') return url.origin;
+      } catch {
+        // Um caminho relativo não identifica o servidor Ajeito.
+      }
+    }
+    return 'http://localhost:4747';
+  }
+
   /**
    * Avalia o guard no ambiente real (window/document). Fora de navegador (testes, SSR) devolve
    * permitido, para não mudar o comportamento de quem instancia o app à mão.
@@ -19538,6 +20392,7 @@
   class InteractionLock {
     locked = false;
     allowRoot = null;
+    onEscape;
     win;
     onPointer = (e) => this.handlePointer(e);
     onWheel = (e) => this.handleWheel(e);
@@ -19555,14 +20410,16 @@
     }
 
     /** Liga a trava. `allowRoot`: única subárvore que continua recebendo ponteiro e foco. */
-    lock(allowRoot) {
+    lock(allowRoot, onEscape) {
       this.locked = true;
       this.allowRoot = allowRoot;
+      this.onEscape = onEscape;
     }
 
     unlock() {
       this.locked = false;
       this.allowRoot = null;
+      this.onEscape = undefined;
     }
 
     isLocked() {
@@ -19621,6 +20478,11 @@
       if (!this.locked) return;
       const inside = this.isInsideAllowed(e);
       const key = typeof e.key === 'string' ? e.key : '';
+      if (e.type === 'keydown' && key === 'Escape' && this.onEscape && !e.isComposing) {
+        this.block(e);
+        this.onEscape();
+        return;
+      }
       if (e.type === 'keydown' && key === 'Tab') {
         this.block(e);
         this.cycleFocus(e.shiftKey);
@@ -19826,504 +20688,131 @@
   }
 
   // ============================================================================
-  // MÓDULO: src-canvas/ui/apply-plan.ts
-  // ============================================================================
-
-  /**
-   * Ajeito — Plano de aplicação (montado no cliente, na hora do clique em "Ajeitar código")
-   * Resume o `AjeitoPayload` enviado em até 6 itens legíveis: componente, escopo, arquivo:linha, as
-   * mudanças ("padding 16→24px, fundo #fff→#111") e quantas instâncias iguais a tela tem. Mostrado no
-   * overlay de "aplicando" sem esperar o agente (LLM) responder.
-   */
-
-
-
-   
-
-  /** Máximo de itens exibidos no plano. */
-  const APPLY_PLAN_MAX_ITEMS = 6;
-  const MAX_CHANGES_PER_ITEM = 3;
-
-  const PROP_LABELS = {
-    backgroundColor: 'fundo',
-    color: 'cor',
-    borderColor: 'cor da borda',
-    fontSize: 'fonte',
-    fontWeight: 'peso',
-    fontFamily: 'família',
-    lineHeight: 'entrelinha',
-    letterSpacing: 'espaço entre letras',
-    borderRadius: 'raio',
-    borderWidth: 'borda',
-    opacity: 'opacidade',
-    width: 'largura',
-    height: 'altura',
-    textAlign: 'alinhamento',
-  };
-
-  const STATE_LABELS = {
-    hover: 'hover',
-    focus: 'foco',
-    active: 'ativo',
-    open: 'aberto',
-    disabled: 'desativado',
-  };
-
-  function kebab(prop) {
-    return prop.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
-  }
-
-  function toHex(n) {
-    return Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0');
-  }
-
-  /** Valor curto para leitura: `rgb(255, 0, 0)` -> `#ff0000`, espaços colapsados, no máximo 18 caracteres. */
-  function compactCssValue(value) {
-    let v = String(value ?? '').trim().replace(/\s+/g, ' ');
-    const rgb = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/i.exec(v);
-    if (rgb) {
-      const alpha = rgb[4];
-      const a = alpha === undefined ? 1 : alpha.endsWith('%') ? parseFloat(alpha) / 100 : parseFloat(alpha);
-      v = `#${toHex(+rgb[1])}${toHex(+rgb[2])}${toHex(+rgb[3])}${a < 1 ? toHex(a * 255) : ''}`;
-    }
-    if (!v) return '—';
-    return v.length > 18 ? `${v.slice(0, 17)}…` : v;
-  }
-
-  function describeDiff(prop, diff, statePrefix = '') {
-    if (!diff || diff.isPreloaded) return null;
-    const before = String(diff.before ?? '');
-    const after = String(diff.after ?? '');
-    if (before === after) return null;
-    const label = `${statePrefix}${PROP_LABELS[prop] || kebab(prop)}`;
-    const px = /^(-?[\d.]+)px$/;
-    const b = px.exec(before.trim());
-    const a = px.exec(after.trim());
-    if (b && a) return `${label} ${b[1]}→${a[1]}px`;
-    return `${label} ${compactCssValue(before)}→${compactCssValue(after)}`;
-  }
-
-  /** Resumo curto das mudanças de um registro (no máximo 3, depois "+N"). */
-  function summarizeRecordChanges(rec) {
-    const parts = [];
-    for (const [prop, diff] of Object.entries(rec.styleDiff || {})) {
-      const d = describeDiff(prop, diff);
-      if (d) parts.push(d);
-    }
-    for (const [state, branch] of Object.entries(rec.cascadeDiffs || {})) {
-      if (state === 'default' || !branch) continue;
-      for (const [prop, diff] of Object.entries(branch)) {
-        const d = describeDiff(prop, diff, `${STATE_LABELS[state] || state}: `);
-        if (d) parts.push(d);
-      }
-    }
-    if (rec.textDiff?.changed) {
-      const text = String(rec.textDiff.current || '').trim().replace(/\s+/g, ' ');
-      parts.push(`texto "${text.length > 24 ? `${text.slice(0, 23)}…` : text}"`);
-    }
-    if (rec.layoutAction?.type === 'reorder-in-parent') parts.push('nova ordem');
-    if (parts.length === 0) return 'ajustes visuais';
-    const shown = parts.slice(0, MAX_CHANGES_PER_ITEM).join(', ');
-    return parts.length > MAX_CHANGES_PER_ITEM ? `${shown} +${parts.length - MAX_CHANGES_PER_ITEM}` : shown;
-  }
-
-  function shortFile(rec) {
-    const frame = rec.componentStack && rec.componentStack[0];
-    if (!frame || !frame.fileName) return null;
-    const base = String(frame.fileName).split(/[\\/]/).pop() || String(frame.fileName);
-    return frame.lineNumber ? `${base}:${frame.lineNumber}` : base;
-  }
-
-  function instancesLabel(rec) {
-    if (rec.targetScope !== 'instance-only' && rec.targetScope !== 'component-definition') return null;
-    // "Só este" restringe "Esta tela" ao item escolhido: não anuncia as instâncias iguais.
-    if (rec.targetScope === 'instance-only' && isSingleListItem(rec)) return null;
-    const n = rec.pageInstances?.count;
-    if (typeof n !== 'number' || !(n > 1)) return null;
-    return `${n} instâncias iguais`;
-  }
-
-  /** Monta o plano a partir do payload enviado (sem DOM, sem rede). */
-  function buildApplyPlan(payload) {
-    const mods = Array.isArray(payload?.modifications) ? payload.modifications : [];
-    const items = mods.slice(0, APPLY_PLAN_MAX_ITEMS).map((rec) => {
-      const frame = rec.componentStack && rec.componentStack[0];
-      return {
-        component: (frame && frame.componentName) || `<${rec.tagName || 'elemento'}>`,
-        scope: SCOPE_LABELS[rec.targetScope] || SCOPE_LABELS['instance-only'],
-        file: shortFile(rec),
-        changes: summarizeRecordChanges(rec),
-        instances: instancesLabel(rec),
-      };
-    });
-    return { items, more: Math.max(0, mods.length - items.length) };
-  }
-
-  /** Plano válido vindo do sessionStorage (dados de terceiros: valida formato antes de usar). */
-  function sanitizeApplyPlan(raw) {
-    const plan = raw;
-    const str = (v) => (typeof v === 'string' ? v : null);
-    const items = Array.isArray(plan?.items)
-      ? plan.items.slice(0, APPLY_PLAN_MAX_ITEMS).map((it) => ({
-          component: str(it?.component) || 'elemento',
-          scope: str(it?.scope) || SCOPE_LABELS['instance-only'],
-          file: str(it?.file),
-          changes: str(it?.changes) || 'ajustes visuais',
-          instances: str(it?.instances),
-        }))
-      : [];
-    const more = typeof plan?.more === 'number' && plan.more > 0 ? Math.floor(plan.more) : 0;
-    return { items, more };
-  }
-
-  /** HTML do plano (tudo escapado: nomes de componente e arquivos vêm da página do usuário). */
-  function renderApplyPlanHtml(plan) {
-    if (!plan.items.length) return '';
-    const lis = plan.items
-      .map((it) => {
-        const meta = [it.scope, it.file, it.instances].filter(Boolean).map((m) => escapeHtmlLabel(m)).join(' · ');
-        return `<li class="ajeito-apply-plan-item"><div class="ajeito-apply-plan-head"><span class="ajeito-apply-plan-name">${escapeHtmlLabel(
-          it.component
-        )}</span><span class="ajeito-apply-plan-meta">${meta}</span></div><div class="ajeito-apply-plan-changes">${escapeHtmlLabel(
-          it.changes
-        )}</div></li>`;
-      })
-      .join('');
-    const more = plan.more > 0 ? `<li class="ajeito-apply-plan-more">e mais ${plan.more}</li>` : '';
-    return lis + more;
-  }
-
-  // ============================================================================
   // MÓDULO: src-canvas/ui/apply-lock.ts
   // ============================================================================
 
-  /**
-   * Ajeito — Overlay "aplicando no código" (trava a tela enquanto o agente aplica o payload)
-   * Abre logo depois que `POST /apply` responde OK (entregue a um agente ou na fila) e fica até o
-   * `apply-status` `done`/`failed` (SSE), o timeout de segurança (10 min) ou o botão "Liberar tela".
-   * Mostra a fase, a última mensagem do agente, o tempo decorrido e o PLANO (montado no cliente a partir
-   * do payload, sem esperar o LLM). Enquanto aberto, a `InteractionLock` bloqueia ponteiro, roda e
-   * teclado na página e no canvas. O estado vive em `sessionStorage` (`ajeito-apply-lock`): o agente
-   * edita arquivos, o HMR/reload remonta o canvas e o overlay reaparece até o `done`.
-   */
-
-
-
-  const APPLY_LOCK_STORAGE_KEY = 'ajeito-apply-lock';
-  /** Sem `done`/`failed` em 10 min, a tela destrava sozinha (com aviso). */
-  const APPLY_LOCK_TIMEOUT_MS = 10 * 60 * 1000;
-  /** `apply-status` que chega até 5 s ANTES da resposta do `/apply` (corrida do SSE) ainda vale. */
-  const EARLY_STATUS_WINDOW_MS = 5000;
-
-   
-
-  const PHASE_TITLES = {
-    queued: 'Na fila: aguardando o agente',
-    delivered: 'Agente recebeu · preparando',
-    working: 'Aplicando no código',
+  const LOCK_PHASE_TITLES = {
+      queued: 'Na fila',
+      delivered: 'Agente recebeu · preparando',
+      working: 'Aplicando no código'
   };
-
-  const PHASE_DEFAULT_STATUS = {
-    queued: 'O pedido está guardado no servidor até um agente pegar.',
-    delivered: 'O agente está lendo o pedido.',
-    working: 'O agente está editando os arquivos.',
+  const LOCK_STATUS = {
+      queued: 'O pedido aguarda um agente.',
+      delivered: 'O agente está lendo o pedido.',
+      working: 'O agente está editando os arquivos.'
   };
-
-  const HELP_QUEUED = 'Nenhum agente em escuta. Peça no chat: aplica o ajeito.';
-  const HELP_DEFAULT = 'A tela fica travada para nada mudar no meio. Liberar não desfaz nada.';
-
-  /** mm:ss (minutos podem passar de 59). */
   function formatElapsed(ms) {
-    const total = Math.max(0, Math.floor(ms / 1000));
-    const m = Math.floor(total / 60);
-    const s = total % 60;
-    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+      const seconds = Math.max(0, Math.floor(ms / 1000));
+      return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
   }
-
-  function storage() {
-    try {
-      return typeof sessionStorage !== 'undefined' ? sessionStorage : null;
-    } catch {
-      return null;
-    }
-  }
-
-  function isLockPhase(v) {
-    return v === 'queued' || v === 'delivered' || v === 'working';
-  }
-
   class ApplyLock {
-    container;
-    deps;
-    state = null;
-    rootEl = null;
-    cardEl = null;
-    tickTimer = null;
-    deadlineTimer = null;
-    previousFocus = null;
-    /** Último `apply-status` recebido com a tela livre (pode chegar antes da resposta do `/apply`). */
-    earlyStatus = null;
-
-    constructor(container, deps) {
-      this.container = container;
-      this.deps = deps;
-    }
-
-    now() {
-      return this.deps.now ? this.deps.now() : Date.now();
-    }
-
-    isLocked() {
-      return this.state !== null;
-    }
-
-    getState() {
-      return this.state ? { ...this.state, plan: { ...this.state.plan, items: [...this.state.plan.items] } } : null;
-    }
-
-    /**
-     * Abre o overlay para o payload aceito pelo servidor. `delivered`: `deliveredToListeners` do `/apply`
-     * (0 = fila; `undefined` = servidor antigo, tratado como entregue).
-     */
-    open(payload, delivered) {
-      const phase = delivered === 0 ? 'queued' : 'delivered';
-      this.start({
-        sessionId: typeof payload?.sessionId === 'string' ? payload.sessionId : null,
-        startedAt: this.now(),
-        phase,
-        lastMessage: null,
-        plan: buildApplyPlan(payload),
-      });
-      const early = this.earlyStatus;
-      this.earlyStatus = null;
-      if (early && this.now() - early.at <= EARLY_STATUS_WINDOW_MS && isLockPhase(early.evt.phase)) {
-        this.handleApplyStatus(early.evt);
+      container;
+      deps;
+      state = null;
+      root = null;
+      tick;
+      previousFocus = null;
+      constructor(container, deps) {
+          this.container = container;
+          this.deps = deps;
       }
-    }
-
-    /** Restaura o overlay salvo (reload/HMR no meio da aplicação). Devolve true se reabriu. */
-    restore() {
-      const store = storage();
-      if (!store) return false;
-      let raw = null;
-      try {
-        raw = store.getItem(APPLY_LOCK_STORAGE_KEY);
-      } catch {
-        return false;
+      isLocked() {
+          return this.state !== null;
       }
-      if (!raw) return false;
-      let data = null;
-      try {
-        data = JSON.parse(raw);
-      } catch {
-        data = null;
+      matches(id) {
+          return this.state?.attemptId === id;
       }
-      const startedAt = data && typeof data.startedAt === 'number' ? data.startedAt : NaN;
-      const age = this.now() - startedAt;
-      if (!data || !Number.isFinite(startedAt) || age < 0 || age >= APPLY_LOCK_TIMEOUT_MS || !isLockPhase(data.phase)) {
-        this.clearStorage();
-        return false;
+      now() {
+          return this.deps.now?.() ?? Date.now();
       }
-      this.start({
-        sessionId: typeof data.sessionId === 'string' ? data.sessionId : null,
-        startedAt,
-        phase: data.phase,
-        lastMessage: typeof data.lastMessage === 'string' ? data.lastMessage : null,
-        plan: sanitizeApplyPlan(data.plan),
-      });
-      return true;
-    }
-
-    /** Evento SSE `apply-status`. */
-    handleApplyStatus(evt) {
-      if (!evt || typeof evt !== 'object') return;
-      const phase = evt.phase;
-      const message = typeof evt.message === 'string' && evt.message.trim() ? evt.message.trim() : null;
-      if (!this.state) {
-        if (isLockPhase(phase)) this.earlyStatus = { evt, at: this.now() };
-        return;
-      }
-      // Status de outra sessão (outra aba) não mexe neste overlay.
-      if (evt.sessionId && this.state.sessionId && evt.sessionId !== this.state.sessionId) return;
-      if (phase === 'done') {
-        this.release('done', message);
-        return;
-      }
-      if (phase === 'failed') {
-        this.release('failed', message);
-        return;
-      }
-      if (!isLockPhase(phase)) return;
-      // `queued`/`delivered` atrasados não fazem a fase voltar depois que o agente começou a trabalhar.
-      if (!(this.state.phase === 'working' && phase !== 'working')) this.state.phase = phase;
-      if (message) this.state.lastMessage = message;
-      this.persist();
-      this.renderState();
-    }
-
-    /** Evento legado `agent-status {message}`: só atualiza a linha de status. */
-    handleAgentStatus(message) {
-      if (!this.state || typeof message !== 'string' || !message.trim()) return;
-      this.state.lastMessage = message.trim();
-      this.persist();
-      this.renderState();
-    }
-
-    /** Toast legado `kind: 'applied'` (verify antigo): vale como `done`. O toast já foi exibido. */
-    handleLegacyApplied() {
-      if (this.state) this.release('done', null, false);
-    }
-
-    /** Destrava (o que já foi aplicado fica; nada é desfeito). */
-    release(reason, message = null, toast = true) {
-      if (!this.state) return;
-      this.state = null;
-      this.clearTimers();
-      this.clearStorage();
-      this.deps.guard.unlock();
-      this.rootEl?.remove();
-      this.rootEl = null;
-      this.cardEl = null;
-      this.restoreFocus();
-      this.deps.onLockChange?.(false);
-      if (!toast) return;
-      if (reason === 'done') this.deps.onToast(message || 'Código atualizado.', 'success', 4000);
-      else if (reason === 'failed') this.deps.onToast(message || 'O agente não conseguiu aplicar.', 'error', 6000);
-      else if (reason === 'timeout')
-        this.deps.onToast('O agente não respondeu em 10 min. Tela liberada.', 'warning', 6000);
-      else this.deps.onToast('Tela liberada. O agente pode continuar aplicando.', 'info', 3500);
-    }
-
-    start(state) {
-      if (this.state) this.release('user', null, false);
-      this.state = state;
-      this.persist();
-      this.mount();
-      this.renderState();
-      this.scheduleTimers();
-      this.deps.onLockChange?.(true);
-    }
-
-    mount() {
-      const doc = typeof document !== 'undefined' ? document : null;
-      if (!doc) return;
-      const root = doc.createElement('div');
-      root.className = 'ajeito-apply-lock';
-      root.setAttribute('data-ajeito-ignore', 'true');
-      root.innerHTML = `
+      open(payload, delivered, startedAt = this.now()) {
+          if (this.state) return;
+          this.state = {
+              attemptId: payload.attemptId,
+              sessionId: payload.sessionId,
+              startedAt,
+              phase: delivered === 0 ? 'queued' : 'delivered'
+          };
+          this.previousFocus = this.container.activeElement || document.activeElement;
+          const root = document.createElement('div');
+          root.className = 'ajeito-apply-lock';
+          root.setAttribute('data-ajeito-ignore', 'true');
+          root.innerHTML = `
         <div class="ajeito-apply-lock-card" role="dialog" aria-modal="true" aria-labelledby="ajeito-apply-lock-title" aria-describedby="ajeito-apply-lock-status" tabindex="-1">
           <div class="ajeito-apply-lock-head">
             <span class="ajeito-apply-lock-spinner" aria-hidden="true"></span>
             <h2 class="ajeito-apply-lock-title" id="ajeito-apply-lock-title"></h2>
-            <span class="ajeito-apply-lock-timer" role="timer" aria-label="Tempo decorrido">00:00</span>
+            <span class="ajeito-apply-lock-timer" role="timer" aria-label="Tempo decorrido"></span>
           </div>
           <p class="ajeito-apply-lock-status" id="ajeito-apply-lock-status" aria-live="polite"></p>
           <div class="ajeito-apply-lock-plan">
-            <div class="ajeito-apply-lock-plan-label">O que vai mudar</div>
-            <ul class="ajeito-apply-plan-list" data-ajeito-scroll="true"></ul>
+            <div class="ajeito-apply-lock-plan-label">Alterações enviadas</div>
+            <ul class="ajeito-apply-plan-list" data-ajeito-scroll="true">${renderApplyPlanHtml(buildApplyPlan(payload))}</ul>
           </div>
-          <p class="ajeito-apply-lock-help"></p>
+          <p class="ajeito-apply-lock-help">Você pode liberar a tela enquanto o agente continua aplicando.</p>
           <div class="ajeito-apply-lock-actions">
             <button type="button" class="ajeito-btn ajeito-btn--lg ajeito-apply-lock-release" id="ajeito-apply-lock-release">Liberar tela</button>
           </div>
         </div>`;
-      this.container.appendChild(root);
-      this.rootEl = root;
-      this.cardEl = root.querySelector('.ajeito-apply-lock-card');
-
-      const list = root.querySelector('.ajeito-apply-plan-list');
-      const planHtml = this.state ? renderApplyPlanHtml(this.state.plan) : '';
-      if (list) list.innerHTML = planHtml;
-      const planBox = root.querySelector('.ajeito-apply-lock-plan');
-      if (planBox && !planHtml) planBox.hidden = true;
-
-      root.querySelector('#ajeito-apply-lock-release')?.addEventListener('click', () => this.release('user'));
-
-      if (this.cardEl) {
-        this.deps.guard.lock(this.cardEl);
-        this.previousFocus = this.findActiveElement();
-        this.cardEl.focus?.({ preventScroll: true });
+          this.container.appendChild(root);
+          this.root = root;
+          root.querySelector('#ajeito-apply-lock-release')?.addEventListener('click', ()=>this.release('user'));
+          const card = root.querySelector('.ajeito-apply-lock-card');
+          if (card) {
+              this.deps.guard.lock(card, ()=>this.release('user'));
+              card.focus({
+                  preventScroll: true
+              });
+          }
+          this.renderState();
+          this.tick = setInterval(()=>this.renderTimer(), 1000);
+          this.deps.onLockChange?.(true);
       }
-    }
-
-    findActiveElement() {
-      const docActive = (typeof document !== 'undefined' ? document.activeElement : null);
-      const shadowActive = (this.container).activeElement;
-      return shadowActive || docActive || null;
-    }
-
-    restoreFocus() {
-      const prev = this.previousFocus;
-      this.previousFocus = null;
-      try {
-        if (prev && prev.isConnected !== false && typeof prev.focus === 'function') prev.focus({ preventScroll: true });
-      } catch {
-        // foco anterior sumiu: ignora
+      handleApplyStatus(event) {
+          const current = this.state;
+          if (!current || !event?.phase || event.attemptId !== current.attemptId) return;
+          if (event.sessionId && event.sessionId !== current.sessionId) return;
+          if (event.phase === 'failed' || event.phase === 'done') {
+              this.release(event.phase, event.message);
+              return;
+          }
+          if (current.phase === 'working' && event.phase !== 'working') return;
+          current.phase = event.phase;
+          this.renderState(event.message);
       }
-    }
-
-    renderState() {
-      const s = this.state;
-      const root = this.rootEl;
-      if (!s || !root) return;
-      root.setAttribute('data-phase', s.phase);
-      const title = root.querySelector('.ajeito-apply-lock-title');
-      if (title) title.textContent = PHASE_TITLES[s.phase];
-      const status = root.querySelector('.ajeito-apply-lock-status');
-      const statusText = s.lastMessage || PHASE_DEFAULT_STATUS[s.phase];
-      if (status && status.textContent !== statusText) status.textContent = statusText;
-      const help = root.querySelector('.ajeito-apply-lock-help');
-      if (help) help.textContent = s.phase === 'queued' ? HELP_QUEUED : HELP_DEFAULT;
-      this.renderTimer();
-    }
-
-    renderTimer() {
-      if (!this.state || !this.rootEl) return;
-      const timer = this.rootEl.querySelector('.ajeito-apply-lock-timer');
-      if (timer) timer.textContent = formatElapsed(this.now() - this.state.startedAt);
-    }
-
-    scheduleTimers() {
-      this.clearTimers();
-      if (!this.state) return;
-      const remaining = Math.max(0, APPLY_LOCK_TIMEOUT_MS - (this.now() - this.state.startedAt));
-      this.deadlineTimer = setTimeout(() => this.release('timeout'), remaining);
-      this.tickTimer = setInterval(() => {
-        if (!this.state) return;
-        if (this.now() - this.state.startedAt >= APPLY_LOCK_TIMEOUT_MS) {
-          this.release('timeout');
-          return;
-        }
-        this.renderTimer();
-      }, 1000);
-    }
-
-    clearTimers() {
-      if (this.tickTimer !== null) clearInterval(this.tickTimer);
-      if (this.deadlineTimer !== null) clearTimeout(this.deadlineTimer);
-      this.tickTimer = null;
-      this.deadlineTimer = null;
-    }
-
-    persist() {
-      const store = storage();
-      if (!store || !this.state) return;
-      try {
-        store.setItem(APPLY_LOCK_STORAGE_KEY, JSON.stringify(this.state));
-      } catch {
-        // quota/modo privado: o overlay só não sobrevive ao reload
+      release(reason, message, toast = true) {
+          if (!this.state) return;
+          const id = this.state.attemptId;
+          this.state = null;
+          clearInterval(this.tick);
+          this.deps.guard.unlock();
+          this.root?.remove();
+          this.root = null;
+          if (this.previousFocus?.isConnected) this.previousFocus.focus({
+              preventScroll: true
+          });
+          this.previousFocus = null;
+          this.deps.onLockChange?.(false);
+          if (id && reason === 'user') this.deps.onRelease?.(id);
+          if (!toast) return;
+          if (reason === 'done') this.deps.onToast(message || 'Código atualizado.', 'success', 4000);
+          else if (reason === 'failed') this.deps.onToast(message || 'O agente não conseguiu aplicar.', 'error', 6000);
+          else if (reason === 'user') this.deps.onToast('Tela liberada. O agente pode continuar aplicando.', 'info', 3500);
       }
-    }
-
-    clearStorage() {
-      const store = storage();
-      if (!store) return;
-      try {
-        store.removeItem(APPLY_LOCK_STORAGE_KEY);
-      } catch {
-        // ignora
+      renderState(message) {
+          if (!this.state || !this.root) return;
+          const phase = this.state.phase;
+          this.root.setAttribute('data-phase', phase);
+          const title = this.root.querySelector('.ajeito-apply-lock-title');
+          if (title) title.textContent = LOCK_PHASE_TITLES[phase];
+          const status = this.root.querySelector('.ajeito-apply-lock-status');
+          if (status) status.textContent = message || LOCK_STATUS[phase];
+          this.renderTimer();
       }
-    }
+      renderTimer() {
+          const timer = this.root?.querySelector('.ajeito-apply-lock-timer');
+          if (timer && this.state) timer.textContent = formatElapsed(this.now() - this.state.startedAt);
+      }
   }
 
   // ============================================================================
@@ -20391,11 +20880,32 @@
 
       this.shadowHost = new ShadowHost();
       this.store = new SessionStore();
+      this.store.isolateTabDraft();
+      const serverUrl = resolveAjeitoServerUrl(AJEITO_BOOT_SCRIPT);
 
       this.shield = new EventShield({
         onUndoShortcut: () => this.handleUndo(),
         onRedoShortcut: () => this.handleRedo(),
-        onEscapePressed: () => this.clearSelection(),
+        onEscapePressed: () => {
+          if (this.topbar?.dismissInner()) return;
+          if (this.hud.activeScrub) { this.hud.activeScrub.cancel(); return; }
+          if (this.hud.openMenu) {
+            const trigger = this.hud.openMenu.trigger;
+            this.hud.closeFieldMenu();
+            trigger.focus({ preventScroll: true });
+            return;
+          }
+          if (this.layersDrawer?.isDrawerOpen() && this.layersDrawer.hasFocus()) { this.layersDrawer.close(); return; }
+          const focused = this.shadowHost.getShadowRoot().activeElement;
+          const details = focused?.closest('details[open]');
+          if (details) {
+            details.open = false;
+            details.querySelector('summary')?.focus();
+            return;
+          }
+          if (focused && this.hud.hudEl.contains(focused)) { this.hud.onClose?.(); return; }
+          this.clearSelection();
+        },
         onArrowNudge: (dx, dy, isShiftHeld) => this.handleKeyboardNudge(dx, dy, isShiftHeld),
         onToggleLayersShortcut: () => this.toggleLayersDrawer(),
         onSelectParentShortcut: () => {
@@ -20421,10 +20931,17 @@
         this.store,
         (resizedEl) => {
           this.gizmos.syncPositions();
-          this.hud.showForElement(resizedEl);
+          if (this.hud.activeElement === resizedEl) this.hud.refresh();
         },
         (ancestorEl) => {
           this.selectionEngine.selectElementProgrammatically(ancestorEl);
+        },
+        (event) => {
+          this.dragEngine.startDrag(event.clientX, event.clientY, {
+            pointerId: event.pointerId,
+            shiftKey: event.shiftKey,
+            altKey: event.altKey,
+          });
         }
       );
 
@@ -20476,6 +20993,7 @@
       );
 
       this.selectionEngine = new SelectionEngine({
+        isMultiSelectMode: () => this.topbar.isMultiSelectMode(),
         onHoverChange: (el) => {
           this.overlay.setHoveredElement(el);
         },
@@ -20488,6 +21006,7 @@
           this.dragEngine.setSelectedElement(el);
           this.hud.showForElement(el, listCtx, selectionList);
           this.layersDrawer?.syncSelection(selectionList, el);
+          this.topbar?.setHasSelection(Boolean(el));
         },
         onDoubleClickInlineEdit: (el) => {
           this.hud.enableInlineTextEdit(el);
@@ -20508,9 +21027,19 @@
         {
           onHoverElement: (el) => this.overlay.setHoveredElement(el),
           onToast: (msg, variant) => this.shadowHost.showToast(msg, variant),
-          onStateChange: (isOpen) => this.topbar.setLayersOpen(isOpen),
+          onEditSelection: () => this.hud.hudEl.querySelector('[role="tab"][aria-selected="true"]')?.focus(),
+          onStateChange: (isOpen) => {
+            this.topbar.setLayersOpen(isOpen);
+            if (!isOpen) this.topbar.focusControl('ajeito-btn-layers');
+          },
         }
       );
+
+      this.hud.onClose = () => {
+        this.clearSelection();
+        this.topbar.focusControl('ajeito-btn-layers');
+      };
+      this.hud.onResizeDimension = (el, dimension, value) => this.overlay.resizeDimension(el, dimension, value);
 
       this.topbar = new TopBarBridge(
         this.shadowHost.getUILayer(),
@@ -20528,15 +21057,31 @@
           onRedo: () => this.handleRedo(),
           onClearSession: () => this.handleClearSession(),
           onToast: (msg, variant, durationMs) => this.shadowHost.showToast(msg, variant, durationMs),
-          onApplyAccepted: (payload, delivered) => this.applyLock.open(payload, delivered),
-        }
+          onApplyChange: (attempt) => {
+            if (!attempt.released && this.topbar.canShowApplyOverlay() && !this.applyLock.isLocked() && attempt.payload &&
+              this.store.getModificationCount() === 0 && !this.hud.isInlineEditing() &&
+              (attempt.phase === 'delivered' || attempt.phase === 'working')) {
+              this.applyLock.open(attempt.payload, 1, attempt.deliveryAt ?? attempt.startedAt);
+            }
+            if (!this.applyLock.matches(attempt.id)) return;
+            if (attempt.phase === 'uncertain') this.applyLock.release('timeout', null, false);
+            else if (attempt.phase !== 'sending') this.applyLock.handleApplyStatus({
+              attemptId: attempt.id, sessionId: attempt.sessionId, phase: attempt.phase, message: attempt.message,
+            });
+          },
+        },
+        serverUrl
       );
 
       // Overlay de "aplicando no código": abre quando o /apply é aceito e fecha no apply-status done/failed
       this.applyLock = new ApplyLock(this.shadowHost.getShadowRoot(), {
         guard: this.interactionLock,
         onToast: (msg, variant, durationMs) => this.shadowHost.showToast(msg, variant, durationMs),
-        onLockChange: (locked) => this.topbar.setApplyLocked(locked),
+        onLockChange: (locked) => {
+          this.topbar.setApplyLocked(locked);
+          if (!locked && !this.shadowHost.getShadowRoot().activeElement) this.topbar.focusControl('ajeito-btn-apply');
+        },
+        onRelease: (id) => this.topbar.releaseApply(id),
       });
 
       // Instâncias iguais na página (pageInstances do payload): recontadas a cada envio
@@ -20547,6 +21092,7 @@
 
       // Inicializa canal SSE bidirecional com o servidor local
       this.sseClient = new AjeitoSSEClient({
+        serverUrl,
         onStatusChange: (connected) => {
           this.topbar.setSSEStatus(connected);
         },
@@ -20560,21 +21106,18 @@
       this.sseClient.on('agent-status', (data) => {
         if (data && data.message) {
           this.topbar.setAgentStatus(data.message);
-          this.applyLock.handleAgentStatus(data.message);
         }
       });
 
       // Progresso da aplicação do payload (queued -> delivered -> working -> done/failed)
       this.sseClient.on('apply-status', (data) => {
-        this.applyLock.handleApplyStatus(data);
+        this.topbar.handleApplyStatus(data);
       });
 
       this.sseClient.on('toast', (data) => {
-        if (data && data.message) {
+        if (data?.message && (!data.attemptId || this.topbar.ownsAttempt(data.attemptId))) {
           this.shadowHost.showToast(data.message, data.type || 'info', data.durationMs || 2500);
         }
-        // `ajeito verify` antigo avisa a conclusão só por toast: vale como `done` do overlay.
-        if (data && data.kind === 'applied') this.applyLock.handleLegacyApplied();
       });
 
       this.sseClient.on('reload', () => {
@@ -20610,10 +21153,8 @@
       this.loadProjectTheme();
       window.addEventListener('load', () => this.loadProjectTheme(false), { once: true });
 
-      // Reload/HMR no meio da aplicação (o agente editou arquivos): o overlay volta até o done.
-      this.applyLock.restore();
-
       const restored = this.store.restoreFromLocalStorage();
+      this.topbar.restoreAttempts();
       this.setEditMode(this.store.isEditMode());
       if (restored) {
         const restoredCount = this.store.getModificationCount();
@@ -20623,7 +21164,7 @@
           3000
         );
       } else {
-        this.shadowHost.showToast('Clique num elemento para editar.', 'info');
+        this.shadowHost.showToast(SELECT_ELEMENT_HINT, 'info');
       }
     }
 
@@ -20636,6 +21177,7 @@
     /** Selecionado cujas instâncias iguais estão contornadas, e as outras instâncias (sem ele). */
     instanceOutlineOwner = null;
     instanceOutlineOthers = [];
+    listOutlineOthers = [];
 
     notifySelectionBoundary(el) {
       if (!el) {
@@ -20663,6 +21205,7 @@
     syncPageInstances(el, listCtx) {
       this.instanceOutlineOwner = el;
       this.instanceOutlineOthers = [];
+      this.listOutlineOthers = [];
       if (!el) {
         this.overlay.setPageInstances([]);
         return;
@@ -20672,6 +21215,16 @@
         const res = findPageInstances(el, { originalClasses: rec.originalClasses });
         rec.pageInstances = { count: res.count, matchStrategy: res.matchStrategy };
         this.instanceOutlineOthers = res.elements.filter((other) => other !== el);
+        SelectionEngine.detectListContext(el, (item, peers) => {
+          const path = [];
+          for (let child = el; child !== item && child.parentElement; child = child.parentElement) {
+            path.unshift(Array.from(child.parentElement.children).indexOf(child));
+          }
+          this.listOutlineOthers = peers.filter((peer) => peer !== item).flatMap((peer) => {
+            const counterpart = path.reduce((node, index) => node?.children[index], peer);
+            return counterpart instanceof HTMLElement ? [counterpart] : [];
+          });
+        });
       } catch {
         this.instanceOutlineOthers = [];
       }
@@ -20685,8 +21238,8 @@
     refreshInstanceOutlines() {
       const el = this.instanceOutlineOwner;
       const rec = el ? this.store.getRecord(el) : undefined;
-      const hide = !el || (rec?.targetScope === 'instance-only' && isSingleListItem(rec));
-      this.overlay.setPageInstances(hide ? [] : this.instanceOutlineOthers);
+      const scope = rec && resolveEffectiveScope(rec).kind;
+      this.overlay.setPageInstances(scope === 'list' ? this.listOutlineOthers : scope === 'page' ? this.instanceOutlineOthers : []);
     }
 
     /** Carrega as cores do tema do projeto-alvo e atualiza o HUD se algo mudou. */

@@ -22,6 +22,7 @@ export const CANVAS_TOOLS_STYLES = `
         border: 1.5px solid var(--ajeito-accent);
         pointer-events: auto;
         cursor: pointer;
+        touch-action: none;
         box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
         transition: transform var(--ajeito-duration-fast) var(--ajeito-ease);
       }
@@ -36,6 +37,7 @@ export const CANVAS_TOOLS_STYLES = `
         background: var(--ajeito-spacing-guide);
         border-radius: 999px;
         pointer-events: auto;
+        touch-action: none;
         box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
         transition: transform var(--ajeito-duration-fast) var(--ajeito-ease);
       }
@@ -51,6 +53,15 @@ export const CANVAS_TOOLS_STYLES = `
         width: 4px;
         height: 24px;
         cursor: ew-resize;
+      }
+      @media (any-pointer: coarse) {
+        .ajeito-radius-dot::before, .ajeito-padding-bar::before {
+          content: '';
+          position: absolute;
+          inset: -7px;
+        }
+        .ajeito-layer-item { min-height: 44px; }
+        .ajeito-inline-toolbar .ajeito-inline-action { min-width: 44px; min-height: 44px; }
       }
       .ajeito-padding-shade {
         position: absolute;

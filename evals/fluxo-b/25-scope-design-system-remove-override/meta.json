@@ -37,20 +37,9 @@
       "why": "token do tema atualizado (estrutura do design system)"
     },
     {
-      "anyOf": [
-        {
-          "token": "rounded-card"
-        },
-        {
-          "regex": "rounded-\\[var\\(--radius-card\\)\\]"
-        }
-      ],
+      "regex": "cn\\(\\s*\"\\s*(?:(?!!?rounded)[^\"\\s]+\\s+)*(?:rounded-card|rounded-\\[var\\(--radius-card\\)\\])(?:\\s+(?!!?rounded)[^\"\\s]+)*\\s*\"\\s*,\\s*className\\s*,?\\s*\\)",
       "file": "src/components/ui/card.tsx",
-      "why": "componente consome o token"
-    },
-    {
-      "regex": "cn\\(\\s*\"[^\"]*\",\\s*className\\s*\\)",
-      "file": "src/components/ui/card.tsx"
+      "why": "a base do cn() aplica o token de raio, sem uma classe rounded concorrente, e continua aceitando className"
     },
     {
       "regex": "<Card(\\s+className=\"rounded-card\")?\\s*>\\s*<h2",
@@ -73,16 +62,6 @@
       "regex": "rounded-\\[",
       "file": "src/app/pricing/page.tsx",
       "why": "valor cru na tela em vez do token"
-    },
-    {
-      "token": "rounded-xl",
-      "file": "src/components/ui/card.tsx",
-      "why": "componente com valor antigo"
-    },
-    {
-      "regex": "rounded-\\[16px\\]",
-      "file": "src/components/ui/card.tsx",
-      "why": "valor cru em vez do token do design system"
     },
     {
       "regex": "--radius-card:\\s*12px",

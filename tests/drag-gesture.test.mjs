@@ -177,14 +177,15 @@ describe('pointer-gesture.ts — lógica pura de gesto (executada de verdade)', 
 describe('Contratos de fonte — drag-engine / selection-engine', () => {
   const dragTs = read('src-canvas/ui/drag-engine.ts');
   const selTs = read('src-canvas/core/selection-engine.ts');
+  const inputTs = read('src-canvas/core/drag-input.ts');
   const indexTs = read('src-canvas/index.ts');
 
   it('drag-engine registra pointermove/pointerup/pointercancel em window (captura) e expõe startDrag', () => {
     assert.match(dragTs, /public\s+startDrag\s*\(/);
-    assert.match(dragTs, /'pointermove'/);
-    assert.match(dragTs, /'pointerup'/);
-    assert.match(dragTs, /'pointercancel'/);
-    assert.match(dragTs, /window\.addEventListener\([^)]*true\)/);
+    assert.match(dragTs, /listenForDrag\(mods\.pointerId, onMove, onEnd\)/);
+    assert.match(inputTs, /'pointermove'/);
+    assert.match(inputTs, /'pointerup'/);
+    assert.match(inputTs, /window\.addEventListener\('pointercancel', onCancel, true\)/);
   });
 
   it('drag-engine só usa o caminho mousedown quando PointerEvent não existe (sem duplicar)', () => {
@@ -200,15 +201,16 @@ describe('Contratos de fonte — drag-engine / selection-engine', () => {
   it('handlePointerDown do selection-engine NÃO chama selectParentElement( de forma síncrona', () => {
     const body = methodBody(selTs, /private\s+handlePointerDown\s*\([^)]*\)[^{]*\{/);
     assert.doesNotMatch(body, /selectParentElement\(/);
-    // a regra do duplo clique é mantida
-    assert.match(body, /!isDoubleClickSequence\s*&&\s*this\.selectedElement/);
-    // e dispara o callback de início de arraste
-    assert.match(body, /onPointerDownOnSelection/);
+    assert.match(body, /this\.selectFromPress\(e, target, true\)/);
+    const press = methodBody(selTs, /private\s+selectFromPress\s*\([^)]*\)[^{]*\{/);
+    assert.match(press, /!isDoubleClickSequence\s*&&\s*this\.selectedElement/);
+    assert.match(press, /if \(canDrag\) this\.beginPendingPromote/);
+    assert.match(press, /onPointerDownOnSelection/);
   });
 
   it('a promoção ao pai é resolvida no pointerup (< 6px) e descartada em arraste/cancelamento', () => {
-    assert.match(selTs, /'pointerup'/);
-    assert.match(selTs, /'pointercancel'/);
+    assert.match(selTs, /listenForDrag\(start\.pointerId, onMove/);
+    assert.match(selTs, /else this\.cancelPendingPromote\(\)/);
     assert.match(selTs, /resolvePressOutcome\(/);
     assert.match(selTs, /pendingPromote/);
   });
@@ -236,15 +238,16 @@ describe('Contratos de fonte — drag-engine / selection-engine', () => {
     const finish = methodBody(dragTs, /(?:public|private)\s+finishDrag\s*\(\s*\)[^{]*\{/);
     assert.doesNotMatch(finish, /rollbackNudgeSession\(\)/);
     assert.match(finish, /teardownDrag\(\)/);
-    assert.match(dragTs, /removeEventListener\(\s*moveType,\s*onMove,\s*true\)/);
-    assert.match(dragTs, /removeEventListener\(\s*upType,\s*onUp,\s*true\)/);
-    assert.match(dragTs, /removeEventListener\(\s*'pointercancel',\s*onAbort,\s*true\)/);
+    assert.match(dragTs, /stopTracking\(\)/);
+    assert.match(inputTs, /removeEventListener\(\s*moveType,\s*onMove,\s*true\)/);
+    assert.match(inputTs, /removeEventListener\(\s*upType,\s*onUp,\s*true\)/);
+    assert.match(inputTs, /removeEventListener\(\s*'pointercancel',\s*onCancel,\s*true\)/);
   });
 
   it('drag-engine cancela por Esc, pointercancel e blur', () => {
     assert.match(dragTs, /e\.key === 'Escape'/);
-    assert.match(dragTs, /'blur'/);
-    assert.match(dragTs, /'pointercancel'/);
+    assert.match(inputTs, /'blur'/);
+    assert.match(inputTs, /'pointercancel'/);
   });
 
   it('drag ignora contenteditable e edição inline', () => {
@@ -371,6 +374,8 @@ function buildHarness({ legacy = false } = {}) {
     const evt = {
       type,
       button: 0,
+      buttons: type.endsWith('down') || type.endsWith('move') ? 1 : 0,
+      ...(type.startsWith('pointer') ? { pointerId: 1, pointerType: 'mouse', isPrimary: true } : {}),
       clientX: 0,
       clientY: 0,
       shiftKey: false,
@@ -395,6 +400,7 @@ function buildHarness({ legacy = false } = {}) {
 
   // ---- Fontes reais do canvas (transformados pelo bundler) ----------------
   const files = [
+    'src-canvas/core/drag-input.ts',
     'src-canvas/core/pointer-gesture.ts',
     'src-canvas/core/event-shield.ts',
     ...fiberInspectorFiles(),

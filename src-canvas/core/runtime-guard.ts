@@ -98,6 +98,20 @@ export function findAjeitoScriptTag(doc: Document | undefined, current?: Element
   }
 }
 
+/** A CLI grava o endereço do servidor na tag. Cópias locais do bundle mantêm o padrão. */
+export function resolveAjeitoServerUrl(scriptTag: Element | null): string {
+  const src = scriptTag?.getAttribute?.('src');
+  if (src) {
+    try {
+      const url = new URL(src);
+      if (url.protocol === 'http:' || url.protocol === 'https:') return url.origin;
+    } catch {
+      // Um caminho relativo não identifica o servidor Ajeito.
+    }
+  }
+  return 'http://localhost:4747';
+}
+
 /**
  * Avalia o guard no ambiente real (window/document). Fora de navegador (testes, SSR) devolve
  * permitido, para não mudar o comportamento de quem instancia o app à mão.

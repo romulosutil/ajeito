@@ -4,17 +4,6 @@ import fs from 'node:fs';
 
 const bundleContent = fs.readFileSync('scripts/ajeito-canvas.js', 'utf8');
 
-// Extrai detectListContext do bundle
-const detectListMatch = bundleContent.match(/static detectListContext\(el\) \{[\s\S]*?\n    \}/);
-if (!detectListMatch) {
-  throw new Error('detectListContext não encontrado em scripts/ajeito-canvas.js');
-}
-const detectListContext = new Function(
-  `class HTMLElement {};
-   ${detectListMatch[0].replace('static detectListContext', 'function detectListContext')};
-   return detectListContext;`
-)();
-
 describe('Selection Engine & List Context Detection', () => {
   it('detecta itens repetidos em container (.map / v-for)', () => {
     // Simula uma lista de 3 cards irmãos

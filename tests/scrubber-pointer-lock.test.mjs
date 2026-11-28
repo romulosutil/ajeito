@@ -23,16 +23,15 @@ describe('Scrubber Inputs nos Labels — Pointer Lock API & Aceleração por Tec
     it('libera o cursor via exitPointerLock e remove listeners ao finalizar o arraste', () => {
       assert.match(floatingHudTs, /document\.exitPointerLock/);
       assert.match(floatingHudTs, /document\.removeEventListener\('pointerlockchange'/);
-      assert.match(floatingHudTs, /document\.removeEventListener\('pointerlockerror'/);
 
       assert.match(bundleContent, /document\.exitPointerLock/);
       assert.match(bundleContent, /document\.removeEventListener\('pointerlockchange'/);
-      assert.match(bundleContent, /document\.removeEventListener\('pointerlockerror'/);
     });
 
     it('cancela e libera o pointer lock com tecla Escape ou evento pointerlockchange', () => {
       assert.match(floatingHudTs, /keyEvt\.key\s*===\s*'Escape'/);
       assert.match(floatingHudTs, /onLockChange/);
+      assert.match(floatingHudTs, /hadPointerLock && isDragging\) scrubHandle\.cancel\(\)/);
 
       assert.match(bundleContent, /keyEvt\.key\s*===\s*'Escape'/);
       assert.match(bundleContent, /onLockChange/);

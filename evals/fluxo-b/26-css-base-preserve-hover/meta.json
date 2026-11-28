@@ -1,0 +1,17 @@
+{
+  "id": "26-css-base-preserve-hover",
+  "title": "CSS puro: fundo base do botão muda e o :hover autoral mantém sua cor",
+  "skillRule": "Passo 2.5.4: Em CSS puro, preserve as declarações de :hover, :focus e outros estados quando o payload não trouxer edição para eles.",
+  "rules": ["state-target", "locate-without-filename"],
+  "files": [
+    { "workPath": "src/billing.css", "before": "before.css", "expected": "expected.css" }
+  ],
+  "mustContain": [
+    { "regex": "\\.invoice-action\\s*\\{[^}]*background-color:\\s*#047857\\s*;" },
+    { "regex": "\\.invoice-action:hover\\s*\\{\\s*background-color:\\s*#172554\\s*;\\s*\\}", "why": "o payload só editou o estado padrão" }
+  ],
+  "mustNotContain": [
+    { "regex": "background-color:\\s*#1e40af" },
+    { "regex": "\\.invoice-action:hover\\s*\\{[^}]*background-color:(?!\\s*#172554\\s*;)", "why": "um segundo seletor :hover não pode sobrescrever a regra autoral" }
+  ]
+}

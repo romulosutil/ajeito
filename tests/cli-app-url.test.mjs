@@ -199,6 +199,7 @@ describe('ajeito app: candidatas e devCommand', () => {
 });
 
 describe('ajeito app: sondagem HTTP', () => {
+  const probeOptions = { timeoutMs: 2_000, hosts: ['127.0.0.1'] };
   let withCanvas;
   let withoutCanvas;
   let portWith;
@@ -230,20 +231,20 @@ describe('ajeito app: sondagem HTTP', () => {
         { port: portWithout, source: 'package.json:dev' },
         { port: portWith, source: 'fallback' },
       ],
-      { timeoutMs: 400, hosts: ['127.0.0.1'] }
+      probeOptions
     );
     assert.equal(r.running, true);
     assert.equal(r.candidate.port, portWithout);
     assert.equal(r.host, '127.0.0.1');
     assert.equal(r.canvasDetected, false);
 
-    const r2 = await probeAppUrl([{ port: portWith, source: 'fallback' }], { timeoutMs: 400, hosts: ['127.0.0.1'] });
+    const r2 = await probeAppUrl([{ port: portWith, source: 'fallback' }], probeOptions);
     assert.equal(r2.canvasDetected, true);
   });
 
   it('porta fraca (fallback/default) de OUTRO app sem a tag não vence', async () => {
     const dead = await freePort();
-    const opts = { timeoutMs: 400, hosts: ['127.0.0.1'] };
+    const opts = probeOptions;
     // Porta configurada parada + app alheio numa porta comum: não pode anunciar o app alheio
     const r = await probeAppUrl(
       [

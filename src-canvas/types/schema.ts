@@ -328,6 +328,7 @@ export type PageInstanceMatchStrategy = 'component' | 'classes';
 
 export interface AjeitoPayload {
   sessionId: string;
+  attemptId?: string;
   timestamp: string;
   url: string;
   viewport: {
@@ -382,6 +383,8 @@ export interface ApplyStatusEvent {
   phase: ApplyStatusPhase;
   message?: string;
   sessionId?: string | null;
+  attemptId?: string;
+  expiresAt?: number;
   at: number;
 }
 
@@ -389,8 +392,9 @@ export interface ToastNotificationEvent {
   message: string;
   type?: 'info' | 'success' | 'warning' | 'error';
   durationMs?: number;
-  /** `'applied'`: enviado pelo `ajeito verify` antigo ao concluir a aplicação (vale como `done`). */
+  /** `'applied'`: mensagem adicional do `ajeito verify`. */
   kind?: string;
+  attemptId?: string;
 }
 
 /**

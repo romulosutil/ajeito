@@ -1,219 +1,216 @@
-import { test, expect, openCanvas, pressAt, centerOf, selectedId, SERVER } from './helpers.mjs';
+import { test, expect, openCanvas, SERVER, modificationCount } from './helpers.mjs';
 
-const ajeitoKeys = (page) =>
-  page.evaluate(() => Object.keys(localStorage).filter((k) => /ajeito/i.test(k)).length);
-
-/** Faz 1 edição (fundo do CTA + nota) e deixa o botão "Ajeitar código" pronto. */
-async function editCta(page) {
-  // Estado inicial do botão: sem edição, o aplicar está desabilitado semanticamente.
-  await expect(page.locator('#ajeito-btn-apply')).toHaveAttribute('aria-disabled', 'true');
-
-  await pressAt(page, '#cta-btn');
-  await page.locator('#ajeito-color-bg').fill('#ff0000');
-  await expect.poll(() => page.locator('#cta-btn').evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(
-    'rgb(255, 0, 0)'
-  );
-  await page.locator('#ajeito-input-notes').fill('nota do teste e2e');
-  await expect(page.locator('#ajeito-btn-apply')).not.toHaveAttribute('aria-disabled', 'true');
+function status(page) {
+  return page.locator('.ajeito-send-status [role="status"]');
 }
 
-function assertPayload(payload) {
-  expect(payload.sessionId).toMatch(/^ajeito-/);
-  expect(payload.userNotes).toBe('nota do teste e2e');
-  expect(payload.url).toContain('127.0.0.1:4798');
-  expect(Array.isArray(payload.modifications)).toBe(true);
-  expect(payload.modifications).toHaveLength(1);
-
-  const mod = payload.modifications[0];
-  expect(mod.selectorPath).toBe('#cta-btn');
-  expect(mod.tagName).toBe('button');
-  expect(mod.styleDiff.backgroundColor).toBeTruthy();
-  expect(mod.styleDiff.backgroundColor.after).toMatch(/#ff0000|rgb\(255, 0, 0\)/i);
-  expect(mod.canvasActions.length).toBeGreaterThan(0);
-  // #cta-btn: sem fiber e sem classe => só ele (campo opcional pageInstances, 1.22+)
-  expect(mod.pageInstances).toEqual({ count: 1, matchStrategy: 'classes' });
+async function edit(page, color, note) {
+  await page.evaluate(() => window.__AJEITO_INSTANCE__.getSelectionEngine()
+    .selectElementProgrammatically(document.querySelector('#cta-btn')));
+  await page.locator('#ajeito-color-bg').fill(color);
+  if (note) await page.locator('#ajeito-input-notes').fill(note);
 }
 
-test.describe('fluxo de aplicar (Ajeitar código)', () => {
-  test('com agente em GET /wait: entrega o payload, diz "Enviado" e limpa a sessão local', async ({
-    page,
-    request,
-    errors,
-  }) => {
-    await openCanvas(page);
-    const status = page.locator('#ajeito-sse-status');
+async function apply(page) {
+  const response = page.waitForResponse((r) => /\/apply(?:\?|$)/.test(r.url()) && r.request().method() === 'POST');
+  await page.locator('#ajeito-btn-apply').click();
+  return response;
+}
 
-    // Agente entra em escuta ANTES do clique: o selo passa a "agente escutando" (ponto verde).
-    const waitPromise = request.get(`${SERVER}/wait`, { timeout: 20_000 });
-    await expect(status).toHaveAttribute('aria-label', 'Ajeito · agente escutando');
-    await expect(status).not.toHaveClass(/ajeito-sse-pill--idle/);
+async function listen(page, request) {
+  const result = request.get(`${SERVER}/wait?timeout=12`);
+  await expect(page.locator('#ajeito-sse-status')).toHaveClass(/ajeito-sse-pill--connected/);
+  await expect(page.locator('#ajeito-sse-status')).not.toHaveClass(/ajeito-sse-pill--idle/);
+  return { result };
+}
 
-    await editCta(page);
-    const [applyResponse] = await Promise.all([
-      page.waitForResponse((r) => r.url().endsWith('/apply') && r.request().method() === 'POST'),
-      page.locator('#ajeito-btn-apply').click(),
-    ]);
-    expect(applyResponse.status()).toBe(200);
-    expect((await applyResponse.json()).deliveredToListeners).toBe(1);
-
-    const wait = await waitPromise;
-    expect(wait.status()).toBe(200);
-    assertPayload(await wait.json());
-
-    await expect(page.locator('#ajeito-root').locator('.ajeito-toast').filter({ hasText: /Enviado ao agente/ })).toHaveCount(1);
-    // Sucesso => sessão local limpa (nada para restaurar em um novo carregamento).
-    await expect.poll(() => ajeitoKeys(page)).toBe(0);
-    // O agente saiu do /wait ao receber: o selo volta a "fora de escuta".
-    await expect(status).toHaveAttribute('aria-label', 'Ajeito · agente fora de escuta (peça no chat)');
-    expect(errors).toEqual([]);
+async function report(request, payload, phase, message) {
+  const response = await request.post(`${SERVER}/events`, {
+    data: { event: 'apply-status', target: 'browser', data: { attemptId: payload.attemptId, phase, message, at: Date.now() } },
   });
+  expect(response.ok()).toBeTruthy();
+}
 
-  test('sem agente escutando: não diz "Enviado", avisa, copia e mantém a sessão; o payload fica na fila', async ({
-    page,
-    context,
-    request,
-    errors,
-  }) => {
-    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: 'http://127.0.0.1:4798' });
-    await openCanvas(page);
-    const status = page.locator('#ajeito-sse-status');
-    await expect(status).toHaveAttribute('aria-label', 'Ajeito · agente fora de escuta (peça no chat)');
-    await expect(status).toHaveClass(/ajeito-sse-pill--idle/);
+async function openHistory(page) {
+  await page.getByRole('button', { name: 'Envios', exact: true }).click();
+  return page.getByRole('dialog', { name: 'Envios' });
+}
 
-    await editCta(page);
-    const [applyResponse] = await Promise.all([
-      page.waitForResponse((r) => r.url().endsWith('/apply') && r.request().method() === 'POST'),
-      page.locator('#ajeito-btn-apply').click(),
-    ]);
-    expect(applyResponse.status()).toBe(200);
-    expect((await applyResponse.json()).deliveredToListeners).toBe(0);
+test.beforeEach(async ({ request }) => {
+  const response = await request.get(`${SERVER}/apply-status`);
+  if ((await response.json()).queue) await request.get(`${SERVER}/wait?timeout=1`);
+});
 
-    const toasts = page.locator('#ajeito-root').locator('.ajeito-toast');
-    await expect(toasts.filter({ hasText: /Nenhum agente escutando/ })).toHaveCount(1);
-    await expect(toasts.filter({ hasText: /Enviado/ })).toHaveCount(0);
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('```json');
-    // Sessão local preservada (se a fila expirar, os ajustes continuam no canvas).
-    expect(await ajeitoKeys(page)).toBeGreaterThan(0);
+test('entrega imediata, falha correlacionada e recuperação com clipboard negado', async ({ page, request, errors }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', {
+    value: { writeText: () => Promise.reject(new Error('permission denied')) },
+  }));
+  await openCanvas(page);
+  await edit(page, '#ff0000', 'nota da primeira tentativa');
+  const { result } = await listen(page, request);
+  expect((await apply(page)).ok()).toBeTruthy();
+  const payload = await (await result).json();
+  expect(payload.attemptId).toMatch(/^[\w-]{16,100}$/);
+  expect(payload.userNotes).toBe('nota da primeira tentativa');
+  await expect(page.locator('.ajeito-apply-lock')).toBeVisible();
+  await report(request, payload, 'failed', 'Falha simulada');
+  await expect(page.locator('.ajeito-apply-lock')).toHaveCount(0);
+  await expect(status(page)).toContainText('Falhou');
+  await expect(await modificationCount(page)).toBe(0);
 
-    // O agente que rodar `ajeito wait` depois recebe o payload enfileirado na hora.
-    const wait = await request.get(`${SERVER}/wait`, { timeout: 10_000 });
-    expect(wait.status()).toBe(200);
-    assertPayload(await wait.json());
-    expect(errors).toEqual([]);
+  const history = await openHistory(page);
+  await history.getByRole('button', { name: 'Copiar alterações' }).click();
+  const text = page.getByRole('textbox', { name: 'Alterações para copiar' });
+  await expect(text).toBeFocused();
+  await expect(text).toHaveValue(new RegExp(payload.attemptId));
+  expect(await text.evaluate((el) => el.selectionEnd - el.selectionStart)).toBeGreaterThan(0);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Envios' })).toBeFocused();
+
+  await (await openHistory(page)).getByRole('button', { name: 'Recuperar alterações' }).click();
+  await expect.poll(() => modificationCount(page)).toBe(1);
+  await expect(page.locator('#ajeito-input-notes')).toHaveValue('nota da primeira tentativa');
+  expect(errors).toEqual([]);
+});
+
+test('fila sobrevive ao reload e só o done do próprio lote consome as pendências', async ({ page, request }) => {
+  await openCanvas(page);
+  await edit(page, '#ee0000');
+  const response = await apply(page);
+  expect((await response.json()).deliveredToListeners).toBe(0);
+  await expect(status(page)).toContainText('Na fila');
+  await page.reload();
+  await expect(status(page)).toContainText('Na fila');
+  const payload = await (await request.get(`${SERVER}/wait?timeout=5`)).json();
+  await expect(page.locator('.ajeito-apply-lock')).toBeVisible();
+  await report(request, { attemptId: 'another-unrelated-attempt' }, 'done', 'Evento de outro lote');
+  await expect(page.locator('.ajeito-apply-lock')).toBeVisible();
+  await report(request, payload, 'working', 'Editando index.html');
+  await expect(page.locator('.ajeito-apply-lock-status')).toHaveText('Editando index.html');
+  await report(request, payload, 'done', 'Pronto');
+  await report(request, payload, 'failed', 'Duplicata tardia');
+  await expect(page.locator('.ajeito-apply-lock')).toHaveCount(0);
+  await expect(status(page)).toContainText('Concluído');
+  await expect((await openHistory(page)).getByRole('button', { name: 'Copiar alterações' })).toHaveCount(0);
+});
+
+test('backup bloqueado mantém o histórico concluído e o próximo rascunho', async ({ page, request }) => {
+  await openCanvas(page);
+  await edit(page, '#ff0000');
+  const { result } = await listen(page, request);
+  expect((await apply(page)).ok()).toBeTruthy();
+  const payload = await (await result).json();
+  await report(request, payload, 'done');
+  await expect(status(page)).toContainText('Concluído');
+
+  await page.evaluate(() => {
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (this === sessionStorage && key.endsWith(':envios')) {
+        throw new DOMException('Limite de armazenamento atingido', 'QuotaExceededError');
+      }
+      return setItem.call(this, key, value);
+    };
   });
+  await edit(page, '#008800', 'rascunho novo');
+  await page.locator('#ajeito-btn-apply').click();
+  await expect(page.getByRole('textbox', { name: 'Alterações para copiar' })).toHaveValue(/rascunho novo/);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#ajeito-input-notes')).toHaveValue('rascunho novo');
+  await expect.poll(() => modificationCount(page)).toBe(1);
+  await expect((await openHistory(page)).getByRole('heading', { name: /^Concluído/ })).toBeVisible();
+  expect((await (await request.get(`${SERVER}/apply-status`)).json()).queue).toBeNull();
+});
 
-  test('overlay de aplicando: trava a tela, sobrevive ao reload e fecha no apply-status done', async ({
-    page,
-    request,
-    errors,
-  }) => {
-    await openCanvas(page);
-    const waitPromise = request.get(`${SERVER}/wait`, { timeout: 20_000 });
-    await expect(page.locator('#ajeito-sse-status')).toHaveAttribute('aria-label', 'Ajeito · agente escutando');
-
-    await editCta(page);
-    await Promise.all([
-      page.waitForResponse((r) => r.url().endsWith('/apply') && r.request().method() === 'POST'),
-      page.locator('#ajeito-btn-apply').click(),
-    ]);
-    expect((await waitPromise).status()).toBe(200);
-
-    // Abre na hora, com o plano montado no cliente (sem esperar o agente)
-    const lock = page.locator('.ajeito-apply-lock');
-    await expect(lock).toBeVisible();
-    await expect(page.locator('.ajeito-apply-lock-card')).toHaveAttribute('role', 'dialog');
-    await expect(page.locator('.ajeito-apply-lock-card')).toHaveAttribute('aria-modal', 'true');
-    await expect(page.locator('.ajeito-apply-lock-title')).toHaveText(/Agente recebeu · preparando|Aplicando no código/);
-    await expect(page.locator('.ajeito-apply-plan-item')).toHaveCount(1);
-    await expect(page.locator('.ajeito-apply-plan-item')).toContainText('fundo');
-    await expect(page.locator('#ajeito-apply-lock-release')).toBeVisible();
-    await expect(page.locator('#ajeito-btn-apply')).toHaveAttribute('disabled', '');
-
-    // Clique e atalho na página não chegam a ninguém (nem à captura do document)
-    const before = await selectedId(page);
-    await page.evaluate(() => {
-      window.__ajeitoE2eClicks = 0;
-      document.addEventListener('click', () => window.__ajeitoE2eClicks++, true);
-    });
-    // Ponto fora do cartão central do overlay (a marca no cabeçalho, canto superior esquerdo)
-    const { x, y } = await centerOf(page, 'header .brand');
-    await page.mouse.click(x, y);
-    await page.mouse.wheel(0, 400);
-    expect(await page.evaluate(() => window.scrollY)).toBe(0);
-    await page.keyboard.press('Alt+L');
-    expect(await page.evaluate(() => window.__ajeitoE2eClicks)).toBe(0);
-    expect(await selectedId(page)).toBe(before);
-    await expect(page.locator('.ajeito-layers-drawer--open')).toHaveCount(0);
-
-    // Reload (HMR do agente) no meio: o overlay volta até o done
-    await page.reload();
-    await page.waitForSelector('#ajeito-root', { state: 'attached' });
-    await expect(lock).toBeVisible();
-
-    await request.post(`${SERVER}/events`, {
-      data: { event: 'apply-status', target: 'browser', data: { phase: 'working', message: 'Editando index.html', at: Date.now() } },
-    });
-    await expect(page.locator('.ajeito-apply-lock-title')).toHaveText('Aplicando no código');
-    await expect(page.locator('.ajeito-apply-lock-status')).toHaveText('Editando index.html');
-
-    await request.post(`${SERVER}/events`, {
-      data: { event: 'apply-status', target: 'browser', data: { phase: 'done', message: 'Pronto: 1 arquivo.', at: Date.now() } },
-    });
-    await expect(lock).toHaveCount(0);
-    await expect(page.locator('#ajeito-root').locator('.ajeito-toast').filter({ hasText: 'Pronto: 1 arquivo.' })).toHaveCount(1);
-    await expect(page.locator('#ajeito-btn-apply')).not.toHaveAttribute('disabled', '');
-    expect(await page.evaluate(() => sessionStorage.getItem('ajeito-apply-lock'))).toBeNull();
-    expect(errors).toEqual([]);
+test('terminal antes da resposta HTTP preserva edição posterior no mesmo alvo', async ({ page, request }) => {
+  let finishPost;
+  const gate = new Promise((resolve) => { finishPost = resolve; });
+  await page.route(/\/apply(?:\?|$)/, async (route) => {
+    const response = await route.fetch({ url: `${SERVER}/apply` });
+    await gate;
+    await route.fulfill({ response });
   });
-
-  test('Esta tela conta as instâncias iguais e contorna as outras na página', async ({ page }) => {
+  try {
     await openCanvas(page);
-    await page.evaluate(() =>
-      window.__AJEITO_INSTANCE__.getSelectionEngine().selectElementProgrammatically(document.getElementById('card-1'))
-    );
-    const scopeBtn = page.locator('button[data-scope="instance-only"]');
-    await expect(scopeBtn).toHaveText('Esta tela · 3');
-    await expect(scopeBtn).toHaveAttribute('title', 'Altera as 3 instâncias iguais nesta página');
-    await expect(page.locator('.ajeito-instance-outline:visible')).toHaveCount(2);
+    await edit(page, '#ff0000', 'nota enviada');
+    const { result } = await listen(page, request);
+    const accepted = apply(page);
+    const payload = await (await result).json();
+    await edit(page, '#008800', 'nota recente');
+    await report(request, payload, 'failed');
+    await expect(status(page)).toContainText('Falhou');
+    finishPost();
+    await accepted;
+
+    await (await openHistory(page)).getByRole('button', { name: 'Recuperar alterações' }).click();
+    await expect(page.locator('#cta-btn')).toHaveCSS('background-color', 'rgb(0, 136, 0)');
+    await expect(page.locator('#ajeito-input-notes')).toHaveValue('nota recente');
+    await expect.poll(() => modificationCount(page)).toBe(1);
+    await expect((await openHistory(page)).getByRole('button', { name: 'Copiar alterações' })).toBeVisible();
+  } finally {
+    finishPost();
+  }
+});
+
+test('timeout mantém o lote em Sem confirmação e nunca reenvia sozinho', async ({ page, request }) => {
+  let requests = 0;
+  await page.route(/\/apply(?:\?|$)/, async (route) => {
+    requests++;
+    // A requisição fica aberta até o AbortSignal do canvas.
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    await route.abort();
   });
+  await openCanvas(page);
+  await edit(page, '#ff0000');
+  await page.locator('#ajeito-btn-apply').click();
+  await expect(status(page)).toContainText('Sem confirmação', { timeout: 8000 });
+  await page.reload();
+  await expect(status(page)).toContainText('Sem confirmação');
+  await expect((await openHistory(page)).getByRole('button', { name: 'Recuperar alterações' })).toBeVisible();
+  expect(requests).toBe(1);
+  expect((await (await request.get(`${SERVER}/apply-status`)).json()).queue).toBeNull();
+});
 
-  test('Lista → Só este restringe Esta tela ao item: sem "· N" e sem contornos', async ({ page }) => {
-    await openCanvas(page);
-    await page.evaluate(() =>
-      window.__AJEITO_INSTANCE__.getSelectionEngine().selectElementProgrammatically(document.getElementById('card-2'))
-    );
-    const scopeBtn = page.locator('button[data-scope="instance-only"]');
-    await expect(scopeBtn).toHaveText('Esta tela · 3');
-    await expect(page.locator('.ajeito-instance-outline:visible')).toHaveCount(2);
+test('liberar tela mantém o acompanhamento e isola resultados entre abas', async ({ page, context, request }) => {
+  await openCanvas(page);
+  const other = await context.newPage();
+  await openCanvas(other);
+  await edit(page, '#ff0000');
+  const firstWait = await listen(page, request);
+  await apply(page);
+  const first = await (await firstWait.result).json();
+  await page.locator('#ajeito-apply-lock-release').click();
+  await expect(page.locator('.ajeito-apply-lock')).toHaveCount(0);
+  await expect(status(page)).toContainText('Agente recebeu');
+  await edit(page, '#008800');
+  await edit(other, '#0033cc');
+  const otherWait = await listen(other, request);
+  await apply(other);
+  const second = await (await otherWait.result).json();
+  expect(second.attemptId).not.toBe(first.attemptId);
+  await report(request, first, 'done');
+  await expect(status(page)).toContainText('Concluído');
+  await expect(other.locator('.ajeito-apply-lock')).toBeVisible();
+  await page.reload();
+  await expect(page.locator('#cta-btn')).toHaveCSS('background-color', 'rgb(0, 136, 0)');
+  await report(request, second, 'failed');
+  await expect(status(other)).toContainText('Falhou');
+  await expect(status(page)).toContainText('Concluído');
+});
 
-    await page.locator('button[data-list-scope="single-item"]').click();
-    await expect(scopeBtn).toHaveText('Esta tela');
-    await expect(scopeBtn).toHaveAttribute('title', 'Altera só este item nesta página');
-    await expect(page.locator('.ajeito-instance-outline:visible')).toHaveCount(0);
-
-    // Componente vale para o produto todo: os contornos voltam mesmo com "Só este".
-    await page.locator('button[data-scope="component-definition"]').click();
-    await expect(page.locator('.ajeito-instance-outline:visible')).toHaveCount(2);
-    await page.locator('button[data-scope="instance-only"]').click();
-    await expect(page.locator('.ajeito-instance-outline:visible')).toHaveCount(0);
-
-    await page.locator('button[data-list-scope="all-items"]').click();
-    await expect(scopeBtn).toHaveText('Esta tela · 3');
-    await expect(page.locator('.ajeito-instance-outline:visible')).toHaveCount(2);
-  });
-
-  test('aplicar sem nenhuma edição não envia nada ao servidor', async ({ page }) => {
-    await openCanvas(page);
-    const requests = [];
-    page.on('request', (r) => {
-      if (r.url().endsWith('/apply')) requests.push(r.url());
-    });
-    // aria-disabled="true" (sem edição): o Playwright não clica; `force` simula o clique do usuário.
-    await page.locator('#ajeito-btn-apply').click({ force: true });
-    // Filtra pelo texto: o toast de boas-vindas ("Clique num elemento...") pode ainda ser o primeiro.
-    await expect(
-      page.locator('#ajeito-root').locator('.ajeito-toast').filter({ hasText: /ajuste visual/i })
-    ).toHaveCount(1);
-    expect(requests).toHaveLength(0);
-  });
+test('confirmação explícita de substituição deixa o primeiro lote recuperável', async ({ page, request }) => {
+  await openCanvas(page);
+  await edit(page, '#ff0000');
+  expect((await apply(page)).ok()).toBeTruthy();
+  await expect(status(page)).toContainText('Na fila');
+  await edit(page, '#0033cc');
+  await page.locator('#ajeito-btn-apply').click();
+  const review = page.getByRole('dialog', { name: 'Revisar alterações' });
+  await expect(review).toContainText('substitui o pedido');
+  await review.getByRole('button', { name: 'Substituir e enviar' }).click();
+  await expect(status(page)).toContainText('Na fila');
+  await expect((await openHistory(page)).getByText('Pedido substituído na fila por outro envio.')).toBeVisible();
+  const last = await (await request.get(`${SERVER}/wait?timeout=5`)).json();
+  expect(last.modifications[0].styleDiff.backgroundColor.after).toBe('#0033cc');
+  await report(request, last, 'done');
 });

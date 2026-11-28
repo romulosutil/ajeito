@@ -6,6 +6,7 @@
  */
 
 import { detectComponentBehaviors, extractComponentStack } from '../core/fiber-inspector';
+import { bindDragStart, listenForDrag, type DragStartEvent } from '../core/drag-input';
 import { SessionStore } from '../core/session-store';
 import { AjeitoIcons } from './icons';
 import { escapeHtmlLabel } from './html-escape';
@@ -24,6 +25,8 @@ export class SelectionOverlay {
 
   private selectBox: HTMLElement;
   private selectBadge: HTMLElement;
+  private selectBadgeContent: HTMLElement;
+  private moveGrip: HTMLElement;
   private dimPill: HTMLElement;
   private multiBadge: HTMLElement;
   private secondarySelectBoxes: HTMLElement[] = [];
@@ -83,7 +86,8 @@ export class SelectionOverlay {
     overlayLayer: HTMLElement,
     store: SessionStore,
     onAfterResize?: (el: HTMLElement) => void,
-    onSelectAncestor?: (el: HTMLElement) => void
+    onSelectAncestor?: (el: HTMLElement) => void,
+    onMoveStart?: (event: PointerEvent) => void,
   ) {
     this.overlayLayer = overlayLayer;
     this.store = store;
@@ -105,6 +109,21 @@ export class SelectionOverlay {
 
     this.selectBadge = document.createElement('div');
     this.selectBadge.className = 'ajeito-select-badge';
+    this.selectBadgeContent = document.createElement('span');
+    this.selectBadgeContent.style.display = 'contents';
+    this.moveGrip = document.createElement('span');
+    this.moveGrip.className = 'ajeito-select-badge-btn ajeito-move-grip';
+    this.moveGrip.title = 'Arraste para mover o elemento';
+    this.moveGrip.innerHTML = `${AjeitoIcons.hand(16)}<span>Mover</span>`;
+    if (onMoveStart) {
+      this.moveGrip.addEventListener('pointerdown', (event) => {
+        if (!event.isPrimary || event.button !== 0) return;
+        event.preventDefault();
+        event.stopPropagation();
+        onMoveStart(event);
+      });
+    }
+    this.selectBadge.append(this.moveGrip, this.selectBadgeContent);
     this.selectBox.appendChild(this.selectBadge);
 
     this.dimPill = document.createElement('div');
@@ -116,7 +135,7 @@ export class SelectionOverlay {
       const handle = document.createElement('div');
       handle.className = `ajeito-handle ajeito-handle--${dir}`;
       handle.dataset.dir = dir;
-      handle.addEventListener('mousedown', (e) => this.startResizeDrag(e, dir));
+      bindDragStart(handle, (e) => this.startResizeDrag(e, dir));
       this.selectBox.appendChild(handle);
     }
 
@@ -224,6 +243,8 @@ export class SelectionOverlay {
       this.selectBox.style.left = `${rect.left}px`;
       this.selectBox.style.width = `${rect.width}px`;
       this.selectBox.style.height = `${rect.height}px`;
+      this.selectBox.style.setProperty('--ajeito-handle-hit-x', `${Math.max(1, rect.width / 2 - 1)}px`);
+      this.selectBox.style.setProperty('--ajeito-handle-hit-y', `${Math.max(1, rect.height / 2 - 1)}px`);
 
       const stack = extractComponentStack(this.currentSelected, 2);
       const primary = stack[0] || {
@@ -280,7 +301,8 @@ export class SelectionOverlay {
         ? `<span class="ajeito-rsc-pill ajeito-rsc-pill--server" title="${String(primary.rscReason || 'React Server Component (RSC)').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)}">RSC</span>`
         : '';
 
-      this.selectBadge.innerHTML = `
+      this.moveGrip.hidden = this.currentSelectedList.length > 1 || !parentEl || parentEl === document.body;
+      this.selectBadgeContent.innerHTML = `
         <span class="ajeito-select-badge-name">${escapeHtmlLabel(primary.componentName)}</span>
         ${rscPill}
         ${behaviorPill}
@@ -300,6 +322,7 @@ export class SelectionOverlay {
 
       // Ajusta badge se o elemento estiver colado no topo da viewport
       this.selectBadge.style.top = rect.top < 28 ? '4px' : '-24px';
+      this.selectBadge.classList.toggle('ajeito-select-badge--above', rect.top >= 54);
 
       const widthPx = Math.round(rect.width);
       const heightPx = Math.round(rect.height);
@@ -423,17 +446,42 @@ export class SelectionOverlay {
     }
   }
 
-  private startResizeDrag(e: MouseEvent, dir: ResizeDirection): void {
-    if (!this.currentSelected) return;
+  private startResizeDrag(e: DragStartEvent, dir: ResizeDirection): void {
+    if (!this.currentSelected || this.isResizing) return;
     e.preventDefault();
     e.stopPropagation();
 
-    this.isResizing = true;
-    this.resizeDir = dir;
     this.startX = e.clientX;
     this.startY = e.clientY;
+    this.prepareResize(this.currentSelected, dir);
+    listenForDrag(e.pointerId, (moveEvt) => this.handleResizeMove(moveEvt), () => this.finishResize());
+  }
 
-    const el = this.currentSelected;
+  public resizeDimension(el: HTMLElement, dimension: 'width' | 'height', value: number): void {
+    if (this.isResizing || !Number.isFinite(value) || value < 0 || el.isConnected === false) return;
+    this.startX = 0;
+    this.startY = 0;
+    this.prepareResize(el, dimension === 'width' ? 'e' : 's');
+    this.handleResizeMove({
+      clientX: dimension === 'width' ? value - this.startWidth : 0,
+      clientY: dimension === 'height' ? value - this.startHeight : 0,
+      altKey: false,
+      shiftKey: false,
+    }, true);
+    this.finishResize();
+  }
+
+  private finishResize(): void {
+    const resized = this.resizeTarget;
+    this.isResizing = false;
+    this.resizeDir = null;
+    this.resizeTarget = null;
+    if (resized) this.onAfterResize?.(resized);
+  }
+
+  private prepareResize(el: HTMLElement, dir: ResizeDirection): void {
+    this.isResizing = true;
+    this.resizeDir = dir;
     this.resizeTarget = el;
     const rect = el.getBoundingClientRect();
     this.startWidth = rect.width;
@@ -499,34 +547,9 @@ export class SelectionOverlay {
       this.gridRowCount = 1;
     }
 
-    const onMove = (moveEvt: MouseEvent) => {
-      // Soltou o botão fora da janela/aba (mouseup perdido): encerra o arraste em vez de seguir o cursor.
-      if (moveEvt.buttons === 0) {
-        onUp();
-        return;
-      }
-      this.handleResizeMove(moveEvt);
-    };
-    const onUp = () => {
-      const resized = this.resizeTarget;
-      this.isResizing = false;
-      this.resizeDir = null;
-      this.resizeTarget = null;
-      window.removeEventListener('mousemove', onMove, true);
-      window.removeEventListener('mouseup', onUp, true);
-      window.removeEventListener('blur', onUp);
-      if (resized && this.onAfterResize) {
-        this.onAfterResize(resized);
-      }
-    };
-
-    window.addEventListener('mousemove', onMove, true);
-    window.addEventListener('mouseup', onUp, true);
-    // Perda de foco (Alt+Tab, menu de contexto, DevTools) não entrega mouseup: sem isto isResizing ficaria preso
-    window.addEventListener('blur', onUp);
   }
 
-  private handleResizeMove(e: MouseEvent): void {
+  private handleResizeMove(e: Pick<MouseEvent, 'clientX' | 'clientY' | 'shiftKey' | 'altKey'>, fromField = false): void {
     const el = this.resizeTarget;
     // O alvo é o elemento capturado no início do arraste, nunca a seleção atual: trocar a seleção no
     // meio do gesto não pode redimensionar o outro elemento. Elemento removido do DOM encerra a escrita.
@@ -541,7 +564,7 @@ export class SelectionOverlay {
     const isExactMode = isAltHeld || isExactFidelity;
 
     // Trava de proporção: ativada pelo botão toggle do HUD/dimPill OU pela tecla Shift
-    const isProportional = this.isAspectRatioLocked || isShiftHeld;
+    const isProportional = !fromField && (this.isAspectRatioLocked || isShiftHeld);
 
     const snapValue = (raw: number): number => {
       const clamped = Math.max(16, Math.round(raw));
@@ -620,7 +643,13 @@ export class SelectionOverlay {
     let heightHandledByGrid = false;
 
     // 3. SUPORTE A CSS GRID (col-span-* e row-span-*)
-    if (this.isGridParent && this.gridColCount > 1 && !isExactMode && affectsWidth) {
+    if (fromField && this.isGridParent && this.gridRowCount > 1 && !isExactMode && affectsHeight) {
+      const effectiveTrack = Math.max(20, this.gridRowTrackHeight + this.gridRowGap);
+      const span = Math.min(this.gridRowCount, Math.max(1, Math.round((targetH + this.gridRowGap / 2) / effectiveTrack)));
+      this.store.recordGridSpan(el, 'row', span, this.gridRowCount, { exactValueRequested: false });
+      el.style.height = '';
+      heightHandledByGrid = true;
+    } else if (this.isGridParent && this.gridColCount > 1 && !isExactMode && affectsWidth) {
       widthHandledByGrid = true;
       const effectiveTrack = Math.max(20, this.gridColTrackWidth + this.gridColGap);
       const spanCols = Math.min(

@@ -128,6 +128,15 @@ describe('Ajeito Bundler — transformModuleCode', () => {
 });
 
 describe('Ajeito Bundler — bundle()', () => {
+  it('produz o mesmo bundle com fontes em LF e CRLF', async () => {
+    const entry = path.join(makeTmpDir(), 'main.ts');
+    const source = 'export const width = 32;\n\nexport const height = 24;\n';
+    fs.writeFileSync(entry, source);
+    const lf = await bundle({ entry, write: false });
+    fs.writeFileSync(entry, source.replaceAll('\n', '\r\n'));
+    const crlf = await bundle({ entry, write: false });
+    assert.equal(crlf.code, lf.code);
+  });
   it('gera IIFE sintaticamente válido sem escrever em disco e usa cache na segunda chamada', async () => {
     const outPath = path.join(makeTmpDir(), 'nao-deve-existir.js');
     const first = await bundle({ write: false, output: outPath });

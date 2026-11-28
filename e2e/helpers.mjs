@@ -1,7 +1,7 @@
 // Helpers compartilhados dos specs E2E.
 import { test as base, expect } from '@playwright/test';
 
-export const AJEITO_PORT = 4799;
+export const AJEITO_PORT = Number(process.env.AJEITO_E2E_SERVER_PORT || 4799);
 export const SERVER = `http://127.0.0.1:${AJEITO_PORT}`;
 
 /** Página alvo dos specs: fixture offline (e2e/fixtures/index.html), servida em `/`. */

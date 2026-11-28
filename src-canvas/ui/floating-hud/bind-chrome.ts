@@ -4,6 +4,7 @@
  */
 
 import type { InteractiveStateTarget, ListScopeMode, TargetScopeMode } from '../../types/schema';
+import { bindDragStart, listenForDrag } from '../../core/drag-input';
 import { SelectionEngine } from '../../core/selection-engine';
 import { AjeitoIcons } from '../icons';
 import { detectCssModuleClass, generateCssModuleRule, generateJsxDiffSnippet } from './code-generation';
@@ -15,8 +16,27 @@ export function bindHeaderAndTabs(this: FloatingHUD, b: HudBindContext): void {
   const { el } = b;
   // Fechar HUD
   this.hudEl.querySelector('#ajeito-hud-close')?.addEventListener('click', () => {
-    this.showForElement(null);
+    if (this.onClose) this.onClose();
+    else this.showForElement(null);
   });
+  this.hudEl.querySelector('#ajeito-hud-edit-text')?.addEventListener('click', () => {
+    this.enableInlineTextEdit(el);
+  });
+  for (const field of this.hudEl.querySelectorAll<HTMLInputElement>('[data-resize-dimension]')) {
+    const dimension = field.dataset.resizeDimension === 'width' ? 'width' : 'height';
+    const commit = () => {
+      if (!b.isLive() || field.value === field.defaultValue) return;
+      if (field.value === '' || !field.validity.valid) { field.value = field.defaultValue; return; }
+      field.defaultValue = field.value;
+      this.onResizeDimension?.(el, dimension, field.valueAsNumber);
+    };
+    field.addEventListener('change', commit);
+    field.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' || e.isComposing) return;
+      e.preventDefault();
+      commit();
+    });
+  }
 
   // Alternar Accordions (Clique e Acessibilidade por Teclado: Enter / Espaço)
   this.hudEl.querySelectorAll<HTMLElement>('.ajeito-accordion-header').forEach((header) => {
@@ -70,9 +90,16 @@ export function bindHeaderAndTabs(this: FloatingHUD, b: HudBindContext): void {
 
   // Alternar Abas (Design vs Dev Mode)
   this.hudEl.querySelectorAll<HTMLButtonElement>('[data-hud-tab]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      this.currentTab = (btn.dataset.hudTab as 'design' | 'dev') || 'design';
+    const activate = (tab: 'design' | 'dev') => {
+      this.currentTab = tab;
       this.renderContent();
+      this.hudEl.querySelector<HTMLElement>(`#ajeito-hud-tab-${tab}`)?.focus();
+    };
+    btn.addEventListener('click', () => activate(btn.dataset.hudTab === 'dev' ? 'dev' : 'design'));
+    btn.addEventListener('keydown', (e) => {
+      if (!['Home', 'End', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+      e.preventDefault();
+      activate(e.key === 'Home' ? 'design' : e.key === 'End' ? 'dev' : this.currentTab === 'design' ? 'dev' : 'design');
     });
   });
 
@@ -219,27 +246,21 @@ export function bindDragAndCascadeContext(this: FloatingHUD, b: HudBindContext):
   const { el } = b;
   // Arrastar HUD pela barra de título
   const dragHeader = this.hudEl.querySelector('#ajeito-hud-drag') as HTMLElement | null;
-  dragHeader?.addEventListener('mousedown', (e) => {
-    if ((e.target as HTMLElement).closest('#ajeito-hud-close')) return;
-    e.preventDefault();
-    const rect = this.hudEl.getBoundingClientRect();
-    const offsetX = e.clientX - rect.left;
-    const offsetY = e.clientY - rect.top;
+  if (dragHeader) {
+    bindDragStart(dragHeader, (e) => {
+      if ((e.target as Element).closest('#ajeito-hud-close')) return;
+      e.preventDefault();
+      const rect = this.hudEl.getBoundingClientRect();
+      const offsetX = e.clientX - rect.left;
+      const offsetY = e.clientY - rect.top;
 
-    const onMove = (moveEvt: MouseEvent) => {
-      const x = Math.max(8, Math.min(window.innerWidth - rect.width - 8, moveEvt.clientX - offsetX));
-      const y = Math.max(8, Math.min(window.innerHeight - rect.height - 8, moveEvt.clientY - offsetY));
-      this.userDraggedPosition = { x, y };
-      this.hudEl.style.left = `${x}px`;
-      this.hudEl.style.top = `${y}px`;
-    };
-    const onUp = () => {
-      window.removeEventListener('mousemove', onMove, true);
-      window.removeEventListener('mouseup', onUp, true);
-    };
-    window.addEventListener('mousemove', onMove, true);
-    window.addEventListener('mouseup', onUp, true);
-  });
+      listenForDrag(e.pointerId, (moveEvt) => {
+        if (!b.isLive()) return;
+        this.userDraggedPosition = { x: moveEvt.clientX - offsetX, y: moveEvt.clientY - offsetY };
+        this.reposition();
+      }, () => {});
+    });
+  }
 
   // Botões de Escopo (TargetScopeMode)
   this.hudEl.querySelectorAll<HTMLButtonElement>('[data-scope]').forEach((btn) => {

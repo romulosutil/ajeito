@@ -205,6 +205,17 @@ export const DEVMODE_TOOLBAR_TOASTS_STYLES = `
         flex-shrink: 0;
       }
 
+      #ajeito-btn-multi-select { display: none; }
+      @media (any-pointer: coarse) {
+        #ajeito-btn-multi-select { display: inline-flex; }
+        .ajeito-topbar {
+          height: 56px;
+          --ajeito-toolbar-btn: 44px;
+        }
+        .ajeito-topbar button { min-width: 44px; min-height: 44px; }
+        .ajeito-send-more, .ajeito-send-status { margin-bottom: 12px; }
+      }
+
       .ajeito-topbar-group {
         display: flex;
         align-items: center;
@@ -213,6 +224,102 @@ export const DEVMODE_TOOLBAR_TOASTS_STYLES = `
 
       .ajeito-topbar .ajeito-icon-btn:focus-visible,
       .ajeito-topbar .ajeito-btn:focus-visible {
+        outline-offset: -2px;
+      }
+      .ajeito-topbar .ajeito-btn[aria-pressed="true"] {
+        background: #334155;
+        color: #f8fafc;
+      }
+      .ajeito-topbar .ajeito-btn--primary,
+      .ajeito-send-dialog .ajeito-btn--primary {
+        background: #1d4ed8;
+        color: #fff;
+      }
+      .ajeito-topbar .ajeito-btn--primary:hover,
+      .ajeito-send-dialog .ajeito-btn--primary:hover {
+        background: #1e40af;
+      }
+      .ajeito-topbar .ajeito-badge-counter {
+        min-width: 24px;
+        height: 28px;
+        background: #334155;
+        color: #f8fafc;
+      }
+      .ajeito-send-status {
+        position: fixed;
+        bottom: 62px;
+        left: 50%;
+        transform: translateX(-50%);
+        width: max-content;
+        max-width: min(530px, calc(100vw - 16px));
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 8px;
+        border-radius: var(--ajeito-radius-md);
+        color: #e2e8f0;
+        background: var(--ajeito-bg-surface);
+        box-shadow: var(--ajeito-shadow-menu);
+        font-size: var(--ajeito-text-sm);
+        z-index: var(--ajeito-z-toolbar);
+      }
+      .ajeito-send-status:has(span:empty):not(:has(button)) { display: none; }
+      .ajeito-send-status button { pointer-events: auto; }
+      .ajeito-send-more {
+        position: fixed;
+        bottom: 116px;
+        left: 50%;
+        transform: translateX(-50%);
+        display: grid;
+        gap: 4px;
+        padding: 8px;
+        max-height: calc(100dvh - 130px);
+        overflow: auto;
+        pointer-events: auto;
+        background: var(--ajeito-bg-surface);
+        border-radius: var(--ajeito-radius-md);
+        box-shadow: var(--ajeito-shadow-menu);
+        z-index: var(--ajeito-z-drawer);
+      }
+      .ajeito-send-more[hidden], .ajeito-compact-actions { display: none; }
+      .ajeito-toolbar-compact .ajeito-topbar-secondary, .ajeito-toolbar-compact .ajeito-topbar-brand { display: none; }
+      .ajeito-toolbar-compact .ajeito-compact-actions { display: grid; gap: 4px; }
+      .ajeito-send-dialog {
+        position: fixed;
+        inset: 0;
+        margin: auto;
+        box-sizing: border-box;
+        width: min(580px, calc(100vw - 24px));
+        max-height: calc(100dvh - 24px);
+        padding: 16px;
+        border: 1px solid #475569;
+        border-radius: var(--ajeito-radius-lg);
+        background: var(--ajeito-bg-surface);
+        color: #f8fafc;
+        font-size: var(--ajeito-text-md);
+        pointer-events: auto;
+        overflow: auto;
+        overflow-wrap: anywhere;
+        user-select: text;
+      }
+      .ajeito-send-dialog::backdrop { background: #0008; }
+      .ajeito-send-dialog h2, .ajeito-send-dialog h3 { margin: 0 0 8px; }
+      .ajeito-send-dialog p, .ajeito-send-dialog ul { margin: 0 0 10px; }
+      .ajeito-send-dialog .ajeito-apply-plan-list { max-height: none; }
+      .ajeito-send-dialog button { margin: 4px 4px 4px 0; }
+      .ajeito-send-dialog textarea {
+        display: block;
+        width: 100%;
+        min-height: 150px;
+        color: #f8fafc;
+        background: var(--ajeito-bg-control);
+        user-select: text;
+      }
+      .ajeito-send-entry { padding: 8px 0; border-bottom: 1px solid #475569; }
+      .ajeito-send-dialog :focus-visible, .ajeito-send-more :focus-visible,
+      .ajeito-send-status :focus-visible, .ajeito-topbar :focus-visible,
+      .ajeito-hud summary:focus-visible, .ajeito-layer-item:focus-visible {
+        outline: 2px solid #93c5fd;
         outline-offset: -2px;
       }
 
@@ -260,13 +367,6 @@ export const DEVMODE_TOOLBAR_TOASTS_STYLES = `
         background: var(--ajeito-warning);
       }
 
-      /* Descartar: segundo clique confirma (estado armado em vermelho semântico) */
-      .ajeito-topbar .ajeito-topbar-clear--armed,
-      .ajeito-topbar .ajeito-topbar-clear--armed:hover {
-        background: var(--ajeito-danger-soft);
-        color: var(--ajeito-danger-text);
-      }
-
       /* Primário "Ajeitar código" */
       .ajeito-topbar-apply {
         margin-left: 2px;
@@ -274,7 +374,7 @@ export const DEVMODE_TOOLBAR_TOASTS_STYLES = `
       }
       .ajeito-topbar-apply[aria-disabled="true"] {
         background: var(--ajeito-bg-active);
-        color: var(--ajeito-text-tertiary);
+        color: #cbd5e1;
         cursor: default;
       }
       .ajeito-topbar-apply[aria-disabled="true"]:hover {
@@ -285,49 +385,10 @@ export const DEVMODE_TOOLBAR_TOASTS_STYLES = `
         opacity: 0.7;
       }
 
-      .ajeito-spin {
-        display: inline-flex;
-        animation: ajeito-spin 0.8s linear infinite;
-      }
       @keyframes ajeito-spin {
         to { transform: rotate(360deg); }
       }
 
-      /* Status do agente: linha discreta acima da cápsula */
-      .ajeito-agent-status-badge {
-        position: fixed;
-        bottom: 62px;
-        left: 50%;
-        transform: translateX(-50%);
-        display: none;
-        align-items: center;
-        gap: 6px;
-        max-width: min(360px, calc(100vw - 32px));
-        height: 22px;
-        padding: 0 var(--ajeito-space-2);
-        border-radius: var(--ajeito-radius-pill);
-        background: var(--ajeito-bg-surface);
-        box-shadow: var(--ajeito-shadow-menu);
-        color: var(--ajeito-text-secondary);
-        font-size: var(--ajeito-text-sm);
-        font-weight: var(--ajeito-weight-regular);
-        white-space: nowrap;
-        pointer-events: auto;
-        z-index: 20;
-      }
-      .ajeito-agent-status-badge--visible {
-        display: inline-flex;
-      }
-      .ajeito-agent-status-icon {
-        display: inline-flex;
-        flex-shrink: 0;
-        color: var(--ajeito-text-tertiary);
-      }
-      .ajeito-agent-status-text {
-        min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
-      }
 
       .ajeito-badge-counter {
         display: inline-flex;
@@ -363,7 +424,7 @@ export const DEVMODE_TOOLBAR_TOASTS_STYLES = `
         transition: border-color var(--ajeito-duration-fast) var(--ajeito-ease);
       }
       .ajeito-notes-input::placeholder {
-        color: var(--ajeito-text-tertiary);
+        color: #a9b6c7;
       }
       .ajeito-notes-input:hover {
         border-color: var(--ajeito-border-default);
@@ -373,8 +434,13 @@ export const DEVMODE_TOOLBAR_TOASTS_STYLES = `
         border-color: var(--ajeito-border-focus);
       }
       @media (max-width: 640px) {
+        .ajeito-topbar { gap: 1px; padding: 4px; }
+        .ajeito-topbar .ajeito-topbar-secondary, .ajeito-topbar-brand { display: none; }
+        .ajeito-topbar > .ajeito-btn, .ajeito-topbar .ajeito-mode-btn { padding-inline: 6px; }
+        .ajeito-compact-actions { display: grid; gap: 4px; }
+        .ajeito-send-more { width: min(280px, calc(100vw - 24px)); }
         .ajeito-notes-input {
-          width: 112px;
+          width: 100%;
         }
         .ajeito-topbar .ajeito-icon-btn--lg,
         .ajeito-topbar-brand {
@@ -403,7 +469,7 @@ export const DEVMODE_TOOLBAR_TOASTS_STYLES = `
         z-index: var(--ajeito-z-toast);
       }
       /* Com o status do agente visível, os toasts sobem para não cobri-lo */
-      .ajeito-ui-layer:has(.ajeito-agent-status-badge--visible) ~ .ajeito-toast-container {
+      .ajeito-ui-layer:has(.ajeito-send-status:not(:has(span:empty))) ~ .ajeito-toast-container {
         bottom: 94px;
       }
       .ajeito-toast {

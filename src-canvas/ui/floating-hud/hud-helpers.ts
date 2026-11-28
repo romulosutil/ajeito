@@ -43,6 +43,20 @@ export function isSingleListItem(rec: Pick<ElementModificationRecord, 'listConte
   return !!ctx && ctx.isLikelyListItem === true && ctx.listScope === 'single-item';
 }
 
+export function resolveEffectiveScope(rec: Pick<ElementModificationRecord, 'targetScope' | 'listContext' | 'pageInstances'>): {
+  kind: 'single' | 'list' | 'page' | 'component' | 'design-system';
+  label: string;
+} {
+  if (rec.targetScope === 'component-definition') return { kind: 'component', label: 'Componente em todo o produto' };
+  if (rec.targetScope === 'design-system-and-docs') return { kind: 'design-system', label: 'Tokens, componente, tela e documentação' };
+  if (isSingleListItem(rec)) return { kind: 'single', label: 'Só este item' };
+  const list = rec.listContext;
+  if (list?.isLikelyListItem && list.siblingCount > 1) return { kind: 'list', label: `${list.siblingCount} itens da lista` };
+  const count = rec.pageInstances?.count;
+  if (count && count > 1) return { kind: 'page', label: `${count} instâncias iguais nesta tela` };
+  return { kind: 'single', label: 'Só este item' };
+}
+
 export const FONT_WEIGHT_LABELS: Record<string, string> = {
   '100': 'Fino',
   '200': 'Extraleve',

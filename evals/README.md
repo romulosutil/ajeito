@@ -29,6 +29,8 @@ node evals/run-evals.mjs --timeout 600000 --agent-cmd "node {repo}/evals/claude-
 
 Para cada caso, o runner copia `before.*` para um diretório temporário (`os.tmpdir()`, nunca o repo) no caminho que o payload aponta (`workPath`), grava `ajeito-payload.json` e roda o comando **com esse diretório como cwd**. Depois compara os arquivos e a saída do comando com os critérios.
 
+O wrapper do Claude copia `SKILL.md`, `reference/` e os scripts da CLI para um segundo diretório temporário. O agente recebe acesso ao projeto de teste e a esse diretório de suporte. Cada execução termina após um ciclo e usa a CLI em modo offline, sem atingir um servidor Ajeito em uso.
+
 Placeholders: `{payload}`, `{workdir}`, `{skill}` (SKILL.md da raiz), `{case}`, `{casedir}`, `{repo}`. Também vão como variáveis de ambiente: `AJEITO_EVAL_PAYLOAD`, `AJEITO_EVAL_WORKDIR`, `AJEITO_EVAL_CASE`. Opções: `--keep` (não apaga o workdir, para inspeção) e `--timeout <ms>` (padrão 300000).
 
 ### Modo assistido (agente fora do runner)

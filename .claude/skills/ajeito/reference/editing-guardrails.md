@@ -190,7 +190,7 @@ Quando um componente é identificado como interativo (`hasBehaviors: true`):
 2. **Preservação de Classes de Acessibilidade:**
    - **NUNCA apague** `focus-visible:ring-2`, `focus-visible:outline-none` ou `disabled:opacity-50`.
 3. **Harmonização de Estados Dependentes:**
-   - Toda alteração substancial na cor base deve harmonizar a cor de hover para evitar saltos visuais estranhos ao passar o cursor.
+   - Harmonize a variante de hover dependente quando ela estiver em `behaviorContext.behavioralClasses`, conforme o Passo 2.5. Em CSS puro, preserve as declarações dos estados que o payload não editou.
 
 ---
 

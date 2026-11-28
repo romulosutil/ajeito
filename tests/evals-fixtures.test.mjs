@@ -11,6 +11,7 @@ import {
   listCaseDirs,
   validatePayload,
   criterionMatches,
+  evaluateCriteria,
   normalizeCode,
   RULES,
 } from '../evals/run-evals.mjs';
@@ -48,6 +49,30 @@ describe('Evals do Fluxo B — fixtures', () => {
 });
 
 describe('Evals do Fluxo B — comparador', () => {
+  it('reprova a saída real que juntou a classe de hover à classe de foco', async () => {
+    const id = '03-state-target-hover';
+    const { cases: [c] } = await runOffline({ only: [id] });
+    const file = 'src/components/nav-cta.tsx';
+    const expected = c.expectedFiles[file];
+    const merged = expected.replace('hover:bg-indigo-600 focus-visible:ring-2', 'hover:bg-indigo-600focus-visible:ring-2');
+    assert.notEqual(merged, expected);
+    const failed = evaluateCriteria(c.meta, { [file]: merged }).filter((check) => !check.pass);
+    assert.deepEqual(failed.map(({ crit }) => crit.token), ['hover:bg-indigo-600', 'focus-visible:ring-2']);
+  });
+
+  it('design system exige que o Card use o token de raio sem uma classe concorrente', async () => {
+    const id = '25-scope-design-system-remove-override';
+    const { cases: [c] } = await runOffline({ only: [id] });
+    const card = 'src/components/ui/card.tsx';
+    const expectedCard = c.expectedFiles[card];
+    const passed = (source) => evaluateCriteria(c.meta, { ...c.expectedFiles, [card]: source }).every((check) => check.pass);
+
+    assert.equal(passed(expectedCard), true);
+    assert.equal(passed(expectedCard.replace('rounded-card', 'rounded-[var(--radius-card)]')), true);
+    assert.equal(passed(expectedCard.replace('rounded-card', 'rounded-md') + '\n// Usa rounded-card'), false);
+    assert.equal(passed(expectedCard.replace('rounded-card', 'rounded-card rounded-md')), false);
+  });
+
   it('token não casa dentro de variante, ! ou classe maior', () => {
     assert.equal(criterionMatches({ token: 'bg-blue-700' }, 'class="hover:bg-blue-700"'), false);
     assert.equal(criterionMatches({ token: 'bg-emerald-600' }, 'class="!bg-emerald-600"'), false);

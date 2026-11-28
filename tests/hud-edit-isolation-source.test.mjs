@@ -84,6 +84,9 @@ const ALLOWED_LIVE_SELECTION_READS = {
   captureEditContext: 'ÚNICO ponto que snapshota o alvo, chamado no render (bindHUDListeners) — nunca no disparo',
   renderContent: 'render lê o elemento para DESENHAR o painel; não grava estilo',
   renderHudHeader: 'template do cabeçalho lê a multi-seleção só para DESENHAR o banner "N itens"; não grava estilo',
+  renderLayoutSection: 'render lê o tamanho atual das caixas para mostrar as dimensões',
+  renderTypographySection: 'render verifica a disponibilidade da edição de texto no elemento mostrado',
+  reposition: 'mede a seleção para posicionar o painel, sem escrever estilos nela',
   refresh: 'guarda "há elemento?" antes de re-renderizar; não grava estilo',
 };
 
@@ -170,14 +173,18 @@ describe('(a) outros pontos de escrita: o alvo do gesto é capturado no INÍCIO,
 
   it('SelectionOverlay: o redimensionamento (handleResizeMove / mouseup) usa o elemento capturado, não currentSelected', () => {
     const src = read('src-canvas/ui/selection-overlay.ts');
-    const move = methodBody(src, /private handleResizeMove\(e: MouseEvent\): void \{/).text;
+    const move = methodBody(src, /private handleResizeMove\([^\n]*\): void \{/).text;
     assert.doesNotMatch(move, /this\.currentSelected/, 'selecionar outro elemento no meio do arraste redimensionaria o novo selecionado');
     assert.match(move, /this\.resizeTarget/);
-    const start = methodBody(src, /private startResizeDrag\(e: MouseEvent, dir: ResizeDirection\): void \{/).text;
-    assert.match(start, /this\.resizeTarget = el/);
+    const start = methodBody(src, /private startResizeDrag\([^)]*\): void \{/).text;
+    assert.match(start, /this\.prepareResize\(this\.currentSelected, dir\)/);
+    const prepare = methodBody(src, /private prepareResize\([^\n]*\): void \{/).text;
+    assert.match(prepare, /this\.resizeTarget = el/);
     // o onUp também entrega o elemento redimensionado (não o selecionado de agora) para onAfterResize
-    assert.match(start, /const resized = this\.resizeTarget/);
-    assert.match(start, /this\.onAfterResize\(resized\)/);
+    assert.match(start, /this\.finishResize\(\)/);
+    const finish = methodBody(src, /private finishResize\(\): void \{/).text;
+    assert.match(finish, /const resized = this\.resizeTarget/);
+    assert.match(finish, /this\.onAfterResize\?\.\(resized\)/);
   });
 
   it('GizmoHandles e DragEngine: o arraste captura `el` antes dos listeners de mousemove', () => {

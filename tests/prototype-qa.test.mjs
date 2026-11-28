@@ -1,9 +1,10 @@
-import { describe, it } from 'node:test';
+import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { loadPureModule } from './helpers/ts-modules.mjs';
 import { fiberBundleDeps } from './helpers/fiber-bundle-deps.mjs';
 import path from 'node:path';
+import os from 'node:os';
 import { execSync as rawExecSync } from 'node:child_process';
 import net from 'node:net';
 
@@ -11,6 +12,7 @@ const CLI_PATH = path.resolve('scripts/ajeito-cli.mjs');
 const PROTOTYPE_DIR = path.resolve('prototype');
 const INDEX_HTML = path.join(PROTOTYPE_DIR, 'index.html');
 const DS_HTML = path.join(PROTOTYPE_DIR, 'design-system.html');
+const prototypeRequired = { skip: !fs.existsSync(PROTOTYPE_DIR) && 'protótipo local ausente neste checkout' };
 const bundleContent = fs.readFileSync('scripts/ajeito-canvas.js', 'utf8');
 
 // Regressão (QA 1.16.4): `ajeito-cli clean` faz POST /shutdown na porta configurada.
@@ -28,7 +30,7 @@ const execSync = (cmd, opts = {}) => rawExecSync(cmd, { ...opts, env: { ...CLI_E
 
 describe('QA Suite — Prototype (TaxShield) & Ajeito Skill Interoperability', () => {
 
-  describe('1. Integridade de Recursos do Protótipo (HTML, CSS, JS, Fontes)', () => {
+  describe('1. Integridade de Recursos do Protótipo (HTML, CSS, JS, Fontes)', prototypeRequired, () => {
     it('verifica que todos os links CSS em prototype/index.html existem no disco', () => {
       const html = fs.readFileSync(INDEX_HTML, 'utf8');
       const cssMatches = Array.from(html.matchAll(/<link\s+[^>]*rel=["']stylesheet["'][^>]*href=["']([^"']+)["']/gi));
@@ -85,7 +87,7 @@ describe('QA Suite — Prototype (TaxShield) & Ajeito Skill Interoperability', (
     });
   });
 
-  describe('2. Validação Semântica de Dados e Regras Fiscais do Protótipo', () => {
+  describe('2. Validação Semântica de Dados e Regras Fiscais do Protótipo', prototypeRequired, () => {
     it('valida integridade do catálogo de casos em data.js', () => {
       const dataContent = fs.readFileSync(path.join(PROTOTYPE_DIR, 'js', 'data.js'), 'utf8');
       
@@ -112,39 +114,58 @@ describe('QA Suite — Prototype (TaxShield) & Ajeito Skill Interoperability', (
   });
 
   describe('3. Orquestração CLI Ajeito no Subdiretório do Protótipo (inject / clean)', () => {
+    const tempRoot = path.resolve(os.tmpdir());
+    let workdir;
+    let indexFile;
+    const run = (args) => execSync(`node "${CLI_PATH}" ${args}`, { encoding: 'utf8', cwd: workdir });
+
+    before(() => {
+      workdir = fs.mkdtempSync(path.join(tempRoot, 'ajeito-prototype-qa-'));
+      const prototypeDir = path.join(workdir, 'prototype');
+      fs.mkdirSync(prototypeDir);
+      indexFile = path.join(prototypeDir, 'index.html');
+      fs.copyFileSync('demo.html', indexFile);
+    });
+
+    after(() => {
+      if (!workdir) return;
+      assert.equal(path.dirname(path.resolve(workdir)), tempRoot);
+      fs.rmSync(workdir, { recursive: true, force: true, maxRetries: 3 });
+    });
+
     it('injeta com sucesso passando o caminho prototype/index.html diretamente', () => {
-      const output = execSync(`node "${CLI_PATH}" inject prototype/index.html`, { encoding: 'utf8' });
+      const output = run('inject prototype/index.html');
       assert.ok(output.includes('Canvas do Ajeito injetado com sucesso'));
 
-      const html = fs.readFileSync(INDEX_HTML, 'utf8');
+      const html = fs.readFileSync(indexFile, 'utf8');
       assert.ok(html.includes('data-ajeito="true"'));
       assert.ok(html.includes('/ajeito-canvas.js'));
     });
 
     it('mantém idempotência se tentar injetar novamente no prototype/index.html', () => {
-      const output = execSync(`node "${CLI_PATH}" inject prototype/index.html`, { encoding: 'utf8' });
+      const output = run('inject prototype/index.html');
       assert.ok(output.includes('já está presente'));
     });
 
     it('remove completamente a tag via clean sem deixar vestígios no arquivo', () => {
-      const output = execSync(`node "${CLI_PATH}" clean`, { encoding: 'utf8' });
+      const output = run('clean');
       assert.ok(output.includes('Tag do Ajeito removida de: prototype') || output.includes('removida'));
 
-      const html = fs.readFileSync(INDEX_HTML, 'utf8');
+      const html = fs.readFileSync(indexFile, 'utf8');
       assert.ok(!html.includes('data-ajeito'));
       assert.ok(!html.includes('ajeito-canvas.js'));
     });
 
     it('injeta automaticamente no subdiretório prototype/index.html quando executado da raiz sem argumentos', () => {
-      const output = execSync(`node "${CLI_PATH}" inject`, { encoding: 'utf8' });
+      const output = run('inject');
       assert.ok(output.includes('prototype') && output.includes('injetado com sucesso'));
 
-      const html = fs.readFileSync(INDEX_HTML, 'utf8');
+      const html = fs.readFileSync(indexFile, 'utf8');
       assert.ok(html.includes('data-ajeito="true"'));
 
       // Limpa ao final do teste
-      execSync(`node "${CLI_PATH}" clean`, { encoding: 'utf8' });
-      const cleanHtml = fs.readFileSync(INDEX_HTML, 'utf8');
+      run('clean');
+      const cleanHtml = fs.readFileSync(indexFile, 'utf8');
       assert.ok(!cleanHtml.includes('data-ajeito'));
     });
   });
@@ -314,7 +335,7 @@ describe('QA Suite — Prototype (TaxShield) & Ajeito Skill Interoperability', (
       assert.equal(resolveFallback({ tagName: 'DIV', className: '' }), 'div');
     });
 
-    it('valida que o protótipo possui tokens de cores e espaçamento CSS utilizáveis pelo Ajeito', () => {
+    it('valida que o protótipo possui tokens de cores e espaçamento CSS utilizáveis pelo Ajeito', prototypeRequired, () => {
       const tokensContent = fs.readFileSync(path.join(PROTOTYPE_DIR, 'css', 'tokens.css'), 'utf8');
       assert.ok(tokensContent.includes('--pen: #2340c8'), 'Token --pen deve existir');
       assert.ok(tokensContent.includes('--sheet: #fafcfa'), 'Token --sheet deve existir');

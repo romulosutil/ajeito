@@ -1,6 +1,6 @@
 {
   "name": "ajeito",
-  "version": "1.22.2",
+  "version": "1.24.3",
   "description": "Canvas visual interativo estilo Figma direto no localhost para Agent Skills (Claude Code, Antigravity, Cursor)",
   "type": "module",
   "main": "scripts/ajeito-cli.mjs",
@@ -8,9 +8,11 @@
     "ajeito": "scripts/ajeito-cli.mjs"
   },
   "scripts": {
-    "test": "node --test tests/**/*.test.mjs",
-    "coverage": "node --test --experimental-test-coverage --test-coverage-exclude=scripts/ajeito-canvas.js --test-coverage-exclude=tests/** --test-coverage-exclude=e2e/** --test-coverage-exclude=evals/** --test-coverage-exclude=prototype/** --test-coverage-lines=80 --test-coverage-branches=70 --test-coverage-functions=78 tests/**/*.test.mjs",
+    "test": "node --test \"tests/**/*.test.mjs\"",
+    "coverage": "node --test --experimental-test-coverage --test-coverage-exclude=scripts/ajeito-canvas.js --test-coverage-exclude=tests/** --test-coverage-exclude=e2e/** --test-coverage-exclude=evals/** --test-coverage-exclude=prototype/** --test-coverage-lines=80 --test-coverage-branches=70 --test-coverage-functions=78 \"tests/**/*.test.mjs\"",
     "build": "node scripts/build.mjs",
+    "demo": "node scripts/serve-demo.mjs",
+    "test:package": "node --test tests/smoke-package.mjs",
     "start": "node scripts/ajeito-cli.mjs start",
     "inject": "node scripts/ajeito-cli.mjs inject",
     "wait": "node scripts/ajeito-cli.mjs wait",
@@ -28,6 +30,8 @@
     "SKILL.md",
     "README.md",
     "CHANGELOG.md",
+    "demo.html",
+    "docs/demo.png",
     "reference/",
     "scripts/"
   ],

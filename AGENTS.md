@@ -26,7 +26,7 @@ npm run typecheck                   # tsc --noEmit em src-canvas/ (tipos)
 npm test                            # roda a suíte (DOM falso; inclui tests/typecheck.test.mjs)
 npm run coverage                    # roda a suíte com cobertura nativa (node:test) e limiares mínimos
 npm run test:e2e                    # Playwright em Chrome real (portas 4798/4799)
-npm run evals                       # evals offline do Fluxo B (evals/fluxo-b/, 25 casos)
+npm run evals                       # evals offline do Fluxo B (evals/fluxo-b/, 26 casos)
 npm run sync                        # propaga versão + copia SKILL.md/reference/ para .claude/skills/ajeito/
 npm run sync:check                  # só verifica
 ```
@@ -39,7 +39,7 @@ Ao mudar regras do Fluxo B em `SKILL.md`/`reference/`, rode `npm run evals` (com
 - Mudanças em `SKILL.md`/`reference/` na raiz: rode `npm run sync` (copia para `.claude/skills/ajeito/`); `tests/version-sync.test.mjs` falha se divergir.
 - Ao lançar mudanças, siga **Versionamento (mantenedores)** abaixo.
 - Nenhum arquivo de `src-canvas/` deve passar de ~900 linhas: divida por responsabilidade (padrão em `core/session-store/`, `ui/floating-hud/`, `ui/shadow-host/`). Módulo só de tipos é ignorado pelo bundler na ordenação: coloque tipos num módulo com código.
-- **Orçamentos de tamanho (`tests/size-budget.test.mjs`):** impõe o teto de 900 linhas por `.ts` em `src-canvas/` e o orçamento do bundle `scripts/ajeito-canvas.js` (`850 KB`, definido em 2026-11-15 como ~757 KB + 12%). Para subir o orçamento do bundle conscientemente: confirme ganho funcional real e ausência de código morto/duplicado, recompile (`node scripts/ajeito-cli.mjs build`), recalcule o teto (~tamanho pós-build + 12%), atualize as constantes comentadas com data e racional em `tests/size-budget.test.mjs` e registre no `CHANGELOG.md`.
+- **Orçamentos de tamanho (`tests/size-budget.test.mjs`):** impõe o teto de 900 linhas por `.ts` em `src-canvas/` e o orçamento de `955 KB` para `scripts/ajeito-canvas.js`, atualizado em 2026-11-27 com cerca de 12% de folga sobre os 850,4 KB medidos. Para aumentar o orçamento, confirme o ganho funcional e a ausência de código morto ou duplicado. Recompile com `node scripts/ajeito-cli.mjs build`, recalcule o teto com cerca de 12% de folga, atualize as constantes com a data e o motivo no teste e registre a mudança no `CHANGELOG.md`.
 - Specs Playwright ficam em `e2e/` (fora de `tests/`, para o `npm test` não pegá-los).
 - Nunca commitar `.env*`, logs, PDFs ou `prototype/`.
 

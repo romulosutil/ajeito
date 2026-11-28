@@ -8,6 +8,7 @@
  */
 
 import type { CssPropertyBag } from '../types/schema';
+import { listenForDrag } from '../core/drag-input';
 import { SessionStore } from '../core/session-store';
 import { EventShield } from '../core/event-shield';
 import { SelectionEngine } from '../core/selection-engine';
@@ -32,6 +33,7 @@ export interface DistanceGuideMeasurement {
 export interface DragStartMods {
   shiftKey?: boolean;
   altKey?: boolean;
+  pointerId?: number;
 }
 
 export class DragEngine {
@@ -510,10 +512,13 @@ export class DragEngine {
       }
     };
 
-    const onUp = () => {
+    const onEnd = (event: MouseEvent | null) => {
+      if (!event) {
+        this.cancelDrag();
+        return;
+      }
       const wasDragging = this.isDragging;
-      // Soltar CONFIRMA o gesto (inclusive o nudge já gravado): remove listeners, restaura opacity,
-      // esconde guias e zera isDragging sem reverter nada.
+      // Soltar confirma o ajuste já gravado durante o gesto.
       this.finishDrag();
 
       if (wasDragging && candidateTargetIndex !== initialIndex && candidateTargetIndex >= 0) {
@@ -528,25 +533,14 @@ export class DragEngine {
       }
     };
 
-    const usePointerEvents = typeof PointerEvent !== 'undefined';
-    const moveType = usePointerEvents ? 'pointermove' : 'mousemove';
-    const upType = usePointerEvents ? 'pointerup' : 'mouseup';
-    const onAbort = () => this.cancelDrag();
     const blockNativeSelection = (ev: Event) => ev.preventDefault();
-
-    window.addEventListener(moveType, onMove, true);
-    window.addEventListener(upType, onUp, true);
-    if (usePointerEvents) window.addEventListener('pointercancel', onAbort, true);
-    window.addEventListener('blur', onAbort, true);
+    const stopTracking = listenForDrag(mods.pointerId, onMove, onEnd);
     window.addEventListener('selectstart', blockNativeSelection, true);
     window.addEventListener('dragstart', blockNativeSelection, true);
 
     this.draggedEl = el;
     this.dragCleanup = () => {
-      window.removeEventListener(moveType, onMove, true);
-      window.removeEventListener(upType, onUp, true);
-      if (usePointerEvents) window.removeEventListener('pointercancel', onAbort, true);
-      window.removeEventListener('blur', onAbort, true);
+      stopTracking();
       window.removeEventListener('selectstart', blockNativeSelection, true);
       window.removeEventListener('dragstart', blockNativeSelection, true);
     };

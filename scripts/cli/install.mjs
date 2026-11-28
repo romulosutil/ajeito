@@ -14,7 +14,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { REPO_URL, SCRIPTS_DIR } from './config.mjs';
+import { NPX_GITHUB, REPO_URL, SCRIPTS_DIR } from './config.mjs';
 import { checkGitInstalled, git } from './git.mjs';
 import { updateInstallation, verifyInstallation, readInstalledVersion } from './update.mjs';
 
@@ -172,6 +172,6 @@ export async function handleInstall(args = []) {
 
   console.log(`✨ Instalação concluída!
 No seu projeto, basta abrir o assistente e dizer: "bora ajeitar" (ou "/ajeito").
-Para atualizar no futuro: npx ajeito update
+Para atualizar no futuro: ${NPX_GITHUB} update
 `);
 }

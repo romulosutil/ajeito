@@ -7,6 +7,7 @@
  */
 
 import type { CssPropertyBag } from '../types/schema';
+import { bindDragStart, listenForDrag, type DragStartEvent } from '../core/drag-input';
 import { SessionStore } from '../core/session-store';
 
 export type CornerPos = 'nw' | 'ne' | 'se' | 'sw';
@@ -137,6 +138,19 @@ export class GizmoHandles {
     };
 
     this.overlayLayer.appendChild(this.containerEl);
+
+    let syncPending = false;
+    const scheduleSync = () => {
+      if (!this.selectedElement || syncPending) return;
+      syncPending = true;
+      requestAnimationFrame(() => {
+        syncPending = false;
+        this.syncPositions();
+      });
+    };
+    // A captura inclui a rolagem de contêineres internos.
+    window.addEventListener('scroll', scheduleSync, { capture: true, passive: true });
+    window.addEventListener('resize', scheduleSync);
   }
 
   public setSelectedElement(el: HTMLElement | null): void {
@@ -296,7 +310,7 @@ export class GizmoHandles {
     dot.className = `ajeito-radius-dot ajeito-radius-dot--${corner}`;
     dot.dataset.corner = corner;
     dot.title = `Raio · arraste para ajustar (Alt: só o canto ${CORNER_CONFIGS[corner].label} · Shift: livre)`;
-    dot.addEventListener('mousedown', (e) => this.startRadiusDrag(e, corner));
+    bindDragStart(dot, (e) => this.startRadiusDrag(e, corner));
     this.containerEl.appendChild(dot);
     return dot;
   }
@@ -306,14 +320,14 @@ export class GizmoHandles {
     const isHorizontal = side === 'top' || side === 'bottom';
     bar.className = `ajeito-padding-bar ajeito-padding-bar--${isHorizontal ? 'h' : 'v'}`;
     bar.title = `Padding ${PADDING_SIDE_LABELS[side]} · arraste para ajustar (Alt: simétrico · Alt+Shift: 4 lados · Shift: livre)`;
-    bar.addEventListener('mousedown', (e) => this.startPaddingDrag(e, side));
+    bindDragStart(bar, (e) => this.startPaddingDrag(e, side));
     this.containerEl.appendChild(bar);
     return bar;
   }
 
-  private startRadiusDrag(e: MouseEvent, corner: CornerPos): void {
+  private startRadiusDrag(e: DragStartEvent, corner: CornerPos): void {
     const el = this.selectedElement;
-    if (!el) return;
+    if (!el || this.isDraggingGizmo) return;
     e.preventDefault();
     e.stopPropagation();
 
@@ -338,11 +352,6 @@ export class GizmoHandles {
     this.tooltipPill.style.display = 'block';
 
     const onMove = (moveEvt: MouseEvent) => {
-      // Soltou o botão fora da janela/aba (mouseup perdido): encerra o arraste em vez de seguir o cursor.
-      if (moveEvt.buttons === 0) {
-        onUp();
-        return;
-      }
       const isAlt = moveEvt.altKey || e.altKey;
       const startRadius = isAlt
         ? (startCornerRadius || startGlobalRadius)
@@ -403,20 +412,14 @@ export class GizmoHandles {
     const onUp = () => {
       this.isDraggingGizmo = false;
       this.tooltipPill.style.display = 'none';
-      window.removeEventListener('mousemove', onMove, true);
-      window.removeEventListener('mouseup', onUp, true);
-      window.removeEventListener('blur', onUp);
     };
 
-    window.addEventListener('mousemove', onMove, true);
-    window.addEventListener('mouseup', onUp, true);
-    // Perda de foco (Alt+Tab, menu de contexto, DevTools) não entrega mouseup: sem isto o gizmo ficaria "preso"
-    window.addEventListener('blur', onUp);
+    listenForDrag(e.pointerId, onMove, onUp);
   }
 
-  private startPaddingDrag(e: MouseEvent, side: PaddingSide): void {
+  private startPaddingDrag(e: DragStartEvent, side: PaddingSide): void {
     const el = this.selectedElement;
-    if (!el) return;
+    if (!el || this.isDraggingGizmo) return;
     e.preventDefault();
     e.stopPropagation();
 
@@ -445,11 +448,6 @@ export class GizmoHandles {
     this.tooltipPill.style.display = 'block';
 
     const onMove = (moveEvt: MouseEvent) => {
-      // Soltou o botão fora da janela/aba (mouseup perdido): encerra o arraste em vez de seguir o cursor.
-      if (moveEvt.buttons === 0) {
-        onUp();
-        return;
-      }
       let delta = 0;
       if (side === 'top') delta = moveEvt.clientY - startY;
       else if (side === 'bottom') delta = startY - moveEvt.clientY;
@@ -633,14 +631,8 @@ export class GizmoHandles {
       this.paddingShadeEl.style.display = 'none';
       this.tooltipPill.style.display = 'none';
       this.tooltipPill.classList.remove('ajeito-gizmo-pill--guarded');
-      window.removeEventListener('mousemove', onMove, true);
-      window.removeEventListener('mouseup', onUp, true);
-      window.removeEventListener('blur', onUp);
     };
 
-    window.addEventListener('mousemove', onMove, true);
-    window.addEventListener('mouseup', onUp, true);
-    // Perda de foco não entrega mouseup (ver startRadiusDrag)
-    window.addEventListener('blur', onUp);
+    listenForDrag(e.pointerId, onMove, onUp);
   }
 }

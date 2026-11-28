@@ -1,7 +1,7 @@
 # 🎨 Ajeito — Canvas Visual Interativo no Localhost ("Figma no Localhost")
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.22.2-blue.svg?style=flat-square" alt="Version 1.22.2" />
+  <img src="https://img.shields.io/badge/version-1.24.3-blue.svg?style=flat-square" alt="Version 1.24.3" />
   <img src="https://img.shields.io/badge/license-MIT-green.svg?style=flat-square" alt="License MIT" />
   <img src="https://img.shields.io/badge/node-%3E%3D18-brightgreen.svg?style=flat-square" alt="Node >= 18" />
   <img src="https://img.shields.io/badge/dependencies-0-success.svg?style=flat-square" alt="Zero Dependencies" />
@@ -13,12 +13,30 @@
 
 Compatível com **Claude Code**, **Google Antigravity**, **Gemini CLI**, **Cursor** e **Windsurf**.
 
+## Experimente a demo
+
+![Canvas do Ajeito com um botão selecionado e o painel de cores aberto](docs/demo.png)
+
+Com Git e Node.js 18 ou superior, rode estes comandos no terminal.
+
+```bash
+git clone https://github.com/romulosutil/ajeito.git
+cd ajeito
+npm run demo
+```
+
+Abra [a demo no navegador](http://127.0.0.1:3000), clique em **Ação Principal** e altere a cor de fundo no painel que aparece. Dê dois cliques no botão para editar o texto e use **Desfazer** na barra. A demo mostra a prévia do canvas sem precisar de um agente. O visual da página carrega estilos da CDN do Tailwind.
+
+Se alguma porta estiver ocupada, defina `AJEITO_DEMO_PORT` para a página ou `AJEITO_PORT` para o servidor do canvas. O terminal mostra o endereço da demo.
+
+Para levar os ajustes ao código do seu próprio app, [instale a skill](#-instalação--atualização-via-github), diga **“bora ajeitar”** ao agente e clique em **Ajeitar Código** após editar.
+
 ---
 
 ## 📑 Sumário
 
 - [🌟 O que é o Ajeito?](#-o-que-é-o-ajeito)
-- [⚡ Instalação & Atualização com 1 Comando (NPX)](#-instalação--atualização-com-1-comando-npx)
+- [⚡ Instalação & Atualização via GitHub](#-instalação--atualização-via-github)
 - [📦 Instalação Manual pelo Git](#-instalação-manual-pelo-git)
   - [Claude Code (Global ou Projeto)](#1-claude-code)
   - [Google Antigravity / Gemini CLI](#2-google-antigravity--gemini-cli)
@@ -56,28 +74,32 @@ O **Ajeito** elimina o ciclo cansativo de inspecionar elementos pelo DevTools, a
 
 ---
 
-## ⚡ Instalação & Atualização com 1 Comando (NPX)
+## ⚡ Instalação & Atualização via GitHub
 
-Você não precisa decorar caminhos de pastas nem dar `cd` manualmente. O Ajeito possui instalador e atualizador integrados que você roda direto pelo terminal:
+Tenha Git e Node.js 18 ou superior. Rode o instalador a partir da raiz do seu projeto. O comando baixa a CLI e a skill do GitHub.
 
 ### 📥 1. Como Instalar
 
-#### No repositório do seu projeto atual (ex: `silmer-web`):
-```bash
-npx ajeito install
-```
-*(Cria automaticamente a pasta `.agents/skills/ajeito` configurada para o Google Antigravity e agentes universais).*
+No Claude Code, rode este comando.
 
-> **💡 Agente específico no projeto?**
-> - Claude Code: `npx ajeito install --claude` *(salva em `.claude/skills/ajeito`)*
-> - Cursor: `npx ajeito install --cursor` *(salva em `.cursor/skills/ajeito`)*
-> - Windsurf: `npx ajeito install --windsurf` *(salva em `.windsurf/skills/ajeito`)*
-
-#### Globalmente na sua máquina (disponível em todos os projetos):
 ```bash
-npx ajeito install --global
+npx --yes github:romulosutil/ajeito install --claude
 ```
-*(Configura automaticamente em `~/.gemini/config/skills/ajeito` e `~/.claude/skills/ajeito` sem precisar criar pastas manualmente).*
+
+Abra uma nova conversa com o agente e diga **“bora ajeitar”**. Para outro agente, ajuste a opção do instalador.
+
+| Agente | Opção | Pasta no projeto |
+| --- | --- | --- |
+| Claude Code | `--claude` | `.claude/skills/ajeito` |
+| Antigravity e agentes que leem `.agents/skills` | Sem opção | `.agents/skills/ajeito` |
+| Cursor | `--cursor` | `.cursor/skills/ajeito` |
+| Windsurf | `--windsurf` | `.windsurf/skills/ajeito` |
+
+Para disponibilizar a skill em todos os projetos do Claude Code, rode este comando.
+
+```bash
+npx --yes github:romulosutil/ajeito install --global --claude
+```
 
 ---
 
@@ -86,25 +108,19 @@ npx ajeito install --global
 Sempre que sair uma versão nova ou você quiser sincronizar melhorias:
 
 ```bash
-npx ajeito update
+npx --yes github:romulosutil/ajeito update
 ```
 
-O comando busca automaticamente todas as instalações locais e globais do Ajeito no seu computador, atualiza cada uma por fast-forward a partir de `origin main` (exige a branch `main` e árvore limpa) e exibe um relatório visual do que foi atualizado! Use `npx ajeito update --check` para apenas comparar versões.
+O comando busca as instalações do projeto atual e as globais. Atualiza por fast-forward a partir de `origin main` e exige que a instalação esteja na branch `main` com a árvore limpa. Use `update --check` para comparar versões.
 
 * Se quiser atualizar apenas a instalação global:
   ```bash
-  npx ajeito update --global
+  npx --yes github:romulosutil/ajeito update --global
   ```
 * Se quiser atualizar apenas o projeto atual:
   ```bash
-  npx ajeito update --local
+  npx --yes github:romulosutil/ajeito update --local
   ```
-
-> **Nota:** Caso ainda não tenha publicado o pacote no npm oficial, você pode rodar os mesmos comandos diretamente pelo repositório GitHub do projeto:
-> ```bash
-> npx github:romulosutil/ajeito install
-> npx github:romulosutil/ajeito update
-> ```
 
 ---
 
@@ -302,7 +318,7 @@ Você também pode utilizar o Ajeito manualmente pelo terminal, sem agente de IA
 | `verify --files a b` | Confere servidor/tag, avisa o navegador (toast) e valida o AST dos arquivos editados (exit 1 se falhar) |
 | `checkpoint` / `review [--diff]` | Registra o HEAD antes de editar e mostra só o que mudou depois (leitura apenas, nunca faz stash/reset) |
 | `update --check` | Só compara versões. O `update` exige a branch `main` e recusa árvore suja; `--force` não faz `reset --hard` |
-| `npm run evals` | Avalia offline os 25 casos do Fluxo B (`evals/`; veja `evals/README.md` para rodar com um agente real) |
+| `npm run evals` | Avalia offline os 26 casos do Fluxo B (`evals/`; veja `evals/README.md` para rodar com um agente real) |
 
 > [!NOTE]
 > **Guard de produção:** o canvas só monta em hosts de desenvolvimento (`localhost`, `127.0.0.0/8`, `::1`, `*.localhost`, `*.local`, IPs privados, `file:`) ou quando a tag tem `data-ajeito-allow-host`. Nunca commite a tag: rode `clean` antes do commit e ponha `.ajeito-*` no `.gitignore`.
@@ -476,7 +492,7 @@ Basta dizer <code>"fechar o ajeito"</code> para o seu agente ou rodar <code>node
 
 ## 🛡️ Licença
 
-Distribuído sob a licença **MIT**. Consulte o arquivo de licença para mais detalhes.
+Distribuído sob a [licença MIT](LICENSE).
 
 ---
 
@@ -496,7 +512,19 @@ npm run test:e2e       # = playwright test
 ```
 
 - **Pré-requisito:** Google Chrome instalado (usado via `channel: 'chrome'`). Sem Chrome, aponte para outro Chrome/Chromium com `PLAYWRIGHT_CHROMIUM_EXECUTABLE=/caminho/do/chrome`, ou instale o Chromium do Playwright (`npx playwright install chromium`) e use `PLAYWRIGHT_CHANNEL=chromium`.
-- **Portas (não colidem com 4747/3000):** servidor Ajeito de teste em `4799` e página de teste em `4798`. O canvas tem a porta `4747` fixa; os specs redirecionam esse tráfego para `4799` via `page.route`.
+- **Portas de teste:** servidor Ajeito em `4799` e página em `4798`. Os specs redirecionam para `4799` as páginas que ainda usam a porta padrão `4747`.
 - **Isolamento:** o servidor roda com `cwd` num diretório temporário (`%TEMP%/ajeito-e2e-server`), então `.ajeito-last-payload.json` do seu projeto não é tocado.
-- **Páginas:** os specs usam a fixture offline `e2e/fixtures/index.html` (sem CDN). `e2e/09-demo.spec.mjs` roda um smoke contra o `demo.html` real e é pulado se o Tailwind CDN estiver inacessível.
+- **Páginas:** os specs usam a fixture offline `e2e/fixtures/index.html`. `e2e/09-demo.spec.mjs` usa o `demo.html` e simula a resposta da CDN do Tailwind.
 - Os specs ficam em `e2e/*.spec.mjs`, fora de `tests/`, portanto `npm test` não os executa. Relatórios/traces vão para `test-results/` (ignorado pelo git).
+
+### Ponta a ponta com Antigravity
+
+Com o Antigravity CLI (`agy`) instalado e autenticado, consulte os identificadores da sua conta com `agy models`. Este exemplo em PowerShell usa o Gemini 3.8 Flash (Low).
+
+```powershell
+$env:AJEITO_E2E_ANTIGRAVITY = '1'
+$env:AJEITO_E2E_MODEL = 'gemini-3.8-flash-low'
+npm run test:e2e -- e2e/12-source-roundtrip.spec.mjs
+```
+
+O teste dá ao agente uma cópia da skill e um app HTML temporário. O Antigravity injeta o canvas, aguarda os ajustes feitos no Chrome, edita o arquivo e confirma a aplicação. O teste recarrega a página e confere a cor, o texto, o ícone e o estado de hover. Esta execução usa uma sessão do Antigravity e envia ao serviço o contexto do teste.

@@ -529,6 +529,7 @@ export const ACCORDIONS_PALETTE_STYLES = `
 
       /* Scrubber (compõe com .ajeito-field: label = prefixo arrastável) */
       .ajeito-scrubber-label {
+        touch-action: pan-y;
         display: inline-flex;
         align-items: center;
         justify-content: center;

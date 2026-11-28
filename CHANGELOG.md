@@ -24,6 +24,147 @@ A cada novo lançamento, o assistente atualiza:
 
 ---
 
+## [1.24.3] - 2026-11-28
+
+### 🐛 Corrigido
+
+- `npm test` e `npm run coverage` passam o glob entre aspas para o Node, incluindo os testes da raiz de `tests/` também no Linux.
+
+## [1.24.2] - 2026-11-27
+
+### ✨ Adicionado
+
+- Arquivo `LICENSE` com o texto da licença MIT.
+- Checagem do pacote de distribuição no CI e opção de repetir o teste de ponta a ponta com Antigravity.
+
+### 🔄 Modificado
+
+- O README começa pela demonstração e apresenta a instalação via GitHub.
+
+### 🐛 Corrigido
+
+- O servidor da demo injeta o canvas e o pacote inclui o HTML que ele serve.
+- A skill encontra a CLI também nas pastas de instalação do Cursor e do Windsurf.
+- O bundler gera o mesmo arquivo com fontes em LF ou CRLF, para a checagem de sincronia no CI.
+- O Fluxo B explicita quando preservar pseudo-classes autorais de CSS puro durante uma edição no estado padrão.
+
+## [1.24.1] - 2026-11-27
+
+### ✨ Adicionado
+
+- Teste no navegador para a posição das alças durante a rolagem da página e de contêineres.
+
+### 🔄 Modificado
+
+- A atualização da posição das alças em eventos de rolagem e redimensionamento é agrupada por quadro de animação.
+- O teto do bundle passou para 955 KB, com cerca de 12% de folga sobre os 850,4 KB medidos.
+
+### 🐛 Corrigido
+
+- As alças de padding e de raio dos cantos acompanham o elemento selecionado durante a rolagem.
+
+## [1.24.0] - 2026-11-27
+
+### ✨ Adicionado
+
+- A alça **Mover** permite arrastar e reordenar elementos com o dedo em monitores touch.
+- O botão **Selecionar vários** alterna a seleção de itens no canvas e em Camadas.
+
+### 🔄 Modificado
+
+- A barra de ações, o botão de selecionar o pai e as alças ganharam áreas de toque maiores.
+- O canvas seleciona ao soltar o dedo. Um deslize iniciado na página mantém a rolagem.
+
+### 🐛 Corrigido
+
+- Alças de tamanho, raio e padding, ajustes numéricos por arraste e o cabeçalho do painel respondem ao toque.
+
+## [1.23.2] - 2026-11-27
+
+### ✨ Adicionado
+
+- Regressão do Fluxo B para a saída que uniu uma classe de hover à classe de foco.
+
+### 🔄 Modificado
+
+- O caminho rápido inclui uma releitura das linhas editadas para comparar o código salvo com o payload do canvas.
+
+### 🐛 Corrigido
+
+- A conferência das classes exige que a nova classe e as vizinhas permaneçam separadas antes do `verify`, que valida a sintaxe do arquivo.
+
+## [1.23.1] - 2026-11-27
+
+### ✨ Adicionado
+
+- Testes regressivos da falha de armazenamento durante o envio, cobrindo o histórico e o rascunho no Chrome e na suíte unitária.
+
+### 🔄 Modificado
+
+- As suítes reconhecem a estrutura atual do HUD e da barra. O Playwright usa diretórios de resultados por par de portas quando configurado com portas alternativas.
+
+### 🐛 Corrigido
+
+- Uma falha ao guardar o backup de um novo envio preserva o histórico da sessão e deixa o rascunho disponível para cópia.
+- A CLI carrega o comando de verificação sem declarar o mesmo import duas vezes.
+
+## [1.23.0] - 2026-11-27
+
+### ✨ Adicionado
+
+- Revisão antes do envio, histórico de tentativas, recuperação de lotes e cópia manual quando o clipboard estiver indisponível.
+- Seleção por teclado em Camadas, edição de texto pelo HUD e campos de largura e altura.
+
+### 🔄 Modificado
+
+- A barra exibe os modos com texto, mantém a contagem visível e apresenta os estados da entrega e da aplicação.
+- O HUD apresenta o alcance efetivo e o estado em controles recolhíveis.
+
+### 🐛 Corrigido
+
+- Cada tentativa acompanha o próprio resultado. Falhas, recargas e respostas atrasadas preservam os ajustes recuperáveis e as edições posteriores.
+- A confirmação de descarte, o retorno de foco e o posicionamento do HUD funcionam em larguras compactas.
+
+## [1.22.5] - 2026-11-27
+
+### ✨ Adicionado
+- Regressão no Chrome cobre a injeção em porta alternativa, edição de cor e texto, entrega pela CLI, `verify` e reload dos arquivos editados.
+- Eval de CSS puro cobre a mudança do fundo base sem alterar o `:hover` autoral.
+
+### 🔄 Modificado
+- O fluxo completo foi verificado num app React com Vite, com aplicação por Claude Opus 5.5 e comparação com a prévia no navegador.
+
+### 🐛 Corrigido
+- SSE, consulta de tema e envio de alterações usam o endereço do servidor na tag injetada pela CLI.
+- A barra de espaço insere texto durante a edição inline de botões. Cliques para reposicionar o cursor ficam no editor e ícones preservados recuperam o atributo `style` original.
+- `verify` carrega o caminho do último payload para montar o relatório de aplicação.
+- O Fluxo B preserva as regras de estado em CSS puro quando o ajuste no canvas altera só a regra base.
+
+## [1.22.4] - 2026-11-27
+
+### ✨ Adicionado
+- Testes de regressão para o isolamento do wrapper do Claude e para o caso de design system com classe de raio concorrente.
+
+### 🔄 Modificado
+- Os 25 payloads do Fluxo B foram aplicados e aprovados com Claude Opus 5.5 em projetos isolados.
+
+### 🐛 Corrigido
+- O wrapper fornece apenas o projeto de teste, a documentação e a CLI do Ajeito ao Claude. A execução offline evita que os status dos evals cheguem a um servidor Ajeito em uso.
+- O caso de design system exige que o `Card` use o token de raio nas classes base de `cn()` e reprova uma classe de raio concorrente ou um token presente apenas em comentário.
+
+## [1.22.3] - 2026-11-27
+
+### ✨ Adicionado
+- Regressões no Chrome para persistência de escopo, texto formatado, texto removido e estilos dos elementos durante a reordenação.
+
+### 🔄 Modificado
+- O teste do demo injeta o canvas com a CLI numa cópia temporária e roda sem depender da CDN. O teste de integração do payload usa o demo versionado e as verificações dos arquivos do protótipo rodam quando ele está presente.
+
+### 🐛 Corrigido
+- Recarregar preserva os escopos escolhidos, a remoção de texto, os detalhes de formatação usados pelo Refazer e a ordem dos elementos arrastados.
+- O cálculo de contraste compara o valor integral ao limite WCAG e oferece correção quando a cor sugerida alcança o limite.
+- A animação de reordenação preserva os estilos do app e respeita a preferência por movimento reduzido.
+
 ## [1.22.2] - 2026-11-16
 
 ### ✨ Adicionado

@@ -23,16 +23,36 @@ export function renderContent(this: FloatingHUD): void {
 
   const v = buildHudViewModel.call(this, el);
   const { reopenMenuKey } = v;
+  const sameTarget = this.renderEditCtx?.primary === el;
+  const active = (this.hudEl.getRootNode() as Document | ShadowRoot).activeElement;
+  const control = sameTarget && active instanceof HTMLElement && this.hudEl.contains(active) ? active : null;
+  const identity = control && ['id', 'data-hud-tab', 'data-accordion-header', 'data-scope', 'data-list-scope',
+    'data-state-target', 'data-field-menu', 'data-palette-family', 'data-palette-target', 'data-palette-token',
+    'data-flex-dir', 'data-dev-format']
+    .map((attr) => [attr, control.getAttribute(attr)] as const).find(([, value]) => value);
+  const openDetails = sameTarget ? Array.from(this.hudEl.querySelectorAll('details[open][id]'), (detail) => detail.id) : [];
+  const panelId = `#ajeito-hud-panel-${this.currentTab}`;
+  const scrollTop = sameTarget ? this.hudEl.querySelector(panelId)?.scrollTop || 0 : 0;
 
   this.hudEl.innerHTML = `${renderHudHeader.call(this, v)}
 
-      <div class="ajeito-hud-body">
+      <div class="ajeito-hud-body" role="tabpanel" id="ajeito-hud-panel-${this.currentTab}" aria-labelledby="ajeito-hud-tab-${this.currentTab}">
       ${this.currentTab === 'dev' ? renderHudCodeTab.call(this, v) : renderHudDesignTab.call(this, v)}
       </div>
+      <div role="tabpanel" id="ajeito-hud-panel-${this.currentTab === 'dev' ? 'design' : 'dev'}" aria-labelledby="ajeito-hud-tab-${this.currentTab === 'dev' ? 'design' : 'dev'}" hidden></div>
       ${SessionStore.generateTailwindColorDatalistHtml('ajeito-tailwind-palette')}
     `;
 
+  for (const id of openDetails) this.hudEl.querySelector<HTMLDetailsElement>(`#${id}`)?.setAttribute('open', '');
   bindHUDListeners.call(this, el);
+  const panel = this.hudEl.querySelector(panelId);
+  if (panel) panel.scrollTop = scrollTop;
+  if (identity) {
+    const [attr, value] = identity;
+    const next = this.hudEl.querySelector<HTMLElement>(`[${attr}="${CSS.escape(value!)}"]`);
+    next?.focus({ preventScroll: true });
+  }
+  this.reposition();
 
   // Mantém o menu de presets aberto sobre o field equivalente; fecha se o field sumiu
   if (reopenMenuKey) {
@@ -66,14 +86,13 @@ export function renderHudHeader(this: FloatingHUD, v: HudViewModel): string {
 
         ${
           this.allSelectedElements.length > 1
-            ? `<div class="ajeito-hud-multi-banner">${AjeitoIcons.layers(12)}<span>${this.allSelectedElements.length} itens selecionados</span></div>`
+            ? `<div class="ajeito-hud-multi-banner"><span>${this.allSelectedElements.length} itens selecionados · Primário: ${escapeHtml(primaryFrame.componentName)}${this.activeElement?.id ? ` #${escapeHtml(this.activeElement.id)}` : ''}. Estilos editam o conjunto. Texto, dimensões e alcance editam o primário. Estado escolhe a variante dos estilos do conjunto.</span></div>`
             : ''
         }
 
         <!-- Abas: Design | Código -->
         <div class="ajeito-hud-tabs" role="tablist" aria-label="Painel">
-          <button type="button" role="tab" class="ajeito-hud-tab ${this.currentTab === 'design' ? 'ajeito-hud-tab--active' : ''}" aria-selected="${this.currentTab === 'design' ? 'true' : 'false'}" data-hud-tab="design">Design</button>
-          <button type="button" role="tab" class="ajeito-hud-tab ${this.currentTab === 'dev' ? 'ajeito-hud-tab--active' : ''}" aria-selected="${this.currentTab === 'dev' ? 'true' : 'false'}" data-hud-tab="dev">Código</button>
+          ${(['design', 'dev'] as const).map((tab) => `<button type="button" role="tab" id="ajeito-hud-tab-${tab}" aria-controls="ajeito-hud-panel-${tab}" tabindex="${this.currentTab === tab ? 0 : -1}" class="ajeito-hud-tab ${this.currentTab === tab ? 'ajeito-hud-tab--active' : ''}" aria-selected="${this.currentTab === tab}" data-hud-tab="${tab}">${tab === 'design' ? 'Design' : 'Código'}</button>`).join('')}
         </div>
 
         <!-- Trilha única (React quando existir; senão DOM) + saltos pai/filho -->

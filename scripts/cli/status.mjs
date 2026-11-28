@@ -14,6 +14,7 @@
 import fs from 'node:fs';
 import { LAST_PAYLOAD_FILE } from './config.mjs';
 import { postEvent } from './emit.mjs';
+import { parseFlagValue } from './args.mjs';
 
 export const STATUS_DEFAULT_MESSAGES = {
   working: 'Aplicando ajustes…',
@@ -25,27 +26,29 @@ export function parseStatusArgs(args = []) {
   const done = args.includes('--done');
   const fail = args.includes('--fail') || args.includes('--failed');
   const phase = fail ? 'failed' : done ? 'done' : 'working';
-  const positional = args.filter((a) => !a.startsWith('--'));
+  const positional = args.filter((a, i) => !a.startsWith('--') && args[i - 1] !== '--attempt');
   const message = positional.join(' ').trim() || STATUS_DEFAULT_MESSAGES[phase];
   return { phase, message, json: args.includes('--json') };
 }
 
 /** sessionId do último payload recebido (`.ajeito-last-payload.json` no CWD), se houver. */
-function readLastSessionId() {
+export function readApplyIdentity(args) {
+  const attemptId = parseFlagValue(args, '--attempt') || process.env.AJEITO_ATTEMPT_ID;
+  if (attemptId) return { attemptId };
   try {
     const payload = JSON.parse(fs.readFileSync(LAST_PAYLOAD_FILE, 'utf8'));
-    return payload && typeof payload.sessionId === 'string' ? payload.sessionId : null;
+    return { sessionId: typeof payload?.sessionId === 'string' ? payload.sessionId : null };
   } catch {
-    return null;
+    return { sessionId: null };
   }
 }
 
 export async function handleStatus(rawArgs = []) {
   const { phase, message, json } = parseStatusArgs(rawArgs);
-  const sessionId = readLastSessionId();
-  const result = { ok: false, sent: false, phase, message, sessionId, delivered: 0 };
+  const identity = readApplyIdentity(rawArgs);
+  const result = { ok: false, sent: false, phase, message, ...identity, delivered: 0 };
 
-  const res = await postEvent('apply-status', { phase, message, sessionId, at: Date.now() }, 'browser');
+  const res = await postEvent('apply-status', { phase, message, ...identity, at: Date.now() }, 'browser');
   if (res && !res.error && res.json && res.json.ok) {
     result.ok = true;
     result.sent = true;

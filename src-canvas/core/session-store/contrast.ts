@@ -64,7 +64,7 @@ export class SessionStoreContrast {
       const lumBg = SessionStoreContrast.relativeLuminance(bgRgb[0], bgRgb[1], bgRgb[2]);
       const brightest = Math.max(lumFg, lumBg);
       const darkest = Math.min(lumFg, lumBg);
-      const ratio = Math.round(((brightest + 0.05) / (darkest + 0.05)) * 100) / 100;
+      const ratio = (brightest + 0.05) / (darkest + 0.05);
       if (ratio < minRatio) {
         minRatio = ratio;
         worstBgHex = bgHex;
@@ -98,20 +98,21 @@ export class SessionStoreContrast {
       4.5,
       isLargeText
     );
+    const reportedMin = Math.floor(minRatio * 100) / 100;
 
     return {
       foregroundHex: fgHex,
       backgroundHex: worstBgHex,
-      contrastRatio: minRatio,
+      contrastRatio: reportedMin,
       wcagLevel,
       isLargeText,
       backgroundType: sampling.backgroundType,
       sampledBackgrounds: sampling.sampledBackgrounds,
-      minContrastRatio: minRatio,
-      maxContrastRatio: maxRatio,
+      minContrastRatio: reportedMin,
+      maxContrastRatio: Math.floor(maxRatio * 100) / 100,
       worstBackgroundHex: worstBgHex,
       autoFixHex: autoFixResult.autoFixHex,
-      canAutoFix: minRatio < 4.5,
+      canAutoFix: minRatio < 4.5 && autoFixResult.achievedRatio >= 4.5,
     };
   }
 
@@ -440,7 +441,7 @@ export class SessionStoreContrast {
         const lumBg = SessionStoreContrast.relativeLuminance(bgRgb[0], bgRgb[1], bgRgb[2]);
         const brightest = Math.max(lumFg, lumBg);
         const darkest = Math.min(lumFg, lumBg);
-        const ratio = Math.round(((brightest + 0.05) / (darkest + 0.05)) * 100) / 100;
+        const ratio = (brightest + 0.05) / (darkest + 0.05);
         if (ratio < minRatio) {
           minRatio = ratio;
           worstHex = safeBgList[i];

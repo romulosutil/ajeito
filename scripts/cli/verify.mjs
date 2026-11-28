@@ -20,6 +20,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { validateFile } from '../ast-validator.mjs';
 import { LAST_PAYLOAD_FILE } from './config.mjs';
+import { readApplyIdentity } from './status.mjs';
 import { parseFlagValue } from './args.mjs';
 import { checkServerHealth } from './server.mjs';
 import { postEvent } from './emit.mjs';
@@ -37,16 +38,6 @@ export function parseVerifyFiles(args = []) {
     }
   }
   return files;
-}
-
-/** sessionId do último payload recebido (`.ajeito-last-payload.json`), se houver. */
-function readLastSessionId() {
-  try {
-    const payload = JSON.parse(fs.readFileSync(LAST_PAYLOAD_FILE, 'utf8'));
-    return payload && typeof payload.sessionId === 'string' ? payload.sessionId : null;
-  } catch {
-    return null;
-  }
 }
 
 function findInjectedFiles(rootDir) {
@@ -111,7 +102,11 @@ export async function handleVerify(rawArgs = []) {
     toast.reason = 'server-off';
     applyStatus.reason = 'server-off';
   } else {
-    const res = await postEvent('toast', { message, type: 'success', durationMs: 3500, kind: 'applied' }, 'browser');
+    const identity = readApplyIdentity(rawArgs);
+    const res = await postEvent('toast', {
+      message, type: astOk ? 'success' : 'warning', durationMs: 3500, kind: 'applied',
+      ...(identity.attemptId ? { attemptId: identity.attemptId } : {}),
+    }, 'browser');
     if (res && !res.error && res.json && res.json.ok) {
       toast = { sent: true, delivered: Number(res.json.delivered) || 0 };
       if (toast.delivered === 0) toast.reason = 'no-browser-connected';
@@ -119,7 +114,7 @@ export async function handleVerify(rawArgs = []) {
       toast.reason = (res && res.error) || 'emit-failed';
     }
     const statusMessage = astOk ? message : 'Validação AST falhou: corrigindo…';
-    const sres = await postEvent('apply-status', { phase: applyStatus.phase, message: statusMessage, sessionId: readLastSessionId(), at: Date.now() }, 'browser');
+    const sres = await postEvent('apply-status', { phase: applyStatus.phase, message: statusMessage, ...identity, at: Date.now() }, 'browser');
     if (sres && !sres.error && sres.json && sres.json.ok) {
       applyStatus = { sent: true, phase: applyStatus.phase, delivered: Number(sres.json.delivered) || 0 };
     } else {

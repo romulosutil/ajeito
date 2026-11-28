@@ -1,0 +1,8 @@
+.invoice-action {
+  background-color: #047857;
+  color: white;
+}
+
+.invoice-action:hover {
+  background-color: #172554;
+}

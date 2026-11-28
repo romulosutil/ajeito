@@ -34,6 +34,7 @@ const FOCUSABLE_SELECTOR = 'button, [href], input, [tabindex]';
 export class InteractionLock {
   private locked = false;
   private allowRoot: HTMLElement | null = null;
+  private onEscape?: () => void;
   private win: Window | null;
   private readonly onPointer = (e: Event) => this.handlePointer(e);
   private readonly onWheel = (e: Event) => this.handleWheel(e as WheelEvent);
@@ -51,14 +52,16 @@ export class InteractionLock {
   }
 
   /** Liga a trava. `allowRoot`: única subárvore que continua recebendo ponteiro e foco. */
-  public lock(allowRoot: HTMLElement): void {
+  public lock(allowRoot: HTMLElement, onEscape?: () => void): void {
     this.locked = true;
     this.allowRoot = allowRoot;
+    this.onEscape = onEscape;
   }
 
   public unlock(): void {
     this.locked = false;
     this.allowRoot = null;
+    this.onEscape = undefined;
   }
 
   public isLocked(): boolean {
@@ -117,6 +120,11 @@ export class InteractionLock {
     if (!this.locked) return;
     const inside = this.isInsideAllowed(e);
     const key = typeof e.key === 'string' ? e.key : '';
+    if (e.type === 'keydown' && key === 'Escape' && this.onEscape && !e.isComposing) {
+      this.block(e);
+      this.onEscape();
+      return;
+    }
     if (e.type === 'keydown' && key === 'Tab') {
       this.block(e);
       this.cycleFocus(e.shiftKey);

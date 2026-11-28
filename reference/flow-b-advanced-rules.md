@@ -6,12 +6,13 @@
 
 ## ⚡ Passo 2.5: Resolução de Comportamentos e Impacto em Regras CSS (`behaviorContext`)
 
-Quando um componente possui comportamentos (`behaviorContext.hasBehaviors === true`), as mudanças visuais impactam diretamente pseudo-classes (`:hover`, `:focus`, `:active`), atributos de estado (Radix `data-state="open"`, ARIA `aria-expanded="true"`) e transições. Siga estas diretrizes:
+Use `behaviorContext` para identificar estados e `cascadeDiffs` para verificar quais receberam edição. Em CSS puro, preserve pseudo-classes com diffs vazios. Trate `cssImpactNotes` como diagnóstico e confirme a tecnologia de estilos no código.
 
-1. **Harmonização de Estados Interativos (`hover:*`, `focus:*`):**
-   * Se o estilo base (cor de fundo ou texto) foi alterado no modo padrão (`activeStateTarget === "default"`) e o elemento possui classes em `behaviorContext.behavioralClasses` (ex: `hover:bg-slate-800`, `focus:ring-2`):
+1. **Harmonização de Variantes Tailwind (`hover:*`, `focus:*`):**
+   * Se o estilo base (cor de fundo ou texto) foi alterado no modo padrão (`activeStateTarget === "default"`), confirme uma classe de estado presente em `behaviorContext.behavioralClasses` e no código (ex: `hover:bg-slate-800`, `focus:ring-2`). Com a lista vazia, preserve os estados atuais.
      * **NUNCA deixe o estado hover órfão ou com contraste quebrado!** Se o fundo mudou de `bg-slate-900` para `bg-blue-600`, harmonize a classe hover proporcionalmente (ex: substitua `hover:bg-slate-800` por `hover:bg-blue-700`).
      * Se a cor do texto foi invertida (ex: texto claro para escuro), verifique se o `hover:text-...` precisa de ajuste para manter a legibilidade.
+   * Em CSS puro, mantenha as declarações das pseudo-classes autorais ao editar só a regra base. Altere o seletor de estado quando a propriedade vier com o `stateTarget` correspondente ou com um diff editado em `cascadeDiffs` nesse estado.
 2. **Edições Direcionadas a Estados Específicos (`stateTarget`):**
    * Se a modificação contiver `stateTarget: "hover"` (ou `tailwindIntent` iniciando com `hover:`):
      * **NÃO altere a classe base!** Substitua cirurgicamente apenas a classe `hover:*` correspondente (ex: `hover:bg-blue-600` → `hover:bg-indigo-600`).

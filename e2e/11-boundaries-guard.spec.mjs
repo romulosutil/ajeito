@@ -1,6 +1,6 @@
 // Guard de produção, Shadow DOM aberto, iframe opaco e dark mode — no Chrome real.
 import fs from 'node:fs';
-import { test, expect, openCanvas, pressAt, selectedId } from './helpers.mjs';
+import { AJEITO_PORT, test, expect, openCanvas, pressAt, selectedId } from './helpers.mjs';
 
 // O host público é simulado por page.route; o bundle é servido pela MESMA origem falsa (o Chrome
 // bloqueia script de loopback em página pública via Private Network Access, o que mascararia o guard).
@@ -25,7 +25,7 @@ test.describe('guard de produção', () => {
     const serverRequests = [];
     page.on('request', (req) => {
       const url = req.url();
-      if (/:(4747|4799)\//.test(url)) serverRequests.push(url);
+      if (['4747', String(AJEITO_PORT)].includes(new URL(url).port)) serverRequests.push(url);
     });
     const warns = [];
     page.on('console', (msg) => {

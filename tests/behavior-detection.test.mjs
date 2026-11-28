@@ -221,12 +221,12 @@ describe('Component Behavior Recognition & CSS Impact Engine', () => {
       assert.match(floatingHudTs, /ajeito-section--behaviors/);
       assert.match(floatingHudTs, /ajeito-behavior-chips/);
       assert.match(floatingHudTs, /data-state-target/);
-      assert.match(floatingHudTs, /ajeito-behavior-warning/);
+      assert.match(floatingHudTs, /id="ajeito-hud-impact-details"/);
 
       assert.match(bundleContent, /ajeito-section--behaviors/);
       assert.match(bundleContent, /ajeito-behavior-chips/);
       assert.match(bundleContent, /data-state-target/);
-      assert.match(bundleContent, /ajeito-behavior-warning/);
+      assert.match(bundleContent, /id="ajeito-hud-impact-details"/);
     });
 
     it('SessionStore possui o método setElementStateTarget', () => {

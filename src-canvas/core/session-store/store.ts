@@ -9,6 +9,7 @@
 import type {
   AjeitoPayload,
   ElementModificationRecord,
+  InteractiveStateTarget,
 } from '../../types/schema';
 import { SessionStorePersistence } from './persistence';
 
@@ -20,6 +21,34 @@ export type PageInstanceCounter = (
 
 export class SessionStore extends SessionStorePersistence {
   private pageInstanceCounter: PageInstanceCounter | null = null;
+
+  /** Separa os rascunhos de abas da mesma página e migra a sessão salva antes desse isolamento. */
+  public isolateTabDraft(): void {
+    const previousKey = this.getStorageKey();
+    try {
+      const tabKey = 'ajeito:tab';
+      let tabId = sessionStorage.getItem(tabKey);
+      let cloned = false;
+      try {
+        cloned = Boolean(tabId && window.opener?.sessionStorage.getItem(tabKey) === tabId);
+      } catch {
+        // O opener de outra origem não compartilha este storage.
+      }
+      if (!tabId || cloned) {
+        tabId = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+        sessionStorage.setItem(tabKey, tabId);
+      }
+      const key = `${previousKey}:${tabId}`;
+      const legacy = localStorage.getItem(previousKey);
+      if (legacy && !localStorage.getItem(key)) {
+        localStorage.setItem(key, legacy);
+        localStorage.removeItem(previousKey);
+      }
+      this.setStorageKey(key);
+    } catch {
+      // A sessão em memória funciona quando o navegador desabilita storage.
+    }
+  }
 
   /** Liga a contagem de instâncias iguais (`pageInstances`) recalculada a cada `buildPayload`. */
   public setPageInstanceCounter(counter: PageInstanceCounter | null): void {
@@ -104,6 +133,108 @@ export class SessionStore extends SessionStorePersistence {
       if (SessionStore.isContrastAlertRelevant(mod, SessionStore.hasDirectTextNode(el))) n++;
     }
     return n;
+  }
+
+  /** Separa o rascunho do lote que já foi persistido pelo controle de envio. */
+  public detachApplyDraft(payload: AjeitoPayload): void {
+    const sent = new Set(payload.modifications.map((mod) => mod.id));
+    const elements = new Set<HTMLElement>();
+    for (const [el, rec] of this.records) {
+      if (!sent.has(rec.id)) continue;
+      elements.add(el);
+      this.releaseStatePreview(el);
+      this.records.delete(el);
+      this.baseComputedCache.delete(el);
+      // O próximo rascunho parte da prévia do lote que está em andamento.
+      this.originalStyleAttrs.set(el, el.getAttribute('style') || '');
+      if (rec.layoutAction && el.parentElement) this.originalChildOrders.delete(el.parentElement);
+    }
+    this.undoStack = this.undoStack.filter((entry) => !elements.has(entry.element));
+    this.redoStack = this.redoStack.filter((entry) => !elements.has(entry.element));
+    if (this.userNotes.trim() === (payload.userNotes || '')) this.userNotes = '';
+    this.persistToLocalStorage();
+    this.emitChange();
+  }
+
+  /** Reaplica o que estiver livre no rascunho e mantém o lote intacto para cópia. */
+  public recoverApplyDraft(payload: AjeitoPayload): { restored: number; skipped: number } {
+    let restored = 0;
+    let skipped = 0;
+    for (const sent of payload.modifications) {
+      let el: HTMLElement | null;
+      try {
+        el = document.querySelector<HTMLElement>(sent.selectorPath);
+      } catch {
+        el = null;
+      }
+      if (!el || el.tagName.toLowerCase() !== sent.tagName.toLowerCase()) {
+        skipped++;
+        continue;
+      }
+      const current = this.ensureRecord(el);
+      const hasNewer = SessionStore.hasModifications(current);
+      if (hasNewer && (
+        current.targetScope !== sent.targetScope || current.listContext.listScope !== sent.listContext.listScope
+      )) {
+        skipped++;
+        continue;
+      }
+      const branches = { ...sent.cascadeDiffs, default: sent.styleDiff };
+      for (const [state, diffs] of Object.entries(branches)) {
+        const target = state as InteractiveStateTarget;
+        for (const [property, diff] of Object.entries(diffs || {})) {
+          if (diff.isPreloaded) continue;
+          const newer = target === 'default' ? current.styleDiff[property] : current.cascadeDiffs?.[target]?.[property];
+          if (newer && !newer.isPreloaded) {
+            skipped++;
+            continue;
+          }
+          this.recordStyleChange(el, property, diff.after, {
+            stateTarget: target,
+            tailwindIntent: diff.tailwindIntent,
+            exactValueRequested: diff.exactValueRequested,
+            tokenName: diff.tokenName,
+          });
+          const recovered = target === 'default' ? current.styleDiff[property] : current.cascadeDiffs?.[target]?.[property];
+          if (!recovered || recovered.isPreloaded) {
+            const branch = target === 'default' ? current.styleDiff : ((current.cascadeDiffs ??= {})[target] ??= {});
+            branch[property] = { ...diff };
+            this.applyStatePreview(el, current.behaviorContext.activeStateTarget);
+          }
+          restored++;
+        }
+      }
+      const edit = sent.textDiff;
+      if (edit?.changed) {
+        if (current.textDiff?.changed) skipped++;
+        else {
+          this.recordTextChange(el, edit.original, edit.current, edit);
+          if (edit.currentHtml !== undefined) el.innerHTML = edit.currentHtml;
+          else el.textContent = edit.current;
+          restored++;
+        }
+      }
+      const layout = sent.layoutAction;
+      if (layout && el.parentElement) {
+        const index = Array.from(el.parentElement.children).indexOf(el);
+        if (current.layoutAction || index !== layout.previousIndex) skipped++;
+        else {
+          this.recordReorderInParent(el, el.parentElement, index, layout.newIndex);
+          restored++;
+        }
+      }
+      if (!hasNewer) {
+        current.canvasActions = [...sent.canvasActions];
+        if (sent.geometryDiff) current.geometryDiff = structuredClone(sent.geometryDiff);
+      }
+      this.setElementTargetScope(el, sent.targetScope);
+      if (sent.listContext.listScope) this.setElementListScope(el, sent.listContext.listScope);
+    }
+    if (!this.userNotes && payload.userNotes) {
+      this.setUserNotes(payload.userNotes);
+      this.emitChange();
+    }
+    return { restored, skipped };
   }
 
   /**

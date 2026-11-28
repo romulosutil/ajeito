@@ -265,7 +265,7 @@ describe('Bundler — textos com " as " não podem ser corrompidos (regressão)'
 
   it('o bundle gerado não contém textos truncados conhecidos', () => {
     assert.ok(bundle.includes('Preserve as interpolações dinâmicas JSX'));
-    assert.ok(bundle.includes('Limpar todas as alterações e resetar sessão'));
+    assert.ok(bundle.includes('Descartar alterações'));
     assert.ok(!bundle.includes('Preserveções'));
   });
 });

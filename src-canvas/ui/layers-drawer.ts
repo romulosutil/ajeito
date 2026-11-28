@@ -18,6 +18,7 @@ export interface LayersDrawerCallbacks {
   onHoverElement?: (el: HTMLElement | null) => void;
   onToast?: (msg: string, variant?: 'info' | 'success' | 'warning' | 'warn' | 'error') => void;
   onStateChange?: (isOpen: boolean) => void;
+  onEditSelection?: () => void;
 }
 
 const LAYER_ROLE_LABELS: Record<string, string> = {
@@ -52,6 +53,7 @@ export class LayersDrawer {
   private emptyStateEl: HTMLElement;
 
   private isOpen = false;
+  private focusLayer: HTMLElement | null = null;
   private searchQuery = '';
   private lastRevealedPrimary: HTMLElement | null = null;
   private collapsedNodes = new WeakSet<HTMLElement>();
@@ -74,6 +76,7 @@ export class LayersDrawer {
 
     this.drawerEl = document.createElement('div');
     this.drawerEl.className = 'ajeito-layers-drawer';
+    this.drawerEl.inert = true;
     this.drawerEl.setAttribute('data-ajeito-ignore', 'true');
 
     // Constrói HTML estrutural da Gaveta
@@ -115,12 +118,14 @@ export class LayersDrawer {
 
       <div class="ajeito-layers-footer">
         <span id="ajeito-layers-footer-status" title="Shift+Clique seleciona várias camadas">Nenhum selecionado</span>
+        <button type="button" class="ajeito-btn" id="ajeito-layers-edit" hidden>Editar seleção</button>
       </div>
     `;
 
     this.uiLayer.appendChild(this.drawerEl);
 
     this.treeContainerEl = this.drawerEl.querySelector('#ajeito-layers-tree') as HTMLElement;
+    this.treeContainerEl.setAttribute('aria-multiselectable', 'true');
     this.countEl = this.drawerEl.querySelector('#ajeito-layers-count') as HTMLElement;
     this.footerStatusEl = this.drawerEl.querySelector('#ajeito-layers-footer-status') as HTMLElement;
     this.searchInput = this.drawerEl.querySelector('#ajeito-layers-search') as HTMLInputElement;
@@ -133,17 +138,24 @@ export class LayersDrawer {
     return this.isOpen;
   }
 
+  public hasFocus(): boolean {
+    return this.drawerEl.contains((this.drawerEl.getRootNode() as ShadowRoot).activeElement);
+  }
+
   public open(): void {
     if (this.isOpen) return;
     this.isOpen = true;
+    this.drawerEl.inert = false;
     this.drawerEl.classList.add('ajeito-layers-drawer--open');
     this.refreshTree();
     this.callbacks.onStateChange?.(true);
+    this.searchInput.focus({ preventScroll: true });
   }
 
   public close(): void {
     if (!this.isOpen) return;
     this.isOpen = false;
+    this.drawerEl.inert = true;
     this.drawerEl.classList.remove('ajeito-layers-drawer--open');
     this.callbacks.onStateChange?.(false);
   }
@@ -162,6 +174,9 @@ export class LayersDrawer {
    * Recarrega e renderiza a árvore de nós a partir de document.body
    */
   public refreshTree(): void {
+    const active = (this.drawerEl.getRootNode() as ShadowRoot).activeElement as HTMLElement | null;
+    const restoreTreeFocus = this.treeContainerEl.contains(active);
+    const action = active?.dataset.action;
     this.elementToItemMap.clear();
     this.treeContainerEl.innerHTML = '';
 
@@ -186,18 +201,28 @@ export class LayersDrawer {
       const idStr = el.id ? `#${el.id}` : '';
       const classStr = Array.from(el.classList).slice(0, 2).map((c) => `.${c}`).join('');
 
+      const directText = Array.from(el.childNodes).filter((node) => node.nodeType === 3).map((node) => node.nodeValue).join(' ');
+      const accessibleName = (el.getAttribute('aria-labelledby') || '')
+        .split(/\s+/).map((id) => document.getElementById(id)?.textContent || '').join(' ').trim()
+        || el.getAttribute('aria-label') || el.getAttribute('alt')
+        || Array.from((el as HTMLInputElement).labels ?? [], (label) => label.textContent).join(' ');
       const matchesSearch =
         !query ||
         tagName.includes(query) ||
         (componentName && componentName.toLowerCase().includes(query)) ||
         idStr.toLowerCase().includes(query) ||
-        classStr.toLowerCase().includes(query);
+        classStr.toLowerCase().includes(query) ||
+        directText.toLowerCase().includes(query) ||
+        accessibleName.toLowerCase().includes(query);
 
       // Container da Linha
       const itemRow = document.createElement('div');
       itemRow.className = 'ajeito-layer-item';
       itemRow.style.paddingLeft = `${Math.min(depth * 12 + 4, 136)}px`;
       itemRow.setAttribute('role', 'treeitem');
+      itemRow.setAttribute('aria-label', [componentName || tagName, idStr, (accessibleName || directText).trim().slice(0, 80)].filter(Boolean).join(' '));
+      itemRow.setAttribute('aria-level', String(depth + 1));
+      itemRow.tabIndex = -1;
       itemRow.dataset.tag = tagName;
 
       // Durante a busca o colapso é ignorado (a filtragem manda): senão descendentes de nós recolhidos nunca casam
@@ -210,6 +235,7 @@ export class LayersDrawer {
 
       // Caret de Expandir/Recolher
       const hasChildren = validChildren.length > 0;
+      if (hasChildren && !query) itemRow.setAttribute('aria-expanded', String(!isCollapsed));
       const caretHtml = hasChildren
         ? `<span class="ajeito-layer-caret" data-action="toggle-collapse" role="button" aria-label="${isCollapsed ? 'Expandir' : 'Recolher'}" title="${isCollapsed ? 'Expandir' : 'Recolher'}">${
             isCollapsed ? AjeitoIcons.chevronRight(10) : AjeitoIcons.chevronDown(10)
@@ -238,11 +264,11 @@ export class LayersDrawer {
 
       const eyeIcon = isHidden ? AjeitoIcons.eyeOff(12) : AjeitoIcons.eye(12);
       const lockIcon = isLocked ? AjeitoIcons.lock(12) : AjeitoIcons.unlock(12);
-      const eyeLabel = isHidden ? 'Mostrar' : 'Ocultar';
-      const lockLabel = isLocked ? 'Destravar' : 'Travar';
+      const eyeLabel = isHidden ? 'Mostrar na prévia' : 'Ocultar na prévia';
+      const lockLabel = isLocked ? 'Desbloquear seleção' : 'Bloquear seleção';
       if (isHidden) itemRow.classList.add('ajeito-layer-item--hidden');
       if (isLocked) itemRow.classList.add('ajeito-layer-item--locked');
-      if (isSelected) itemRow.setAttribute('aria-selected', 'true');
+      itemRow.setAttribute('aria-selected', String(isSelected));
 
       itemRow.innerHTML = `
         ${caretHtml}
@@ -253,15 +279,17 @@ export class LayersDrawer {
           <span class="ajeito-layer-classes">${escapeHtmlLabel(`${idStr}${classStr}`)}</span>
         </div>
         <div class="ajeito-layer-tools">
-          <button type="button" class="ajeito-layer-btn ${isHidden ? 'ajeito-layer-btn--active' : ''}" data-action="toggle-visibility" aria-label="${eyeLabel}" title="${eyeLabel}" aria-pressed="${isHidden}">
+          <button type="button" tabindex="-1" class="ajeito-layer-btn ${isHidden ? 'ajeito-layer-btn--active' : ''}" data-action="toggle-visibility" aria-label="${eyeLabel}" title="${eyeLabel}" aria-pressed="${isHidden}">
             ${eyeIcon}
           </button>
-          <button type="button" class="ajeito-layer-btn ${isLocked ? 'ajeito-layer-btn--active' : ''}" data-action="toggle-lock" aria-label="${lockLabel}" title="${lockLabel}" aria-pressed="${isLocked}">
+          <button type="button" tabindex="-1" class="ajeito-layer-btn ${isLocked ? 'ajeito-layer-btn--active' : ''}" data-action="toggle-lock" aria-label="${lockLabel}" title="${lockLabel}" aria-pressed="${isLocked}">
             ${lockIcon}
           </button>
         </div>
       `;
 
+      itemRow.addEventListener('focusin', () => this.setFocusLayer(el));
+      itemRow.addEventListener('keydown', (event) => this.handleTreeKey(event, el));
       // Eventos de clique, seleção e hover no item da árvore
       itemRow.addEventListener('click', (e) => {
         const target = e.target as HTMLElement;
@@ -293,14 +321,8 @@ export class LayersDrawer {
         }
 
         e.stopPropagation();
-        if (this.lockedElements.has(el)) {
-          this.callbacks.onToast?.('Camada travada. Destrave para selecionar.', 'warning');
-          return;
-        }
-
-        // Multi-seleção com Shift+Click ou Seleção Única
-        const isShift = e.shiftKey;
-        this.selectionEngine.selectElementProgrammatically(el, isShift);
+        this.setFocusLayer(el, true);
+        this.selectLayer(el, e.shiftKey);
       });
 
       itemRow.addEventListener('mouseenter', () => {
@@ -313,7 +335,7 @@ export class LayersDrawer {
         this.callbacks.onHoverElement?.(null);
       });
 
-      this.elementToItemMap.set(el, itemRow);
+      if (matchesSearch) this.elementToItemMap.set(el, itemRow);
 
       const wrapper = document.createElement('div');
       wrapper.className = 'ajeito-layer-node-wrapper';
@@ -324,6 +346,11 @@ export class LayersDrawer {
       if (hasChildren && !isCollapsed) {
         const childrenGroup = document.createElement('div');
         childrenGroup.className = 'ajeito-layer-children';
+        childrenGroup.setAttribute('role', 'group');
+        if (!query) {
+          childrenGroup.id = `ajeito-layer-group-${totalCount}`;
+          itemRow.setAttribute('aria-owns', childrenGroup.id);
+        }
         for (const child of validChildren) {
           const childRow = buildNode(child, depth + 1);
           if (childRow) {
@@ -337,6 +364,7 @@ export class LayersDrawer {
       if (query && !matchesSearch && !childMatchedAny) {
         return null;
       }
+      if (query && !matchesSearch) itemRow.remove();
 
       return wrapper;
     };
@@ -357,17 +385,94 @@ export class LayersDrawer {
     this.emptyStateEl.hidden = !isEmpty;
     this.treeContainerEl.hidden = isEmpty;
     this.syncSelection(this.selectionEngine.getSelectedElements(), this.selectionEngine.getSelectedElement());
+    const old = this.focusLayer;
+    const fallback = this.selectionEngine.getSelectedElement();
+    const first = this.visibleLayers()[0];
+    this.focusLayer = null;
+    const target = old && this.elementToItemMap.has(old) ? old : fallback && this.elementToItemMap.has(fallback) ? fallback : first;
+    this.setFocusLayer(target);
+    if (restoreTreeFocus) {
+      const row = target && this.elementToItemMap.get(target);
+      (action && row?.querySelector<HTMLElement>(`button[data-action="${action}"]`) || row || this.searchInput).focus();
+    }
+  }
+
+  private visibleLayers(): HTMLElement[] {
+    return Array.from(this.elementToItemMap.keys());
+  }
+
+  private setFocusLayer(el?: HTMLElement, focus = false): void {
+    const row = el && this.elementToItemMap.get(el);
+    if (!el || !row) return;
+    if (this.focusLayer !== el) {
+      const previous = this.focusLayer && this.elementToItemMap.get(this.focusLayer);
+      if (previous) {
+        previous.tabIndex = -1;
+        for (const button of previous.querySelectorAll('button')) button.tabIndex = -1;
+      }
+      this.focusLayer = el;
+      row.tabIndex = 0;
+      for (const button of row.querySelectorAll('button')) button.tabIndex = 0;
+    }
+    if (focus) row.focus();
+  }
+
+  private selectLayer(el: HTMLElement, multiple: boolean): void {
+    if (this.lockedElements.has(el)) {
+      this.callbacks.onToast?.('Camada bloqueada. Desbloqueie para selecionar.', 'warning');
+      return;
+    }
+    this.selectionEngine.selectElementProgrammatically(el, multiple || this.selectionEngine.isMultiSelectMode());
+  }
+
+  private handleTreeKey(e: KeyboardEvent, el: HTMLElement): void {
+    if (e.target !== this.elementToItemMap.get(el) || e.isComposing) return;
+    const list = this.visibleLayers();
+    const i = list.indexOf(el);
+    let next: HTMLElement | undefined;
+    switch (e.key) {
+      case 'ArrowUp': next = list[i - 1]; break;
+      case 'ArrowDown': next = list[i + 1]; break;
+      case 'Home': next = list[0]; break;
+      case 'End': next = list[list.length - 1]; break;
+      case 'ArrowRight':
+        if (this.collapsedNodes.has(el) && !this.searchQuery) {
+          this.collapsedNodes.delete(el);
+          this.refreshTree();
+        } else if (list[i + 1] && el.contains(list[i + 1])) next = list[i + 1];
+        break;
+      case 'ArrowLeft':
+        if (!this.searchQuery && this.elementToItemMap.get(el)?.getAttribute('aria-expanded') === 'true') {
+          this.collapsedNodes.add(el);
+          this.refreshTree();
+        } else {
+          let parent = el.parentElement;
+          while (parent && !this.elementToItemMap.has(parent)) parent = parent.parentElement;
+          next = parent ?? undefined;
+        }
+        break;
+      case 'Enter':
+      case ' ':
+        this.selectLayer(el, e.shiftKey);
+        break;
+      default: return;
+    }
+    e.preventDefault();
+    if (next) this.setFocusLayer(next, true);
   }
 
   /**
    * Sincroniza classes visuais de seleção nos itens da árvore e faz scroll até o item ativo.
    */
   public syncSelection(selectedElements: HTMLElement[], primary: HTMLElement | null): void {
+    const edit = this.drawerEl.querySelector<HTMLButtonElement>('#ajeito-layers-edit');
+    if (edit) edit.hidden = !primary;
     for (const [el, itemRow] of this.elementToItemMap.entries()) {
       const isSelected = selectedElements.includes(el);
       const isPrimary = el === primary;
       itemRow.classList.toggle('ajeito-layer-item--selected', isSelected);
       itemRow.classList.toggle('ajeito-layer-item--primary', isPrimary);
+      itemRow.setAttribute('aria-selected', String(isSelected));
     }
 
     if (!primary) this.lastRevealedPrimary = null;
@@ -436,6 +541,10 @@ export class LayersDrawer {
   }
 
   private bindHeaderEvents(): void {
+    this.drawerEl.querySelector('#ajeito-layers-edit')?.addEventListener('click', () => {
+      this.close();
+      this.callbacks.onEditSelection?.();
+    });
     this.drawerEl.querySelector('#ajeito-layers-btn-refresh')?.addEventListener('click', () => {
       this.refreshTree();
     });
@@ -447,6 +556,11 @@ export class LayersDrawer {
     this.searchInput.addEventListener('input', () => {
       this.searchQuery = this.searchInput.value;
       this.refreshTree();
+    });
+    this.searchInput.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowDown' || e.isComposing) return;
+      e.preventDefault();
+      this.setFocusLayer(this.visibleLayers()[0], true);
     });
   }
 }

@@ -23,7 +23,7 @@ export class SessionStoreTextLayoutRecords extends SessionStoreStyleRecords {
     newText: string,
     details?: TextEditDetails
   ): void {
-    if (originalText === newText && (!details?.originalHtml || details.originalHtml === details.currentHtml)) {
+    if (originalText === newText && (details?.originalHtml === undefined || details.originalHtml === details.currentHtml)) {
       return;
     }
     const record = this.ensureRecord(el);
@@ -49,7 +49,7 @@ export class SessionStoreTextLayoutRecords extends SessionStoreStyleRecords {
     const revertsToOriginal =
       Boolean(existing?.changed) &&
       existing!.original === newText &&
-      (!existing!.originalHtml || !details?.currentHtml || existing!.originalHtml === details.currentHtml);
+      (existing!.originalHtml === undefined || details?.currentHtml === undefined || existing!.originalHtml === details.currentHtml);
 
     if (revertsToOriginal) {
       delete record.textDiff;
@@ -62,7 +62,7 @@ export class SessionStoreTextLayoutRecords extends SessionStoreStyleRecords {
       changed: true,
       original: existing ? existing.original : originalText,
       current: newText,
-      originalHtml: existing?.originalHtml || details?.originalHtml,
+      originalHtml: existing?.originalHtml ?? details?.originalHtml,
       currentHtml: details?.currentHtml,
       hasPreservedChildren: hasPreserved,
       preservedChildren: details?.preservedChildren || existing?.preservedChildren || [],
@@ -261,108 +261,49 @@ export class SessionStoreTextLayoutRecords extends SessionStoreStyleRecords {
     return nudgeResult;
   }
 
-  /**
-   * Executa animação fluida FLIP (First, Last, Invert, Play) ao alterar elementos no DOM.
-   * Transiciona os irmãos suavemente de sua posição inicial para a posição final com curva de interpolação bezier.
-   */
-  public static animateFlip(
+  private static readonly flipAnimations = new WeakMap<HTMLElement, Animation>();
+
+  /** Anima os deslocamentos visuais dos irmãos após uma mutação de layout. */
+  public static async animateFlip(
     container: HTMLElement,
     mutateFn: () => void,
     duration = 260
   ): Promise<void> {
-    return new Promise<void>((resolve) => {
-      if (
-        typeof window === 'undefined' ||
-        typeof requestAnimationFrame === 'undefined' ||
-        !container ||
-        typeof container.getBoundingClientRect !== 'function'
-      ) {
-        mutateFn();
-        resolve();
-        return;
-      }
+    if (typeof window === 'undefined' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      mutateFn();
+      return;
+    }
 
-      const children = Array.from(container.children).filter(
-        (c): c is HTMLElement => c instanceof HTMLElement && c.id !== 'ajeito-root'
-      );
-
-      // 1. FIRST: Coordenadas iniciais
-      const firstRects = new Map<HTMLElement, DOMRect>();
-      for (const child of children) {
+    const firstRects = new Map<HTMLElement, DOMRect>();
+    for (const child of Array.from(container.children)) {
+      if (child instanceof HTMLElement && child.id !== 'ajeito-root' && typeof child.animate === 'function') {
         firstRects.set(child, child.getBoundingClientRect());
       }
+    }
 
-      // 2. LAST: Mutação no DOM
-      mutateFn();
+    const active = SessionStoreTextLayoutRecords.flipAnimations;
+    // Mede a posição visível antes de cancelar o movimento anterior (ex.: undo durante a animação).
+    for (const child of firstRects.keys()) active.get(child)?.cancel();
+    mutateFn();
 
-      // 3. INVERT: Mede coordenadas finais e calcula delta
-      const toAnimate: { el: HTMLElement; dx: number; dy: number }[] = [];
-      for (const child of children) {
-        const first = firstRects.get(child);
-        if (!first) continue;
-        const last = child.getBoundingClientRect();
-        const dx = first.left - last.left;
-        const dy = first.top - last.top;
-
-        if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
-          toAnimate.push({ el: child, dx, dy });
-          child.style.transition = 'none';
-          child.style.transform = `translate(${dx}px, ${dy}px)`;
-          child.style.willChange = 'transform';
-        }
-      }
-
-      if (toAnimate.length === 0) {
-        resolve();
-        return;
-      }
-
-      // 4. PLAY: No frame seguinte, remove o transform e aplica a transição suave
-      requestAnimationFrame(() => {
-        for (const item of toAnimate) {
-          void item.el.offsetWidth; // Força reflow síncrono do layout
-        }
-
-        requestAnimationFrame(() => {
-          let completed = 0;
-          const total = toAnimate.length;
-          const cleanup = (el: HTMLElement) => {
-            el.style.transition = '';
-            el.style.transform = '';
-            el.style.willChange = '';
-            completed++;
-            if (completed >= total) {
-              resolve();
-            }
-          };
-
-          for (const item of toAnimate) {
-            item.el.style.transition = `transform ${duration}ms cubic-bezier(0.2, 0, 0, 1)`;
-            item.el.style.transform = '';
-
-            let cleaned = false;
-            const handler = (evt: Event) => {
-              if (evt.target === item.el && (evt as TransitionEvent).propertyName === 'transform') {
-                if (cleaned) return;
-                cleaned = true;
-                item.el.removeEventListener('transitionend', handler);
-                cleanup(item.el);
-              }
-            };
-
-            item.el.addEventListener('transitionend', handler);
-
-            // Timeout de segurança caso o transitionend não seja disparado
-            setTimeout(() => {
-              if (cleaned) return;
-              cleaned = true;
-              item.el.removeEventListener('transitionend', handler);
-              cleanup(item.el);
-            }, duration + 60);
-          }
-        });
-      });
+    const finished: Promise<void>[] = [];
+    const offsets = Array.from(firstRects, ([child, first]) => {
+      const last = child.getBoundingClientRect();
+      return { child, dx: first.left - last.left, dy: first.top - last.top };
     });
+    for (const { child, dx, dy } of offsets) {
+      if (Math.abs(dx) <= 0.5 && Math.abs(dy) <= 0.5) continue;
+      // A translação soma à do app e termina sem escrever no atributo style dos elementos.
+      const animation = child.animate(
+        [{ translate: `${dx}px ${dy}px`, composite: 'add' }, { translate: '0px 0px', composite: 'add' }],
+        { duration, easing: 'cubic-bezier(0.2, 0, 0, 1)' },
+      );
+      active.set(child, animation);
+      finished.push(animation.finished.catch(() => {}).then(() => {
+        if (active.get(child) === animation) active.delete(child);
+      }));
+    }
+    await Promise.all(finished);
   }
 
   /**
@@ -398,6 +339,12 @@ export class SessionStoreTextLayoutRecords extends SessionStoreStyleRecords {
     const hasAnyKeys = siblingKeys.some((k) => k !== null);
     const isMapList = listCtx.isLikelyListItem || hasAnyKeys;
 
+    const record = this.ensureRecord(el);
+    const previousLayoutAction = record.layoutAction;
+    if (!this.originalChildOrders.has(parent)) {
+      this.originalChildOrders.set(parent, Array.from(parent.childNodes));
+    }
+
     // Mutação DOM sob Animação Fluida FLIP
     SessionStoreTextLayoutRecords.animateFlip(parent, () => {
       if (newIndex > previousIndex) {
@@ -407,7 +354,6 @@ export class SessionStoreTextLayoutRecords extends SessionStoreStyleRecords {
       }
     });
 
-    const record = this.ensureRecord(el);
     const flagsBefore = [...record.canvasActions];
     record.layoutAction = {
       type: 'reorder-in-parent',
@@ -433,7 +379,7 @@ export class SessionStoreTextLayoutRecords extends SessionStoreStyleRecords {
 
     this.undoStack.push({
       element: el,
-      selectorPath: buildDeterministicSelector(el),
+      selectorPath: record.selectorPath,
       type: 'reorder',
       parent,
       parentSelector: buildDeterministicSelector(parent),
@@ -441,6 +387,7 @@ export class SessionStoreTextLayoutRecords extends SessionStoreStyleRecords {
       newIndex,
       previousSibling,
       previousSiblingIndex,
+      previousLayoutAction,
       targetSibling: newIndex > previousIndex ? targetSibling.nextSibling : targetSibling,
       ...SessionStoreRecords.flagDelta(flagsBefore, record.canvasActions),
     });

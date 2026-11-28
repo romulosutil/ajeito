@@ -244,7 +244,9 @@ describe('QA 11 — TopBar relê o modo de edição do store a cada render', () 
   it('bundle: render() da TopBarBridge faz o mesmo', () => {
     const classStart = bundle.indexOf('class TopBarBridge {');
     assert.ok(classStart > 0);
-    const body = extractBlock(bundle, /^    render\(\) \{/, '    ', classStart);
+    const header = bundle.slice(classStart).match(/^([ \t]+)render\(\) \{/m);
+    assert.ok(header);
+    const body = extractBlock(bundle, /^[ \t]+render\(\) \{/, header[1], classStart);
     assertOrder(body);
   });
 });

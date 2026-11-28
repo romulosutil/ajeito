@@ -98,6 +98,7 @@ export function enableInlineTextEdit(this: FloatingHUD, el: HTMLElement): void {
   const protectedElements: Array<{
     el: HTMLElement;
     prevContentEditable: string | null;
+    hadInlineStyle: boolean;
     prevUserSelect: string;
     prevPointerEvents: string;
   }> = [];
@@ -112,6 +113,7 @@ export function enableInlineTextEdit(this: FloatingHUD, el: HTMLElement): void {
         protectedElements.push({
           el: childEl,
           prevContentEditable: childEl.getAttribute('contenteditable'),
+          hadInlineStyle: childEl.hasAttribute('style'),
           prevUserSelect: childEl.style.userSelect,
           prevPointerEvents: childEl.style.pointerEvents,
         });
@@ -247,7 +249,7 @@ export function enableInlineTextEdit(this: FloatingHUD, el: HTMLElement): void {
   }
 
   const cleanupProtectedElements = () => {
-    protectedElements.forEach(({ el: child, prevContentEditable, prevUserSelect, prevPointerEvents }) => {
+    protectedElements.forEach(({ el: child, prevContentEditable, hadInlineStyle, prevUserSelect, prevPointerEvents }) => {
       if (prevContentEditable !== null) {
         child.setAttribute('contenteditable', prevContentEditable);
       } else {
@@ -256,6 +258,7 @@ export function enableInlineTextEdit(this: FloatingHUD, el: HTMLElement): void {
       child.removeAttribute('data-ajeito-preserved');
       child.style.userSelect = prevUserSelect;
       child.style.pointerEvents = prevPointerEvents;
+      if (!hadInlineStyle && !child.style.cssText) child.removeAttribute('style');
     });
   };
 
@@ -339,6 +342,20 @@ export function enableInlineTextEdit(this: FloatingHUD, el: HTMLElement): void {
   };
 
   const onKey = (e: KeyboardEvent) => {
+    if (e.isComposing || e.keyCode === 229) return;
+    const restoreFocus = () => {
+      const edit = this.hudEl?.querySelector<HTMLElement>('#ajeito-hud-edit-text');
+      const target = edit?.getClientRects().length ? edit : this.hudEl?.querySelector<HTMLElement>('#ajeito-hud-close');
+      target?.focus({ preventScroll: true });
+    };
+    // Em um <button contenteditable>, o Chrome usa Espaço para ativar o botão.
+    // Insira o espaço pelo editor para preservar a seleção e o undo nativos.
+    if (el.tagName === 'BUTTON' && e.key === ' ' && !e.isComposing && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (typeof document.execCommand === 'function') document.execCommand('insertText', false, ' ');
+      return;
+    }
     const isMac = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform);
     const mod = isMac ? e.metaKey : e.ctrlKey;
 
@@ -367,10 +384,12 @@ export function enableInlineTextEdit(this: FloatingHUD, el: HTMLElement): void {
       if (!e.shiftKey) {
         e.preventDefault();
         finishEdit();
+        restoreFocus();
       }
     } else if (e.key === 'Escape') {
       e.preventDefault();
       cancelEdit();
+      restoreFocus();
     }
   };
 

@@ -4,6 +4,7 @@
  */
 
 import { isEditableTarget } from '../../core/edit-target';
+import { bindDragStart, listenForDrag } from '../../core/drag-input';
 import { getScrubberMinValue } from './hud-helpers';
 import type { HudBindContext } from './hud-helpers';
 import type { FloatingHUD } from '../floating-hud';
@@ -61,29 +62,30 @@ export function bindScrubberFields(this: FloatingHUD, b: HudBindContext): void {
     input.addEventListener('change', handleInputOrChange);
 
     // Micro-interação de Arraste Infinito com Pointer Lock API e Teclas Modificadoras
-    label.addEventListener('mousedown', (e: MouseEvent) => {
-      // Apenas botão principal (esquerdo)
-      if (e.button !== 0) return;
+    bindDragStart(label, (e) => {
       e.preventDefault();
       e.stopPropagation();
+      this.activeScrub?.cancel();
 
       const initialVal = parseFloat(input.value) || 0;
+      const undoDepth = this.store.getUndoCount();
       let virtualVal = initialVal;
       let lastApplied = initialVal;
       let lastClientX = e.clientX;
       let isDragging = true;
+      let hadPointerLock = false;
+      const usePointerLock = e.pointerId === undefined;
 
-      // Solicita Pointer Lock API para arraste infinito além dos limites da tela
-      try {
-        // Navegadores novos devolvem Promise; os antigos, void
-        const lockPromise = label.requestPointerLock?.() as Promise<void> | undefined;
-        if (lockPromise && typeof lockPromise.catch === 'function') {
-          lockPromise.catch(() => {
-            // Silencioso se negado pelo navegador (ex: permissões de iframe ou restrição de foco)
-          });
+      // No mouse, mantém o arraste infinito. Toque/caneta usam o deslocamento na tela.
+      if (usePointerLock) {
+        try {
+          const lockPromise = label.requestPointerLock?.() as Promise<void> | undefined;
+          if (lockPromise && typeof lockPromise.catch === 'function') {
+            lockPromise.catch(() => {});
+          }
+        } catch {
+          // O arraste comum continua quando o navegador recusa o Pointer Lock.
         }
-      } catch {
-        // Fallback gracioso caso Pointer Lock não seja suportado no ambiente
       }
 
       // Estilos visuais e cursor de arraste ativo
@@ -114,7 +116,8 @@ export function bindScrubberFields(this: FloatingHUD, b: HudBindContext): void {
 
         // Arraste Infinito: prioriza movementX nativo do Pointer Lock API; fallback para clientX delta
         let dx = 0;
-        if (typeof moveEvt.movementX === 'number' && !Number.isNaN(moveEvt.movementX) && moveEvt.movementX !== 0) {
+        if (usePointerLock && typeof moveEvt.movementX === 'number' &&
+          !Number.isNaN(moveEvt.movementX) && moveEvt.movementX !== 0) {
           dx = moveEvt.movementX;
         } else {
           dx = moveEvt.clientX - lastClientX;
@@ -183,16 +186,14 @@ export function bindScrubberFields(this: FloatingHUD, b: HudBindContext): void {
         isDragging = false;
         if (this.activeScrub === scrubHandle) this.activeScrub = null;
 
-        window.removeEventListener('mousemove', onMove, true);
-        window.removeEventListener('mouseup', onUp, true);
+        stopTrackingDrag();
         document.removeEventListener('pointerlockchange', onLockChange);
-        document.removeEventListener('pointerlockerror', onLockChange);
         window.removeEventListener('keydown', onKeyDown, true);
 
         const rootNode = label.getRootNode() as Document | ShadowRoot;
-        const isLocked = document.pointerLockElement === label ||
+        const isLocked = usePointerLock && (document.pointerLockElement === label ||
           (rootNode && rootNode.pointerLockElement === label) ||
-          Boolean(document.pointerLockElement);
+          Boolean(document.pointerLockElement));
 
         if (isLocked) {
           try {
@@ -216,32 +217,33 @@ export function bindScrubberFields(this: FloatingHUD, b: HudBindContext): void {
       };
 
       // Handle do scrub em andamento: showForElement o cancela se a seleção mudar no meio do arraste
-      const scrubHandle = { cancel: () => cleanupDrag(false) };
-      this.activeScrub?.cancel();
+      const scrubHandle = { cancel: () => {
+        cleanupDrag(false);
+        this.store.rollbackToUndoDepth(undoDepth);
+        this.onUpdateOverlay();
+        if (isLive()) this.renderContent();
+      } };
       this.activeScrub = scrubHandle;
-
-      const onUp = () => {
-        cleanupDrag();
-      };
 
       const onLockChange = () => {
         const rootNode = label.getRootNode() as Document | ShadowRoot;
         const currentLock = (rootNode && rootNode.pointerLockElement) || document.pointerLockElement;
-        if (!currentLock && isDragging) {
-          cleanupDrag();
-        }
+        if (currentLock) hadPointerLock = true;
+        else if (hadPointerLock && isDragging) scrubHandle.cancel();
       };
 
       const onKeyDown = (keyEvt: KeyboardEvent) => {
-        if (keyEvt.key === 'Escape') {
-          cleanupDrag();
+        if (keyEvt.key === 'Escape' && !keyEvt.isComposing) {
+          keyEvt.preventDefault();
+          scrubHandle.cancel();
         }
       };
 
-      window.addEventListener('mousemove', onMove, true);
-      window.addEventListener('mouseup', onUp, true);
-      document.addEventListener('pointerlockchange', onLockChange);
-      document.addEventListener('pointerlockerror', onLockChange);
+      const stopTrackingDrag = listenForDrag(e.pointerId, onMove, (upEvent) => {
+        if (upEvent) cleanupDrag();
+        else scrubHandle.cancel();
+      });
+      if (usePointerLock) document.addEventListener('pointerlockchange', onLockChange);
       window.addEventListener('keydown', onKeyDown, true);
     });
   };

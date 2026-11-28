@@ -253,7 +253,7 @@ describe('Session Store & WCAG Calculation Engine', () => {
     it('detecta tokens de imagens e gradientes no schema e código do bundle', () => {
       assert.match(bundleContent, /backgroundType:\s*sampling\.backgroundType/);
       assert.match(bundleContent, /sampledBackgrounds:\s*sampling\.sampledBackgrounds/);
-      assert.match(bundleContent, /minContrastRatio:\s*minRatio/);
+      assert.match(bundleContent, /minContrastRatio:\s*reportedMin/);
       assert.match(bundleContent, /worstBackgroundHex:\s*worstBgHex/);
       assert.match(bundleContent, /autoFixHex:\s*autoFixResult\.autoFixHex/);
       assert.match(bundleContent, /canAutoFix:\s*minRatio < 4\.5/);

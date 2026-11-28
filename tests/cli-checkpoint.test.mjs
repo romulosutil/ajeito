@@ -39,7 +39,9 @@ function makeRepo() {
 /** Executa handleCheckpoint num processo filho com cwd = projeto do usuário. */
 function run(cwd, args) {
   const code = `import(${JSON.stringify(MODULE_URL)}).then((m) => m.handleCheckpoint(${JSON.stringify(args)}))`;
-  const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { cwd, encoding: 'utf8', timeout: 30000 });
+  // O processo do review chama vários comandos Git, cada um com seu próprio prazo.
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { cwd, encoding: 'utf8', timeout: 90_000 });
+  assert.ifError(r.error);
   return { status: r.status, stdout: r.stdout, stderr: r.stderr, json: () => JSON.parse(r.stdout) };
 }
 

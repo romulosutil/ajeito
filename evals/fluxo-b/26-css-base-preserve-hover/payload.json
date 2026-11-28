@@ -1,0 +1,52 @@
+{
+  "sessionId": "ajeito-eval-fluxo-b-26",
+  "timestamp": "2026-11-27T12:00:00.000Z",
+  "url": "http://localhost:5173/",
+  "viewport": { "width": 1280, "height": 900 },
+  "designFidelity": "snap-to-system",
+  "modifications": [
+    {
+      "id": "ajeito-1",
+      "tagName": "button",
+      "selectorPath": "#create-invoice",
+      "originalClasses": "invoice-action",
+      "componentStack": [
+        {
+          "componentName": "button",
+          "fileName": null,
+          "lineNumber": null,
+          "columnNumber": null,
+          "isDesignSystemPrimitive": false,
+          "atomicRole": "atom"
+        }
+      ],
+      "targetScope": "instance-only",
+      "listContext": { "isLikelyListItem": false, "siblingCount": 0, "itemIndex": 0, "listScope": "all-items" },
+      "behaviorContext": {
+        "hasBehaviors": true,
+        "isInteractive": true,
+        "types": ["clickable", "focusable"],
+        "eventHandlers": ["onClick"],
+        "detectedStates": [],
+        "stateAttributes": {},
+        "behavioralClasses": [],
+        "hasStateHooks": false,
+        "activeStateTarget": "default",
+        "cssImpactNotes": []
+      },
+      "computedContext": { "parentDisplay": "flex", "activeBreakpointWidth": 1280 },
+      "canvasActions": ["style-changed"],
+      "styleDiff": {
+        "backgroundColor": {
+          "before": "rgb(30, 64, 175)",
+          "after": "#047857",
+          "tailwindIntent": "bg-emerald-700",
+          "tokenName": "emerald-700",
+          "exactValueRequested": false,
+          "inheritedFromBase": false,
+          "isPreloaded": false
+        }
+      }
+    }
+  ]
+}

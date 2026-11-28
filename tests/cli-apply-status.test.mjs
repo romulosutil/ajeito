@@ -212,6 +212,41 @@ describe('CLI status', () => {
     assert.deepEqual(parseStatusArgs(['--done']), { phase: 'done', message: STATUS_DEFAULT_MESSAGES.done, json: false });
     assert.deepEqual(parseStatusArgs(['--fail', 'Seletor não encontrado', '--json']), { phase: 'failed', message: 'Seletor não encontrado', json: true });
     assert.equal(parseStatusArgs([]).message, STATUS_DEFAULT_MESSAGES.working);
+    assert.equal(parseStatusArgs(['--attempt', 'pedido-1234567890', 'Editando', 'Hero']).message, 'Editando Hero');
+  });
+
+  it('correlaciona o status com o lote recebido em wait, mesmo depois de outro POST', async () => {
+    const srv = await startServer();
+    const firstId = 'first-attempt-identifier';
+    const secondId = 'second-attempt-identifier';
+    const send = (attemptId) => req(srv.port, 'POST', '/apply', JSON.stringify({
+      attemptId, sessionId: 'shared-session-id', modifications: [{ selector: '.card' }],
+    }));
+    const result = async (attemptId) => JSON.parse((await req(srv.port, 'GET', `/apply-status?attemptId=${attemptId}`)).body).status;
+    try {
+      assert.equal((await send(firstId)).status, 200);
+      assert.equal((await send(secondId)).status, 409);
+      const first = JSON.parse((await req(srv.port, 'GET', '/wait?timeout=1')).body);
+      assert.equal(first.attemptId, firstId);
+      assert.equal((await send(secondId)).status, 200);
+      assert.equal((await result(secondId)).phase, 'queued');
+
+      const firstDone = await runCliAsync(['status', '--attempt', first.attemptId, '--done', '--json'], srv);
+      assert.equal(firstDone.code, 0);
+      assert.equal(JSON.parse(firstDone.stdout).attemptId, firstId);
+      assert.equal((await result(firstId)).phase, 'done');
+      assert.equal((await result(secondId)).phase, 'queued');
+      await runCliAsync(['status', '--attempt', firstId, '--fail', 'Relato atrasado'], srv);
+      assert.equal((await result(firstId)).phase, 'done');
+
+      const second = JSON.parse((await req(srv.port, 'GET', '/wait?timeout=1')).body);
+      assert.equal(second.attemptId, secondId);
+      const verified = await runCliAsync(['verify', '--attempt', second.attemptId, '--json'], srv);
+      assert.equal(verified.code, 0, verified.stderr);
+      assert.equal((await result(secondId)).phase, 'done');
+    } finally {
+      await srv.stop();
+    }
   });
 
   it('servidor off: exit 0, stdout vazio e aviso curto no stderr (também com --json)', async () => {

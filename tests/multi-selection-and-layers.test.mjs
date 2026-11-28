@@ -37,8 +37,9 @@ describe('Multi-seleção (Shift+Click) — Contratos e Presença no Bundle & Ty
   });
 
   it('SelectionEngine intercepta e processa Shift+Click no canvas em handlePointerDown e handleMouseDown', () => {
-    assert.match(selectionEngineTs, /if\s*\(e\.shiftKey\)\s*\{[\s\S]*?selectElementProgrammatically\(target,\s*true\)/);
-    assert.match(bundleContent, /if\s*\(e\.shiftKey\)\s*\{[\s\S]*?selectElementProgrammatically\(target,\s*true\)/);
+    const additiveSelection = /if\s*\(e\.shiftKey \|\| this\.isMultiSelectMode\(\)\)\s*\{\s*this\.selectElementProgrammatically\(target,\s*true\)/;
+    assert.match(selectionEngineTs, additiveSelection);
+    assert.match(bundleContent, additiveSelection);
 
     // Isola seleção ao clicar sem Shift quando havia multi-seleção
     assert.match(selectionEngineTs, /if\s*\(this\.selectedElements\.length\s*>\s*1\)\s*\{[\s\S]*?selectElementProgrammatically\(target,\s*false\)/);
@@ -167,8 +168,9 @@ describe('Multi-seleção — Simulação Algorítmica da Seleção Múltipla', 
 describe('EventShield — Atalhos Globais e Bloqueio Protetor', () => {
   it('intercepta atalho Alt+L para alternar gaveta de camadas', () => {
     assert.match(eventShieldTs, /onToggleLayersShortcut\?:/);
-    assert.match(eventShieldTs, /e\.altKey\s*&&\s*e\.key\.toLowerCase\(\)\s*===\s*'l'/);
-    assert.match(bundleContent, /e\.altKey\s*&&\s*e\.key\.toLowerCase\(\)\s*===\s*'l'/);
+    for (const source of [eventShieldTs, bundleContent]) {
+      assert.match(source, /e\.altKey\s*&&\s*\(e\.key\.toLowerCase\(\)\s*===\s*'l'\s*\|\|\s*e\.code\s*===\s*'KeyL'\)/);
+    }
   });
 
   it('intercepta Escape para limpar seleção atual', () => {
@@ -351,12 +353,12 @@ describe('Gaveta de Árvore de Camadas (Layers Drawer) — Estrutura e Métodos'
 
 describe('TopBarBridge & SelectionOverlay — Integração da Multi-seleção e Camadas', () => {
   it('TopBarBridge renderiza botão #ajeito-btn-layers com callback onToggleLayers e setLayersOpen', () => {
-    assert.match(topbarBridgeTs, /id="ajeito-btn-layers"/);
+    assert.match(topbarBridgeTs, /this\.iconButton\('layers', 'Camadas'/);
     assert.match(topbarBridgeTs, /onToggleLayers\?: \(\) => void;/);
     assert.match(topbarBridgeTs, /setLayersOpen\(open: boolean\): void/);
 
     // Bundle
-    assert.match(bundleContent, /id="ajeito-btn-layers"/);
+    assert.match(bundleContent, /this\.iconButton\('layers', 'Camadas'/);
     assert.match(bundleContent, /setLayersOpen\(open\)/);
   });
 

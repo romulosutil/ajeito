@@ -1,37 +1,58 @@
 import http from 'node:http';
 import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
+import { PORT, SCRIPT_TAG_HTML, SERVER_SCRIPT } from './cli/config.mjs';
+import { checkServerHealth } from './cli/server.mjs';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const DEMO_HTML_PATH = path.join(__dirname, '..', 'demo.html');
-const SERVER_SCRIPT = path.join(__dirname, 'ajeito-server.mjs');
-
-// Inicia o ajeito-server em segundo plano
-const serverProcess = spawn(process.execPath, [SERVER_SCRIPT], {
-  stdio: 'inherit',
-  env: { ...process.env, AJEITO_PORT: '4747', AJEITO_FOREGROUND: '1' }
-});
+const demo = fs.readFileSync(new URL('../demo.html', import.meta.url), 'utf8')
+  .replace('<!-- Injeção do Ajeito Canvas -->', () => SCRIPT_TAG_HTML);
+const demoPort = Number(process.env.AJEITO_DEMO_PORT || 3000);
 
 const demoServer = http.createServer((req, res) => {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  if (req.url === '/' || req.url === '/demo.html' || req.url.startsWith('/?')) {
+  const pathname = req.url?.split('?', 1)[0];
+  if (pathname === '/' || pathname === '/demo.html') {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-    res.end(fs.readFileSync(DEMO_HTML_PATH, 'utf8'));
+    res.end(demo);
     return;
   }
   res.writeHead(404, { 'Content-Type': 'text/plain' });
   res.end('Not Found');
 });
 
-demoServer.listen(3000, '127.0.0.1', () => {
-  console.log('🚀 Demo Server rodando em http://localhost:3000');
-  console.log('✨ Ajeito Canvas integrado e servido na porta 4747');
+const serverProcess = spawn(process.execPath, [SERVER_SCRIPT], {
+  stdio: 'inherit',
+  env: { ...process.env, AJEITO_HOST: '127.0.0.1', AJEITO_FOREGROUND: '1', AJEITO_WATCH: '0' },
 });
 
-process.on('SIGINT', () => {
+let stopping = false;
+function stop(error) {
+  if (stopping) return;
+  stopping = true;
+  if (error) {
+    console.error(`[Demo Ajeito] ${error}`);
+    process.exitCode = 1;
+  }
+  demoServer.close();
   serverProcess.kill();
-  process.exit();
+}
+
+demoServer.on('error', (error) => stop(error.message));
+serverProcess.on('error', (error) => stop(error.message));
+serverProcess.on('exit', (code) => {
+  if (!demoServer.listening) stop(`Servidor Ajeito indisponível. Confira se a porta ${PORT} está livre.`);
+  else stop(code === 0 ? undefined : `Servidor Ajeito encerrou com código ${code}.`);
+});
+process.on('SIGINT', () => stop());
+process.on('SIGTERM', () => stop());
+
+for (let attempt = 0; attempt < 20 && !stopping; attempt++) {
+  const health = await checkServerHealth();
+  if (health?.pid === serverProcess.pid) break;
+  if (attempt === 19) stop(`Servidor Ajeito indisponível na porta ${PORT}.`);
+  else await delay(100);
+}
+
+if (!stopping) demoServer.listen(demoPort, '127.0.0.1', () => {
+  console.log(`🚀 Demo Ajeito em http://127.0.0.1:${demoServer.address().port}`);
 });

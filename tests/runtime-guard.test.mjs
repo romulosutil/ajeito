@@ -78,6 +78,16 @@ describe('runtime-guard — tabela de hosts', () => {
 describe('runtime-guard — ambiente e aviso', () => {
   const tag = (attrs) => ({ hasAttribute: (n) => attrs.includes(n) });
 
+  it('usa o endereço da tag injetada e mantém o servidor padrão para cópias locais do bundle', () => {
+    const script = (src) => ({ getAttribute: (name) => name === 'src' ? src : null });
+    assert.equal(guard.resolveAjeitoServerUrl(script('http://127.0.0.1:6450/ajeito-canvas.js')), 'http://127.0.0.1:6450');
+    assert.equal(guard.resolveAjeitoServerUrl(script('https://dev.local/ajeito-canvas.js?v=1')), 'https://dev.local');
+    for (const src of [null, './ajeito-canvas.js', 'file:///C:/projeto/ajeito-canvas.js']) {
+      assert.equal(guard.resolveAjeitoServerUrl(script(src)), 'http://localhost:4747');
+    }
+    assert.equal(guard.resolveAjeitoServerUrl(null), 'http://localhost:4747');
+  });
+
   it('checkRuntimeEnvironment lê location e o atributo da tag', () => {
     const prod = { location: { hostname: 'loja.com', protocol: 'https:' } };
     assert.equal(guard.checkRuntimeEnvironment(prod, tag(['data-ajeito'])).allowed, false);

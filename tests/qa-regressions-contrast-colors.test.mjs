@@ -227,6 +227,19 @@ describe('23. Fundo sólido opaco mais próximo encerra a busca (gradiente/image
   }
   const GRADIENT = 'linear-gradient(90deg, rgb(124, 58, 237), rgb(219, 39, 119))';
 
+  it('reprova 4,496:1 e sugere uma cor que de fato atinge 4,5:1', () => {
+    const SessionStore = loadStore();
+    const text = node({ bg: '#ffffff' });
+    text.cs.color = '#777773';
+
+    const result = SessionStore.computeElementContrast(text);
+    assert.equal(result.wcagLevel, 'FAIL');
+    assert.equal(result.contrastRatio, 4.49);
+    assert.equal(result.canAutoFix, true);
+    assert.notEqual(result.autoFixHex, text.cs.color);
+    assert.ok(SessionStore.computeElementContrast(text, result.autoFixHex).contrastRatio >= 4.5);
+  });
+
   it('card branco opaco dentro de seção com gradiente → sólido do card (não o gradiente)', () => {
     const SessionStore = loadStore();
     const section = node({ bg: 'rgb(15, 23, 42)', bgImage: GRADIENT });

@@ -80,10 +80,11 @@ describe('Regressão: duplo clique → edição inline', () => {
   describe('Guarda dos atalhos Enter / Shift+Enter durante a edição inline', () => {
     it('handleKeydown retorna antes dos atalhos quando isInlineEditingText ou evento na UI do Ajeito', () => {
       const shield = fs.readFileSync('src-canvas/core/event-shield.ts', 'utf8');
-      const guard = indexOfOrFail(shield, 'EventShield.isEventInsideAjeitoUI(e) || this.isInlineEditingText');
+      const guard = indexOfOrFail(shield, 'if (insideUi || this.isInlineEditingText)');
+      const insideUi = indexOfOrFail(shield, 'const insideUi = EventShield.isEventInsideAjeitoUI(e)');
       const enterParent = indexOfOrFail(shield, "e.key === 'Enter' && e.shiftKey");
       const enterChild = indexOfOrFail(shield, "e.key === 'Enter' && !e.shiftKey");
-      assert.ok(guard < enterParent && guard < enterChild);
+      assert.ok(insideUi < guard && guard < enterParent && guard < enterChild);
     });
 
     it('atalhos ignoram combinações com Ctrl / Meta / Alt', () => {

@@ -7,12 +7,12 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig } from '@playwright/test';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
-export const AJEITO_PORT = 4799;
-export const PAGE_PORT = 4798;
+export const AJEITO_PORT = Number(process.env.AJEITO_E2E_SERVER_PORT || 4799);
+export const PAGE_PORT = Number(process.env.AJEITO_E2E_PAGE_PORT || 4798);
 
 // O servidor grava `.ajeito-last-payload.json` em process.cwd(): roda num diretório temporário
 // para nunca tocar nos arquivos de estado do usuário.
-const SERVER_CWD = path.join(os.tmpdir(), 'ajeito-e2e-server');
+const SERVER_CWD = path.join(os.tmpdir(), `ajeito-e2e-server-${AJEITO_PORT}`);
 fs.mkdirSync(SERVER_CWD, { recursive: true });
 
 // Navegador: Chrome instalado (channel 'chrome'). Sem Chrome, defina PLAYWRIGHT_CHROMIUM_EXECUTABLE
@@ -31,7 +31,9 @@ export default defineConfig({
   timeout: 30_000,
   expect: { timeout: 5_000 },
   reporter: [['list']],
-  outputDir: 'test-results',
+  outputDir: AJEITO_PORT === 4799 && PAGE_PORT === 4798
+    ? 'test-results'
+    : `.ajeito-e2e-results-${AJEITO_PORT}-${PAGE_PORT}`,
   use: {
     baseURL: `http://127.0.0.1:${PAGE_PORT}`,
     viewport: { width: 1280, height: 900 },
@@ -53,7 +55,7 @@ export default defineConfig({
       command: `node "${path.join(ROOT, 'e2e', 'static-server.mjs')}"`,
       cwd: ROOT,
       url: `http://127.0.0.1:${PAGE_PORT}/`,
-      env: { E2E_PAGE_PORT: String(PAGE_PORT) },
+      env: { E2E_PAGE_PORT: String(PAGE_PORT), AJEITO_PORT: String(AJEITO_PORT) },
       reuseExistingServer: false,
       timeout: 15_000,
     },

@@ -5,6 +5,7 @@ on:
     branches:
       - main
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -54,6 +55,9 @@ jobs:
 
       - name: Executar testes unitários e de integração
         run: npm test
+
+      - name: Instalar o pacote em um projeto limpo e validar a demo
+        run: npm run test:package
 
       - name: Verificar cobertura de testes e limiar mínimo (Linux)
         if: matrix.os == 'ubuntu-latest'

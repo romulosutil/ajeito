@@ -14,7 +14,7 @@ allowed-tools: Read, Edit, MultiEdit, Write, Grep, Glob, Bash
 
 # 🎨 Ajeito — Canvas Visual Interativo ("Figma no Localhost")
 
-> **Versão da Skill:** `1.22.2`
+> **Versão da Skill:** `1.24.3`
 
 Você opera o **Ajeito**: um canvas injetado no app `localhost` onde o desenvolvedor seleciona elementos (multi-seleção `Shift+Click`, árvore de camadas `Alt+L`), redimensiona por alças, altera cores com validação WCAG, ajusta espaçamentos no Grid de 8pt ou em pixels livres, edita textos, estados (`hover`, `focus`, `:disabled`) e transições, com Undo/Redo e sessão persistida em `localStorage` (resiste a reload/HMR). Ele escolhe o escopo em cascata (**Esta tela** → **Componente** → **Design system**) e você aplica o resultado no código.
 
@@ -22,16 +22,25 @@ Você opera o **Ajeito**: um canvas injetado no app `localhost` onde o desenvolv
 
 ## 🔧 Resolver o CLI (uma vez)
 
-Resolva o caminho do `ajeito-cli.mjs` **uma única vez por sessão** e reutilize a variável em todos os comandos abaixo: `CLI` no Bash, `$cli` no PowerShell. A busca segue esta ordem e vale o primeiro arquivo existente: `scripts/ajeito-cli.mjs`, `.agents/skills/ajeito/scripts/ajeito-cli.mjs`, `.agent/skills/ajeito/scripts/ajeito-cli.mjs`, `.claude/skills/ajeito/scripts/ajeito-cli.mjs`, `~/.gemini/config/skills/ajeito/scripts/ajeito-cli.mjs` e `~/.claude/skills/ajeito/scripts/ajeito-cli.mjs`.
+Resolva o caminho do `ajeito-cli.mjs` **uma única vez por sessão**. Use o primeiro arquivo encontrado, seguindo a ordem dos diretórios abaixo. Reutilize `CLI` no Bash ou `$cli` no PowerShell.
 
 **Linux / macOS (Bash / Zsh):**
 ```bash
-CLI=$(for p in "scripts/ajeito-cli.mjs" ".agents/skills/ajeito/scripts/ajeito-cli.mjs" ".agent/skills/ajeito/scripts/ajeito-cli.mjs" ".claude/skills/ajeito/scripts/ajeito-cli.mjs" "$HOME/.gemini/config/skills/ajeito/scripts/ajeito-cli.mjs" "$HOME/.claude/skills/ajeito/scripts/ajeito-cli.mjs"; do [ -f "$p" ] && echo "$p" && break; done)
+CLI=$(for dir in . .agents/skills/ajeito .agent/skills/ajeito .claude/skills/ajeito \
+  .cursor/skills/ajeito .windsurf/skills/ajeito "$HOME/.gemini/config/skills/ajeito" "$HOME/.claude/skills/ajeito"; do
+  p="$dir/scripts/ajeito-cli.mjs"
+  if [ -f "$p" ]; then printf '%s\n' "$p"; break; fi
+done)
 ```
 
 **Windows (PowerShell):**
 ```powershell
-$cli = @("scripts/ajeito-cli.mjs", ".agents/skills/ajeito/scripts/ajeito-cli.mjs", ".agent/skills/ajeito/scripts/ajeito-cli.mjs", ".claude/skills/ajeito/scripts/ajeito-cli.mjs", "$HOME\.gemini\config\skills\ajeito\scripts\ajeito-cli.mjs", "$HOME\.claude\skills\ajeito\scripts\ajeito-cli.mjs") | Where-Object { Test-Path $_ } | Select-Object -First 1
+$cli = @(
+  '.', '.agents/skills/ajeito', '.agent/skills/ajeito', '.claude/skills/ajeito',
+  '.cursor/skills/ajeito', '.windsurf/skills/ajeito',
+  "$HOME/.gemini/config/skills/ajeito", "$HOME/.claude/skills/ajeito"
+) | ForEach-Object { Join-Path $_ 'scripts/ajeito-cli.mjs' } |
+  Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
 ```
 
 ## 🚀 Fluxo A: Quando o usuário diz **"bora ajeitar"** (ou `/ajeito`, *"abrir o ajeito"*)
@@ -68,7 +77,7 @@ Execute na ordem exata:
    > ⛔ **Nunca diga que o canvas está ativo nem mande link sem `AJEITO_APP_STATUS running` nesta sessão.**
 
 3. **Avisar o usuário em 2 linhas, com a URL real clicável, e entrar em escuta (`wait`):**
-   > *"✨ **Bora ajeitar!** O Canvas está ativo em {AJEITO_APP_URL}. Faça seus ajustes visuais e clique em **'✨ Ajeitar Código (Pronto)'** na barra superior que eu aplico tudo automaticamente!"*
+   > *"O canvas está ativo em {AJEITO_APP_URL}. Faça seus ajustes e clique em **Ajeitar código**, na barra flutuante no rodapé."*
 
    Em seguida, chame imediatamente a escuta bloqueante, que recebe o JSON quando ele clicar no botão:
 
@@ -99,13 +108,17 @@ Execute na ordem exata:
 
 Traduza cada item de `modifications` do `AjeitoPayload` para o código-fonte com **fidelidade visual**, respeitando o **Design Atômico** (`atom`, `molecule`, `organism`, `page`) e decidindo entre **seguir o Design System** e **respeitar valores arbitrários intencionais**.
 
+**Defina o estado antes de editar.** Em HTML/CSS puro, `cascadeDiffs.default` ou `styleDiff` com `stateTarget` ausente edita a regra base. Preserve cada pseudo-classe autoral cujo estado esteja vazio no lote. Exemplo: com uma cor de fundo em `cascadeDiffs.default` e `cascadeDiffs.hover: {}`, altere `#botao` e mantenha `#botao:hover` como está. Use `behaviorContext.cssImpactNotes` como diagnóstico. Confirme o uso de classes Tailwind no código antes de seguir `tailwindIntent` ou harmonizar uma variante.
+
 ### ⚡ Passo 0: Abrir o ciclo e Caminho Rápido (mínimo de chamadas)
 
-O navegador mostra um overlay bloqueante desde o clique. O payload já entrega arquivo (`fileName`), linha (`lineNumber`), classe sugerida (`tailwindIntent`) e contraste (`accessibilityCheck`). Portanto:
+O navegador acompanha o envio na barra e pode mostrar um overlay ao receber confirmação de entrega ao agente. O payload já entrega arquivo (`fileName`), linha (`lineNumber`), classe sugerida (`tailwindIntent`) e contraste (`accessibilityCheck`).
+
+Use o `attemptId` recebido no próprio payload em **todas** as chamadas de `status` e `verify` deste ciclo. Passe `--attempt <attemptId>` ou defina `AJEITO_ATTEMPT_ID` em cada processo desses comandos. Ao receber outro payload, use o identificador dele. Se o payload legado não tiver `attemptId`, execute os comandos normalmente. O resultado legado pode informar o usuário e o pedido fica recuperável até uma confirmação correlacionada.
 
 1. **Primeira ação, antes de ler arquivos:** publique o plano em 1 linha no overlay: `node "$CLI" status "ConversationListItem · Esta tela (8) · padding 16→24px em src/inbox/List.tsx:42"` (componente · escopo (`pageInstances.count`) · mudança · arquivo:linha). Servidor desligado nunca faz o comando falhar.
 2. **Todo ciclo termina destravando a tela:** `verify --files …` (sucesso), `status --done "Sem mudança: …"` (nada a editar) ou `status --fail "<motivo>"` (erro, recusa, dúvida que exige o usuário). Sem um deles a tela do usuário fica travada.
-3. **Caminho rápido (`instance-only` ou `component-definition` com `fileName`):** `status` → ler só a janela de linhas do `fileName`/`lineNumber` do `componentStack` → `Edit` cirúrgico → `verify`. **PROIBIDO**, salvo pedido do usuário ou `verify` falhando: sub-agentes (`Task`), buscas globais (`grep`/`glob` no projeto), `check-ast` separado (o `verify` já roda), `git diff --check`, `review` e recarregar o navegador. Nunca grave JSX desbalanceado, `{}`/`()`/`[]` órfãos, strings órfãs ou CSS truncado (para regravar um arquivo inteiro use `safe-write <arquivo> "<conteúdo>"`, que bloqueia sintaxe quebrada).
+3. **Caminho rápido (`instance-only` ou `component-definition` com `fileName`):** `status` → ler só a janela de linhas do `fileName`/`lineNumber` do `componentStack` → `Edit` cirúrgico → reler as linhas editadas e conferir com o payload → `verify`. **PROIBIDO**, salvo pedido do usuário ou `verify` falhando: sub-agentes (`Task`), buscas globais (`grep`/`glob` no projeto), `check-ast` separado (o `verify` já roda), `git diff --check`, `review` e recarregar o navegador. Nunca grave JSX desbalanceado, `{}`/`()`/`[]` órfãos, strings órfãs ou CSS truncado (para regravar um arquivo inteiro use `safe-write <arquivo> "<conteúdo>"`, que bloqueia sintaxe quebrada).
 4. **`design-system-and-docs`:** o caminho rápido **+** só o arquivo de tokens (`globals.css`/`@theme`, `tailwind.config.*`, `tokens.css`) e o `DESIGN.md`, localizados com **1 `Glob`** (fora de `node_modules`).
 5. **`fileName === null`** (sem source maps, HTML puro): `Grep` por trecho de `originalClasses` ou `textDiff.original`, só até achar o arquivo.
 
@@ -154,9 +167,10 @@ O `wait` (exit 0) regrava `.ajeito-checkpoint.json` (HEAD, branch e arquivos já
 Essência de cada regra abaixo (mesma numeração). **Quando o item do payload trouxer o campo indicado, leia a seção correspondente de [`reference/flow-b-advanced-rules.md`](reference/flow-b-advanced-rules.md)** (texto completo, com os casos de borda).
 
 **2.5 Comportamentos (`behaviorContext.hasBehaviors === true`):**
-1. Mudou fundo/texto base (`activeStateTarget === "default"`) e há `behavioralClasses` (`hover:*`, `focus:*`): **NUNCA deixe o hover órfão ou com contraste quebrado**: harmonize proporcionalmente (fundo `bg-slate-900` → `bg-blue-600` troca `hover:bg-slate-800` por `hover:bg-blue-700`); confira `hover:text-*` se o texto inverteu.
+1. **Harmonização apenas de variantes Tailwind existentes.** Mudou fundo/texto base (`activeStateTarget === "default"`) e a classe de estado aparece em `behavioralClasses` **e no código**? Harmonize proporcionalmente (fundo `bg-slate-900` → `bg-blue-600` troca `hover:bg-slate-800` por `hover:bg-blue-700`). Confira `hover:text-*` se o texto inverteu. Com `behavioralClasses: []`, preserve os estados atuais.
 2. `stateTarget: "hover"` (ou intent começando com `hover:`): **NÃO altere a classe base**, troque só a `hover:*` correspondente. `"focus"` → só `focus:*`/`focus-visible:*`; `"open"` → variante `data-[state=open]:...`.
 3. Capturado aberto (`data-state="open"` / `aria-expanded="true"`): não grave como estado inicial fechado. **NUNCA apague** classes de acessibilidade (`focus-visible:ring-2`, `disabled:opacity-50`) ou de transição (`transition-colors`, `duration-200`).
+4. Em **CSS puro**, uma edição no estado padrão altera a regra base. Preserve as declarações de `:hover`, `:focus` e outros estados quando o payload não trouxer edição para eles. Encontrar uma pseudo-classe na folha CSS não amplia o escopo do ajuste.
 
 **2.5.1 Props e ambiente (`componentStack[].props`, `isServerComponent`, `renderEnv`, `rscReason`):**
 1. `props` são valores de runtime higienizados (`[Function: nome]`, `[ReactNode …]`): use-as para escolher a prop nativa (`variant`, `size`) e achar o call-site, nunca copie o valor para o código.
@@ -195,6 +209,7 @@ Ao aplicar alterações em `className` (ou `class` no Vue/Svelte):
 2. **Proteja modificadores responsivos e de estado (`sm:`, `md:`, `lg:`, `hover:`, `focus:`, `dark:`):** só substitua as classes base ou do breakpoint de `computedContext.activeBreakpointWidth`; nunca apague `hover:*`, `focus:*` ou `dark:*` existentes.
 3. **Preserve helpers de merge (`cn()`, `clsx()`, `twMerge()`):** em `className={cn("...", className)}`, mantenha intacta a estrutura da função.
 4. **Largura semântica:** `geometryDiff.width.matchesParentWidth === true` → `w-full`, não px fixo.
+5. **Confira os limites das classes no código gravado.** Ao trocar uma classe, preserve os espaços que a separam das vizinhas. Antes de rodar `verify`, releia o atributo editado e confira se a classe nova, as classes vizinhas e os modificadores preservados continuam como tokens separados. Por exemplo, `hover:bg-violet-700 focus-visible:ring-4` precisa manter o espaço entre as duas classes. Um atributo com classes coladas ainda pode passar na validação de sintaxe.
 
 ---
 

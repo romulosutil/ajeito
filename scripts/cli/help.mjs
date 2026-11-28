@@ -2,7 +2,7 @@
  * Ajeito CLI — texto de ajuda (`--help`, `-h`, `help` e comando desconhecido).
  */
 
-import { PKG_VERSION, PORT } from './config.mjs';
+import { NPX_GITHUB, PKG_VERSION, PORT } from './config.mjs';
 
 export function printHelp() {
   console.log(`
@@ -10,6 +10,7 @@ export function printHelp() {
 
 Uso:
   npx ajeito <comando> [opções]
+  ${NPX_GITHUB} <comando> [opções]
 
 Comandos principais:
   install             Instala a skill no projeto atual (.agents/skills/ajeito)
@@ -40,7 +41,8 @@ Contrato do wait (npx ajeito wait [--timeout <s>]):
                       [+ AJEITO_CHECKPOINT dirty-files ["a","b"]] | skipped reason=<r> | failed reason=<r>
 
 Contrato do status (npx ajeito status "<msg>" | --done ["<msg>"] | --fail "<msg>" [--json]):
-  evento              SSE apply-status {phase: working|done|failed, message, sessionId, at} para o navegador
+  --attempt <id>      Correlaciona status ou verify ao attemptId recebido em wait
+  evento              SSE apply-status {phase: working|done|failed, message, attemptId?, sessionId?, at}
                       (working também envia o legado agent-status {message})
   exit 0              Sempre (servidor off = aviso curto no stderr; não sobe o servidor)
   --json              {ok,sent,phase,message,sessionId,delivered,reason?}

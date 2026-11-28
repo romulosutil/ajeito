@@ -112,10 +112,10 @@ describe('Design System "Ajeito UI Pro" (Figma UI3 / Linear Dark)', () => {
   });
 
   it('FloatingHUD implementa abas de modo: Design vs Dev Mode', () => {
-    assert.match(floatingHudTs, /data-hud-tab="design"/);
-    assert.match(floatingHudTs, /data-hud-tab="dev"/);
-    assert.match(bundleContent, /data-hud-tab="design"/);
-    assert.match(bundleContent, /data-hud-tab="dev"/);
+    for (const source of [floatingHudTs, bundleContent]) {
+      assert.match(source, /\['design', 'dev'\]/);
+      assert.match(source, /role="tab"[^>]*data-hud-tab="\$\{tab\}"/);
+    }
   });
 
   it('Dev Mode exibe classes Tailwind geradas com botão de 1 clique para copiar', () => {

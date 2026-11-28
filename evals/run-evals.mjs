@@ -85,7 +85,7 @@ const ENUMS = {
 
 export const KNOWN_KEYS = {
   // colorScheme / boundaryContext: opcionais 1.19+; pageInstances: opcional 1.22+ (schema.ts).
-  payload: ['sessionId', 'timestamp', 'url', 'viewport', 'designFidelity', 'userNotes', 'colorScheme', 'modifications'],
+  payload: ['sessionId', 'attemptId', 'timestamp', 'url', 'viewport', 'designFidelity', 'userNotes', 'colorScheme', 'modifications'],
   record: [
     'id',
     'tagName',

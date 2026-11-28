@@ -79,9 +79,6 @@ export const OVERLAYS_HUD_STYLES = `
         white-space: nowrap;
         pointer-events: auto;
       }
-      .ajeito-select-badge:empty {
-        display: none;
-      }
       .ajeito-select-badge-name {
         min-width: 0;
         padding-right: 4px;
@@ -119,6 +116,7 @@ export const OVERLAYS_HUD_STYLES = `
       .ajeito-select-badge-btn:hover {
         background: rgba(255, 255, 255, 0.2);
       }
+      .ajeito-move-grip { display: none; touch-action: none; user-select: none; }
 
       .ajeito-role-pill {
         display: inline-flex;
@@ -173,30 +171,60 @@ export const OVERLAYS_HUD_STYLES = `
       /* 8 Alças de Redimensionamento (Handles): 7×7 brancas, borda 1px da cor do escopo */
       .ajeito-handle {
         position: absolute;
-        width: 7px;
-        height: 7px;
-        background: var(--ajeito-handle-fill);
-        border: 1px solid var(--ajeito-select-color, var(--ajeito-accent));
-        border-radius: 1px;
+        --ajeito-hit-x: 50%;
+        --ajeito-hit-y: 50%;
+        width: min(var(--ajeito-handle-size, 20px), var(--ajeito-handle-hit-x, 20px));
+        height: min(var(--ajeito-handle-size, 20px), var(--ajeito-handle-hit-y, 20px));
+        transform: translate(calc(-1 * var(--ajeito-hit-x)), calc(-1 * var(--ajeito-hit-y)));
         pointer-events: auto;
-        transition: transform var(--ajeito-duration-fast) var(--ajeito-ease);
+        touch-action: none;
       }
-      .ajeito-handle:hover {
-        transform: scale(1.3);
-      }
-      .ajeito-handle--nw { top: -4.25px; left: -4.25px; cursor: nwse-resize; }
-      .ajeito-handle--n  { top: -4.25px; left: calc(50% - 3.5px); cursor: ns-resize; }
-      .ajeito-handle--ne { top: -4.25px; right: -4.25px; cursor: nesw-resize; }
-      .ajeito-handle--e  { top: calc(50% - 3.5px); right: -4.25px; cursor: ew-resize; }
-      .ajeito-handle--se { bottom: -4.25px; right: -4.25px; cursor: nwse-resize; }
-      .ajeito-handle--s  { bottom: -4.25px; left: calc(50% - 3.5px); cursor: ns-resize; }
-      .ajeito-handle--sw { bottom: -4.25px; left: -4.25px; cursor: nesw-resize; }
-      .ajeito-handle--w  { top: calc(50% - 3.5px); left: -4.25px; cursor: ew-resize; }
-      /* Área de toque maior que o desenho da alça */
       .ajeito-handle::after {
         content: '';
         position: absolute;
-        inset: -4px;
+        top: var(--ajeito-hit-y);
+        left: var(--ajeito-hit-x);
+        width: min(7px, 100%);
+        height: min(7px, 100%);
+        background: var(--ajeito-handle-fill);
+        border: 1px solid var(--ajeito-select-color, var(--ajeito-accent));
+        border-radius: 1px;
+        transform: translate(-50%, -50%);
+        pointer-events: none;
+      }
+      .ajeito-handle:hover::after { transform: translate(-50%, -50%) scale(1.2); }
+      .ajeito-handle--nw, .ajeito-handle--n, .ajeito-handle--ne { --ajeito-hit-y: 72%; }
+      .ajeito-handle--sw, .ajeito-handle--s, .ajeito-handle--se { --ajeito-hit-y: 28%; }
+      .ajeito-handle--nw, .ajeito-handle--w, .ajeito-handle--sw { --ajeito-hit-x: 72%; }
+      .ajeito-handle--ne, .ajeito-handle--e, .ajeito-handle--se { --ajeito-hit-x: 28%; }
+      .ajeito-handle--nw { top: 0; left: 0; cursor: nwse-resize; }
+      .ajeito-handle--n  { top: 0; left: 50%; cursor: ns-resize; }
+      .ajeito-handle--ne { top: 0; left: 100%; cursor: nesw-resize; }
+      .ajeito-handle--e  { top: 50%; left: 100%; cursor: ew-resize; }
+      .ajeito-handle--se { top: 100%; left: 100%; cursor: nwse-resize; }
+      .ajeito-handle--s  { top: 100%; left: 50%; cursor: ns-resize; }
+      .ajeito-handle--sw { top: 100%; left: 0; cursor: nesw-resize; }
+      .ajeito-handle--w  { top: 50%; left: 0; cursor: ew-resize; }
+
+      @media (any-pointer: coarse) {
+        .ajeito-select-badge { height: 44px; z-index: 1; }
+        .ajeito-select-badge--above { transform: translateY(-28px); }
+        .ajeito-select-badge-btn { width: 44px; height: 44px; }
+        .ajeito-move-grip:not([hidden]) {
+          display: inline-flex;
+          width: auto;
+          min-width: 44px;
+          gap: 4px;
+          padding-inline: 6px;
+          cursor: grab;
+        }
+        .ajeito-handle { --ajeito-handle-size: 44px; }
+        .ajeito-handle--nw, .ajeito-handle--n, .ajeito-handle--ne { --ajeito-hit-y: 86%; }
+        .ajeito-handle--sw, .ajeito-handle--s, .ajeito-handle--se { --ajeito-hit-y: 14%; }
+        .ajeito-handle--nw, .ajeito-handle--w, .ajeito-handle--sw { --ajeito-hit-x: 86%; }
+        .ajeito-handle--ne, .ajeito-handle--e, .ajeito-handle--se { --ajeito-hit-x: 14%; }
+        #ajeito-hud-drag, #ajeito-hud-edit-text { min-height: 44px; }
+        #ajeito-hud-close { min-width: 44px; min-height: 44px; }
       }
 
       /* Pílula de Dimensão: valor mono "W × H" na cor do escopo + badges extras neutros */
@@ -311,6 +339,16 @@ export const OVERLAYS_HUD_STYLES = `
       .ajeito-ui-layer .ajeito-hud {
         max-height: calc(100vh - 136px);
       }
+      .ajeito-hud-context details { padding: 4px 0; }
+      .ajeito-hud-context summary {
+        cursor: pointer;
+        min-height: 24px;
+        color: #f8fafc;
+        font-weight: var(--ajeito-weight-medium);
+      }
+      .ajeito-hud-context details ul, .ajeito-scope-explanation { margin: 4px 0; }
+      .ajeito-hud .ajeito-hud-multi-banner { white-space: normal; height: auto; }
+      .ajeito-hud-tab--active, .ajeito-seg-btn--active { color: #f8fafc; }
       /* Elementos com [hidden] somem mesmo quando a classe define display (icon-btn, btn, field) */
       .ajeito-hud [hidden] {
         display: none !important;
@@ -381,6 +419,7 @@ export const OVERLAYS_HUD_STYLES = `
         min-height: var(--ajeito-control-h);
         margin-right: -4px;
         cursor: grab;
+        touch-action: none;
         flex-shrink: 0;
       }
       .ajeito-hud-header:active {

@@ -1,121 +1,122 @@
-import { readShadowHostSource } from './helpers/shadow-host-source.mjs';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
+import { bundleStyleCode } from './helpers/ts-modules.mjs';
 
-const bundleContent = fs.readFileSync('scripts/ajeito-canvas.js', 'utf8');
-const topbarTs = fs.readFileSync('src-canvas/ui/topbar-bridge.ts', 'utf8');
-const shadowHostTs = readShadowHostSource();
+const source = bundleStyleCode('src-canvas/ui/apply-attempts.ts');
+const id = 'test-attempt-identifier';
+const payload = () => ({
+  sessionId: 'ajeito-session',
+  modifications: [{ id: 'first', styleDiff: { color: { before: '#000', after: '#fff' } } }],
+  userNotes: 'nota original',
+});
 
-describe('TopBar Bridge & HTTP Communication (Demanda 4 — MVP)', () => {
-  it('garante que TopBar possui os botões essenciais de controle no TypeScript e no Bundle', () => {
-    // 1. Alternador de Modo (Editar vs Interagir)
-    assert.match(topbarTs, /id="ajeito-btn-mode"/);
-    assert.match(bundleContent, /id="ajeito-btn-mode"/);
+function environment(fetch, canPersist = true) {
+  const entries = new Map();
+  const timers = new Set();
+  const sessionStorage = {
+    getItem: (key) => entries.get(key),
+    setItem: (key, value) => {
+      if (!canPersist) throw new Error('storage cheio');
+      entries.set(key, value);
+    },
+  };
+  const timeouts = (fn, delay) => {
+    const timer = { fn, delay };
+    timers.add(timer);
+    return timer;
+  };
+  const deps = {
+    fetch, sessionStorage, setTimeout: timeouts, clearTimeout: (timer) => timers.delete(timer),
+    crypto: { randomUUID: () => id },
+  };
+  const Tracker = new Function(...Object.keys(deps), source + '\nreturn ApplyAttempts;')(...Object.values(deps));
+  const detached = [];
+  const store = { getStorageKey: () => 'draft', detachApplyDraft: (sent) => detached.push(sent) };
+  const create = () => new Tracker(store, 'http://localhost:4747', () => {});
+  return {
+    create, detached, entries, timers,
+    blockStorage: () => { canPersist = false; },
+  };
+}
 
-    // 2. Alternador de Fidelidade (Grid 8pt vs Pixel Exato)
-    assert.match(topbarTs, /id="ajeito-btn-fidelity"/);
-    assert.match(bundleContent, /id="ajeito-btn-fidelity"/);
-
-    // 3. Subir nível na hierarquia (Pai), Desfazer (Undo), Refazer (Redo) e Limpar Sessão
-    assert.match(topbarTs, /id="ajeito-btn-parent"/);
-    assert.match(topbarTs, /id="ajeito-btn-undo"/);
-    assert.match(topbarTs, /id="ajeito-btn-redo"/);
-    assert.match(topbarTs, /id="ajeito-btn-clear"/);
-    assert.match(bundleContent, /id="ajeito-btn-parent"/);
-    assert.match(bundleContent, /id="ajeito-btn-undo"/);
-    assert.match(bundleContent, /id="ajeito-btn-redo"/);
-    assert.match(bundleContent, /id="ajeito-btn-clear"/);
-
-    // 4. Input de notas rápidas para o Agente
-    assert.match(topbarTs, /id="ajeito-input-notes"/);
-    assert.match(bundleContent, /id="ajeito-input-notes"/);
-
-    // 5. Botão de Envio para a IA
-    assert.match(topbarTs, /id="ajeito-btn-apply"/);
-    assert.match(bundleContent, /id="ajeito-btn-apply"/);
+describe('Tentativas de envio do canvas', () => {
+  it('persiste o lote antes do POST e aceita somente o terminal correspondente, mesmo antes do HTTP', async () => {
+    let reply;
+    let body;
+    const pending = new Promise((resolve) => { reply = resolve; });
+    const env = environment((url, options) => {
+      assert.equal(new URL(url).pathname, '/apply');
+      assert.match(env.entries.get('draft:envios'), /nota original/);
+      body = JSON.parse(options.body);
+      return pending;
+    });
+    const tracker = env.create();
+    const draft = payload();
+    const sent = tracker.submit(draft);
+    draft.modifications[0].styleDiff.color.after = '#333';
+    assert.equal(body.modifications[0].styleDiff.color.after, '#fff');
+    assert.equal(env.detached.length, 1);
+    assert.equal(tracker.handleStatus({ phase: 'done', sessionId: draft.sessionId }), false);
+    assert.equal(tracker.handleStatus({ phase: 'done', attemptId: 'outra-tentativa' }), false);
+    assert.equal(tracker.handleStatus({ phase: 'done', attemptId: id }), true);
+    reply({ ok: true, json: async () => ({ status: { phase: 'delivered', attemptId: id } }) });
+    assert.equal(await sent, true);
+    assert.equal(tracker.attempts[0].payload, null);
+    assert.equal(tracker.attempts[0].phase, 'done');
+    assert.ok(tracker.attempts[0].acceptedAt);
   });
 
-  it('formata corretamente o fallback de clipboard em Markdown com bloco json', () => {
-    // Mock de payload
-    const mockPayload = {
-      sessionId: 'ajeito-test-session',
-      timestamp: 1700000000000,
-      targetScopeDefault: 'instance-only',
-      designFidelity: 'snap-to-system',
-      userNotes: 'Aumentar padding dos cards',
-      modifications: [
-        {
-          targetScope: 'instance-only',
-          selector: '.btn-primary',
-          tagName: 'button',
-          componentStack: [],
-          styleDiffs: [{ property: 'padding', before: '8px', after: '16px' }],
-          listContext: { isLikelyListItem: false, siblingCount: 0, itemIndex: -1, listScope: 'all-items' },
-        },
-      ],
-    };
-
-    const formatClipboardFallback = (payload) => [
-      '✨ **Bora ajeitar!** Aplique este payload do Ajeito Canvas no código-fonte:',
-      '```json',
-      JSON.stringify(payload, null, 2),
-      '```',
-    ].join('\n');
-
-    const formatted = formatClipboardFallback(mockPayload);
-    assert.match(formatted, /^✨ \*\*Bora ajeitar!\*\*/);
-    assert.match(formatted, /```json\n\{\n  "sessionId": "ajeito-test-session"/);
-    assert.match(formatted, /"Aumentar padding dos cards"/);
-    assert.match(formatted, /```$/);
+  it('mantém o lote após timeout, recarga e liberação da tela', async () => {
+    const env = environment(async () => { throw new Error('timeout'); });
+    const tracker = env.create();
+    assert.equal(await tracker.submit(payload()), true);
+    tracker.release(id);
+    const reloaded = env.create();
+    reloaded.restore();
+    assert.equal(reloaded.attempts[0].phase, 'uncertain');
+    assert.equal(reloaded.attempts[0].released, true);
+    assert.equal(reloaded.attempts[0].payload.userNotes, 'nota original');
+    reloaded.handleStatus({ phase: 'failed', attemptId: id, message: 'falhou' });
+    assert.equal(reloaded.attempts[0].payload.attemptId, id);
   });
 
-  it('bloqueia envio e avisa usuário quando não há modificações no store', () => {
-    // Verifica lógica de validação de payload vazio
-    assert.match(topbarTs, /if\s*\(payload\.modifications\.length === 0\)\s*\{/);
-    assert.match(topbarTs, /Faça pelo menos 1 ajuste visual/);
-
-    assert.match(bundleContent, /if\s*\(payload\.modifications\.length === 0\)\s*\{/);
-    assert.match(bundleContent, /Faça pelo menos 1 ajuste visual/);
+  it('usa o vencimento informado pelo servidor para o acompanhamento da fila', async () => {
+    const expiresAt = Date.now() + 700;
+    const env = environment(async () => ({
+      ok: true, json: async () => ({ status: { phase: 'queued', attemptId: id, expiresAt } }),
+    }));
+    const tracker = env.create();
+    await tracker.submit(payload());
+    assert.equal(tracker.attempts[0].phase, 'queued');
+    assert.equal(tracker.attempts[0].expiresAt, expiresAt);
+    const [timer] = env.timers;
+    assert.ok(timer.delay > 0 && timer.delay <= 700);
   });
 
-  it('adiciona aviso consultivo de acessibilidade só para FAIL relevante (filtro no store)', () => {
-    assert.match(topbarTs, /const contrastFailures = this\.store\.countContrastAlerts\(payload\)/);
-    assert.match(bundleContent, /const contrastFailures = this\.store\.countContrastAlerts\(payload\)/);
-    assert.match(topbarTs, /Contraste abaixo do WCAG AA em \$\{contrastFailures\}/);
+  it('mantém o rascunho ativo quando o armazenamento impede o backup', async () => {
+    const env = environment(() => assert.fail('POST indevido'), false);
+    assert.equal(await env.create().submit(payload()), false);
+    assert.deepEqual(env.detached, []);
   });
 
-  it('aplica estilos isolados para a TopBar no Shadow DOM', () => {
-    // Posição fixa no rodapé centralizado (redesign Inspector UI3), backdrop blur e bordas arredondadas
-    assert.match(shadowHostTs, /\.ajeito-topbar\s*\{[^}]*position:\s*fixed/);
-    assert.match(shadowHostTs, /\.ajeito-topbar\s*\{[^}]*bottom:\s*12px/);
-    assert.match(shadowHostTs, /\.ajeito-topbar\s*\{[^}]*z-index:\s*20/);
-    assert.match(shadowHostTs, /\.ajeito-topbar\s*\{[^}]*backdrop-filter:\s*blur/);
+  it('preserva o envio concluído quando o backup do próximo rascunho falha', async () => {
+    let posts = 0;
+    const env = environment(async () => {
+      posts++;
+      return { ok: true, json: async () => ({ status: { phase: 'delivered', attemptId: id } }) };
+    });
+    const tracker = env.create();
+    assert.equal(await tracker.submit(payload()), true);
+    assert.equal(tracker.handleStatus({ phase: 'done', attemptId: id }), true);
+    assert.equal(tracker.attempts[0].phase, 'done');
+    const previous = structuredClone(tracker.attempts);
+    const previousBackup = env.entries.get('draft:envios');
 
-    assert.match(bundleContent, /\.ajeito-topbar\s*\{[^}]*position:\s*fixed/);
-    assert.match(bundleContent, /\.ajeito-topbar\s*\{[^}]*bottom:\s*12px/);
-    assert.match(bundleContent, /\.ajeito-topbar\s*\{[^}]*z-index:\s*20/);
-  });
-
-  it('garante suporte a atalhos de teclado para Redo (Ctrl+Shift+Z e Ctrl+Y)', () => {
-    const eventShieldTs = fs.readFileSync('src-canvas/core/event-shield.ts', 'utf8');
-    assert.match(eventShieldTs, /onRedoShortcut\?: \(\) => void;/);
-    assert.match(eventShieldTs, /key\.toLowerCase\(\) === 'z'/);
-    assert.match(eventShieldTs, /key\.toLowerCase\(\) === 'y'/);
-    assert.match(eventShieldTs, /this\.callbacks\.onRedoShortcut\?\.\(\)/);
-
-    assert.match(bundleContent, /onRedoShortcut/);
-  });
-
-  it('suporta controle e persistência de modos Editar vs Interagir e Fidelidade', () => {
-    assert.match(topbarTs, /this\.store\.setEditMode\(this\.editModeEnabled\)/);
-    assert.match(topbarTs, /this\.store\.setDesignFidelity\(next\)/);
-    assert.match(bundleContent, /this\.store\.setEditMode/);
-    assert.match(bundleContent, /this\.store\.setDesignFidelity/);
-  });
-
-  it('esquece o que foi enviado (registros, Undo/Redo e localStorage) após envio bem-sucedido via POST /apply', () => {
-    assert.match(topbarTs, /this\.store\.markPayloadSent\(\)/);
-    assert.match(bundleContent, /this\.store\.markPayloadSent\(\)/);
+    env.blockStorage();
+    assert.equal(await tracker.submit({ ...payload(), userNotes: 'rascunho novo' }), false);
+    assert.deepEqual(tracker.attempts, previous);
+    assert.equal(env.entries.get('draft:envios'), previousBackup);
+    assert.equal(posts, 1);
+    assert.equal(env.detached.length, 1);
   });
 });

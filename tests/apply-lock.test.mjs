@@ -68,8 +68,6 @@ function makeEnv() {
     [
       'ApplyLock',
       'InteractionLock',
-      'APPLY_LOCK_STORAGE_KEY',
-      'APPLY_LOCK_TIMEOUT_MS',
       'formatElapsed',
       'buildApplyPlan',
       'renderApplyPlanHtml',
@@ -119,189 +117,46 @@ const payload = (mods = [mod()]) => ({ sessionId: 'ajeito-s1', modifications: mo
 const overlay = (env) => env.container.querySelector('.ajeito-apply-lock');
 const text = (env, sel) => env.container.querySelector(sel)?.textContent ?? null;
 
-describe('ApplyLock: abre, transições de fase e destravamento', () => {
+describe('ApplyLock: apresentação e correlação do overlay', () => {
   let env;
-  beforeEach(() => {
-    env = makeEnv();
-  });
+  const attemptId = 'apply-attempt-from-wait';
+  const sent = { ...payload(), attemptId };
+  beforeEach(() => { env = makeEnv(); });
 
-  it('abre em delivered: diálogo acessível, trava a interação e grava no sessionStorage', () => {
-    env.lock.open(payload(), 1);
-    const root = overlay(env);
-    assert.ok(root, 'overlay montado no container (Shadow DOM)');
+  it('abre um diálogo focado, apresenta o plano e bloqueia a interação', () => {
+    env.lock.open(sent, 1);
     const card = env.container.querySelector('.ajeito-apply-lock-card');
     assert.equal(card.getAttribute('role'), 'dialog');
     assert.equal(card.getAttribute('aria-modal'), 'true');
-    assert.equal(env.container.querySelector('.ajeito-apply-lock-status').getAttribute('aria-live'), 'polite');
-    assert.equal(text(env, '.ajeito-apply-lock-title'), 'Agente recebeu · preparando');
-    assert.equal(env.guard.isLocked(), true);
-    assert.equal(env.dom.document.activeElement, card, 'foco vai para o cartão');
+    assert.equal(env.dom.document.activeElement, card);
+    assert.match(overlay(env).innerHTML, /Button/);
     assert.deepEqual(env.lockChanges, [true]);
-    assert.ok(env.container.querySelector('#ajeito-apply-lock-release'), 'botão Liberar tela sempre presente');
-    const saved = JSON.parse(env.storage.getItem(env.APPLY_LOCK_STORAGE_KEY));
-    assert.equal(env.APPLY_LOCK_STORAGE_KEY, 'ajeito-apply-lock');
-    assert.equal(saved.sessionId, 'ajeito-s1');
-    assert.equal(saved.phase, 'delivered');
-    assert.equal(saved.startedAt, env.clock.t);
-    assert.equal(saved.plan.items[0].component, 'Button');
   });
 
-  it('abre em queued (deliveredToListeners 0) com a ajuda "peça no chat"', () => {
-    env.lock.open(payload(), 0);
-    assert.equal(text(env, '.ajeito-apply-lock-title'), 'Na fila: aguardando o agente');
-    assert.equal(text(env, '.ajeito-apply-lock-help'), 'Nenhum agente em escuta. Peça no chat: aplica o ajeito.');
-    assert.equal(overlay(env).getAttribute('data-phase'), 'queued');
-  });
-
-  it('servidor antigo (delivered undefined) abre como entregue', () => {
-    env.lock.open(payload(), undefined);
-    assert.equal(text(env, '.ajeito-apply-lock-title'), 'Agente recebeu · preparando');
-  });
-
-  it('queued -> delivered -> working (mensagem na linha de status); fase não volta depois do working', () => {
-    env.lock.open(payload(), 0);
-    env.lock.handleApplyStatus({ phase: 'delivered', message: 'Agente pegou o pedido', at: 1 });
-    assert.equal(text(env, '.ajeito-apply-lock-title'), 'Agente recebeu · preparando');
-    assert.equal(text(env, '.ajeito-apply-lock-status'), 'Agente pegou o pedido');
-    env.lock.handleApplyStatus({ phase: 'working', message: 'Editando button.tsx', at: 2 });
-    assert.equal(text(env, '.ajeito-apply-lock-title'), 'Aplicando no código');
+  it('respeita o identificador e aplica somente o resultado correspondente', () => {
+    env.lock.open(sent, 1);
+    env.lock.handleApplyStatus({ phase: 'working', attemptId, message: 'Editando button.tsx' });
+    env.lock.handleApplyStatus({ phase: 'delivered', attemptId });
     assert.equal(text(env, '.ajeito-apply-lock-status'), 'Editando button.tsx');
-    env.lock.handleApplyStatus({ phase: 'delivered', at: 3 });
-    assert.equal(env.lock.getState().phase, 'working');
-    const saved = JSON.parse(env.storage.getItem(env.APPLY_LOCK_STORAGE_KEY));
-    assert.equal(saved.phase, 'working');
-    assert.equal(saved.lastMessage, 'Editando button.tsx');
-  });
-
-  it('done fecha, destrava, limpa o sessionStorage e mostra toast de sucesso (message ou padrão)', () => {
-    env.lock.open(payload(), 1);
-    env.lock.handleApplyStatus({ phase: 'done', at: 9 });
+    env.lock.handleApplyStatus({ phase: 'done', sessionId: sent.sessionId });
+    env.lock.handleApplyStatus({ phase: 'done', attemptId: 'another-attempt-id' });
+    assert.equal(env.lock.isLocked(), true);
+    env.lock.handleApplyStatus({ phase: 'done', attemptId });
     assert.equal(overlay(env), null);
     assert.equal(env.guard.isLocked(), false);
-    assert.equal(env.lock.isLocked(), false);
-    assert.equal(env.storage.getItem(env.APPLY_LOCK_STORAGE_KEY), null);
+    assert.equal(env.live('interval').length, 0);
     assert.deepEqual(env.toasts.at(-1), ['Código atualizado.', 'success']);
-    assert.deepEqual(env.lockChanges, [true, false]);
-    assert.equal(env.live('timeout').length + env.live('interval').length, 0, 'timers cancelados');
-
-    env.lock.open(payload(), 1);
-    env.lock.handleApplyStatus({ phase: 'done', message: '3 arquivos atualizados.', at: 10 });
-    assert.deepEqual(env.toasts.at(-1), ['3 arquivos atualizados.', 'success']);
   });
 
-  it('failed fecha e mostra toast de erro com a mensagem', () => {
-    env.lock.open(payload(), 1);
-    env.lock.handleApplyStatus({ phase: 'failed', message: 'AST inválida em button.tsx', at: 9 });
-    assert.equal(overlay(env), null);
-    assert.equal(env.guard.isLocked(), false);
-    assert.deepEqual(env.toasts.at(-1), ['AST inválida em button.tsx', 'error']);
-  });
-
-  it('timeout de 10 min sem done/failed destrava com aviso', () => {
-    env.lock.open(payload(), 1);
-    const deadline = env.live('timeout')[0];
-    assert.equal(deadline.ms, env.APPLY_LOCK_TIMEOUT_MS);
-    env.clock.t += env.APPLY_LOCK_TIMEOUT_MS;
-    deadline.fn();
-    assert.equal(env.lock.isLocked(), false);
-    assert.equal(env.toasts.at(-1)[1], 'warning');
-    assert.match(env.toasts.at(-1)[0], /10 min/);
-
-    // O tique de 1 s também respeita o teto (ex.: aba em segundo plano atrasou o setTimeout)
-    env.lock.open(payload(), 1);
-    const tick = env.live('interval')[0];
+  it('Liberar tela destrava e esclarece que o agente pode continuar', () => {
+    env.lock.open(sent, 1);
     env.clock.t += 65_000;
-    tick.fn();
+    env.live('interval')[0].fn();
     assert.equal(text(env, '.ajeito-apply-lock-timer'), '01:05');
-    env.clock.t += env.APPLY_LOCK_TIMEOUT_MS;
-    tick.fn();
-    assert.equal(env.lock.isLocked(), false);
-  });
-
-  it('"Liberar tela" destrava sem desfazer nada (toast informativo)', () => {
-    env.lock.open(payload(), 0);
     env.container.querySelector('#ajeito-apply-lock-release').click();
     assert.equal(env.lock.isLocked(), false);
     assert.equal(env.guard.isLocked(), false);
-    assert.equal(env.toasts.at(-1)[1], 'info');
-    assert.equal(env.storage.getItem(env.APPLY_LOCK_STORAGE_KEY), null);
-  });
-
-  it('legado: agent-status atualiza a linha de status; toast kind applied conta como done (sem toast duplicado)', () => {
-    env.lock.handleAgentStatus('ignorado com a tela livre');
-    env.lock.open(payload(), 1);
-    env.lock.handleAgentStatus('Lendo SKILL.md');
-    assert.equal(text(env, '.ajeito-apply-lock-status'), 'Lendo SKILL.md');
-    const before = env.toasts.length;
-    env.lock.handleLegacyApplied();
-    assert.equal(env.lock.isLocked(), false);
-    assert.equal(env.toasts.length, before, 'o toast do verify já foi exibido pelo handler genérico');
-  });
-
-  it('apply-status que chega antes da resposta do /apply é aplicado na abertura; de outra sessão é ignorado', () => {
-    env.lock.handleApplyStatus({ phase: 'working', message: 'Já comecei', sessionId: 'ajeito-s1', at: 1 });
-    assert.equal(env.lock.isLocked(), false, 'status com a tela livre não abre o overlay sozinho');
-    env.lock.open(payload(), 1);
-    assert.equal(env.lock.getState().phase, 'working');
-    assert.equal(text(env, '.ajeito-apply-lock-status'), 'Já comecei');
-
-    env.lock.handleApplyStatus({ phase: 'done', sessionId: 'outra-aba', at: 2 });
-    assert.equal(env.lock.isLocked(), true);
-    env.lock.handleApplyStatus({ phase: 'done', sessionId: null, at: 3 });
-    assert.equal(env.lock.isLocked(), false);
-  });
-});
-
-describe('ApplyLock: persistência a reload/HMR (sessionStorage ajeito-apply-lock)', () => {
-  it('restaura o overlay salvo há menos de 10 min (fase, mensagem, plano e cronômetro)', () => {
-    const env = makeEnv();
-    env.storage.setItem(
-      'ajeito-apply-lock',
-      JSON.stringify({
-        sessionId: 'ajeito-s1',
-        startedAt: env.clock.t - 90_000,
-        phase: 'working',
-        lastMessage: 'Editando card.tsx',
-        plan: { items: [{ component: 'Card', scope: 'Componente', file: 'card.tsx:4', changes: 'raio 4→8px', instances: null }], more: 2 },
-      })
-    );
-    assert.equal(env.lock.restore(), true);
-    assert.equal(env.guard.isLocked(), true);
-    assert.equal(text(env, '.ajeito-apply-lock-title'), 'Aplicando no código');
-    assert.equal(text(env, '.ajeito-apply-lock-status'), 'Editando card.tsx');
-    assert.equal(text(env, '.ajeito-apply-lock-timer'), '01:30');
-    assert.match(env.container.querySelector('.ajeito-apply-plan-list').innerHTML, /Card/);
-    assert.match(env.container.querySelector('.ajeito-apply-plan-list').innerHTML, /e mais 2/);
-    // O prazo restante respeita o início original
-    assert.equal(env.live('timeout')[0].ms, env.APPLY_LOCK_TIMEOUT_MS - 90_000);
-    env.lock.handleApplyStatus({ phase: 'done', at: 1 });
-    assert.equal(env.storage.getItem('ajeito-apply-lock'), null);
-  });
-
-  it('descarta estado vencido (>= 10 min), inválido ou com fase desconhecida', () => {
-    const env = makeEnv();
-    env.storage.setItem('ajeito-apply-lock', JSON.stringify({ startedAt: env.clock.t - env.APPLY_LOCK_TIMEOUT_MS, phase: 'working', plan: {} }));
-    assert.equal(env.lock.restore(), false);
-    assert.equal(env.storage.getItem('ajeito-apply-lock'), null);
-    env.storage.setItem('ajeito-apply-lock', '{não é json');
-    assert.equal(env.lock.restore(), false);
-    env.storage.setItem('ajeito-apply-lock', JSON.stringify({ startedAt: env.clock.t, phase: 'done' }));
-    assert.equal(env.lock.restore(), false);
-    assert.equal(env.lock.restore(), false, 'sem nada salvo');
-    assert.equal(env.guard.isLocked(), false);
-  });
-
-  it('plano restaurado é saneado e escapado (dado de terceiros no storage)', () => {
-    const env = makeEnv();
-    env.storage.setItem(
-      'ajeito-apply-lock',
-      JSON.stringify({ startedAt: env.clock.t, phase: 'queued', plan: { items: [{ component: '<img src=x onerror=alert(1)>', changes: 5 }] } })
-    );
-    assert.equal(env.lock.restore(), true);
-    const html = env.container.querySelector('.ajeito-apply-plan-list').innerHTML;
-    assert.doesNotMatch(html, /<img/);
-    assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/);
-    assert.match(html, /ajustes visuais/);
+    assert.match(env.toasts.at(-1)[0], /pode continuar/);
   });
 });
 
@@ -328,13 +183,13 @@ describe('Plano de aplicação (apply-plan)', () => {
       ])
     );
     assert.equal(plan.items[0].changes, 'padding-top 16→24px, fundo #ffffff→#111111');
-    assert.equal(plan.items[0].scope, 'Esta tela');
+    assert.equal(plan.items[0].scope, 'Só este item');
     assert.equal(plan.items[0].file, 'button.tsx:18');
     assert.equal(plan.items[1].changes, 'hover: fundo transparent→#2563eb, texto "Comprar agora"');
     assert.equal(env.compactCssValue('rgba(0, 0, 0, 0.5)'), '#00000080');
   });
 
-  it('no máximo 6 itens + "e mais N"; instâncias iguais só em Esta tela/Componente', () => {
+  it('resume até 6 itens e descreve os escopos amplos sem inferir o total', () => {
     const mods = Array.from({ length: 8 }, (_, i) =>
       mod({ id: `m${i}`, pageInstances: { count: 8, matchStrategy: 'component' } })
     );
@@ -344,11 +199,10 @@ describe('Plano de aplicação (apply-plan)', () => {
     const plan = env.buildApplyPlan(payload(mods));
     assert.equal(plan.items.length, 6);
     assert.equal(plan.more, 2);
-    assert.equal(plan.items[0].instances, '8 instâncias iguais');
-    assert.equal(plan.items[1].instances, '8 instâncias iguais');
-    assert.equal(plan.items[1].scope, 'Componente');
-    assert.equal(plan.items[2].instances, null, 'Design system não fala em instâncias da tela');
-    assert.equal(plan.items[3].instances, null, 'uma só instância');
+    assert.equal(plan.items[0].scope, '8 instâncias iguais nesta tela');
+    assert.equal(plan.items[1].scope, 'Componente em todo o produto');
+    assert.equal(plan.items[2].scope, 'Tokens, componente, tela e documentação');
+    assert.equal(plan.items[3].scope, 'Só este item');
     const html = env.renderApplyPlanHtml(plan);
     assert.equal((html.match(/ajeito-apply-plan-item"/g) || []).length, 6);
     assert.match(html, /e mais 2/);
@@ -364,9 +218,9 @@ describe('Plano de aplicação (apply-plan)', () => {
         mod({ id: 'c', pageInstances: instances, listContext: single, targetScope: 'component-definition' }),
       ])
     );
-    assert.equal(plan.items[0].instances, null, 'Só este: só o item escolhido');
-    assert.equal(plan.items[1].instances, '3 instâncias iguais');
-    assert.equal(plan.items[2].instances, '3 instâncias iguais', 'Componente vale para o produto todo');
+    assert.equal(plan.items[0].scope, 'Só este item');
+    assert.equal(plan.items[1].scope, '3 itens da lista');
+    assert.equal(plan.items[2].scope, 'Componente em todo o produto');
   });
 
   it('escapa nome de componente, arquivo e mudanças vindos da página', () => {

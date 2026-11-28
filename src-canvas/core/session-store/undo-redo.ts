@@ -116,7 +116,8 @@ export class SessionStoreUndoRedo extends SessionStoreTextLayoutRecords {
       });
       const rec = this.records.get(element);
       if (rec) {
-        delete rec.layoutAction;
+        if (last.previousLayoutAction) rec.layoutAction = last.previousLayoutAction;
+        else delete rec.layoutAction;
         restoreFlagsAndGeometry(rec);
         this.cleanupEmptyRecord(element);
       }

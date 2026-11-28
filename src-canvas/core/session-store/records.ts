@@ -5,7 +5,6 @@
 
 import type { CanvasActionType, CssPropertyBag, ElementModificationRecord, ListContextInfo, ListScopeMode, SelectionBoundaryContext, TargetScopeMode } from '../../types/schema';
 import {
-  buildDeterministicSelector,
   detectComponentBehaviors,
   extractComponentStack,
 } from '../fiber-inspector';
@@ -115,7 +114,7 @@ export class SessionStoreRecords extends SessionStoreBase {
     const record: ElementModificationRecord = {
       id: `ajeito-${this.counter}`,
       tagName: el.tagName.toLowerCase(),
-      selectorPath: buildDeterministicSelector(el),
+      selectorPath: this.getStorageSelector(el),
       componentStack: stack,
       targetScope: 'instance-only',
       listContext,
@@ -233,6 +232,7 @@ export class SessionStoreRecords extends SessionStoreBase {
   public setElementTargetScope(el: HTMLElement, scope: TargetScopeMode): void {
     const record = this.ensureRecord(el);
     record.targetScope = scope;
+    this.persistToLocalStorage();
     this.emitChange();
   }
 
@@ -242,6 +242,7 @@ export class SessionStoreRecords extends SessionStoreBase {
   public setElementListScope(el: HTMLElement, listScope: ListScopeMode): void {
     const record = this.ensureRecord(el);
     record.listContext.listScope = listScope;
+    this.persistToLocalStorage();
     this.emitChange();
   }
 

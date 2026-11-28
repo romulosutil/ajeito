@@ -1,17 +1,9 @@
-/**
- * Ajeito — Toolbar & Ponte HTTP (`POST http://localhost:4747/apply`)
- * Cápsula flutuante no rodapé central (só ícones 32px, estilo Figma UI3) que controla:
- * 1. Marca + status do canal (ponto verde = agente escutando em `/wait`, âmbar = servidor conectado
- *    sem agente escutando, cinza = servidor desconectado) e status do agente acima da cápsula.
- * 2. Modo Editar / Interagir e Fidelidade (encaixar no grid 4/8 px vs pixel exato).
- * 3. Camadas e Selecionar pai.
- * 4. Desfazer, Refazer e Descartar alterações (com confirmação por segundo clique).
- * 5. Nota rápida para o agente (`userNotes`) e o primário `Ajeitar código`, que envia o
- *    `AjeitoPayload` via `POST /apply` (com fallback automático para a área de transferência).
- */
-
-import type { AjeitoPayload, DesignFidelityMode } from '../types/schema';
-import { SessionStore } from '../core/session-store';
+import type { AjeitoPayload, ApplyStatusEvent } from '../types/schema';
+import type { SessionStore } from '../core/session-store';
+import { ApplyAttempts, APPLY_PHASE_LABELS } from './apply-attempts';
+import type { ApplyAttempt, ApplyQueue } from './apply-attempts';
+import { buildApplyPlan, renderApplyPlanHtml } from './apply-plan';
+import { escapeHtmlLabel } from './html-escape';
 import { AjeitoIcons } from './icons';
 
 export type TopBarToastVariant = 'info' | 'success' | 'warning' | 'warn' | 'error';
@@ -24,514 +16,463 @@ export interface TopBarCallbacks {
   onRedo: () => void;
   onClearSession?: () => void;
   onToast: (msg: string, variant?: TopBarToastVariant, durationMs?: number) => void;
-  /**
-   * `POST /apply` aceito pelo servidor (entregue a um agente ou na fila): abre o overlay de "aplicando".
-   * `delivered`: `deliveredToListeners` da resposta (0 = fila; `undefined` = servidor antigo). Não é
-   * chamado no fallback offline (área de transferência).
-   */
-  onApplyAccepted?: (payload: AjeitoPayload, delivered: number | undefined) => void;
+  onApplyChange?: (attempt: ApplyAttempt) => void;
 }
 
-/** Janela (ms) para o segundo clique confirmar o descarte das alterações. */
-const CLEAR_CONFIRM_WINDOW_MS = 3000;
+export const SELECT_ELEMENT_HINT = 'Clique em um elemento ou abra Camadas (Alt+L) para selecioná-lo.';
 
 export class TopBarBridge {
-  private uiLayer: HTMLElement;
-  private store: SessionStore;
-  private callbacks: TopBarCallbacks;
-  private serverPort: number;
-
   private barEl: HTMLElement;
-  private agentStatusEl: HTMLElement;
+  private statusEl: HTMLElement;
+  private moreEl: HTMLElement;
+  private dialog: HTMLDialogElement;
+  private dialogTrigger = '';
   private editModeEnabled = true;
-  private layersDrawerOpen = false;
-  private isSubmitting = false;
-  /** Overlay de "aplicando" aberto: o Ajeitar código fica desabilitado até destravar. */
-  private applyLocked = false;
+  private layersOpen = false;
+  private multiSelectEnabled = false;
   private sseConnected = false;
-  /** Agentes aguardando em `GET /wait` (evento SSE `agent-listening`); `null` = desconhecido (servidor antigo). */
   private agentListeners: number | null = null;
-  private agentStatusMsg: string | null = null;
-  private clearArmed = false;
-  private clearArmTimer: ReturnType<typeof setTimeout> | null = null;
+  private agentMessage = '';
+  private hasSelection = false;
+  private submitting = false;
+  private checkingQueue = false;
+  private applyLocked = false;
+  private tracker: ApplyAttempts;
 
   constructor(
-    uiLayer: HTMLElement,
-    store: SessionStore,
-    callbacks: TopBarCallbacks,
-    serverPort = 4747
+    private uiLayer: HTMLElement,
+    private store: SessionStore,
+    private callbacks: TopBarCallbacks,
+    serverUrl = 'http://localhost:4747',
   ) {
-    this.uiLayer = uiLayer;
-    this.store = store;
-    this.callbacks = callbacks;
-    this.serverPort = serverPort;
-
-    // Status do agente: linha discreta ACIMA da cápsula (fora dela, pois a cápsula rola na horizontal)
-    this.agentStatusEl = document.createElement('div');
-    this.agentStatusEl.className = 'ajeito-agent-status-badge';
-    this.agentStatusEl.id = 'ajeito-agent-status-badge';
-    this.agentStatusEl.setAttribute('role', 'status');
-    this.agentStatusEl.setAttribute('aria-live', 'polite');
-    this.uiLayer.appendChild(this.agentStatusEl);
-
+    this.statusEl = document.createElement('div');
+    this.statusEl.className = 'ajeito-send-status';
     this.barEl = document.createElement('div');
     this.barEl.className = 'ajeito-topbar';
     this.barEl.setAttribute('role', 'toolbar');
     this.barEl.setAttribute('aria-label', 'Ajeito');
-    this.uiLayer.appendChild(this.barEl);
+    this.moreEl = document.createElement('div');
+    this.moreEl.className = 'ajeito-send-more';
+    this.moreEl.id = 'ajeito-more-actions';
+    this.moreEl.hidden = true;
+    this.dialog = document.createElement('dialog');
+    this.dialog.className = 'ajeito-send-dialog';
+    this.dialog.setAttribute('aria-labelledby', 'ajeito-send-dialog-title');
+    this.dialog.setAttribute('data-ajeito-scroll', 'true');
+    this.dialog.addEventListener('close', () => this.focusControl(this.dialogTrigger));
+    this.uiLayer.append(this.statusEl, this.barEl, this.moreEl, this.dialog);
 
-    this.editModeEnabled = this.store.isEditMode();
-
+    this.tracker = new ApplyAttempts(this.store, serverUrl, (attempt) => {
+      this.render();
+      if (attempt && (!this.submitting || attempt.phase === 'done' || attempt.phase === 'failed')) {
+        this.callbacks.onApplyChange?.(attempt);
+      }
+    });
     this.store.onChange(() => this.render());
-    this.renderAgentStatus();
+    window.visualViewport?.addEventListener('resize', () => this.positionToolbar());
+    window.visualViewport?.addEventListener('scroll', () => this.positionToolbar());
+    this.positionToolbar();
     this.render();
+  }
+
+  private positionToolbar(): void {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    const center = viewport.offsetLeft + viewport.width / 2;
+    const offset = window.innerHeight - viewport.offsetTop - viewport.height;
+    const touch = window.matchMedia?.('(any-pointer: coarse)').matches;
+    const compact = viewport.width <= (touch ? 920 : 640);
+    this.barEl.classList.toggle('ajeito-toolbar-compact', compact);
+    this.moreEl.classList.toggle('ajeito-toolbar-compact', compact);
+    for (const [el, bottom] of [[this.barEl, 12], [this.statusEl, 62], [this.moreEl, 116]] as const) {
+      el.style.left = `${center}px`;
+      el.style.bottom = `${bottom + Math.max(0, offset)}px`;
+      el.style.maxWidth = `${Math.max(0, viewport.width - 16)}px`;
+    }
+  }
+
+  public restoreAttempts(): void {
+    this.tracker.restore();
+    if (this.sseConnected) void this.tracker.refresh();
+  }
+
+  public handleApplyStatus(event: Partial<ApplyStatusEvent>): void {
+    if (this.tracker.handleStatus(event)) return;
+    if (!event?.attemptId && (event?.phase === 'done' || event?.phase === 'failed') && event.message) {
+      this.setAgentStatus(event.message);
+    }
+  }
+
+  public ownsAttempt(id: string): boolean {
+    return this.tracker.attempts.some((attempt) => attempt.id === id);
+  }
+
+  public releaseApply(id: string): void {
+    this.tracker.release(id);
   }
 
   public isEditMode(): boolean {
     return this.editModeEnabled;
   }
 
+  public isMultiSelectMode(): boolean {
+    return this.editModeEnabled && this.multiSelectEnabled;
+  }
+
   public setLayersOpen(open: boolean): void {
-    this.layersDrawerOpen = open;
-    const btn = this.barEl.querySelector('#ajeito-btn-layers') as HTMLElement | null;
-    if (btn) {
-      btn.classList.toggle('ajeito-icon-btn--active', open);
-      btn.setAttribute('aria-pressed', String(open));
-    }
+    this.layersOpen = open;
+    this.barEl.querySelector('#ajeito-btn-layers')?.setAttribute('aria-pressed', String(open));
+  }
+
+  public setHasSelection(selected: boolean): void {
+    if (selected === this.hasSelection) return;
+    this.hasSelection = selected;
+    this.renderStatus();
   }
 
   public setSSEStatus(connected: boolean): void {
     this.sseConnected = connected;
-    // A contagem pertence ao stream que caiu; o servidor reenvia o valor atual ao reconectar.
     if (!connected) this.agentListeners = null;
-    this.syncBrandStatus();
+    else void this.tracker.refresh();
+    this.syncConnection();
   }
 
-  /** Quantos agentes aguardam em `GET /wait` (evento SSE `agent-listening`). */
   public setAgentListeners(count: number | null): void {
-    this.agentListeners = typeof count === 'number' && Number.isFinite(count) && count >= 0 ? count : null;
-    this.syncBrandStatus();
+    this.agentListeners = count;
+    this.syncConnection();
   }
 
-  private isAgentIdle(): boolean {
-    return this.sseConnected && this.agentListeners === 0;
-  }
-
-  private syncBrandStatus(): void {
+  private syncConnection(): void {
     const brand = this.barEl.querySelector('#ajeito-sse-status');
-    if (!brand) return;
-    brand.classList.toggle('ajeito-sse-pill--connected', this.sseConnected);
-    brand.classList.toggle('ajeito-sse-pill--idle', this.isAgentIdle());
-    const label = this.getBrandLabel();
-    brand.setAttribute('title', label);
-    brand.setAttribute('aria-label', label);
+    brand?.classList.toggle('ajeito-sse-pill--connected', this.sseConnected);
+    brand?.classList.toggle('ajeito-sse-pill--idle', this.agentListeners === 0);
+    this.renderStatus();
   }
 
-  /** Tela travada pelo overlay de "aplicando" (ApplyLock): desabilita o Ajeitar código. */
   public setApplyLocked(locked: boolean): void {
-    if (this.applyLocked === locked) return;
     this.applyLocked = locked;
-    this.render();
   }
 
   public isApplyLocked(): boolean {
     return this.applyLocked;
   }
 
+  public canShowApplyOverlay(): boolean {
+    return !this.dialog.open && this.moreEl.hidden && !this.submitting && !this.checkingQueue;
+  }
+
   public setAgentStatus(msg: string | null): void {
-    this.agentStatusMsg = msg;
-    this.renderAgentStatus();
+    this.agentMessage = msg || '';
+    this.renderStatus();
   }
 
-  private renderAgentStatus(): void {
-    const msg = this.agentStatusMsg;
-    this.agentStatusEl.classList.toggle('ajeito-agent-status-badge--visible', Boolean(msg));
-    if (msg) {
-      this.agentStatusEl.innerHTML = `<span class="ajeito-agent-status-icon" aria-hidden="true">${AjeitoIcons.bot(12)}</span><span class="ajeito-agent-status-text"></span>`;
-      const text = this.agentStatusEl.querySelector('.ajeito-agent-status-text') as HTMLElement;
-      text.textContent = msg;
-      this.agentStatusEl.title = msg;
-    } else {
-      this.agentStatusEl.innerHTML = '';
-      this.agentStatusEl.removeAttribute('title');
+  public dismissInner(): boolean {
+    if (this.dialog.open) {
+      this.dialog.close();
+      return true;
     }
+    if (!this.moreEl.hidden) {
+      this.toggleMore(false);
+      return true;
+    }
+    return false;
   }
 
-  private getBrandLabel(): string {
-    if (!this.sseConnected) return 'Ajeito · servidor desconectado';
-    if (this.agentListeners === null) return 'Ajeito · conectado ao servidor';
-    return this.agentListeners > 0
-      ? 'Ajeito · agente escutando'
-      : 'Ajeito · agente fora de escuta (peça no chat)';
+  private renderStatus(): void {
+    const attempt = this.tracker.attempts[0];
+    const connection = !this.sseConnected
+      ? 'Servidor desconectado'
+      : this.agentListeners === 0 ? 'Agente fora de escuta' : '';
+    const empty = this.store.getModificationCount() === 0;
+    const hint = this.editModeEnabled && empty && !attempt
+      ? this.hasSelection ? 'Edite uma cor ou um texto para habilitar o envio.'
+        : `${SELECT_ELEMENT_HINT} Faça um ajuste para enviar.`
+      : '';
+    const phase = attempt ? APPLY_PHASE_LABELS[attempt.phase] : '';
+    const next = `<span role="status">${[phase, connection, this.agentMessage && !attempt ? this.agentMessage : '', hint].filter(Boolean).map(escapeHtmlLabel).join(' · ')}</span>
+      ${this.tracker.attempts.length ? '<button type="button" class="ajeito-btn" id="ajeito-apply-history">Envios</button>' : ''}`;
+    if (this.statusEl.dataset.content === next) return;
+    const hadFocus = this.getActive()?.id === 'ajeito-apply-history';
+    this.statusEl.dataset.content = next;
+    this.statusEl.innerHTML = next;
+    this.statusEl.querySelector('#ajeito-apply-history')?.addEventListener('click', () => this.showHistory());
+    if (hadFocus) this.focusControl('ajeito-apply-history');
   }
 
   public render(): void {
-    // A fonte da verdade é o store: o modo pode ter sido restaurado do localStorage depois
-    // do construtor (antes, após reload em "Interagindo" a topbar mostrava "Editando").
     this.editModeEnabled = this.store.isEditMode();
-    const modCount = this.store.getModificationCount();
-    const fidelity = this.store.getDesignFidelity();
-    const isSnap = fidelity === 'snap-to-system';
-    const canClear = !(modCount === 0 && !this.store.canUndo() && !this.store.canRedo());
-    if (!canClear) this.disarmClear(false);
-
-    // Preserva foco (e seleção do campo de nota) entre re-renders via innerHTML
-    const focusState = this.captureFocus();
-
-    const brandLabel = this.getBrandLabel();
-    const fidelityTitle = isSnap ? 'Encaixar no grid 4/8 px' : 'Valores livres (pixel exato)';
-    const clearLabel = this.clearArmed ? 'Clique de novo para descartar' : 'Descartar alterações';
-    const clearTitle = this.clearArmed
-      ? 'Clique de novo para descartar'
-      : 'Limpar todas as alterações e resetar sessão';
-    const applyEmpty = modCount === 0;
-    const applyTitle = this.applyLocked
-      ? 'Ajeitar código · aguarde o agente terminar de aplicar'
-      : applyEmpty
-      ? 'Ajeitar código · faça um ajuste visual primeiro'
-      : `Ajeitar código · enviar ${modCount} ${modCount === 1 ? 'elemento' : 'elementos'} ao agente`;
-
+    const count = this.store.getModificationCount();
+    const active = this.getActive();
+    const focusId = active && this.barEl.contains(active) ? active.id : '';
+    const noteSelection = active instanceof HTMLInputElement ? [active.selectionStart, active.selectionEnd] : null;
     this.barEl.innerHTML = `
-      <span class="ajeito-topbar-brand ${this.sseConnected ? 'ajeito-sse-pill--connected' : ''} ${this.isAgentIdle() ? 'ajeito-sse-pill--idle' : ''}" id="ajeito-sse-status" role="img" aria-label="${brandLabel}" title="${brandLabel}">
-        ${AjeitoIcons.sparkles(16)}
-        <span class="ajeito-sse-dot" aria-hidden="true"></span>
-      </span>
-
-      <div class="ajeito-divider" aria-hidden="true"></div>
-
+      <span class="ajeito-topbar-brand" id="ajeito-sse-status" aria-hidden="true">${AjeitoIcons.sparkles(16)}<span class="ajeito-sse-dot"></span></span>
       <div class="ajeito-topbar-group" role="group" aria-label="Modo">
-        <button type="button" class="ajeito-icon-btn ajeito-icon-btn--lg" id="ajeito-btn-mode" aria-label="Editar" title="Editar elementos" aria-pressed="${this.editModeEnabled}">
-          ${AjeitoIcons.cursorClick(16)}
-        </button>
-        <button type="button" class="ajeito-icon-btn ajeito-icon-btn--lg" id="ajeito-btn-mode-interact" aria-label="Interagir" title="Interagir com a página" aria-pressed="${!this.editModeEnabled}">
-          ${AjeitoIcons.hand(16)}
-        </button>
-        <button type="button" class="ajeito-icon-btn ajeito-icon-btn--lg" id="ajeito-btn-fidelity" aria-label="Encaixar no grid 4/8 px" title="${fidelityTitle}" aria-pressed="${isSnap}">
-          ${AjeitoIcons.magnet(16)}
-        </button>
+        <button type="button" class="ajeito-btn ajeito-mode-btn" id="ajeito-btn-mode" aria-pressed="${this.editModeEnabled}">Editar</button>
+        <button type="button" class="ajeito-btn ajeito-mode-btn" id="ajeito-btn-mode-interact" aria-pressed="${!this.editModeEnabled}">Interagir</button>
       </div>
-
-      <div class="ajeito-divider" aria-hidden="true"></div>
-
-      <div class="ajeito-topbar-group" role="group" aria-label="Navegação">
-        <button type="button" class="ajeito-icon-btn ajeito-icon-btn--lg ${this.layersDrawerOpen ? 'ajeito-icon-btn--active' : ''}" id="ajeito-btn-layers" aria-label="Camadas" title="Camadas (Alt+L)" aria-pressed="${this.layersDrawerOpen}">
-          ${AjeitoIcons.layers(16)}
-        </button>
-        <button type="button" class="ajeito-icon-btn ajeito-icon-btn--lg" id="ajeito-btn-parent" aria-label="Selecionar elemento pai" title="Selecionar elemento pai">
-          ${AjeitoIcons.cornerLeftUp(16)}
-        </button>
-      </div>
-
-      <div class="ajeito-divider" aria-hidden="true"></div>
-
-      <div class="ajeito-topbar-group" role="group" aria-label="Histórico">
-        <button type="button" class="ajeito-icon-btn ajeito-icon-btn--lg" id="ajeito-btn-undo" aria-label="Desfazer" title="Desfazer (Ctrl+Z)" ${!this.store.canUndo() ? 'disabled' : ''}>
-          ${AjeitoIcons.rotateCcw(16)}
-        </button>
-        <button type="button" class="ajeito-icon-btn ajeito-icon-btn--lg" id="ajeito-btn-redo" aria-label="Refazer" title="Refazer (Ctrl+Shift+Z)" ${!this.store.canRedo() ? 'disabled' : ''}>
-          ${AjeitoIcons.rotateCw(16)}
-        </button>
-        <button type="button" class="ajeito-icon-btn ajeito-icon-btn--lg ${this.clearArmed ? 'ajeito-topbar-clear--armed' : ''}" id="ajeito-btn-clear" aria-label="${clearLabel}" title="${clearTitle}" ${!canClear ? 'disabled' : ''}>
-          ${AjeitoIcons.trash2(16)}
-        </button>
-      </div>
-
-      <div class="ajeito-divider" aria-hidden="true"></div>
-
-      <input
-        type="text"
-        class="ajeito-notes-input"
-        id="ajeito-input-notes"
-        placeholder="Nota para o agente"
-        aria-label="Nota para o agente (opcional)"
-        title="Nota para o agente (opcional)"
-        value="${this.escapeAttr(this.store.getUserNotes())}"
-      />
-
-      <button
-        type="button"
-        class="ajeito-btn ajeito-btn--lg ajeito-btn--primary ajeito-topbar-apply"
-        id="ajeito-btn-apply"
-        ${this.isSubmitting ? 'disabled aria-busy="true"' : this.applyLocked ? 'disabled' : ''}
-        ${applyEmpty && !this.isSubmitting ? 'aria-disabled="true"' : ''}
-        title="${applyTitle}"
-      >
-        ${
-          this.isSubmitting
-            ? `<span class="ajeito-spin" aria-hidden="true">${AjeitoIcons.loader(14)}</span><span>Enviando…</span>`
-            : `<span>Ajeitar código</span>${
-                applyEmpty ? '' : `<span class="ajeito-badge-counter">${modCount}</span>`
-              }`
-        }
-      </button>
-    `;
-
-    this.bindEvents();
-    this.restoreFocus(focusState);
+      ${this.iconButton('layers', 'Camadas', AjeitoIcons.layers(16), `aria-pressed="${this.layersOpen}"`)}
+      ${this.editModeEnabled ?
+        `<button type="button" class="ajeito-btn" id="ajeito-btn-multi-select" aria-label="Selecionar vários elementos"
+          aria-pressed="${this.multiSelectEnabled}">Selecionar vários</button>` : ''}
+      <div class="ajeito-topbar-group ajeito-topbar-secondary">${this.secondaryButtons()}</div>
+      <input type="text" class="ajeito-notes-input ajeito-topbar-secondary" id="ajeito-input-notes" placeholder="Nota para o agente"
+        aria-label="Nota para o agente (opcional)" value="${escapeHtmlLabel(this.store.getUserNotes())}">
+      <button type="button" class="ajeito-btn" id="ajeito-btn-more" aria-expanded="${!this.moreEl.hidden}" aria-controls="ajeito-more-actions">Mais</button>
+      <button type="button" class="ajeito-btn ajeito-badge-counter" id="ajeito-btn-review" aria-label="Revisar alterações (${count})"
+        title="Revisar alterações" aria-disabled="${count === 0}">${count}</button>
+      <button type="button" class="ajeito-btn ajeito-btn--lg ajeito-btn--primary ajeito-topbar-apply" id="ajeito-btn-apply"
+        aria-disabled="${count === 0 || this.submitting}" aria-busy="${this.submitting}">Ajeitar código</button>`;
+    this.bindSecondary(this.barEl);
+    this.onClick('mode', () => this.setMode(true));
+    this.onClick('mode-interact', () => this.setMode(false));
+    this.onClick('layers', () => this.callbacks.onToggleLayers?.());
+    this.onClick('multi-select', () => {
+      this.multiSelectEnabled = !this.multiSelectEnabled;
+      this.barEl.querySelector('#ajeito-btn-multi-select')?.setAttribute('aria-pressed', String(this.multiSelectEnabled));
+    });
+    this.onClick('more', () => this.toggleMore(this.moreEl.hidden));
+    this.onClick('review', () => this.requestReview(true));
+    this.onClick('apply', () => this.requestReview(false));
+    this.syncConnection();
+    const next = this.focusControl(focusId);
+    if (next instanceof HTMLInputElement && noteSelection) next.setSelectionRange(noteSelection[0], noteSelection[1]);
   }
 
-  private captureFocus(): { id: string; start: number | null; end: number | null } | null {
-    const root = this.barEl.getRootNode() as Document | ShadowRoot;
-    const active = (root as ShadowRoot | Document).activeElement as HTMLElement | null;
-    if (!active || !active.id || !this.barEl.contains(active)) return null;
-    if (active instanceof HTMLInputElement) {
-      return { id: active.id, start: active.selectionStart, end: active.selectionEnd };
-    }
-    return { id: active.id, start: null, end: null };
+  private iconButton(id: string, label: string, icon: string, attrs = '', prefix = ''): string {
+    return `<button type="button" class="ajeito-icon-btn ajeito-icon-btn--lg" id="ajeito-btn-${prefix}${id}"
+      aria-label="${label}" title="${label}" ${attrs}>${icon}</button>`;
   }
 
-  private restoreFocus(state: { id: string; start: number | null; end: number | null } | null): void {
-    if (!state) return;
-    const el = this.barEl.querySelector(`#${state.id}`) as HTMLElement | null;
-    if (!el || (el as HTMLButtonElement).disabled) return;
-    el.focus({ preventScroll: true });
-    if (el instanceof HTMLInputElement && state.start !== null) {
-      try {
-        el.setSelectionRange(state.start, state.end ?? state.start);
-      } catch {
-        // input sem suporte a seleção: ignora
-      }
-    }
+  private secondaryButtons(prefix = ''): string {
+    const snap = this.store.getDesignFidelity() === 'snap-to-system';
+    const undo = this.store.canUndo();
+    const redo = this.store.canRedo();
+    const clear = undo || redo || this.store.getModificationCount() > 0;
+    const rows = [
+      ['fidelity', 'Encaixar no grid 4/8 px', AjeitoIcons.magnet(16), `aria-pressed="${snap}"`],
+      ['parent', 'Selecionar elemento pai', AjeitoIcons.cornerLeftUp(16), ''],
+      ['undo', 'Desfazer', AjeitoIcons.rotateCcw(16), undo ? '' : 'disabled'],
+      ['redo', 'Refazer', AjeitoIcons.rotateCw(16), redo ? '' : 'disabled'],
+      ['clear', 'Descartar alterações', AjeitoIcons.trash2(16), `aria-disabled="${!clear}"`],
+    ];
+    return rows.map(([id, label, icon, attrs]) => prefix
+      ? `<button type="button" class="ajeito-btn" id="ajeito-btn-${prefix}${id}" ${attrs}>${label}</button>`
+      : this.iconButton(id, label, icon, attrs)).join('');
+  }
+
+  private onClick(id: string, listener: () => void, root = this.barEl): void {
+    root.querySelector(`#ajeito-btn-${id}`)?.addEventListener('click', listener);
+  }
+
+  private bindSecondary(root: HTMLElement, prefix = ''): void {
+    const bind = (id: string, fn: () => void) => this.onClick(prefix + id, fn, root);
+    bind('fidelity', () => {
+      const snap = this.store.getDesignFidelity() === 'snap-to-system';
+      this.store.setDesignFidelity(snap ? 'exact-pixel' : 'snap-to-system');
+      root.querySelector(`#ajeito-btn-${prefix}fidelity`)?.setAttribute('aria-pressed', String(!snap));
+    });
+    bind('parent', () => this.callbacks.onSelectParent());
+    bind('undo', () => { this.callbacks.onUndo(); if (prefix) this.toggleMore(false); });
+    bind('redo', () => { this.callbacks.onRedo(); if (prefix) this.toggleMore(false); });
+    bind('clear', () => this.confirmDiscard(`ajeito-btn-${prefix}clear`));
+    const notes = root.querySelector<HTMLInputElement>(`#ajeito-input-${prefix}notes`);
+    notes?.addEventListener('input', () => this.store.setUserNotes(notes.value));
+  }
+
+  private getActive(): HTMLElement | null {
+    return (this.uiLayer.getRootNode() as Document | ShadowRoot).activeElement as HTMLElement | null;
+  }
+
+  public focusControl(id: string): HTMLElement | null {
+    if (!id) return null;
+    const control = this.uiLayer.querySelector<HTMLElement>(`#${id}`);
+    if (!control || control instanceof HTMLButtonElement && control.disabled || !control.getClientRects().length) return null;
+    control.focus({ preventScroll: true });
+    return control;
   }
 
   private setMode(enabled: boolean): void {
-    if (enabled === this.editModeEnabled) return;
-    this.editModeEnabled = enabled;
-    this.store.setEditMode(this.editModeEnabled);
-    this.callbacks.onToggleEditMode(this.editModeEnabled);
-    this.render();
+    if (this.editModeEnabled === enabled) return;
+    if (!enabled) this.multiSelectEnabled = false;
+    this.store.setEditMode(enabled);
+    this.callbacks.onToggleEditMode(enabled);
   }
 
-  private disarmClear(rerender: boolean): void {
-    if (this.clearArmTimer) {
-      clearTimeout(this.clearArmTimer);
-      this.clearArmTimer = null;
-    }
-    if (!this.clearArmed) return;
-    this.clearArmed = false;
-    if (rerender) this.render();
-  }
-
-  private bindEvents(): void {
-    // 1. Modo Editar vs Interagir (estado visível no segmentado; sem toast de eco)
-    this.barEl.querySelector('#ajeito-btn-mode')?.addEventListener('click', () => {
-      this.setMode(true);
-    });
-    this.barEl.querySelector('#ajeito-btn-mode-interact')?.addEventListener('click', () => {
-      this.setMode(false);
-    });
-
-    // 2. Fidelidade (Grid 4/8 px vs Pixel exato) — estado visível em aria-pressed
-    this.barEl.querySelector('#ajeito-btn-fidelity')?.addEventListener('click', () => {
-      const next: DesignFidelityMode =
-        this.store.getDesignFidelity() === 'snap-to-system'
-          ? 'exact-pixel'
-          : 'snap-to-system';
-      this.store.setDesignFidelity(next);
-    });
-
-    // 2.5 Alternar Gaveta de Camadas (Layers)
-    this.barEl.querySelector('#ajeito-btn-layers')?.addEventListener('click', () => {
-      this.callbacks.onToggleLayers?.();
-    });
-
-    // 3. Subir para elemento Pai
-    this.barEl.querySelector('#ajeito-btn-parent')?.addEventListener('click', () => {
-      this.callbacks.onSelectParent();
-    });
-
-    // 4. Desfazer (Undo)
-    this.barEl.querySelector('#ajeito-btn-undo')?.addEventListener('click', () => {
-      this.callbacks.onUndo();
-    });
-
-    // 4.5 Refazer (Redo)
-    this.barEl.querySelector('#ajeito-btn-redo')?.addEventListener('click', () => {
-      this.callbacks.onRedo();
-    });
-
-    // 4.8 Descartar alterações (localStorage) — exige segundo clique em até 3 s
-    this.barEl.querySelector('#ajeito-btn-clear')?.addEventListener('click', () => {
-      if (!this.clearArmed) {
-        this.clearArmed = true;
-        this.clearArmTimer = setTimeout(() => this.disarmClear(true), CLEAR_CONFIRM_WINDOW_MS);
-        this.render();
-        return;
-      }
-      this.disarmClear(false);
-      if (this.callbacks.onClearSession) {
-        this.callbacks.onClearSession();
-      } else {
-        this.store.clearSession(true);
-        this.callbacks.onToast('Alterações descartadas.', 'info');
-      }
+  private toggleMore(open: boolean): void {
+    this.moreEl.hidden = !open;
+    this.barEl.querySelector('#ajeito-btn-more')?.setAttribute('aria-expanded', String(open));
+    if (!open) {
       this.render();
-    });
-
-    // 5. Notas do usuário
-    const notesInput = this.barEl.querySelector('#ajeito-input-notes') as HTMLInputElement | null;
-    notesInput?.addEventListener('input', () => {
-      this.store.setUserNotes(notesInput.value);
-    });
-
-    // 6. Enviar para o Agente (`POST /apply`)
-    this.barEl.querySelector('#ajeito-btn-apply')?.addEventListener('click', () => {
-      void this.submitPayloadToAgent();
-    });
-  }
-
-  /**
-   * Constrói e envia o payload para o servidor Ajeito local em `POST /apply`.
-   * Se o servidor não responder, copia automaticamente em formato Markdown para a área de transferência.
-   * Se o servidor aceitar mas nenhum agente estiver em `ajeito wait` (`deliveredToListeners: 0`), o
-   * payload fica na fila do servidor: avisa (sem "Enviado"), copia como reserva e mantém o localStorage.
-   */
-  public async submitPayloadToAgent(): Promise<void> {
-    if (this.isSubmitting || this.applyLocked) return;
-    const payload = this.store.buildPayload();
-
-    if (payload.modifications.length === 0) {
-      this.callbacks.onToast(
-        'Faça pelo menos 1 ajuste visual antes de ajeitar o código.',
-        'warning'
-      );
+      this.focusControl('ajeito-btn-more');
       return;
     }
+    this.moreEl.innerHTML = `
+      <div class="ajeito-compact-actions">
+        <input type="text" class="ajeito-notes-input" id="ajeito-input-more-notes" placeholder="Nota para o agente"
+          aria-label="Nota para o agente (opcional)" value="${escapeHtmlLabel(this.store.getUserNotes())}">
+        ${this.secondaryButtons('more-')}
+      </div>
+      <button type="button" class="ajeito-btn" id="ajeito-btn-shortcuts">Ações e atalhos</button>
+      <button type="button" class="ajeito-btn" id="ajeito-btn-more-close">Fechar</button>`;
+    this.bindSecondary(this.moreEl, 'more-');
+    this.onClick('more-close', () => this.toggleMore(false), this.moreEl);
+    this.onClick('shortcuts', () => {
+      this.toggleMore(false);
+      this.showDialog('Ações e atalhos', `<ul>
+        <li>Alt+L abre ou fecha Camadas. Use setas para navegar e Enter ou Espaço para selecionar.</li>
+        <li>Selecionar vários permite adicionar ou remover itens no canvas e em Camadas. Shift+clique e Shift+Enter em Camadas também funcionam.</li>
+        <li>Duplo clique edita texto. Enter confirma e Esc cancela.</li>
+        <li>No canvas, Shift+Enter seleciona o pai, Enter seleciona o filho e as setas ajustam a posição.</li>
+        <li>Ctrl+Z ou Cmd+Z desfaz. Adicione Shift para refazer.</li>
+      </ul>`, 'ajeito-btn-more');
+    }, this.moreEl);
+    const first = this.moreEl.querySelector<HTMLElement>('#ajeito-input-more-notes');
+    (first?.getClientRects().length ? first : this.moreEl.querySelector<HTMLElement>('#ajeito-btn-shortcuts'))?.focus();
+  }
 
-    // Só conta FAIL relevante: elemento com texto direto ou com diff de cor/fundo/opacidade.
-    const contrastFailures = this.store.countContrastAlerts(payload);
-    if (contrastFailures > 0) {
-      this.callbacks.onToast(
-        `Contraste abaixo do WCAG AA em ${contrastFailures} ${
-          contrastFailures === 1 ? 'elemento' : 'elementos'
-        }. O agente recebe o alerta.`,
-        'warning',
-        4000
-      );
+  private showDialog(title: string, body: string, trigger: string): void {
+    this.dialogTrigger = trigger;
+    this.dialog.innerHTML = `<h2 id="ajeito-send-dialog-title">${escapeHtmlLabel(title)}</h2>${body}
+      <button type="button" class="ajeito-btn" data-close>Cancelar</button>`;
+    this.dialog.querySelector('[data-close]')?.addEventListener('click', () => this.dialog.close());
+    if (!this.dialog.open) this.dialog.showModal();
+    this.dialog.querySelector<HTMLElement>('[data-close]')?.focus();
+  }
+
+  private confirmDiscard(trigger: string): void {
+    const count = this.store.getModificationCount();
+    if (!count && !this.store.canUndo() && !this.store.canRedo()) return;
+    const pending = this.tracker.attempts.some((item) => item.payload && item.phase !== 'failed');
+    this.showDialog('Descartar alterações', `<p>Descartar o rascunho de ${count} ${count === 1 ? 'elemento' : 'elementos'}?</p>
+      ${pending ? '<p>O envio em curso continua no agente.</p>' : ''}
+      <button type="button" class="ajeito-btn" data-confirm>Descartar alterações</button>`, trigger);
+    this.dialog.querySelector('[data-confirm]')?.addEventListener('click', () => {
+      this.dialog.close();
+      if (this.callbacks.onClearSession) this.callbacks.onClearSession();
+      else this.store.clearSession(true);
+    });
+  }
+
+  private requestReview(explicit: boolean): void {
+    if (this.submitting || this.checkingQueue || this.applyLocked || !this.store.getModificationCount()) return;
+    const payload = structuredClone(this.store.buildPayload());
+    if (!payload.modifications.length) return;
+    if (explicit || payload.modifications.some((mod) => mod.targetScope !== 'instance-only')) {
+      const queue = this.tracker.queue;
+      this.review(payload, explicit ? 'ajeito-btn-review' : 'ajeito-btn-apply',
+        queue && queue.expiresAt > Date.now() ? queue : undefined);
+    } else {
+      void this.confirmSend(payload, 'ajeito-btn-apply');
     }
+  }
 
-    this.isSubmitting = true;
+  private fingerprint(payload: AjeitoPayload): string {
+    const { timestamp: _timestamp, ...changes } = payload;
+    return JSON.stringify(changes);
+  }
+
+  private review(payload: AjeitoPayload, trigger: string, queue?: ApplyQueue, updated = false): void {
+    const plan = buildApplyPlan(payload, true);
+    this.showDialog('Revisar alterações', `
+      ${updated ? '<p role="status">O rascunho mudou. Confira a versão atual.</p>' : ''}
+      ${queue ? '<p>Já existe um pedido na fila. Enviar este lote substitui o pedido que aguarda o agente.</p>' : ''}
+      <p>${plan.items.length} ${plan.items.length === 1 ? 'elemento com alterações' : 'elementos com alterações'}</p>
+      ${payload.userNotes ? `<p>Nota para o agente · ${escapeHtmlLabel(payload.userNotes)}</p>` : ''}
+      ${plan.items.length > 1 ? '<button type="button" class="ajeito-btn" data-expand>Mostrar todos os detalhes</button>' : ''}
+      <ul class="ajeito-apply-plan-list">${renderApplyPlanHtml(plan)}</ul>
+      <button type="button" class="ajeito-btn ajeito-btn--primary" data-confirm>${queue ? 'Substituir e enviar' : 'Confirmar envio'}</button>`, trigger);
+    this.dialog.querySelector('[data-confirm]')?.addEventListener('click', () => void this.confirmSend(payload, trigger, queue));
+    this.dialog.querySelector('[data-expand]')?.addEventListener('click', () => {
+      for (const details of this.dialog.querySelectorAll('details')) details.open = true;
+    });
+  }
+
+  private async confirmSend(reviewed: AjeitoPayload, trigger: string, replacement?: ApplyQueue): Promise<void> {
+    if (this.submitting || this.checkingQueue) return;
+    this.checkingQueue = true;
+    const dialogWasOpen = this.dialog.open;
+    const queue = await this.tracker.refresh();
+    this.checkingQueue = false;
+    if (dialogWasOpen && !this.dialog.open) return;
+    const current = structuredClone(this.store.buildPayload());
+    if (!current.modifications.length) {
+      if (this.dialog.open) this.dialog.close();
+      return;
+    }
+    const changed = this.fingerprint(reviewed) !== this.fingerprint(current);
+    if (changed || queue && queue.attemptId !== replacement?.attemptId) {
+      this.review(current, trigger, queue ?? undefined, changed);
+      return;
+    }
+    if (this.dialog.open) this.dialog.close();
+    const alerts = this.store.countContrastAlerts(current);
+    if (alerts) this.callbacks.onToast(`Contraste abaixo de AA em ${alerts} ${alerts === 1 ? 'elemento' : 'elementos'}.`, 'warning', 4000);
+    this.submitting = true;
     this.render();
-
-    // `null` = servidor offline/erro HTTP; `undefined` = aceito sem o campo (servidor antigo ou corpo ilegível)
-    let delivered: number | null | undefined = null;
     try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 2500);
-
-      const response = await fetch(`http://localhost:${this.serverPort}/apply`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(payload),
-        signal: controller.signal,
-      });
-
-      clearTimeout(timeoutId);
-
-      if (response.ok) {
-        delivered = await this.readDeliveredCount(response);
-      }
-    } catch {
-      delivered = null;
-    }
-
-    try {
-      if (delivered === null) {
-        // Fallback: copia para a área de transferência do usuário em bloco Markdown
-        await this.copyPayloadToClipboard(payload, 'offline');
-      } else if (delivered === 0) {
-        // Ninguém em `ajeito wait`: o servidor enfileirou (TTL 15 min). Não é "Enviado" e o
-        // localStorage fica, para o usuário não perder os ajustes se a fila expirar.
-        this.setAgentListeners(0);
-        await this.copyPayloadToClipboard(payload, 'queued');
-        this.callbacks.onApplyAccepted?.(payload, 0);
-      } else {
-        // `delivered > 0`, ou servidor antigo sem o campo / corpo ilegível: sucesso como antes.
-        const n = payload.modifications.length;
-        this.callbacks.onToast(
-          `Enviado ao agente · ${n} ${n === 1 ? 'elemento' : 'elementos'}`,
-          'success'
-        );
-        // Entregue: esquece registros e Undo/Redo (sem reverter as prévias) e limpa o storage,
-        // senão o próximo clique reenviava tudo com o contraste antigo.
-        this.store.markPayloadSent();
-        this.callbacks.onApplyAccepted?.(payload, delivered);
+      if (!await this.tracker.submit(current, replacement?.attemptId)) {
+        this.callbacks.onToast('O navegador não conseguiu guardar uma cópia recuperável do pedido.', 'error');
+        this.showCopy(current, trigger);
       }
     } finally {
-      this.isSubmitting = false;
+      this.submitting = false;
       this.render();
+      const latest = this.tracker.attempts[0];
+      if (latest) this.callbacks.onApplyChange?.(latest);
     }
   }
 
-  /** Lê `deliveredToListeners` da resposta de `/apply`; `undefined` se ausente ou corpo ilegível. */
-  private async readDeliveredCount(response: Response): Promise<number | undefined> {
-    try {
-      if (typeof response.json !== 'function') return undefined;
-      const body = (await response.json()) as { deliveredToListeners?: unknown } | null;
-      const n = body ? body.deliveredToListeners : undefined;
-      return typeof n === 'number' && Number.isFinite(n) ? n : undefined;
-    } catch {
-      return undefined;
+  public submitPayloadToAgent(): void {
+    this.requestReview(false);
+  }
+
+  private showHistory(): void {
+    const trigger = 'ajeito-apply-history';
+    this.showDialog('Envios', this.tracker.attempts.map((item, i) => `<section class="ajeito-send-entry">
+      <h3>${APPLY_PHASE_LABELS[item.phase]} · ${escapeHtmlLabel(new Date(item.startedAt).toLocaleTimeString('pt-BR'))}</h3>
+      ${item.message ? `<p>${escapeHtmlLabel(item.message)}</p>` : ''}
+      ${item.expiresAt ? `<p>Fila até ${escapeHtmlLabel(new Date(item.expiresAt).toLocaleTimeString('pt-BR'))}</p>` : ''}
+      ${item.payload ? `<button type="button" class="ajeito-btn" data-copy="${i}">Copiar alterações</button>
+        ${['uncertain', 'failed'].includes(item.phase) ? `<button type="button" class="ajeito-btn" data-recover="${i}">Recuperar alterações</button>` : ''}
+        <details><summary>Ver alterações</summary><ul class="ajeito-apply-plan-list">${renderApplyPlanHtml(buildApplyPlan(item.payload, true))}</ul></details>` : ''}
+      </section>`).join(''), trigger);
+    const snapshots = [...this.tracker.attempts];
+    for (const button of this.dialog.querySelectorAll<HTMLButtonElement>('[data-copy], [data-recover]')) {
+      const item = snapshots[Number(button.dataset.copy ?? button.dataset.recover)];
+      button.addEventListener('click', () => {
+        if (!item.payload) return;
+        if (button.dataset.copy !== undefined) void this.copy(item.payload, trigger);
+        else {
+          const result = this.store.recoverApplyDraft(item.payload);
+          this.dialog.close();
+          this.callbacks.onToast(result.skipped
+            ? 'Os ajustes mais recentes foram preservados. O lote original segue disponível em Envios.'
+            : 'Alterações recuperadas no rascunho.', 'info', 5000);
+        }
+      });
     }
   }
 
-  private async copyPayloadToClipboard(
-    payload: AjeitoPayload,
-    reason: 'offline' | 'queued' = 'offline'
-  ): Promise<void> {
-    const markdown = [
-      '✨ **Bora ajeitar!** Aplique este payload do Ajeito Canvas no código-fonte:',
-      '```json',
-      JSON.stringify(payload, null, 2),
-      '```',
-    ].join('\n');
+  private copyText(payload: AjeitoPayload): string {
+    return ['Aplique este payload do Ajeito no código-fonte.', '```json', JSON.stringify(payload, null, 2), '```'].join('\n');
+  }
 
-    const queued = reason === 'queued';
-    const offlineMsg = queued
-      ? 'Nenhum agente escutando. Payload na fila (15 min) e copiado: peça no chat para aplicar o Ajeito ou cole.'
-      : 'Servidor offline. Payload copiado — cole no chat.';
-    const toastMs = queued ? 8000 : 4500;
-
+  private async copy(payload: AjeitoPayload, trigger: string): Promise<void> {
     try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(markdown);
-        this.callbacks.onToast(offlineMsg, 'warning', toastMs);
-        return;
-      }
+      await navigator.clipboard.writeText(this.copyText(payload));
+      this.callbacks.onToast('Alterações copiadas.', 'success');
     } catch {
-      // fallback abaixo se permissão negada
-    }
-
-    const textarea = document.createElement('textarea');
-    textarea.value = markdown;
-    textarea.style.position = 'fixed';
-    textarea.style.opacity = '0';
-    document.body.appendChild(textarea);
-    textarea.select();
-    try {
-      const ok = document.execCommand('copy');
-      if (!ok) throw new Error('execCommand copy falhou');
-      this.callbacks.onToast(offlineMsg, 'warning', toastMs);
-    } catch {
-      this.callbacks.onToast(
-        queued
-          ? 'Nenhum agente escutando. Payload na fila (15 min): peça no chat para aplicar o Ajeito.'
-          : 'Servidor offline e não deu para copiar. Inicie o servidor e tente de novo.',
-        queued ? 'warning' : 'error',
-        queued ? 8000 : 5000
-      );
-    } finally {
-      textarea.remove();
+      this.showCopy(payload, trigger);
     }
   }
 
-  private escapeAttr(str: string): string {
-    return str
-      .replace(/&/g, '&amp;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;')
-      .replace(/</g, '&lt;');
+  private showCopy(payload: AjeitoPayload, trigger: string): void {
+    this.showDialog('Copiar alterações', '<p>Selecione o texto abaixo e use Ctrl+C ou Cmd+C.</p><textarea readonly aria-label="Alterações para copiar"></textarea>', trigger);
+    const text = this.dialog.querySelector('textarea');
+    if (!text) return;
+    text.value = this.copyText(payload);
+    text.focus();
+    text.select();
   }
 }

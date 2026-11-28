@@ -19,18 +19,18 @@ import { SessionStore } from './core/session-store';
 import { FloatingHUD } from './ui/floating-hud';
 import { SelectionOverlay } from './ui/selection-overlay';
 import { ShadowHost } from './ui/shadow-host';
-import { TopBarBridge } from './ui/topbar-bridge';
+import { SELECT_ELEMENT_HINT, TopBarBridge } from './ui/topbar-bridge';
 import { GizmoHandles } from './ui/gizmo-handles';
 import { DragEngine } from './ui/drag-engine';
 import { LayersDrawer } from './ui/layers-drawer';
 import { AjeitoSSEClient } from './core/sse-client';
 import { loadServerTailwindTheme, loadTailwindV4ThemeColors } from './core/tailwind-theme';
-import { buildRuntimeGuardWarning, checkRuntimeEnvironment, findAjeitoScriptTag } from './core/runtime-guard';
+import { buildRuntimeGuardWarning, checkRuntimeEnvironment, findAjeitoScriptTag, resolveAjeitoServerUrl } from './core/runtime-guard';
 import { describeSelectionBoundary } from './core/dom-boundaries';
 import { buildDeterministicSelector } from './core/fiber-inspector';
 import { InteractionLock } from './core/interaction-lock';
 import { findPageInstances } from './core/page-instances';
-import { isSingleListItem } from './ui/floating-hud/hud-helpers';
+import { resolveEffectiveScope } from './ui/floating-hud/hud-helpers';
 import { ApplyLock } from './ui/apply-lock';
 
 declare global {
@@ -83,11 +83,32 @@ export class AjeitoCanvasApp {
 
     this.shadowHost = new ShadowHost();
     this.store = new SessionStore();
+    this.store.isolateTabDraft();
+    const serverUrl = resolveAjeitoServerUrl(AJEITO_BOOT_SCRIPT);
 
     this.shield = new EventShield({
       onUndoShortcut: () => this.handleUndo(),
       onRedoShortcut: () => this.handleRedo(),
-      onEscapePressed: () => this.clearSelection(),
+      onEscapePressed: () => {
+        if (this.topbar?.dismissInner()) return;
+        if (this.hud.activeScrub) { this.hud.activeScrub.cancel(); return; }
+        if (this.hud.openMenu) {
+          const trigger = this.hud.openMenu.trigger;
+          this.hud.closeFieldMenu();
+          trigger.focus({ preventScroll: true });
+          return;
+        }
+        if (this.layersDrawer?.isDrawerOpen() && this.layersDrawer.hasFocus()) { this.layersDrawer.close(); return; }
+        const focused = this.shadowHost.getShadowRoot().activeElement;
+        const details = focused?.closest<HTMLDetailsElement>('details[open]');
+        if (details) {
+          details.open = false;
+          details.querySelector('summary')?.focus();
+          return;
+        }
+        if (focused && this.hud.hudEl.contains(focused)) { this.hud.onClose?.(); return; }
+        this.clearSelection();
+      },
       onArrowNudge: (dx, dy, isShiftHeld) => this.handleKeyboardNudge(dx, dy, isShiftHeld),
       onToggleLayersShortcut: () => this.toggleLayersDrawer(),
       onSelectParentShortcut: () => {
@@ -113,10 +134,17 @@ export class AjeitoCanvasApp {
       this.store,
       (resizedEl) => {
         this.gizmos.syncPositions();
-        this.hud.showForElement(resizedEl);
+        if (this.hud.activeElement === resizedEl) this.hud.refresh();
       },
       (ancestorEl) => {
         this.selectionEngine.selectElementProgrammatically(ancestorEl);
+      },
+      (event) => {
+        this.dragEngine.startDrag(event.clientX, event.clientY, {
+          pointerId: event.pointerId,
+          shiftKey: event.shiftKey,
+          altKey: event.altKey,
+        });
       }
     );
 
@@ -168,6 +196,7 @@ export class AjeitoCanvasApp {
     );
 
     this.selectionEngine = new SelectionEngine({
+      isMultiSelectMode: () => this.topbar.isMultiSelectMode(),
       onHoverChange: (el) => {
         this.overlay.setHoveredElement(el);
       },
@@ -180,6 +209,7 @@ export class AjeitoCanvasApp {
         this.dragEngine.setSelectedElement(el);
         this.hud.showForElement(el, listCtx, selectionList);
         this.layersDrawer?.syncSelection(selectionList, el);
+        this.topbar?.setHasSelection(Boolean(el));
       },
       onDoubleClickInlineEdit: (el) => {
         this.hud.enableInlineTextEdit(el);
@@ -200,9 +230,19 @@ export class AjeitoCanvasApp {
       {
         onHoverElement: (el) => this.overlay.setHoveredElement(el),
         onToast: (msg, variant) => this.shadowHost.showToast(msg, variant),
-        onStateChange: (isOpen) => this.topbar.setLayersOpen(isOpen),
+        onEditSelection: () => this.hud.hudEl.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus(),
+        onStateChange: (isOpen) => {
+          this.topbar.setLayersOpen(isOpen);
+          if (!isOpen) this.topbar.focusControl('ajeito-btn-layers');
+        },
       }
     );
+
+    this.hud.onClose = () => {
+      this.clearSelection();
+      this.topbar.focusControl('ajeito-btn-layers');
+    };
+    this.hud.onResizeDimension = (el, dimension, value) => this.overlay.resizeDimension(el, dimension, value);
 
     this.topbar = new TopBarBridge(
       this.shadowHost.getUILayer(),
@@ -220,15 +260,31 @@ export class AjeitoCanvasApp {
         onRedo: () => this.handleRedo(),
         onClearSession: () => this.handleClearSession(),
         onToast: (msg, variant, durationMs) => this.shadowHost.showToast(msg, variant, durationMs),
-        onApplyAccepted: (payload, delivered) => this.applyLock.open(payload, delivered),
-      }
+        onApplyChange: (attempt) => {
+          if (!attempt.released && this.topbar.canShowApplyOverlay() && !this.applyLock.isLocked() && attempt.payload &&
+            this.store.getModificationCount() === 0 && !this.hud.isInlineEditing() &&
+            (attempt.phase === 'delivered' || attempt.phase === 'working')) {
+            this.applyLock.open(attempt.payload, 1, attempt.deliveryAt ?? attempt.startedAt);
+          }
+          if (!this.applyLock.matches(attempt.id)) return;
+          if (attempt.phase === 'uncertain') this.applyLock.release('timeout', null, false);
+          else if (attempt.phase !== 'sending') this.applyLock.handleApplyStatus({
+            attemptId: attempt.id, sessionId: attempt.sessionId, phase: attempt.phase, message: attempt.message,
+          });
+        },
+      },
+      serverUrl
     );
 
     // Overlay de "aplicando no código": abre quando o /apply é aceito e fecha no apply-status done/failed
     this.applyLock = new ApplyLock(this.shadowHost.getShadowRoot(), {
       guard: this.interactionLock,
       onToast: (msg, variant, durationMs) => this.shadowHost.showToast(msg, variant, durationMs),
-      onLockChange: (locked) => this.topbar.setApplyLocked(locked),
+      onLockChange: (locked) => {
+        this.topbar.setApplyLocked(locked);
+        if (!locked && !this.shadowHost.getShadowRoot().activeElement) this.topbar.focusControl('ajeito-btn-apply');
+      },
+      onRelease: (id) => this.topbar.releaseApply(id),
     });
 
     // Instâncias iguais na página (pageInstances do payload): recontadas a cada envio
@@ -239,6 +295,7 @@ export class AjeitoCanvasApp {
 
     // Inicializa canal SSE bidirecional com o servidor local
     this.sseClient = new AjeitoSSEClient({
+      serverUrl,
       onStatusChange: (connected) => {
         this.topbar.setSSEStatus(connected);
       },
@@ -252,21 +309,18 @@ export class AjeitoCanvasApp {
     this.sseClient.on('agent-status', (data: Partial<AgentStatusEvent>) => {
       if (data && data.message) {
         this.topbar.setAgentStatus(data.message);
-        this.applyLock.handleAgentStatus(data.message);
       }
     });
 
     // Progresso da aplicação do payload (queued -> delivered -> working -> done/failed)
     this.sseClient.on('apply-status', (data: Partial<ApplyStatusEvent>) => {
-      this.applyLock.handleApplyStatus(data);
+      this.topbar.handleApplyStatus(data);
     });
 
     this.sseClient.on('toast', (data: Partial<ToastNotificationEvent>) => {
-      if (data && data.message) {
+      if (data?.message && (!data.attemptId || this.topbar.ownsAttempt(data.attemptId))) {
         this.shadowHost.showToast(data.message, data.type || 'info', data.durationMs || 2500);
       }
-      // `ajeito verify` antigo avisa a conclusão só por toast: vale como `done` do overlay.
-      if (data && data.kind === 'applied') this.applyLock.handleLegacyApplied();
     });
 
     this.sseClient.on('reload', () => {
@@ -302,10 +356,8 @@ export class AjeitoCanvasApp {
     this.loadProjectTheme();
     window.addEventListener('load', () => this.loadProjectTheme(false), { once: true });
 
-    // Reload/HMR no meio da aplicação (o agente editou arquivos): o overlay volta até o done.
-    this.applyLock.restore();
-
     const restored = this.store.restoreFromLocalStorage();
+    this.topbar.restoreAttempts();
     this.setEditMode(this.store.isEditMode());
     if (restored) {
       const restoredCount = this.store.getModificationCount();
@@ -315,7 +367,7 @@ export class AjeitoCanvasApp {
         3000
       );
     } else {
-      this.shadowHost.showToast('Clique num elemento para editar.', 'info');
+      this.shadowHost.showToast(SELECT_ELEMENT_HINT, 'info');
     }
   }
 
@@ -328,6 +380,7 @@ export class AjeitoCanvasApp {
   /** Selecionado cujas instâncias iguais estão contornadas, e as outras instâncias (sem ele). */
   private instanceOutlineOwner: HTMLElement | null = null;
   private instanceOutlineOthers: HTMLElement[] = [];
+  private listOutlineOthers: HTMLElement[] = [];
 
   private notifySelectionBoundary(el: HTMLElement | null): void {
     if (!el) {
@@ -355,6 +408,7 @@ export class AjeitoCanvasApp {
   private syncPageInstances(el: HTMLElement | null, listCtx?: Parameters<FloatingHUD['showForElement']>[1]): void {
     this.instanceOutlineOwner = el;
     this.instanceOutlineOthers = [];
+    this.listOutlineOthers = [];
     if (!el) {
       this.overlay.setPageInstances([]);
       return;
@@ -364,6 +418,16 @@ export class AjeitoCanvasApp {
       const res = findPageInstances(el, { originalClasses: rec.originalClasses });
       rec.pageInstances = { count: res.count, matchStrategy: res.matchStrategy };
       this.instanceOutlineOthers = res.elements.filter((other) => other !== el);
+      SelectionEngine.detectListContext(el, (item, peers) => {
+        const path: number[] = [];
+        for (let child = el; child !== item && child.parentElement; child = child.parentElement) {
+          path.unshift(Array.from(child.parentElement.children).indexOf(child));
+        }
+        this.listOutlineOthers = peers.filter((peer) => peer !== item).flatMap((peer) => {
+          const counterpart = path.reduce<Element | undefined>((node, index) => node?.children[index], peer);
+          return counterpart instanceof HTMLElement ? [counterpart] : [];
+        });
+      });
     } catch {
       this.instanceOutlineOthers = [];
     }
@@ -377,8 +441,8 @@ export class AjeitoCanvasApp {
   private refreshInstanceOutlines(): void {
     const el = this.instanceOutlineOwner;
     const rec = el ? this.store.getRecord(el) : undefined;
-    const hide = !el || (rec?.targetScope === 'instance-only' && isSingleListItem(rec));
-    this.overlay.setPageInstances(hide ? [] : this.instanceOutlineOthers);
+    const scope = rec && resolveEffectiveScope(rec).kind;
+    this.overlay.setPageInstances(scope === 'list' ? this.listOutlineOthers : scope === 'page' ? this.instanceOutlineOthers : []);
   }
 
   /** Carrega as cores do tema do projeto-alvo e atualiza o HUD se algo mudou. */

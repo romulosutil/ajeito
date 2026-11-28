@@ -11,7 +11,7 @@ import { safeWriteFile, validateHtmlAst, validateJsxAst } from '../scripts/ast-v
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
-const PROTOTYPE_INDEX_PATH = path.join(ROOT_DIR, 'prototype', 'index.html');
+const DEMO_HTML_PATH = path.join(ROOT_DIR, 'demo.html');
 const CANVAS_BUNDLE_PATH = path.join(ROOT_DIR, 'scripts', 'ajeito-canvas.js');
 const SERVER_SCRIPT_PATH = path.join(ROOT_DIR, 'scripts', 'ajeito-server.mjs');
 
@@ -104,7 +104,7 @@ async function openSSE(baseUrl, role) {
  * Cria um ambiente DOM mínimo em memória e carrega o SessionStore real
  * diretamente do bundle compilado (`scripts/ajeito-canvas.js`).
  */
-function loadCanvasSessionStore(prototypeHtml) {
+function loadCanvasSessionStore() {
   class MockElement {
     constructor(tagName, options = {}) {
       this.tagName = tagName.toUpperCase();
@@ -242,11 +242,10 @@ function loadCanvasSessionStore(prototypeHtml) {
     querySelectorAll: () => [],
     addEventListener: () => {},
     removeEventListener: () => {},
-    _prototypeHtmlLength: prototypeHtml.length,
   };
 
   const mockWindow = {
-    location: { href: 'http://127.0.0.1:4747/prototype/index.html', origin: 'http://127.0.0.1:4747' },
+    location: { href: 'http://127.0.0.1:4747/demo.html', origin: 'http://127.0.0.1:4747' },
     innerWidth: 1440,
     innerHeight: 900,
     localStorage: mockLocalStorage,
@@ -384,15 +383,15 @@ function buildMergedClasses(mod) {
   return nextClasses.join(' ');
 }
 
-describe('E2E Stress Test — Jornada Figma Refinement (prototype/index.html -> POST /apply -> AST Shield)', () => {
+describe('E2E Stress Test — Jornada Figma Refinement (demo.html -> POST /apply -> AST Shield)', () => {
   let serverProcess = null;
   let testPort = 0;
   let baseUrl = '';
   let tempDir = '';
-  let prototypeHtml = '';
+  let demoHtml = '';
 
   before(async () => {
-    prototypeHtml = fs.readFileSync(PROTOTYPE_INDEX_PATH, 'utf8');
+    demoHtml = fs.readFileSync(DEMO_HTML_PATH, 'utf8');
     tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ajeito-e2e-'));
     testPort = await getFreePort();
     baseUrl = `http://127.0.0.1:${testPort}`;
@@ -438,11 +437,11 @@ describe('E2E Stress Test — Jornada Figma Refinement (prototype/index.html -> 
     }
   });
 
-  it('executa fluxo completo: inspeção de 3 elementos no protótipo, entrega POST /apply -> GET /wait + SSE, e validação AST', async () => {
-    // 1. Verifica carregamento do protótipo real e disponibilidade do bundle no servidor
-    assert.ok(prototypeHtml.includes('<div id="app"></div>'), 'prototype/index.html deve conter #app');
-    const protoAst = validateHtmlAst(prototypeHtml, 'prototype/index.html');
-    assert.equal(protoAst.valid, true, 'prototype/index.html original deve ser HTML5 válido');
+  it('executa fluxo completo: inspeção de 3 elementos, entrega POST /apply -> GET /wait + SSE, e validação AST', async () => {
+    // 1. Verifica o HTML do demo e a disponibilidade do bundle no servidor
+    assert.ok(demoHtml.includes('</body>'));
+    const demoAst = validateHtmlAst(demoHtml, 'demo.html');
+    assert.equal(demoAst.valid, true, 'demo.html original deve ser HTML5 válido');
 
     const bundleRes = await fetch(`${baseUrl}/ajeito-canvas.js`);
     assert.equal(bundleRes.status, 200);
@@ -450,7 +449,7 @@ describe('E2E Stress Test — Jornada Figma Refinement (prototype/index.html -> 
     assert.ok(servedBundle.includes('SessionStore'), 'Servidor deve servir o bundle contendo SessionStore');
 
     // 2. Instancia o SessionStore real e monta os 3 elementos distintos na mesma sessão
-    const { SessionStore, MockElement, appRoot } = loadCanvasSessionStore(prototypeHtml);
+    const { SessionStore, MockElement, appRoot } = loadCanvasSessionStore();
     const store = new SessionStore();
 
     // Elemento 1: Título (Elemento de Texto com ícone <svg> preservado)
@@ -682,18 +681,19 @@ export function RefinedReturnPanel() {
     assert.equal(tsxWriteResult.blocked, false);
     assert.equal(fs.existsSync(tsxTargetPath), true);
 
-    // Valida também documento HTML5 derivado do prototype/index.html real
-    const mutatedPrototypeHtml = prototypeHtml.replace(
-      '<div id="app"></div>',
-      `<div id="app">
+    // Valida também documento HTML5 derivado do demo.html real.
+    const refinedDemoHtml = demoHtml.replace(
+      '</body>',
+      `<div id="refined-app">
     <section id="rj-return-card" class="${cardClasses}">
       <h1 id="rj-headline" class="${titleClasses}">${modTitle.textDiff.preservedChildren[0].outerHtmlSnippet}<span>${modTitle.textDiff.current}</span></h1>
       <button id="rj-approve-btn" type="button" class="${buttonClasses}">Aprovar lote</button>
     </section>
-  </div>`
+  </div>
+</body>`
     );
-    const htmlTargetPath = path.join(tempDir, 'prototype-refined.html');
-    const htmlDryRun = safeWriteFile(htmlTargetPath, mutatedPrototypeHtml, { dryRun: true });
+    const htmlTargetPath = path.join(tempDir, 'demo-refined.html');
+    const htmlDryRun = safeWriteFile(htmlTargetPath, refinedDemoHtml, { dryRun: true });
     assert.equal(htmlDryRun.success, true);
     assert.equal(htmlDryRun.blocked, false);
     assert.equal(htmlDryRun.validation.valid, true);

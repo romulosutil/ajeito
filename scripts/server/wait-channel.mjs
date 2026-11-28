@@ -90,6 +90,12 @@ export function createWaitChannel({ queueTtlMs = 900_000, onListenersChange = nu
     get hasQueued() {
       return Boolean(queued) && Date.now() - queuedAt < queueTtlMs;
     },
+    get queuedPayload() {
+      return this.hasQueued ? queued : null;
+    },
+    get expiresAt() {
+      return queuedAt + queueTtlMs;
+    },
 
     /** Entrega a todos os ouvintes vivos; se nenhum recebeu, enfileira. Retorna quantos receberam. */
     deliver(payload) {

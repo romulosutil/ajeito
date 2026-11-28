@@ -58,6 +58,72 @@ test.describe('drag and drop', () => {
     await expect.poll(() => selectedId(page)).toBe('card-1');
   });
 
+  test('reordenar e desfazer preservam os estilos autorais dos irmãos', async ({ page }) => {
+    await openCanvas(page);
+    const card = page.locator('#card-2');
+    const inlineBefore = await card.evaluate((el) => {
+      el.style.setProperty('transform', 'scale(0.98)', 'important');
+      el.style.transition = 'opacity 1s ease';
+      el.style.translate = '2px 3px';
+      el.style.willChange = 'opacity';
+      return el.getAttribute('style');
+    });
+    const animations = () => card.evaluate(async (el) => {
+      const active = el.getAnimations();
+      await Promise.allSettled(active.map((animation) => animation.finished));
+      return active.length;
+    });
+
+    const from = await cardPadPoint(page, '#card-1');
+    const card3 = await rectOf(page, '#card-3');
+    await pressAndDrag(page, from, { x: card3.x + card3.width - 20, y: card3.y + 40 });
+    await page.mouse.up();
+    await expect.poll(() => order(page)).toEqual(['card-2', 'card-3', 'card-1']);
+    await animations();
+    await expect(card).toHaveAttribute('style', inlineBefore);
+
+    await page.keyboard.press('Control+z');
+    await expect.poll(() => order(page)).toEqual(['card-1', 'card-2', 'card-3']);
+    await animations();
+    await expect(card).toHaveAttribute('style', inlineBefore);
+  });
+
+  test('recarregar mantém a reordenação e a edição no card certo sem IDs', async ({ page }) => {
+    await page.addInitScript(() => {
+      document.addEventListener('DOMContentLoaded', () => {
+        document.querySelectorAll('#cards > .card').forEach((card) => {
+          card.dataset.card = card.id;
+          card.removeAttribute('id');
+        });
+      });
+    });
+    await openCanvas(page);
+    const orderWithoutIds = () => page.locator('#cards > .card').evaluateAll((cards) => cards.map((card) => card.dataset.card));
+    const card1 = '[data-card="card-1"]';
+    const card2 = page.locator('[data-card="card-2"]');
+    const from = await cardPadPoint(page, card1);
+    const target = await rectOf(page, '[data-card="card-3"]');
+    await pressAndDrag(page, from, { x: target.x + target.width - 20, y: target.y + 40 });
+    await page.mouse.up();
+    const editedOrder = ['card-2', 'card-3', 'card-1'];
+    await expect.poll(orderWithoutIds).toEqual(editedOrder);
+
+    await card2.evaluate((el) => window.__AJEITO_INSTANCE__.getSelectionEngine().selectElementProgrammatically(el));
+    await page.locator('#ajeito-color-bg').fill('#ff0000');
+    await page.reload();
+    await expect(page.locator('#ajeito-btn-apply')).toBeVisible();
+    await expect.poll(orderWithoutIds).toEqual(editedOrder);
+    await expect(card2).toHaveCSS('background-color', 'rgb(255, 0, 0)');
+    await expect(page.locator(card1)).toHaveCSS('background-color', 'rgb(30, 41, 59)');
+
+    await page.locator('#ajeito-btn-undo').click();
+    await page.locator('#ajeito-btn-undo').click();
+    await expect.poll(orderWithoutIds).toEqual(['card-1', 'card-2', 'card-3']);
+    await expect(card2).toHaveCSS('background-color', 'rgb(30, 41, 59)');
+    await page.locator('#ajeito-btn-redo').click();
+    await expect.poll(orderWithoutIds).toEqual(editedOrder);
+  });
+
   test('Esc durante o arraste cancela: nada é reordenado e a opacidade volta', async ({ page }) => {
     await openCanvas(page);
     const before = await rectOf(page, '#card-1');

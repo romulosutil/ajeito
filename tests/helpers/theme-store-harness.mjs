@@ -119,7 +119,7 @@ export function setupThemeStore({ base = {}, elementsBySelector = {}, windowExtr
     detectComponentBehaviors: () => ({ activeStateTarget: 'default', detectedStates: [], behavioralClasses: [] }),
     extractComponentStack: () => [],
     findReactFiberOnElement: () => null,
-    SelectionEngine: { detectListContext: () => null },
+    SelectionEngine: { detectListContext: () => ({ isLikelyListItem: false, listScope: 'all-items' }) },
   };
   const names = Object.keys(deps);
   const code = [

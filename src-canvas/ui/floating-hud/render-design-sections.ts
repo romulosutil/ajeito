@@ -4,6 +4,7 @@
  */
 
 import { AjeitoIcons } from '../icons';
+import { SelectionEngine } from '../../core/selection-engine';
 import { escapeHtml, SCOPE_LABELS, formatContrastBadgeText } from './hud-helpers';
 import type { HudViewModel } from './view-model';
 import type { FloatingHUD } from '../floating-hud';
@@ -11,11 +12,16 @@ import type { FloatingHUD } from '../floating-hud';
 /** Accordion Layout (direção, centralizar, gap, padding). */
 export function renderLayoutSection(this: FloatingHUD, v: HudViewModel): string {
   const { currentPadding, currentGap, isRowDir, isColumnDir, isCentered, spacingStatusHtml } = v;
+  const rect = this.activeElement?.getBoundingClientRect();
   return this.renderAccordionSection(
           'spacing',
           'Layout',
           spacingStatusHtml,
           `
+          ${rect ? `<div class="ajeito-prop-grid">${(['width', 'height'] as const).map((dimension) => {
+            const label = dimension === 'width' ? 'Largura' : 'Altura';
+            return `<label class="ajeito-prop"><span class="ajeito-prop-caption">${label} (px)</span><input class="ajeito-field ajeito-field-input" id="ajeito-dimension-${dimension}" data-resize-dimension="${dimension}" type="number" min="0" value="${Math.round(rect[dimension])}"></label>`;
+          }).join('')}</div>` : ''}
           <div class="ajeito-prop">
             <span class="ajeito-prop-caption">Direção</span>
             <div class="ajeito-prop-row">
@@ -102,6 +108,7 @@ export function renderTypographySection(this: FloatingHUD, v: HudViewModel): str
           'Texto',
           typoStatusHtml,
           `
+          ${SelectionEngine.canEditText(this.activeElement) ? '<button type="button" class="ajeito-btn" id="ajeito-hud-edit-text">Editar texto</button>' : ''}
           <div class="ajeito-prop-grid">
             <div class="ajeito-prop ajeito-prop--wide">
               <span class="ajeito-prop-caption">Família</span>

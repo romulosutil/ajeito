@@ -95,19 +95,32 @@ const waitChannel = createWaitChannel({
   onListenersChange: (listeners) => broadcastSSE('agent-listening', { listeners }, { target: 'browser' }),
   // Payload que estava na fila (sem agente na hora do clique) acabou de ser retirado por um `wait`
   onQueuedDelivered: (payload) =>
-    emitApplyStatus('delivered', describeDelivery(payload), payload && payload.sessionId ? payload.sessionId : null),
+    emitApplyStatus('delivered', describeDelivery(payload), payload?.sessionId ?? null, payload?.attemptId),
 });
 
 /** sessionId do último `/apply` aceito: usado quando o agente reporta progresso sem informar a sessão. */
 let lastApplySessionId = null;
+const applyAttempts = new Map();
+const applyPhaseOrder = ['queued', 'delivered', 'working', 'done', 'failed'];
+const legacyQueueId = 'legacy';
 
 /**
  * Progresso do "Ajeitar Código" para o navegador (overlay do canvas).
  * Contrato: `apply-status` { phase: queued|delivered|working|done|failed, message?, sessionId?, at }.
  */
-function emitApplyStatus(phase, message, sessionId) {
+function emitApplyStatus(phase, message, sessionId, attemptId, expiresAt) {
   const data = { phase, sessionId: sessionId === undefined ? lastApplySessionId : sessionId, at: Date.now() };
   if (typeof message === 'string' && message.trim()) data.message = message.trim();
+  if (attemptId) {
+    const previous = applyAttempts.get(attemptId);
+    if (!previous || !applyPhaseOrder.includes(phase)) return 0;
+    if (sessionId && previous.sessionId !== sessionId) return 0;
+    if (['done', 'failed'].includes(previous.phase) || applyPhaseOrder.indexOf(phase) < applyPhaseOrder.indexOf(previous.phase)) return 0;
+    data.attemptId = attemptId;
+    data.sessionId = previous.sessionId;
+    if (expiresAt) data.expiresAt = expiresAt;
+    applyAttempts.set(attemptId, data);
+  }
   return broadcastSSE('apply-status', data, { target: 'browser' });
 }
 
@@ -795,6 +808,17 @@ function handleRequest(req, res) {
   }
 
   // 2.1 Canal SSE: stream de eventos para navegador / CLI / agente
+  if (req.method === 'GET' && pathname === '/apply-status') {
+    const id = parsedUrl.searchParams.get('attemptId');
+    const status = applyAttempts.get(id) ?? null;
+    const queued = waitChannel.queuedPayload;
+    sendJsonSafe(res, 200, {
+      status,
+      queue: queued ? { attemptId: queued.attemptId || legacyQueueId, expiresAt: waitChannel.expiresAt } : null,
+    });
+    return;
+  }
+
   if (req.method === 'GET' && pathname === '/events') {
     const requestedRole = parsedUrl.searchParams.get('role') || 'browser';
     const role = SSE_ROLES.has(requestedRole) ? requestedRole : 'browser';
@@ -870,7 +894,10 @@ function handleRequest(req, res) {
       }
 
       const eventName = message.event.trim();
-      const delivered = broadcastSSE(eventName, message.data === undefined ? null : message.data, {
+      const d = message.data;
+      const delivered = eventName === 'apply-status' && d?.attemptId && (target === 'all' || target === 'browser')
+        ? emitApplyStatus(d.phase, d.message, d.sessionId, d.attemptId)
+        : broadcastSSE(eventName, d === undefined ? null : d, {
         target,
         excludeClientId: typeof message.clientId === 'string' ? message.clientId : null,
       });
@@ -925,6 +952,29 @@ function handleRequest(req, res) {
           sendJsonSafe(res, 400, { ok: false, error: validationError });
           return;
         }
+        const attemptId = payload.attemptId;
+        if (attemptId !== undefined && (typeof attemptId !== 'string' || !/^[\w-]{16,100}$/.test(attemptId))) {
+          sendJsonSafe(res, 400, { ok: false, error: 'Identificador de tentativa inválido.' });
+          return;
+        }
+        const previous = attemptId && applyAttempts.get(attemptId);
+        if (previous) {
+          sendJsonSafe(res, 200, { ok: true, status: previous });
+          return;
+        }
+        const queued = waitChannel.queuedPayload;
+        const queuedId = queued ? queued.attemptId || legacyQueueId : null;
+        if (attemptId && queuedId && parsedUrl.searchParams.get('replace') !== queuedId) {
+          sendJsonSafe(res, 409, { ok: false, queue: { attemptId: queuedId, expiresAt: waitChannel.expiresAt } });
+          return;
+        }
+        if (queued?.attemptId) {
+          emitApplyStatus('failed', 'Pedido substituído na fila por outro envio.', queued.sessionId, queued.attemptId);
+        }
+        if (attemptId) {
+          if (applyAttempts.size >= 1024) applyAttempts.delete(applyAttempts.keys().next().value);
+          applyAttempts.set(attemptId, { sessionId: payload.sessionId || null });
+        }
 
         // Salva backup em disco para inspeção ou fallback da CLI
         try {
@@ -939,6 +989,7 @@ function handleRequest(req, res) {
 
         // Notifica o canal SSE: resumo para CLI/agente e confirmação para o navegador
         const summary = {
+          ...(attemptId ? { attemptId } : {}),
           sessionId: payload.sessionId ? payload.sessionId : null,
           modificationsCount: Array.isArray(payload.modifications) ? payload.modifications.length : 0,
           receivedAt: Date.now(),
@@ -947,10 +998,10 @@ function handleRequest(req, res) {
         broadcastSSE('apply', summary, { target: 'agent' });
         broadcastSSE('apply-ack', { ...summary, ok: true }, { target: 'browser' });
         lastApplySessionId = summary.sessionId;
-        if (deliveredToListeners > 0) emitApplyStatus('delivered', describeDelivery(payload), summary.sessionId);
-        else emitApplyStatus('queued', 'Nenhum agente em escuta', summary.sessionId);
+        if (deliveredToListeners > 0) emitApplyStatus('delivered', describeDelivery(payload), summary.sessionId, attemptId);
+        else emitApplyStatus('queued', 'Nenhum agente em escuta', summary.sessionId, attemptId, waitChannel.expiresAt);
 
-        sendJsonSafe(res, 200, { ok: true, deliveredToListeners, savedToFile: LAST_PAYLOAD_FILE });
+        sendJsonSafe(res, 200, { ok: true, deliveredToListeners, savedToFile: LAST_PAYLOAD_FILE, status: attemptId ? applyAttempts.get(attemptId) : undefined });
       })
       .catch((err) => sendJsonSafe(res, 500, { ok: false, error: String(err && err.message ? err.message : err) }));
     return;
