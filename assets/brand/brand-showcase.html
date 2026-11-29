@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ajeito — Brand Portal & Kit de Apresentação</title>
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../design-tokens.css" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--ajeito-bg-void);
+      color: var(--ajeito-text-primary);
+      font-family: var(--ajeito-font-sans);
+      line-height: 1.55;
+      padding: 48px 24px 88px;
+    }
+    .container { max-width: 1200px; margin: 0 auto; display: flex; flex-direction: column; gap: 56px; }
+    .mono { font-family: var(--ajeito-font-mono); font-variant-numeric: tabular-nums; }
+    .display { font-family: var(--ajeito-font-display); }
+    header {
+      display: flex; flex-wrap: wrap; gap: 24px; align-items: center; justify-content: space-between;
+      border-bottom: 1px solid var(--ajeito-border-subtle); padding-bottom: 28px;
+    }
+    .tag {
+      display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px;
+      background: var(--ajeito-accent-soft); border: 1px solid rgba(59,130,246,0.35);
+      color: #93C5FD; font-size: 13px; font-weight: 600;
+    }
+    h2 { font-family: var(--ajeito-font-display); font-size: 28px; font-weight: 800; letter-spacing: -0.5px; margin-bottom: 18px; }
+    .grid-logos { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px; }
+    .card {
+      background: var(--ajeito-bg-obsidian); border: 1px solid var(--ajeito-border-subtle);
+      border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 16px;
+    }
+    .card.light { background: #FFFFFF; color: #0F172A; }
+    .card img { max-width: 100%; height: 110px; object-fit: contain; }
+    .swatch-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; }
+    .swatch {
+      background: var(--ajeito-bg-surface); border: 1px solid var(--ajeito-border-subtle);
+      border-radius: 12px; overflow: hidden; cursor: pointer; transition: transform .15s ease, border-color .15s ease;
+    }
+    .swatch:hover { transform: translateY(-2px); border-color: var(--ajeito-accent); }
+    .swatch-color { height: 76px; display: flex; align-items: flex-end; padding: 10px; }
+    .swatch-meta { padding: 12px; font-size: 13px; }
+    .gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(480px, 1fr)); gap: 24px; }
+    .gallery figure {
+      background: var(--ajeito-bg-obsidian); border: 1px solid var(--ajeito-border-subtle);
+      border-radius: 16px; overflow: hidden;
+    }
+    .gallery img { width: 100%; display: block; }
+    .gallery figcaption { padding: 14px 18px; font-size: 13px; color: var(--ajeito-text-secondary); display: flex; justify-content: space-between; }
+    .toast {
+      position: fixed; bottom: 24px; right: 24px; background: #2563EB; color: #fff;
+      padding: 10px 16px; border-radius: 10px; font-size: 13px; font-weight: 600;
+      opacity: 0; transform: translateY(8px); transition: all .2s ease; pointer-events: none;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <header>
+      <div>
+        <img src="./logo-horizontal-dark.svg" alt="Ajeito" style="height: 68px;" />
+      </div>
+      <div style="display:flex; gap:10px; flex-wrap:wrap;">
+        <span class="tag mono">"bora ajeitar"</span>
+        <span class="tag mono" style="background:rgba(34,197,94,0.14);border-color:rgba(34,197,94,0.35);color:#86EFAC;">Brand Kit v1.0</span>
+      </div>
+    </header>
+
+    <section>
+      <h2>Logotipos Oficiais</h2>
+      <div class="grid-logos">
+        <div class="card"><img src="./logo-mark.svg" alt="Logo Mark" /><span class="mono" style="font-size:12px;color:#8C8C8C;">logo-mark.svg</span></div>
+        <div class="card"><img src="./logo-icon-dark.svg" alt="App Icon Dark" /><span class="mono" style="font-size:12px;color:#8C8C8C;">logo-icon-dark.svg</span></div>
+        <div class="card"><img src="./logo-horizontal-dark.svg" alt="Horizontal Dark" /><span class="mono" style="font-size:12px;color:#8C8C8C;">logo-horizontal-dark.svg</span></div>
+        <div class="card light"><img src="./logo-horizontal-light.svg" alt="Horizontal Light" /><span class="mono" style="font-size:12px;color:#475569;">logo-horizontal-light.svg</span></div>
+        <div class="card"><img src="./logo-stacked-dark.svg" alt="Stacked Dark" /><span class="mono" style="font-size:12px;color:#8C8C8C;">logo-stacked-dark.svg</span></div>
+        <div class="card light"><img src="./logo-stacked-light.svg" alt="Stacked Light" /><span class="mono" style="font-size:12px;color:#475569;">logo-stacked-light.svg</span></div>
+        <div class="card"><img src="./logo-mono-white.svg" alt="Mono White" /><span class="mono" style="font-size:12px;color:#8C8C8C;">logo-mono-white.svg</span></div>
+        <div class="card light"><img src="./logo-mono-black.svg" alt="Mono Black" /><span class="mono" style="font-size:12px;color:#475569;">logo-mono-black.svg</span></div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Paleta de Cores (clique para copiar Hex)</h2>
+      <div class="swatch-grid" id="swatches"></div>
+    </section>
+
+    <section>
+      <h2>Imagens de Apresentação</h2>
+      <div class="gallery">
+        <figure><img src="./01-hero-banner.png" alt="Hero Banner" /><figcaption><span>01 — Hero Banner (1920×1080)</span><span class="mono">01-hero-banner.png</span></figcaption></figure>
+        <figure><img src="./02-github-og-social.png" alt="GitHub OG" /><figcaption><span>02 — GitHub / Open Graph (1280×640)</span><span class="mono">02-github-og-social.png</span></figcaption></figure>
+        <figure><img src="./03-feature-showcase.png" alt="Feature Showcase" /><figcaption><span>03 — Bento Grid de Recursos (1920×1080)</span><span class="mono">03-feature-showcase.png</span></figcaption></figure>
+        <figure><img src="./04-workflow-comparison.png" alt="Workflow Comparison" /><figcaption><span>04 — Fluxo & Comparativo (1920×1080)</span><span class="mono">04-workflow-comparison.png</span></figcaption></figure>
+        <figure><img src="./05-brand-identity-sheet.png" alt="Brand Identity Sheet" /><figcaption><span>05 — Prancha de Identidade (1920×1080)</span><span class="mono">05-brand-identity-sheet.png</span></figcaption></figure>
+        <figure><img src="./06-social-square-launch.png" alt="Social Square" /><figcaption><span>06 — Card Social Quadrado (1080×1080)</span><span class="mono">06-social-square-launch.png</span></figcaption></figure>
+      </div>
+    </section>
+  </main>
+
+  <div class="toast mono" id="toast">Copiado!</div>
+  <script>
+    const colors = [
+      ['Void Canvas', '#0B0C10', '#F2F2F2', '--ajeito-bg-void'],
+      ['Inspector Surface', '#1E1E1E', '#F2F2F2', '--ajeito-bg-surface'],
+      ['Ajeito Blue', '#3B82F6', '#FFFFFF', '--ajeito-accent'],
+      ['Component Violet', '#8B5CF6', '#FFFFFF', '--ajeito-component'],
+      ['Emerald DS', '#22C55E', '#052E16', '--ajeito-success'],
+      ['Measure Rose', '#F43F5E', '#FFFFFF', '--ajeito-measure'],
+      ['Sky Atom', '#60A5FA', '#0F172A', '--ajeito-atom-fg'],
+      ['Light Paper', '#FFFFFF', '#0F172A', 'light surface'],
+    ];
+    const grid = document.getElementById('swatches');
+    const toast = document.getElementById('toast');
+    colors.forEach(([name, hex, ink, token]) => {
+      const el = document.createElement('div');
+      el.className = 'swatch';
+      el.innerHTML = `<div class="swatch-color" style="background:${hex};color:${ink}"><span class="mono" style="font-size:12px;font-weight:700">${hex}</span></div><div class="swatch-meta"><strong>${name}</strong><div class="mono" style="font-size:11px;color:#8C8C8C">${token}</div></div>`;
+      el.onclick = () => {
+        navigator.clipboard?.writeText(hex);
+        toast.textContent = `Copiado ${hex}`;
+        toast.classList.add('show');
+        setTimeout(() => toast.classList.remove('show'), 1400);
+      };
+      grid.appendChild(el);
+    });
+  </script>
+</body>
+</html>

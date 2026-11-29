@@ -1,0 +1,124 @@
+{
+  "$schema": "https://tr.designtokens.org/format/",
+  "brand": {
+    "name": "Ajeito",
+    "tagline": "Figma no Localhost.",
+    "trigger": "bora ajeitar",
+    "version": "1.0.0"
+  },
+  "primitive": {
+    "color": {
+      "void-950": "#0B0C10",
+      "obsidian-900": "#14161D",
+      "slate-900": "#0F172A",
+      "neutral-900": "#1E1E1E",
+      "neutral-850": "#2A2A2A",
+      "neutral-800": "#2B2B2B",
+      "neutral-700": "#3A3A3A",
+      "neutral-400": "#8C8C8C",
+      "neutral-300": "#B3B3B3",
+      "neutral-100": "#F2F2F2",
+      "white": "#FFFFFF",
+      "slate-50": "#F8FAFC",
+      "blue-400": "#60A5FA",
+      "blue-500": "#3B82F6",
+      "blue-600": "#2F6FE0",
+      "blue-700": "#2563EB",
+      "cyan-400": "#38BDF8",
+      "violet-400": "#A78BFA",
+      "violet-500": "#8B5CF6",
+      "violet-600": "#7C3AED",
+      "emerald-400": "#34D399",
+      "emerald-500": "#10B981",
+      "green-500": "#22C55E",
+      "amber-500": "#F59E0B",
+      "amber-700": "#B45309",
+      "red-400": "#F87171",
+      "red-500": "#EF4444",
+      "rose-500": "#F43F5E",
+      "pink-400": "#F472B6",
+      "pink-500": "#EC4899"
+    },
+    "fontFamily": {
+      "display": "'Plus Jakarta Sans', Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",
+      "sans": "Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",
+      "mono": "'JetBrains Mono', 'SF Mono', Consolas, ui-monospace, monospace"
+    },
+    "radius": {
+      "xs": "4px",
+      "sm": "6px",
+      "md": "8px",
+      "lg": "12px",
+      "xl": "16px",
+      "2xl": "24px",
+      "pill": "9999px"
+    },
+    "space": {
+      "1": "4px",
+      "2": "8px",
+      "3": "12px",
+      "4": "16px",
+      "6": "24px",
+      "8": "32px",
+      "12": "48px"
+    }
+  },
+  "semantic": {
+    "dark": {
+      "bg-void": "{primitive.color.void-950}",
+      "bg-surface": "{primitive.color.neutral-900}",
+      "bg-elevated": "{primitive.color.neutral-800}",
+      "bg-control": "{primitive.color.neutral-850}",
+      "bg-active": "{primitive.color.neutral-700}",
+      "border-subtle": "rgba(255, 255, 255, 0.08)",
+      "border-default": "rgba(255, 255, 255, 0.12)",
+      "text-primary": "{primitive.color.neutral-100}",
+      "text-secondary": "{primitive.color.neutral-300}",
+      "text-tertiary": "{primitive.color.neutral-400}",
+      "accent-primary": "{primitive.color.blue-500}",
+      "accent-hover": "{primitive.color.blue-600}",
+      "accent-glow": "{primitive.color.blue-400}",
+      "scope-instance": "{primitive.color.blue-500}",
+      "scope-component": "{primitive.color.violet-500}",
+      "scope-design-system": "{primitive.color.green-500}",
+      "measure-ruler": "{primitive.color.rose-500}",
+      "spacing-guide": "{primitive.color.pink-500}",
+      "wcag-pass": "{primitive.color.green-500}",
+      "wcag-warn": "{primitive.color.amber-500}",
+      "wcag-fail": "{primitive.color.red-500}"
+    },
+    "light": {
+      "bg-void": "{primitive.color.slate-50}",
+      "bg-surface": "{primitive.color.white}",
+      "bg-elevated": "{primitive.color.white}",
+      "border-subtle": "rgba(15, 23, 42, 0.08)",
+      "border-default": "rgba(15, 23, 42, 0.14)",
+      "text-primary": "{primitive.color.slate-900}",
+      "text-secondary": "#475569",
+      "text-tertiary": "#64748B",
+      "accent-primary": "{primitive.color.blue-700}",
+      "scope-instance": "{primitive.color.blue-700}",
+      "scope-component": "{primitive.color.violet-600}",
+      "scope-design-system": "#16A34A"
+    }
+  },
+  "component": {
+    "atomicRoles": {
+      "atom": { "fg": "{primitive.color.blue-400}", "bg": "rgba(96, 165, 250, 0.16)" },
+      "molecule": { "fg": "{primitive.color.violet-400}", "bg": "rgba(167, 139, 250, 0.16)" },
+      "organism": { "fg": "{primitive.color.pink-400}", "bg": "rgba(244, 114, 182, 0.16)" },
+      "page": { "fg": "{primitive.color.emerald-400}", "bg": "rgba(52, 211, 153, 0.16)" }
+    },
+    "selectionBox": {
+      "borderWidth": "1.5px",
+      "handleSize": "8px",
+      "handleFill": "{primitive.color.white}",
+      "badgeHeight": "20px"
+    },
+    "hud": {
+      "shadow": "0 8px 24px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.08)",
+      "radius": "{primitive.radius.lg}",
+      "ease": "cubic-bezier(0.16, 1, 0.3, 1)"
+    }
+  }
+}

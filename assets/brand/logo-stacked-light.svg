@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 520" width="640" height="520" fill="none">
+  <defs>
+    <linearGradient id="slight-a-grad" x1="230" y1="88" x2="410" y2="268" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2563EB" />
+      <stop offset="55%" stop-color="#3B82F6" />
+      <stop offset="100%" stop-color="#7C3AED" />
+    </linearGradient>
+    <linearGradient id="slight-bar-grad" x1="274" y1="210" x2="366" y2="210" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0284C7" />
+      <stop offset="100%" stop-color="#10B981" />
+    </linearGradient>
+  </defs>
+
+  <rect x="192" y="48" width="256" height="256" rx="12" fill="#2563EB" fill-opacity="0.06" stroke="#2563EB" stroke-width="5" />
+  <path d="M306 90C311 79 329 79 334 90L402 262C405 270 399 278 391 278H366C360 278 355 274 353 268L320 172L287 268C285 274 280 278 274 278H249C241 278 235 270 238 262L306 90Z" fill="url(#slight-a-grad)" />
+  <rect x="278" y="208" width="84" height="21" rx="10.5" fill="url(#slight-bar-grad)" />
+  <circle cx="320" cy="218.5" r="3.5" fill="#FFFFFF" />
+
+  <rect x="178" y="34" width="28" height="28" rx="6" fill="#FFFFFF" stroke="#2563EB" stroke-width="5" />
+  <rect x="434" y="34" width="28" height="28" rx="6" fill="#FFFFFF" stroke="#2563EB" stroke-width="5" />
+  <rect x="178" y="290" width="28" height="28" rx="6" fill="#FFFFFF" stroke="#2563EB" stroke-width="5" />
+  <rect x="434" y="290" width="28" height="28" rx="6" fill="#FFFFFF" stroke="#2563EB" stroke-width="5" />
+
+  <text x="320" y="424" text-anchor="middle" fill="#0F172A" font-family="'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="112" font-weight="800" letter-spacing="-3">ajeito</text>
+  <text x="320" y="472" text-anchor="middle" fill="#1D4ED8" font-family="'JetBrains Mono', Consolas, ui-monospace, monospace" font-size="18" font-weight="600" letter-spacing="3.5">FIGMA NO LOCALHOST</text>
+</svg>

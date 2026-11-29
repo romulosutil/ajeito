@@ -1,0 +1,212 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      font-family: 'Inter', sans-serif;
+      color: #F2F2F2;
+      overflow: hidden;
+    }
+    .s3-bg { position: absolute; inset: 0; background: #0B0C10; }
+    .s3-glow {
+      position: absolute;
+      width: 820px;
+      height: 820px;
+      left: 130px;
+      top: 130px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(139, 92, 246, 0.24) 0%, rgba(11, 12, 16, 0) 70%);
+    }
+    .s3-grid {
+      position: absolute;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+      background-size: 44px 44px;
+    }
+    .s3-stage {
+      position: absolute;
+      inset: 0;
+      padding: 88px 90px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 36px;
+    }
+    .s3-top { text-align: center; display: flex; flex-direction: column; gap: 12px; }
+    .s3-kicker {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 16px;
+      font-weight: 700;
+      color: #C4B5FD;
+      letter-spacing: 2px;
+    }
+    .s3-h2 {
+      font-family: 'Montserrat', 'Inter', sans-serif;
+      font-size: 52px;
+      font-weight: 900;
+      letter-spacing: -1.6px;
+      line-height: 1.06;
+      color: #FFFFFF;
+    }
+    .s3-hud {
+      width: 780px;
+      background: #1E1E1E;
+      border: 1.5px solid #363636;
+      border-top: 6px solid #3B82F6;
+      border-radius: 22px;
+      padding: 34px;
+      box-shadow: 0 28px 80px rgba(0, 0, 0, 0.72);
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+    .s3-hud-head { display: flex; align-items: center; justify-content: space-between; }
+    .s3-role {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 15px;
+      font-weight: 700;
+      padding: 6px 14px;
+      border-radius: 7px;
+      background: #2E224D;
+      color: #C4B5FD;
+    }
+    .s3-seg {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      background: #141414;
+      padding: 8px;
+      border-radius: 14px;
+    }
+    .s3-seg-btn {
+      text-align: center;
+      padding: 16px 10px;
+      border-radius: 10px;
+      font-size: 20px;
+      font-weight: 700;
+      color: #CBD5E1;
+    }
+    .s3-scrub-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .s3-scrub {
+      background: #2A2A2A;
+      border: 1px solid #3E3E3E;
+      border-radius: 12px;
+      padding: 16px 20px;
+      display: flex;
+      justify-content: space-between;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 20px;
+    }
+    .s3-wcag-box {
+      background: #2A2A2A;
+      border: 1.5px solid #3E3E3E;
+      border-radius: 14px;
+      padding: 20px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .s3-wcag-pill {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 19px;
+      font-weight: 700;
+      padding: 8px 18px;
+      border-radius: 999px;
+      background: #451A1A;
+      color: #FCA5A5;
+    }
+  </style>
+
+  <div id="root" data-composition-id="scene-3-hud" data-width="1080" data-height="1080">
+    <div class="s3-bg">
+      <div id="s3-glow" class="s3-glow"></div>
+      <div class="s3-grid"></div>
+    </div>
+
+    <div class="s3-stage">
+      <div id="s3-top-clip" class="clip" data-start="0" data-duration="4.65">
+        <div id="s3-top" class="s3-top">
+          <div class="s3-kicker" data-layout-ignore>FLOATING HUD INSPECTOR</div>
+          <h2 class="s3-h2">Escopo em cascata &amp;<br>WCAG 2.1 ao vivo.</h2>
+        </div>
+      </div>
+
+      <div id="s3-hud-clip" class="clip" data-start="0.05" data-duration="4.60">
+        <div id="s3-hud" class="s3-hud">
+          <div class="s3-hud-head">
+            <div style="display:flex;align-items:center;gap:14px;">
+              <span class="s3-role" data-layout-ignore>MOLECULE</span>
+              <span style="font-size:26px;font-weight:700;color:#FFFFFF;">PricingCard</span>
+            </div>
+            <span style="font-family:'JetBrains Mono',monospace;font-size:18px;color:#CBD5E1;" data-layout-ignore>Card.tsx:42</span>
+          </div>
+
+          <div class="s3-seg">
+            <div id="seg-inst" class="s3-seg-btn" style="background:#1D4ED8;color:#FFFFFF;" data-layout-ignore>Esta tela</div>
+            <div id="seg-comp" class="s3-seg-btn" data-layout-ignore>Comp. Base</div>
+            <div id="seg-ds" class="s3-seg-btn" data-layout-ignore>DS + Docs</div>
+          </div>
+
+          <div class="s3-scrub-row">
+            <div class="s3-scrub" data-layout-ignore><span style="color:#B3B3B3;">P</span><span style="color:#FFFFFF;font-weight:700;">24px</span></div>
+            <div class="s3-scrub" data-layout-ignore><span style="color:#B3B3B3;">R</span><span style="color:#FFFFFF;font-weight:700;">16px</span></div>
+          </div>
+
+          <div id="s3-wcag-box" class="s3-wcag-box">
+            <div style="display:flex;align-items:center;gap:14px;">
+              <span id="s3-swatch" style="width:28px;height:28px;border-radius:7px;background:#60A5FA;border:1.5px solid #FFFFFF;"></span>
+              <span id="s3-hex" style="font-family:'JetBrains Mono',monospace;font-size:22px;color:#F2F2F2;font-weight:700;" data-layout-ignore>#60A5FA</span>
+            </div>
+            <span id="s3-wcag-pill" class="s3-wcag-pill" data-layout-ignore>FAIL 2.8:1</span>
+          </div>
+
+          <div style="font-family:'JetBrains Mono',monospace;font-size:17px;color:#CBD5E1;display:flex;justify-content:space-between;" data-layout-ignore>
+            <span>22 famílias Tailwind</span>
+            <span>Auto-fix 4.5:1</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    const hud = document.getElementById("s3-hud");
+    const segInst = document.getElementById("seg-inst");
+    const segComp = document.getElementById("seg-comp");
+    const segDs = document.getElementById("seg-ds");
+    const wcagPill = document.getElementById("s3-wcag-pill");
+    const swatch = document.getElementById("s3-swatch");
+    const hexEl = document.getElementById("s3-hex");
+
+    tl.fromTo("#s3-top", { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.32, ease: "power4.out" }, 0);
+    tl.fromTo("#s3-hud", { opacity: 0, y: 24, scale: 0.97 }, { opacity: 1, y: 0, scale: 1, duration: 0.36, ease: "expo.out" }, 0.05);
+
+    // // beat-grid: scope-1 at 9.50s, scope-2 at 10.01s, scope-3 at 10.54s
+    tl.to("#s3-glow", { scale: 1.12, opacity: 1, duration: 0.25, ease: "power2.out" }, 1.00);
+    tl.set(hud, { borderTopColor: "#8B5CF6" }, 1.51);
+    tl.set(segInst, { background: "transparent", color: "#CBD5E1" }, 1.51);
+    tl.set(segComp, { background: "#6D28D9", color: "#FFFFFF" }, 1.51);
+
+    tl.set(hud, { borderTopColor: "#22C55E" }, 2.04);
+    tl.set(segComp, { background: "transparent", color: "#CBD5E1" }, 2.04);
+    tl.set(segDs, { background: "#15803D", color: "#FFFFFF" }, 2.04);
+
+    tl.set(hud, { borderTopColor: "#8B5CF6" }, 2.65);
+    tl.set(segDs, { background: "transparent", color: "#CBD5E1" }, 2.65);
+    tl.set(segComp, { background: "#6D28D9", color: "#FFFFFF" }, 2.65);
+
+    tl.fromTo("#s3-wcag-box", { scale: 1 }, { scale: 1.03, duration: 0.14, yoyo: true, repeat: 1, ease: "power2.out" }, 3.08);
+    tl.set(swatch, { background: "#1D4ED8" }, 3.10);
+    tl.set(hexEl, { textContent: "#1D4ED8" }, 3.10);
+    tl.set(wcagPill, { background: "#143521", color: "#86EFAC", textContent: "AAA 11.4:1" }, 3.10);
+
+    tl.to("#s3-top", { opacity: 0, y: -14, duration: 0.2, ease: "power3.in" }, 4.46);
+    tl.to("#s3-hud", { opacity: 0, y: -14, duration: 0.2, ease: "power3.in" }, 4.46);
+
+    window.__timelines["scene-3-hud"] = tl;
+  </script>
+</template>

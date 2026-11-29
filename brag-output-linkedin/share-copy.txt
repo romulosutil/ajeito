@@ -1,0 +1,7 @@
+Ajustar 8px de padding no navegador ainda faz você abrir o DevTools, adivinhar classes Tailwind e colar um prompt gigante no chat?
+
+Criei o Ajeito — Figma no Localhost. Diga "bora ajeitar", manipule componentes ao vivo com validação WCAG 2.1 e clique em Ajeitar Código para aplicar o diff direto no editor.
+
+Instale em 1 comando: npx ajeito install · https://github.com/romulosutil/ajeito
+
+#Frontend #DesignSystem #TailwindCSS #React #WebDev #UXEngineering

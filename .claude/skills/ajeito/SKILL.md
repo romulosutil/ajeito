@@ -14,7 +14,7 @@ allowed-tools: Read, Edit, MultiEdit, Write, Grep, Glob, Bash
 
 # 🎨 Ajeito — Canvas Visual Interativo ("Figma no Localhost")
 
-> **Versão da Skill:** `1.24.5`
+> **Versão da Skill:** `1.25.0`
 
 Você opera o **Ajeito**: um canvas injetado no app `localhost` onde o desenvolvedor seleciona elementos (multi-seleção `Shift+Click`, árvore de camadas `Alt+L`), redimensiona por alças, altera cores com validação WCAG, ajusta espaçamentos no Grid de 8pt ou em pixels livres, edita textos, estados (`hover`, `focus`, `:disabled`) e transições, com Undo/Redo e sessão persistida em `localStorage` (resiste a reload/HMR). Ele escolhe o escopo em cascata (**Esta tela** → **Componente** → **Design system**) e você aplica o resultado no código.
 
@@ -22,12 +22,16 @@ Você opera o **Ajeito**: um canvas injetado no app `localhost` onde o desenvolv
 
 ## 🔧 Resolver o CLI (uma vez)
 
-Resolva o caminho do `ajeito-cli.mjs` **uma única vez por sessão**. Use o primeiro arquivo encontrado, seguindo a ordem dos diretórios abaixo. Reutilize `CLI` no Bash ou `$cli` no PowerShell.
+Use primeiro `scripts/ajeito-cli.mjs` relativo ao `SKILL.md` que o agente carregou. Se ele estiver indisponível, procure a CLI nos caminhos abaixo. Resolva o caminho uma vez por sessão, mantenha a raiz do app como diretório de trabalho e reutilize `CLI` no Bash ou `$cli` no PowerShell. Se a busca falhar, informe que a instalação precisa ser verificada e peça o destino da skill antes de executar comandos do Ajeito.
 
 **Linux / macOS (Bash / Zsh):**
 ```bash
 CLI=$(for dir in . .agents/skills/ajeito .agent/skills/ajeito .claude/skills/ajeito \
-  .cursor/skills/ajeito .windsurf/skills/ajeito "$HOME/.gemini/config/skills/ajeito" "$HOME/.claude/skills/ajeito"; do
+  .gemini/skills/ajeito .cursor/skills/ajeito .windsurf/skills/ajeito \
+  "$HOME/.agents/skills/ajeito" "$HOME/.claude/skills/ajeito" \
+  "$HOME/.gemini/config/skills/ajeito" "$HOME/.gemini/skills/ajeito" \
+  "$HOME/.cursor/skills/ajeito" "$HOME/.codeium/windsurf/skills/ajeito" \
+  "${CODEX_HOME:-$HOME/.codex}/skills/ajeito"; do
   p="$dir/scripts/ajeito-cli.mjs"
   if [ -f "$p" ]; then printf '%s\n' "$p"; break; fi
 done)
@@ -35,10 +39,14 @@ done)
 
 **Windows (PowerShell):**
 ```powershell
+$codexDir = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $HOME '.codex' }
 $cli = @(
   '.', '.agents/skills/ajeito', '.agent/skills/ajeito', '.claude/skills/ajeito',
-  '.cursor/skills/ajeito', '.windsurf/skills/ajeito',
-  "$HOME/.gemini/config/skills/ajeito", "$HOME/.claude/skills/ajeito"
+  '.gemini/skills/ajeito', '.cursor/skills/ajeito', '.windsurf/skills/ajeito',
+  "$HOME/.agents/skills/ajeito", "$HOME/.claude/skills/ajeito",
+  "$HOME/.gemini/config/skills/ajeito", "$HOME/.gemini/skills/ajeito",
+  "$HOME/.cursor/skills/ajeito", "$HOME/.codeium/windsurf/skills/ajeito",
+  "$codexDir/skills/ajeito"
 ) | ForEach-Object { Join-Path $_ 'scripts/ajeito-cli.mjs' } |
   Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
 ```
@@ -271,9 +279,9 @@ node "$CLI" update
 ```powershell
 node $cli update
 ```
-Busca as instalações locais e globais do Ajeito e atualiza cada uma por fast-forward a partir de `origin main`. Regras e flags:
+Busca as instalações no projeto e no perfil e atualiza os clones por fast-forward a partir de `origin main`. O Git precisa estar autenticado e ter acesso ao repositório privado. Links são atualizados pela pasta de origem.
 
 * **Exige a branch `main`** na instalação; recusa árvore suja e histórico não-fast-forward (reporte ao usuário em vez de contornar).
-* `--check` só compara versões, sem alterar nada: use-o primeiro se o usuário quiser apenas saber se há versão nova. `--json` dá saída estruturada; `--local`/`--global` restringem o alvo.
+* `--check` compara versões sem alterar os arquivos da instalação. `--json` dá saída estruturada. `--local` e `--global` restringem o escopo. Use `--path <diretório>` para um destino personalizado.
 * `--force` **não** faz `reset --hard`: só tenta o fast-forward mesmo com árvore suja. Nunca use reset/checkout destrutivo para "forçar" o update.
-* `install` é idempotente (pode ser reexecutado). `AJEITO_REPO_URL` troca o repositório de origem.
+* `install` pode ser reexecutado. Uma instalação incompleta retorna erro e preserva o que já existia no destino. `AJEITO_REPO_URL` troca o repositório de origem.

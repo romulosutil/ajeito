@@ -75,7 +75,7 @@ describe('CLI modular (scripts/cli/)', () => {
     const bad = runCli(['bogus']);
     assert.equal(bad.status, 1);
     assert.match(bad.stderr, /Comando desconhecido: bogus/);
-    assert.match(bad.stdout, /npx ajeito <comando>/);
+    assert.match(bad.stdout, /node <pasta-da-skill>\/scripts\/ajeito-cli\.mjs <comando>/);
 
     const help = runCli(['--help']);
     assert.equal(help.status, 0);

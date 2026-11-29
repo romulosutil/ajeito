@@ -1,0 +1,313 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      font-family: 'Inter', sans-serif;
+      color: #F2F2F2;
+      overflow: hidden;
+    }
+    .s2-bg {
+      position: absolute;
+      inset: 0;
+      background: #0B0C10;
+    }
+    .s2-glow {
+      position: absolute;
+      width: 1100px;
+      height: 820px;
+      left: 410px;
+      top: 140px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(59, 130, 246, 0.20) 0%, rgba(11, 12, 16, 0) 70%);
+    }
+    .s2-grid {
+      position: absolute;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+      background-size: 48px 48px;
+    }
+    .s2-stage {
+      position: absolute;
+      inset: 0;
+      padding: 86px 140px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .s2-header {
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .s2-kicker {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 16px;
+      font-weight: 700;
+      color: #93C5FD;
+      letter-spacing: 2px;
+    }
+    .s2-h2 {
+      font-family: 'Montserrat', 'Inter', sans-serif;
+      font-size: 48px;
+      font-weight: 800;
+      letter-spacing: -1.5px;
+      color: #FFFFFF;
+    }
+    .s2-browser {
+      position: relative;
+      width: 1240px;
+      background: #14161D;
+      border: 1.5px solid #2E3446;
+      border-radius: 22px;
+      padding: 26px 36px 46px;
+      box-shadow: 0 30px 90px rgba(0, 0, 0, 0.75);
+    }
+    .s2-chrome {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 20px;
+      border-bottom: 1px solid #262A38;
+      margin-bottom: 44px;
+    }
+    .s2-dots { display: flex; gap: 10px; }
+    .s2-dot { width: 14px; height: 14px; border-radius: 50%; }
+    .s2-url {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 16px;
+      color: #CBD5E1;
+      background: #0B0C10;
+      border: 1px solid #262A38;
+      padding: 7px 22px;
+      border-radius: 10px;
+    }
+    .s2-topbar-pill {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 15px;
+      font-weight: 700;
+      color: #FFFFFF;
+      background: #1D4ED8;
+      padding: 8px 16px;
+      border-radius: 10px;
+    }
+    .s2-canvas-area {
+      position: relative;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 28px 0 12px;
+    }
+    .s2-card-wrap {
+      position: relative;
+      width: 660px;
+    }
+    .s2-card {
+      position: relative;
+      background: #1E293B;
+      border-radius: 14px;
+      padding: 28px 32px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .s2-selection-box {
+      position: absolute;
+      inset: -4px;
+      border: 2.5px solid #3B82F6;
+      border-radius: 18px;
+      pointer-events: none;
+    }
+    .s2-badge {
+      position: absolute;
+      top: -38px;
+      left: 0;
+      background: #1D4ED8;
+      color: #FFFFFF;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 15px;
+      font-weight: 700;
+      padding: 5px 14px;
+      border-radius: 7px;
+      display: flex;
+      gap: 14px;
+    }
+    .s2-handle {
+      position: absolute;
+      width: 14px;
+      height: 14px;
+      background: #FFFFFF;
+      border: 2.5px solid #3B82F6;
+      border-radius: 3px;
+    }
+    .s2-ruler-v {
+      position: absolute;
+      top: -28px;
+      left: 50%;
+      width: 2px;
+      height: 28px;
+      border-left: 2px dashed #F43F5E;
+    }
+    .s2-ruler-pill {
+      position: absolute;
+      top: -26px;
+      left: calc(50% + 10px);
+      background: #BE123C;
+      color: #FFFFFF;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 14px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 5px;
+    }
+    .s2-cursor {
+      position: absolute;
+      left: 720px;
+      top: 400px;
+      width: 34px;
+      height: 34px;
+      pointer-events: none;
+      z-index: 20;
+    }
+    .s2-footer-hint {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 17px;
+      color: #CBD5E1;
+      display: flex;
+      gap: 28px;
+    }
+  </style>
+
+  <div id="root" data-composition-id="scene-2-canvas" data-width="1920" data-height="1080">
+    <div class="s2-bg">
+      <div id="s2-glow" class="s2-glow"></div>
+      <div class="s2-grid"></div>
+    </div>
+
+    <div class="s2-stage">
+      <div id="s2-head-clip" class="clip" data-start="0" data-duration="4.95">
+        <div id="s2-header" class="s2-header">
+          <div class="s2-kicker">MANIPULAÇÃO DIRETA NO NAVEGADOR</div>
+          <h2 class="s2-h2">Clique, redimensione em Grid 8pt e meça distâncias</h2>
+        </div>
+      </div>
+
+      <div id="s2-browser-clip" class="clip" data-start="0.05" data-duration="4.90">
+        <div id="s2-browser" class="s2-browser">
+          <div class="s2-chrome">
+            <div class="s2-dots">
+              <span class="s2-dot" style="background:#EF4444;"></span>
+              <span class="s2-dot" style="background:#F59E0B;"></span>
+              <span class="s2-dot" style="background:#22C55E;"></span>
+            </div>
+            <div class="s2-url">http://localhost:3000/checkout</div>
+            <div class="s2-topbar-pill">Modo: Editar</div>
+          </div>
+
+          <div class="s2-canvas-area">
+            <div id="s2-card-wrap" class="s2-card-wrap">
+              <div id="s2-card" class="s2-card">
+                <div style="display:flex;justify-content:space-between;align-items:center;">
+                  <span style="font-family:'JetBrains Mono',monospace;font-size:15px;font-weight:700;color:#93C5FD;background:#172554;padding:5px 12px;border-radius:6px;">PRO PLAN</span>
+                  <span id="s2-tw-pill" style="font-family:'JetBrains Mono',monospace;font-size:15px;font-weight:600;color:#86EFAC;">p-4 rounded-lg</span>
+                </div>
+                <div style="font-family:'Montserrat',sans-serif;font-size:48px;font-weight:800;color:#FFFFFF;">R$ 149<span style="font-size:20px;color:#CBD5E1;font-weight:500;">/mês</span></div>
+                <p style="font-size:20px;color:#E2E8F0;line-height:1.45;">Componentes sincronizados direto com o código-fonte.</p>
+                <div style="background:#1D4ED8;color:#FFFFFF;text-align:center;padding:16px;border-radius:10px;font-weight:700;font-size:19px;">Assinar agora</div>
+              </div>
+
+              <!-- Selection Box + 8 Handles + Ruler -->
+              <div id="s2-sel" class="s2-selection-box">
+                <div class="s2-badge">
+                  <span>PricingCard</span>
+                  <span id="s2-dim">600 × 272</span>
+                </div>
+                <span class="s2-handle" style="top:-8px;left:-8px;"></span>
+                <span class="s2-handle" style="top:-8px;left:calc(50% - 7px);"></span>
+                <span class="s2-handle" style="top:-8px;right:-8px;"></span>
+                <span class="s2-handle" style="top:calc(50% - 7px);left:-8px;"></span>
+                <span class="s2-handle" style="top:calc(50% - 7px);right:-8px;"></span>
+                <span class="s2-handle" style="bottom:-8px;left:-8px;"></span>
+                <span class="s2-handle" style="bottom:-8px;left:calc(50% - 7px);"></span>
+                <span class="s2-handle" style="bottom:-8px;right:-8px;"></span>
+
+                <div id="s2-ruler" class="s2-ruler-v"></div>
+                <div id="s2-ruler-pill" class="s2-ruler-pill">16px</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Simulated Cursor -->
+          <svg id="s2-cursor" class="s2-cursor" viewBox="0 0 32 32" fill="none">
+            <path d="M5 3L27 14L17 17.5L13.5 27.5L5 3Z" fill="#FFFFFF" stroke="#0B0C10" stroke-width="2.5" stroke-linejoin="round" />
+          </svg>
+        </div>
+      </div>
+
+      <div id="s2-foot-clip" class="clip" data-start="0.73" data-duration="4.20">
+        <div id="s2-footer" class="s2-footer-hint">
+          <span>● 8 alças de resize</span>
+          <span>● Réguas Figma com Alt</span>
+          <span>● EventShield bloqueia cliques nativos</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    const dimEl = document.getElementById("s2-dim");
+    const rulerPill = document.getElementById("s2-ruler-pill");
+    const twPill = document.getElementById("s2-tw-pill");
+
+    tl.fromTo("#s2-header", { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.3, ease: "power4.out" }, 0);
+    tl.fromTo("#s2-browser", { opacity: 0, scale: 0.96, y: 18 }, { opacity: 1, scale: 1, y: 0, duration: 0.35, ease: "expo.out" }, 0.05);
+
+    // Cursor moves onto PricingCard and clicks at local 0.73s (global 4.23s) // beat-grid: 4.23s
+    tl.fromTo("#s2-cursor", { x: 260, y: 120, opacity: 0 }, { x: 0, y: 0, opacity: 1, duration: 0.55, ease: "power3.out" }, 0.15);
+    tl.to("#s2-cursor", { scale: 0.85, duration: 0.08, ease: "power2.in" }, 0.70);
+    tl.to("#s2-cursor", { scale: 1, duration: 0.10, ease: "power2.out" }, 0.78);
+
+    // Selection box snaps in on click (global 4.23s)
+    tl.fromTo("#s2-sel", { opacity: 0, scale: 0.985 }, { opacity: 1, scale: 1, duration: 0.18, ease: "expo.out" }, 0.73);
+    tl.fromTo("#s2-footer", { opacity: 0 }, { opacity: 1, duration: 0.25, ease: "power2.out" }, 0.80);
+
+    // Cursor drags right handle and expands card // beat-locked: 5.80s (local 2.30s)
+    tl.to("#s2-cursor", { x: 255, y: -70, duration: 0.55, ease: "power2.inOut" }, 1.25);
+    tl.fromTo("#s2-card-wrap", { scaleX: 1 }, { scaleX: 1.07, duration: 0.60, ease: "expo.out" }, 1.85);
+    tl.to("#s2-cursor", { x: 300, y: -70, duration: 0.60, ease: "expo.out" }, 1.85);
+
+    const resizeProxy = { w: 600, pad: 16 };
+    tl.to(
+      resizeProxy,
+      {
+        w: 660,
+        pad: 24,
+        duration: 0.60,
+        ease: "expo.out",
+        onUpdate: () => {
+          dimEl.textContent = `${Math.round(resizeProxy.w)} × 272`;
+          rulerPill.textContent = `${Math.round(resizeProxy.pad)}px`;
+          if (resizeProxy.pad >= 22) {
+            twPill.textContent = "p-6 rounded-2xl";
+          }
+        },
+      },
+      1.85,
+    );
+
+    // Audio-reactive pulse on glow around global 5.80s (local 2.30s)
+    tl.fromTo("#s2-glow", { scale: 0.95, opacity: 0.65 }, { scale: 1.12, opacity: 1.0, duration: 0.45, ease: "power2.out" }, 2.25);
+    tl.to("#s2-glow", { scale: 1.0, opacity: 0.75, duration: 0.8, ease: "power2.inOut" }, 2.75);
+
+    // Exit cleanly
+    tl.to("#s2-browser", { opacity: 0, x: -30, duration: 0.22, ease: "power3.in" }, 4.72);
+    tl.to("#s2-header", { opacity: 0, duration: 0.2, ease: "power3.in" }, 4.72);
+
+    window.__timelines["scene-2-canvas"] = tl;
+  </script>
+</template>

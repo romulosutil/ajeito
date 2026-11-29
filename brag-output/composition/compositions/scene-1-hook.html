@@ -1,0 +1,190 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      font-family: 'Inter', sans-serif;
+      color: #F2F2F2;
+      overflow: hidden;
+    }
+    .s1-bg {
+      position: absolute;
+      inset: 0;
+      background: #0B0C10;
+    }
+    .s1-glow {
+      position: absolute;
+      width: 960px;
+      height: 960px;
+      left: 480px;
+      top: 60px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(59, 130, 246, 0.24) 0%, rgba(139, 92, 246, 0.12) 45%, rgba(11, 12, 16, 0) 72%);
+    }
+    .s1-grid {
+      position: absolute;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+      background-size: 48px 48px;
+    }
+    .s1-stage {
+      position: absolute;
+      inset: 0;
+      padding: 108px 160px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 44px;
+    }
+    .s1-prompt-box {
+      width: 920px;
+      background: #14161D;
+      border: 2px solid #3B82F6;
+      border-radius: 20px;
+      padding: 28px 34px;
+      box-shadow: 0 24px 70px rgba(0, 0, 0, 0.7), 0 0 0 6px rgba(59, 130, 246, 0.12);
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .s1-prompt-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .s1-prompt-label {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 16px;
+      font-weight: 600;
+      color: #93C5FD;
+      letter-spacing: 1.5px;
+    }
+    .s1-prompt-port {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 16px;
+      color: #B3B3B3;
+    }
+    .s1-command-line {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 44px;
+      font-weight: 700;
+      color: #FFFFFF;
+      min-height: 60px;
+    }
+    .s1-caret {
+      width: 4px;
+      height: 46px;
+      background: #60A5FA;
+      border-radius: 2px;
+      display: inline-block;
+    }
+    .s1-status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      background: #142B1E;
+      border: 1.5px solid #22C55E;
+      border-radius: 999px;
+      padding: 10px 22px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 20px;
+      font-weight: 600;
+      color: #86EFAC;
+      align-self: flex-start;
+    }
+    .s1-headline {
+      font-family: 'Montserrat', 'Inter', sans-serif;
+      font-size: 92px;
+      font-weight: 900;
+      letter-spacing: -3px;
+      color: #FFFFFF;
+      text-align: center;
+      line-height: 1.04;
+    }
+    .s1-headline-accent {
+      color: #60A5FA;
+    }
+  </style>
+
+  <div id="root" data-composition-id="scene-1-hook" data-width="1920" data-height="1080">
+    <div class="s1-bg">
+      <div id="s1-glow" class="s1-glow"></div>
+      <div class="s1-grid"></div>
+    </div>
+
+    <div class="s1-stage">
+      <div id="s1-prompt" class="clip" data-start="0" data-duration="3.50">
+        <div id="s1-prompt-inner" class="s1-prompt-box">
+          <div class="s1-prompt-top">
+            <span class="s1-prompt-label">AGENT SKILL · AJEITO</span>
+            <span class="s1-prompt-port">localhost:4747</span>
+          </div>
+          <div class="s1-command-line">
+            <span style="color:#60A5FA;">&gt;</span>
+            <span id="s1-typed"></span>
+            <span id="s1-caret" class="s1-caret"></span>
+          </div>
+          <div id="s1-status" class="s1-status-pill">
+            <span>✓ Canvas ativo em http://localhost:3000</span>
+          </div>
+        </div>
+      </div>
+
+      <div id="s1-title-clip" class="clip" data-start="1.55" data-duration="1.90">
+        <h1 id="s1-title" class="s1-headline">
+          Figma no <span class="s1-headline-accent">Localhost.</span>
+        </h1>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    const phrase = "bora ajeitar";
+    const typedEl = document.getElementById("s1-typed");
+
+    // Audio-reactive glow modulated by extracted RMS at 0.0s, 0.5s, 1.0s, 1.6s (peak 0.774), 2.5s
+    tl.fromTo("#s1-glow", { scale: 0.94, opacity: 0.65 }, { scale: 1.08, opacity: 0.95, duration: 0.55, ease: "power2.out" }, 1.55);
+    tl.to("#s1-glow", { scale: 1.0, opacity: 0.78, duration: 1.2, ease: "power2.inOut" }, 2.2);
+
+    tl.fromTo("#s1-prompt-inner", { opacity: 0.92, y: 12, scale: 0.985 }, { opacity: 1, y: 0, scale: 1, duration: 0.28, ease: "power4.out" }, 0);
+
+    // Deterministic per-character typing synced with keypress SFX (0.30s..1.29s)
+    const charStep = 0.09;
+    const typeState = { count: 0 };
+    tl.fromTo(
+      typeState,
+      { count: 0 },
+      {
+        count: phrase.length,
+        duration: phrase.length * charStep,
+        ease: "none",
+        onUpdate: () => {
+          typedEl.textContent = phrase.slice(0, Math.round(typeState.count));
+        },
+      },
+      0.30,
+    );
+
+    // Beat-locked status & hero headline reveal // beat-locked: 1.60s
+    tl.fromTo("#s1-status", { opacity: 0, y: 12 }, { opacity: 1, y: 0, duration: 0.24, ease: "expo.out" }, 1.58);
+    tl.fromTo(
+      "#s1-title",
+      { opacity: 0, filter: "blur(8px)", scale: 0.97 },
+      { opacity: 1, filter: "blur(0px)", scale: 1, duration: 0.22, ease: "power4.out" },
+      1.60,
+    );
+
+    // Clean exit before Scene 2
+    tl.to("#s1-prompt-inner", { opacity: 0, y: -16, duration: 0.2, ease: "power3.in" }, 3.25);
+    tl.to("#s1-title", { opacity: 0, filter: "blur(6px)", duration: 0.2, ease: "power3.in" }, 3.25);
+
+    window.__timelines["scene-1-hook"] = tl;
+  </script>
+</template>

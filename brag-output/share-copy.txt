@@ -1,0 +1,2 @@
+Diga "bora ajeitar", ajuste layout e contraste WCAG direto no localhost e clique em Ajeitar Código para gravar o diff no seu editor.
+Ajeito: Figma no Localhost — zero dependências de runtime, compatível com React, Vue, Next.js e Vite.

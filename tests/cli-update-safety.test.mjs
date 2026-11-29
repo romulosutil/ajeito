@@ -28,10 +28,15 @@ const commitAll = (dir, msg) => {
   git(dir, 'commit', '-q', '-m', msg);
 };
 
-/** Escreve a "skill" fake na versão `v` (package.json, SKILL.md com marcador, bundle). */
+/** Skill mínima para exercitar o clone e a validação dos imports relativos. */
 function writeSkill(dir, v, { skillVersion = v, bundle = true } = {}) {
   write(dir, 'package.json', JSON.stringify({ name: 'ajeito', version: v }) + '\n');
-  write(dir, 'SKILL.md', `# Skill\n\n**Versão da Skill:** \`${skillVersion}\`\n`);
+  write(dir, 'SKILL.md', `---\nname: ajeito\ndescription: Skill de teste.\n---\n# Skill\n\n**Versão da Skill:** \`${skillVersion}\`\n\n[Manual](reference/manual.md)\n`);
+  write(dir, 'reference/manual.md', '# Manual\n');
+  write(dir, 'scripts/ajeito-cli.mjs', `import './cli/config.mjs';\nconsole.log('v${v}');\n`);
+  for (const file of ['cli/config.mjs', 'ajeito-server.mjs', 'ajeito-bundler.mjs', 'tailwind-theme-reader.mjs']) {
+    write(dir, `scripts/${file}`, 'export {};\n');
+  }
   if (bundle) write(dir, 'scripts/ajeito-canvas.js', `// bundle ${v}\n`);
   else fs.rmSync(path.join(dir, 'scripts', 'ajeito-canvas.js'), { force: true });
 }
@@ -265,5 +270,88 @@ describe('install idempotente', () => {
     const r = cli(['install'], { cwd: project, home, env: { AJEITO_REPO_URL: path.join(project, 'nao-existe.git') } });
     assert.equal(r.status, 1);
     assert.match(r.out, /Falha ao clonar/);
+  });
+
+  it('recusa um clone incompleto sem publicar a pasta e permite tentar de novo', () => {
+    const up = makeUpstream();
+    const longFile = `reference/guia-${'x'.repeat(50)}.md`;
+    write(up.source, longFile, '# Guia de teste\n');
+    up.publish('1.1.0', { bundle: false });
+    const root = mkTmp('ajeito proj com espaços ');
+    // No Windows, um arquivo do clone precisa passar do limite clássico de 260 caracteres.
+    const project = process.platform === 'win32'
+      ? path.join(root, 'p'.repeat(Math.max(1, 204 - root.length)))
+      : root;
+    fs.mkdirSync(project, { recursive: true });
+    const home = mkTmp('ajeito-home-');
+    const dest = path.join(project, '.agents', 'skills', 'ajeito');
+    const options = { cwd: project, home, env: { AJEITO_REPO_URL: up.bare } };
+    const invalid = cli(['install', '--codex'], options);
+    assert.equal(invalid.status, 1, invalid.out);
+    assert.match(invalid.out, /Arquivo essencial ausente: scripts\/ajeito-canvas\.js/);
+    assert.deepEqual(fs.readdirSync(path.dirname(dest)), []);
+
+    up.publish('1.2.0');
+    const retried = cli(['install', '--codex'], options);
+    assert.equal(retried.status, 0, retried.out);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dest, 'package.json'), 'utf8')).version, '1.2.0');
+    if (process.platform === 'win32') {
+      assert.ok(path.join(dest, longFile).length > 260);
+      assert.ok(fs.existsSync(path.join(dest, longFile)));
+      assert.equal(git(dest, 'config', '--local', '--get', 'core.longpaths'), 'true');
+    }
+
+    fs.unlinkSync(path.join(dest, 'scripts', 'cli', 'config.mjs'));
+    const incomplete = cli(['install', '--codex'], options);
+    assert.equal(incomplete.status, 1, incomplete.out);
+    assert.match(incomplete.out, /Arquivo essencial ausente: scripts\/cli\/config\.mjs/);
+    assert.doesNotMatch(incomplete.stdout, /Instalado em:/);
+
+    fs.unlinkSync(path.join(dest, 'reference', 'manual.md'));
+    const withoutManual = cli(['install', '--codex'], options);
+    assert.equal(withoutManual.status, 1, withoutManual.out);
+    assert.match(withoutManual.out, /Arquivo essencial ausente: reference\/manual\.md/);
+  });
+
+  it('instala e descobre os destinos globais de cada agente explícito', () => {
+    const up = makeUpstream();
+    const project = mkTmp('ajeito-proj-');
+    const home = mkTmp('ajeito-home-');
+    const agents = [
+      ['--claude', '.claude/skills/ajeito'],
+      ['--codex', '.agents/skills/ajeito'],
+      ['--gemini', '.gemini/skills/ajeito'],
+      ['--cursor', '.cursor/skills/ajeito'],
+      ['--windsurf', '.codeium/windsurf/skills/ajeito'],
+      ['--antigravity', '.gemini/config/skills/ajeito'],
+    ];
+    const options = { cwd: project, home, env: { AJEITO_REPO_URL: up.bare } };
+    for (const [flag, relative] of agents) {
+      const r = cli(['install', '--global', flag], options);
+      assert.equal(r.status, 0, r.out);
+      assert.deepEqual(r.stdout.split('\n').filter((line) => line.includes('Instalado em:')).map((line) => line.trim()), [
+        `📍 Instalado em: ${path.join(home, relative)} (v1.0.0)`,
+      ]);
+    }
+    const check = cli(['update', '--global', '--check', '--json'], options);
+    assert.equal(check.status, 0, check.out);
+    const result = JSON.parse(check.stdout);
+    assert.equal(result.summary.current, agents.length);
+    assert.deepEqual(result.installations.map(({ path: dir }) => dir).sort(), agents.map(([, dir]) => path.join(home, dir)).sort());
+  });
+
+  it('acompanha o clone em uma pasta personalizada por update --path', () => {
+    const up = makeUpstream();
+    const project = mkTmp('ajeito-proj-');
+    const home = mkTmp('ajeito-home-');
+    const options = { cwd: project, home, env: { AJEITO_REPO_URL: up.bare } };
+    const target = 'skill com espaços';
+    const install = cli(['install', '--path', target], options);
+    assert.equal(install.status, 0, install.out);
+
+    up.publish('1.1.0');
+    const updated = cli(['update', '--path', target, '--json'], options);
+    assert.equal(updated.status, 0, updated.out);
+    assert.equal(JSON.parse(updated.stdout).installations[0].after, '1.1.0');
   });
 });

@@ -19,55 +19,11 @@ import path from 'node:path';
 import os from 'node:os';
 import { NPX_GITHUB } from './config.mjs';
 import { checkGitInstalled, git, getBranch, getHead, getStatusEntries } from './git.mjs';
+import { buildCandidates, customSkillPath } from './skill-paths.mjs';
+import { readInstalledVersion, readPackageVersion, verifyInstallation } from './skill-integrity.mjs';
 
 const BRANCH = 'main';
 const FETCH_TIMEOUT_MS = 90_000;
-
-function readJsonVersion(text) {
-  try {
-    return JSON.parse(text).version || null;
-  } catch {
-    return null;
-  }
-}
-
-/** Versão do package.json de uma pasta de instalação (`null` se ilegível). */
-export function readInstalledVersion(dir) {
-  try {
-    return readJsonVersion(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
-  } catch {
-    return null;
-  }
-}
-
-/** Versão gravada no cabeçalho do SKILL.md (`**Versão da Skill:** \`x\``). */
-export function readSkillMdVersion(dir) {
-  try {
-    const m = fs.readFileSync(path.join(dir, 'SKILL.md'), 'utf8').match(/\*\*Versão da Skill:\*\*\s*`([^`]+)`/);
-    return m ? m[1] : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Confere que a instalação tem os arquivos essenciais e que SKILL.md bate com package.json.
- * `missing` = falha; `warnings` = aviso.
- */
-export function verifyInstallation(dir) {
-  const missing = [];
-  const warnings = [];
-  if (!fs.existsSync(path.join(dir, 'SKILL.md'))) missing.push('SKILL.md');
-  if (!fs.existsSync(path.join(dir, 'scripts', 'ajeito-canvas.js'))) missing.push('scripts/ajeito-canvas.js');
-  const pkgVersion = readInstalledVersion(dir);
-  const skillVersion = readSkillMdVersion(dir);
-  if (pkgVersion && skillVersion && pkgVersion !== skillVersion) {
-    warnings.push(`versão do SKILL.md (${skillVersion}) difere do package.json (${pkgVersion})`);
-  } else if (!skillVersion && !missing.includes('SKILL.md')) {
-    warnings.push('SKILL.md sem marcador "Versão da Skill"');
-  }
-  return { ok: missing.length === 0, missing, warnings, version: pkgVersion, skillVersion };
-}
 
 function classifyGitError(res) {
   const msg = (res.stderr || '').trim().split('\n').filter(Boolean).slice(-2).join(' | ');
@@ -98,7 +54,7 @@ export async function updateInstallation(dir, { check = false, force = false } =
   if (!remoteSha) return { ...res, error: 'não foi possível resolver a versão remota (FETCH_HEAD)' };
 
   const show = await git(['show', `${remoteSha}:package.json`], { cwd: dir });
-  const remoteVersion = show.ok ? readJsonVersion(show.stdout) : null;
+  const remoteVersion = show.ok ? readPackageVersion(show.stdout) : null;
   res.remoteVersion = remoteVersion;
 
   if (remoteSha === localSha) {
@@ -117,7 +73,7 @@ export async function updateInstallation(dir, { check = false, force = false } =
     };
   }
 
-  if (check) return { ...res, status: 'available' };
+  if (check) return { ...res, status: 'available', integrity: verifyInstallation(dir) };
 
   const dirty = await getStatusEntries(dir, { untracked: 'no' });
   if (!dirty.ok) return { ...res, error: `não foi possível ler o status do git: ${dirty.error}` };
@@ -133,27 +89,7 @@ export async function updateInstallation(dir, { check = false, force = false } =
   if (!merged.ok) return { ...res, error: `fast-forward recusado pelo git: ${classifyGitError(merged)}` };
 
   const integrity = verifyInstallation(dir);
-  return { ...res, status: 'updated', after: readInstalledVersion(dir), integrity };
-}
-
-export function buildCandidates({ cwd, home, globalOnly, localOnly }) {
-  const candidates = [];
-  if (!globalOnly) {
-    candidates.push(
-      { label: 'Local (.agents/skills/ajeito)', path: path.join(cwd, '.agents', 'skills', 'ajeito') },
-      { label: 'Local (.agent/skills/ajeito)', path: path.join(cwd, '.agent', 'skills', 'ajeito') },
-      { label: 'Local (.claude/skills/ajeito)', path: path.join(cwd, '.claude', 'skills', 'ajeito') },
-      { label: 'Local (.cursor/skills/ajeito)', path: path.join(cwd, '.cursor', 'skills', 'ajeito') },
-      { label: 'Local (.windsurf/skills/ajeito)', path: path.join(cwd, '.windsurf', 'skills', 'ajeito') }
-    );
-  }
-  if (!localOnly) {
-    candidates.push(
-      { label: 'Global Antigravity (~/.gemini)', path: path.join(home, '.gemini', 'config', 'skills', 'ajeito') },
-      { label: 'Global Claude (~/.claude)', path: path.join(home, '.claude', 'skills', 'ajeito') }
-    );
-  }
-  return candidates;
+  return { ...res, status: 'updated', after: integrity.version, integrity };
 }
 
 const vers = (v) => (v ? `v${v}` : 'versão desconhecida');
@@ -167,11 +103,29 @@ function describe(r) {
     case 'available':
       return `⬆️ Atualização disponível: ${vers(r.before)} → ${vers(r.remoteVersion)}`;
     case 'link':
-      return `🔗 Link simbólico para ${r.target} (reflete o código-fonte automaticamente)`;
+      return `🔗 Link simbólico para ${r.target} (atualize a pasta de origem)`;
     case 'nogit':
       return '⚠️ Pasta encontrada, mas não é um repositório git (ignorada)';
     default:
       return `❌ Falhou: ${r.error}`;
+  }
+}
+
+async function inspectCandidate(dir, { custom, check, force }) {
+  try {
+    const info = fs.lstatSync(dir, { throwIfNoEntry: false });
+    if (!info) return custom ? { status: 'failed', error: 'O destino informado não existe.' } : null;
+    if (info.isSymbolicLink()) {
+      const integrity = verifyInstallation(dir);
+      return { status: 'link', before: integrity.version, target: fs.readlinkSync(dir), integrity };
+    }
+    if (!fs.existsSync(path.join(dir, '.git'))) {
+      const integrity = custom ? verifyInstallation(dir) : undefined;
+      return { status: 'nogit', before: readInstalledVersion(dir), integrity };
+    }
+    return await updateInstallation(dir, { check, force });
+  } catch (err) {
+    return { status: 'failed', error: err.message };
   }
 }
 
@@ -189,7 +143,17 @@ export async function handleUpdate(args = []) {
     return;
   }
 
-  const candidates = buildCandidates({
+  let custom;
+  try {
+    custom = customSkillPath(args);
+  } catch (err) {
+    if (json) console.log(JSON.stringify({ ok: false, error: err.message }));
+    else console.error(`❌ [Ajeito] ${err.message}`);
+    process.exitCode = 1;
+    return;
+  }
+
+  const candidates = custom ? [{ label: 'Diretório personalizado', path: custom }] : buildCandidates({
     cwd: process.cwd(),
     home: os.homedir(),
     globalOnly: args.includes('--global') || args.includes('-g'),
@@ -204,36 +168,19 @@ export async function handleUpdate(args = []) {
 
   const results = [];
   for (const item of candidates) {
-    if (!fs.existsSync(item.path)) continue;
+    let result = await inspectCandidate(item.path, { custom, check, force });
+    if (!result) continue;
     say(`📍 Instalação [${item.label}]`);
     say(`   Caminho: ${item.path}`);
 
-    let result;
-    let isLink = false;
-    try {
-      isLink = fs.lstatSync(item.path).isSymbolicLink();
-    } catch {}
-
-    if (isLink) {
-      let target = item.path;
-      try {
-        target = fs.realpathSync(item.path);
-      } catch {}
-      result = { status: 'link', before: null, after: null, target };
-    } else if (!fs.existsSync(path.join(item.path, '.git'))) {
-      result = { status: 'nogit', before: readInstalledVersion(item.path), after: null };
-    } else {
-      result = await updateInstallation(item.path, { check, force });
+    if (result.integrity && !result.integrity.ok) {
+      result = { ...result, status: 'failed', error: result.integrity.errors.join('\n   ❌ ') };
     }
 
     say(`   ${describe(result)}`);
-    for (const m of result.integrity?.missing || []) say(`   ❌ Arquivo essencial ausente: ${m}`);
     for (const w of result.integrity?.warnings || []) say(`   ⚠️ ${w}`);
     say();
 
-    if (result.integrity && !result.integrity.ok) {
-      result = { ...result, status: 'failed', error: `arquivos essenciais ausentes: ${result.integrity.missing.join(', ')}` };
-    }
     results.push({ label: item.label, path: item.path, ...result });
   }
 
@@ -273,7 +220,7 @@ export async function handleUpdate(args = []) {
   } else if (results.length === 0) {
     say(`⚠️ Nenhuma instalação do Ajeito encontrada.`);
     say(`   Para instalar neste projeto: ${NPX_GITHUB} install`);
-    say(`   Para instalar globalmente:   ${NPX_GITHUB} install --global\n`);
+    say(`   Para instalar um agente no perfil, por exemplo: ${NPX_GITHUB} install --global --codex\n`);
   } else {
     say(
       `📋 Resumo: ${summary.found} instalação(ões) — ${summary.updated} atualizada(s), ${summary.current} já atual(is)` +

@@ -24,6 +24,23 @@ A cada novo lançamento, o assistente atualiza:
 
 ---
 
+## [1.25.0] - 2026-11-28
+
+### ✨ Adicionado
+
+- Instalação com `--codex`, `--antigravity` e `--gemini` e destinos globais para Codex, Gemini CLI, Cursor e Windsurf.
+- `update --path` para consultar ou atualizar um destino personalizado.
+
+### 🔄 Modificado
+
+- Guia de instalação com autenticação HTTPS no repositório privado, destinos por agente e comandos de verificação, atualização e desinstalação.
+
+### 🐛 Corrigido
+
+- A seleção explícita de agente limita a instalação ao destino escolhido.
+- O instalador valida o manifesto, a CLI, seus módulos e o servidor. Um clone incompleto fica fora da pasta de skills.
+- Novos clones no Windows habilitam `core.longpaths` para arquivos profundos sem alterar a configuração global do Git.
+
 ## [1.24.5] - 2026-11-28
 
 ### 🔄 Modificado

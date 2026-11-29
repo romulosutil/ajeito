@@ -26,7 +26,7 @@ export const SCRIPT_TAG_HTML = `<script src="http://localhost:${PORT}/ajeito-can
 export const SCRIPT_TAG_JSX = `<script src="http://localhost:${PORT}/ajeito-canvas.js" defer data-ajeito="true" />`;
 
 export const REPO_URL = 'https://github.com/romulosutil/ajeito.git';
-export const NPX_GITHUB = 'npx --yes github:romulosutil/ajeito';
+export const NPX_GITHUB = `npx --yes --package=git+${REPO_URL} -- ajeito`;
 
 /**
  * Candidatos de arquivos raiz em ordem de prioridade para projetos modernos

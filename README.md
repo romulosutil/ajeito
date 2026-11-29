@@ -1,23 +1,23 @@
 # 🎨 Ajeito — Canvas Visual Interativo no Localhost ("Figma no Localhost")
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.24.5-blue.svg?style=flat-square" alt="Version 1.24.5" />
+  <img src="https://img.shields.io/badge/version-1.25.0-blue.svg?style=flat-square" alt="Version 1.25.0" />
   <img src="https://img.shields.io/badge/license-MIT-green.svg?style=flat-square" alt="License MIT" />
   <img src="https://img.shields.io/badge/node-%3E%3D18-brightgreen.svg?style=flat-square" alt="Node >= 18" />
   <img src="https://img.shields.io/badge/dependencies-0-success.svg?style=flat-square" alt="Zero Dependencies" />
   <img src="https://img.shields.io/badge/compatibility-React_16--19_%7C_Vue_3_%7C_Next.js_%7C_Vite-orange.svg?style=flat-square" alt="Compatibility" />
-  <img src="https://img.shields.io/badge/agents-Claude_Code_%7C_Antigravity_%7C_Cursor_%7C_Windsurf-purple.svg?style=flat-square" alt="Supported Agents" />
+  <img src="https://img.shields.io/badge/agents-Codex_%7C_Claude_Code_%7C_Antigravity_%7C_Gemini_CLI_%7C_Cursor_%7C_Windsurf-purple.svg?style=flat-square" alt="Agentes compatíveis" />
 </p>
 
 > **Agent Skill 100% Autocontida** que transforma qualquer aplicação web rodando em `localhost` em um protótipo visual interativo estilo Figma/Webflow, sem necessidade de extensões do Chrome, sem DevTools e sem copiar e colar prompts.
 
-Compatível com **Claude Code**, **Google Antigravity**, **Gemini CLI**, **Cursor** e **Windsurf**.
+Compatível com **Codex**, **Claude Code**, **Google Antigravity**, **Gemini CLI**, **Cursor** e **Windsurf**.
 
 ## Experimente a demo
 
 ![Canvas do Ajeito com um botão selecionado e o painel de cores aberto](docs/demo.png)
 
-Com Git e Node.js 18 ou superior, rode estes comandos no terminal.
+Com [acesso ao repositório privado](#-instalação-e-atualização), Git e Node.js, rode estes comandos no terminal.
 
 ```bash
 git clone https://github.com/romulosutil/ajeito.git
@@ -29,20 +29,14 @@ Abra [a demo no navegador](http://127.0.0.1:3000), clique em **Ação Principal*
 
 Se alguma porta estiver ocupada, defina `AJEITO_DEMO_PORT` para a página ou `AJEITO_PORT` para o servidor do canvas. O terminal mostra o endereço da demo.
 
-Para levar os ajustes ao código do seu próprio app, [instale a skill](#-instalação--atualização-via-github), diga **“bora ajeitar”** ao agente e clique em **Ajeitar Código** após editar.
+Para levar os ajustes ao código do seu próprio app, [instale a skill](#-instalação-e-atualização), diga **“bora ajeitar”** ao agente e clique em **Ajeitar Código** após editar.
 
 ---
 
 ## 📑 Sumário
 
 - [🌟 O que é o Ajeito?](#-o-que-é-o-ajeito)
-- [⚡ Instalação & Atualização via GitHub](#-instalação--atualização-via-github)
-- [📦 Instalação Manual pelo Git](#-instalação-manual-pelo-git)
-  - [Claude Code (Global ou Projeto)](#1-claude-code)
-  - [Google Antigravity / Gemini CLI](#2-google-antigravity--gemini-cli)
-  - [Cursor & Windsurf](#3-cursor--windsurf)
-  - [Como Submódulo Git (Para Equipes)](#4-como-submódulo-git-recomendado-para-equipes)
-  - [Como Atualizar Manualmente](#5-como-atualizar-a-skill-manualmente)
+- [⚡ Instalação e atualização](#-instalação-e-atualização)
 - [🚀 Como Usar no Dia a Dia](#-como-usar-no-dia-a-dia)
   - [Fluxo com Agente de IA ("Bora ajeitar")](#fluxo-com-agente-de-ia)
   - [Controles Visuais & Atalhos do Canvas](#controles-visuais--atalhos-do-canvas)
@@ -74,163 +68,77 @@ O **Ajeito** elimina o ciclo cansativo de inspecionar elementos pelo DevTools, a
 
 ---
 
-## ⚡ Instalação & Atualização via GitHub
+## ⚡ Instalação e atualização
 
-Tenha Git e Node.js 18 ou superior. Rode o instalador a partir da raiz do seu projeto. O comando baixa a CLI e a skill do GitHub.
+Você precisa de acesso ao repositório privado `romulosutil/ajeito` e de Git autenticado no GitHub. Use uma versão LTS mantida do Node.js, como a 24. O mínimo para executar o Ajeito é Node 18.
 
-### 📥 1. Como Instalar
-
-No Claude Code, rode este comando.
+Confirme o acesso antes de instalar. O Git deve retornar o hash do `HEAD`.
 
 ```bash
-npx --yes github:romulosutil/ajeito install --claude
+git ls-remote --exit-code https://github.com/romulosutil/ajeito.git HEAD
 ```
 
-Abra uma nova conversa com o agente e diga **“bora ajeitar”**. Para outro agente, ajuste a opção do instalador.
+### Instalar no projeto ou no perfil
 
-| Agente | Opção | Pasta no projeto |
-| --- | --- | --- |
-| Claude Code | `--claude` | `.claude/skills/ajeito` |
-| Antigravity e agentes que leem `.agents/skills` | Sem opção | `.agents/skills/ajeito` |
-| Cursor | `--cursor` | `.cursor/skills/ajeito` |
-| Windsurf | `--windsurf` | `.windsurf/skills/ajeito` |
-
-Para disponibilizar a skill em todos os projetos do Claude Code, rode este comando.
+Na raiz do aplicativo, rode o instalador com a opção do seu agente. O exemplo instala para Codex.
 
 ```bash
-npx --yes github:romulosutil/ajeito install --global --claude
+npx --yes --package=git+https://github.com/romulosutil/ajeito.git -- ajeito install --codex
 ```
 
----
+No Windows, se a política do PowerShell bloquear `npx.ps1`, use `npx.cmd` no mesmo comando. Adicione `--global` depois de `install` para instalar no seu perfil. Cada opção explícita aponta para um único destino.
 
-### 🔄 2. Como Atualizar (Puxar tudo do GitHub)
+Se o Git for Windows retornar `'$GIT_DIR' too big` em um projeto muito aninhado, use a instalação global do agente ou uma pasta de projeto mais curta.
 
-Sempre que sair uma versão nova ou você quiser sincronizar melhorias:
+| Agente | Opção | Pasta no projeto | Pasta global |
+| --- | --- | --- | --- |
+| Codex | `--codex` | `.agents/skills/ajeito` | `~/.agents/skills/ajeito` |
+| Claude Code | `--claude` | `.claude/skills/ajeito` | `~/.claude/skills/ajeito` |
+| Google Antigravity | `--antigravity` | `.agents/skills/ajeito` | `~/.gemini/config/skills/ajeito` |
+| Gemini CLI | `--gemini` | `.gemini/skills/ajeito` | `~/.gemini/skills/ajeito` |
+| Cursor | `--cursor` | `.cursor/skills/ajeito` | `~/.cursor/skills/ajeito` |
+| Windsurf | `--windsurf` | `.windsurf/skills/ajeito` | `~/.codeium/windsurf/skills/ajeito` |
+
+`~` é a pasta do usuário, representada por `$HOME` no PowerShell. Codex e Antigravity compartilham o destino no projeto. Para um perfil com mais de um agente, verifique se já existe uma cópia em um caminho compartilhado antes de instalar outra.
+
+O instalador clona o repositório e só anuncia sucesso depois de validar o manifesto, os manuais e os arquivos de runtime. É seguro executar de novo. Uma instalação Git válida é sincronizada por fast-forward quando possível. Se a pasta estiver incompleta, o comando falha e preserva o conteúdo para inspeção.
+
+Use `install --path "caminho/da/skill"` para escolher um destino personalizado. Para usar um checkout local como fonte de desenvolvimento, passe `--link "caminho/do/checkout"` junto da opção do agente. O destino deve ficar em uma pasta que o agente reconhece.
+
+### Verificar e abrir
+
+Confira se a CLI instalada imprime `vX.Y.Z`. O exemplo usa o destino local do Codex. Troque a pasta pelo destino escolhido na tabela.
 
 ```bash
-npx --yes github:romulosutil/ajeito update
+node .agents/skills/ajeito/scripts/ajeito-cli.mjs --version
 ```
 
-O comando busca as instalações do projeto atual e as globais. Atualiza por fast-forward a partir de `origin main` e exige que a instalação esteja na branch `main` com a árvore limpa. Use `update --check` para comparar versões.
+Abra uma nova conversa no agente a partir da raiz do aplicativo e diga **“bora ajeitar”**. Abra a URL que o agente informar, ajuste a interface e clique em **Ajeitar Código**. Use **“fechar o ajeito”** ao terminar.
 
-* Se quiser atualizar apenas a instalação global:
-  ```bash
-  npx --yes github:romulosutil/ajeito update --global
-  ```
-* Se quiser atualizar apenas o projeto atual:
-  ```bash
-  npx --yes github:romulosutil/ajeito update --local
-  ```
+### Atualizar
 
----
-
-## 📦 Instalação Manual pelo Git
-
-Se preferir fazer a instalação manual utilizando o Git tradicional:
-
-```text
-https://github.com/romulosutil/ajeito.git
-```
-
-### 1. Claude Code
-
-#### Instalação Global (Recomendado — Disponível em todos os seus projetos)
-
-Clone o repositório diretamente na pasta de skills global do Claude:
-
-**Linux / macOS:**
-```bash
-git clone https://github.com/romulosutil/ajeito.git ~/.claude/skills/ajeito
-```
-
-**Windows (PowerShell):**
-```powershell
-git clone https://github.com/romulosutil/ajeito.git "$HOME\.claude\skills\ajeito"
-```
-
-#### Instalação Local (Apenas no repositório atual)
-
-Na raiz do seu projeto:
+Use a CLI já instalada a partir da raiz do aplicativo. O exemplo usa o destino local do Codex.
 
 ```bash
-git clone https://github.com/romulosutil/ajeito.git .claude/skills/ajeito
+node .agents/skills/ajeito/scripts/ajeito-cli.mjs update --check
+node .agents/skills/ajeito/scripts/ajeito-cli.mjs update
 ```
 
----
+Por padrão, `update` busca instalações no projeto atual e no perfil. Use `--local`, `--global` ou `--path "caminho/da/skill"` para indicar o destino. `--check` consulta o remoto sem alterar os arquivos da instalação. A atualização exige a branch `main` e usa fast-forward. Se houver alterações locais em arquivos rastreados, revise o estado da cópia antes de atualizar.
 
-### 2. Google Antigravity / Gemini CLI
+### Instalar pelo Git ou por submódulo
 
-#### No repositório do seu projeto (Recomendado):
+Para instalar sem `npx`, clone o repositório direto no destino da tabela e rode a [verificação com `--version`](#verificar-e-abrir).
 
-Na raiz do seu projeto (ex: `silmer-web`):
-
-**Linux / macOS:**
 ```bash
 git clone https://github.com/romulosutil/ajeito.git .agents/skills/ajeito
 ```
 
-**Windows (PowerShell):**
-```powershell
-git clone https://github.com/romulosutil/ajeito.git .agents\skills\ajeito
-```
-*(O Antigravity também descobre em `.agent/skills/ajeito`).*
+Para compartilhar uma versão fixa com o time, use `git submodule add https://github.com/romulosutil/ajeito.git .agents/skills/ajeito`. Cada pessoa precisa ter acesso ao repositório privado para rodar `git submodule update --init`. Atualize o commit do submódulo pelo fluxo Git do projeto.
 
-#### Globalmente na sua máquina (Disponível em todos os projetos):
+### Encerrar e desinstalar
 
-O Antigravity carrega customizações globais a partir de `~/.gemini/config/skills/`.
-
-**Linux / macOS:**
-```bash
-mkdir -p ~/.gemini/config/skills
-git clone https://github.com/romulosutil/ajeito.git ~/.gemini/config/skills/ajeito
-```
-
-**Windows (PowerShell):**
-```powershell
-New-Item -ItemType Directory -Force -Path "$HOME\.gemini\config\skills"
-git clone https://github.com/romulosutil/ajeito.git "$HOME\.gemini\config\skills\ajeito"
-```
-
-> **Nota:** Após clonar a skill, **abra uma nova conversa (ou recarregue a janela)** no Antigravity para que o agente indexe a nova skill no seu contexto antes de digitar *"bora ajeitar"*.
-
----
-
-### 3. Cursor & Windsurf
-
-Clone na pasta de regras/skills do seu projeto:
-
-**Cursor:**
-```bash
-git clone https://github.com/romulosutil/ajeito.git .cursor/skills/ajeito
-```
-
-**Windsurf / Cascade:**
-```bash
-git clone https://github.com/romulosutil/ajeito.git .windsurf/skills/ajeito
-```
-
----
-
-### 4. Como Submódulo Git (Recomendado para Equipes)
-
-Se você deseja versionar a skill junto com o repositório do seu time:
-
-```bash
-git submodule add https://github.com/romulosutil/ajeito.git .claude/skills/ajeito
-```
-*(ou altere o caminho para `.agent/skills/ajeito` conforme o agente utilizado).*
-
----
-
-### 5. Como Atualizar a Skill Manualmente
-
-Para obter melhorias, novos recursos e correções manualmente:
-
-```bash
-# Vá até a pasta onde clonou a skill:
-cd ~/.claude/skills/ajeito   # ou .agents/skills/ajeito no projeto
-git pull origin main
-```
+Encerre a sessão com **“fechar o ajeito”** ou com o comando `clean` da CLI instalada. Isso remove a tag injetada e encerra o servidor do Ajeito. Para desinstalar um clone independente, remova a pasta `ajeito` do destino usado na instalação. Para uma instalação vinculada com `--link`, remova o link e preserve a pasta de origem. Para um submódulo, remova-o pelo Git do projeto. Reabra a conversa para o agente recarregar a lista de skills.
 
 ---
 
@@ -242,19 +150,14 @@ Basta digitar uma das frases de ativação no chat do seu assistente:
 
 > **"bora ajeitar"** *(ou `"/ajeito"`, `"abrir o ajeito"`, `"modo ajeito"`)*
 
-O agente executará em segundo plano:
-```bash
-node scripts/ajeito-cli.mjs start && node scripts/ajeito-cli.mjs inject
-node scripts/ajeito-cli.mjs wait
-```
+O agente inicia o Ajeito, injeta o canvas no app e informa a URL detectada.
 
-1. Acesse o seu aplicativo em `localhost:3000` (ou a porta que estiver rodando).
+1. Abra o endereço que o agente informar.
 2. O **Ajeito Canvas** estará ativo sobre a página. Faça os ajustes visuais desejados.
-3. Clique em **"✨ Ajeitar Código (Pronto)"** na barra superior do navegador.
-4. O agente receberá o payload com arquivo (`fileName`), linha (`lineNumber`), classes Tailwind sugeridas e aplicará as edições em 1 a 2 segundos.
+3. Clique em **Ajeitar Código** na barra flutuante do canvas.
+4. O agente recebe o payload, localiza os arquivos e aplica os ajustes no código.
 
-Para encerrar e deixar o repositório 100% limpo:
-> **"fechar o ajeito"** *(ou `"limpar o ajeito"`)*
+Para encerrar a sessão, diga **"fechar o ajeito"**.
 
 ---
 
@@ -292,22 +195,30 @@ Para encerrar e deixar o repositório 100% limpo:
 
 ## 💻 Uso Direto via CLI (Modo Standalone)
 
-Você também pode utilizar o Ajeito manualmente pelo terminal, sem agente de IA:
+Rode os comandos a partir da raiz do app. Defina `CLI` com o caminho da CLI instalada. Estes exemplos usam o destino local do Codex.
+
+```bash
+CLI='.agents/skills/ajeito/scripts/ajeito-cli.mjs'
+```
+
+```powershell
+$CLI = '.agents/skills/ajeito/scripts/ajeito-cli.mjs'
+```
 
 | Comando | Descrição |
 | :--- | :--- |
-| `node scripts/ajeito-cli.mjs start` | Inicia o servidor local em background na porta `4747` |
-| `node scripts/ajeito-cli.mjs inject` | Injeta automaticamente a tag do canvas no `layout.tsx` ou `index.html` |
-| `node scripts/ajeito-cli.mjs inject src/app/minha-pagina.tsx` | Injeta em um arquivo de entrada customizado |
-| `node scripts/ajeito-cli.mjs app [--json] [--wait <s>] [--route /caminho] [--port <n>]` | Descobre a porta do dev server do app, sonda via HTTP e imprime a URL real (exit `0` = rodando; `4` = parado, com o comando para subi-lo). Aliases: `url`, `app-url` |
-| `node scripts/ajeito-cli.mjs wait` | Fica em escuta bloqueante e imprime o JSON retornado pelo navegador no stdout |
-| `node scripts/ajeito-cli.mjs clean` | Remove a tag `<script data-ajeito>` injetada e encerra o servidor |
-| `node scripts/ajeito-cli.mjs build [--watch]` | Compila `src-canvas/` em `scripts/ajeito-canvas.js` com o bundler embutido (zero configuração, sem dependências) |
-| `node scripts/ajeito-cli.mjs start --watch` | Inicia o servidor recompilando o canvas a cada alteração e enviando `reload` ao navegador via SSE |
-| `node scripts/ajeito-cli.mjs emit <evento> [--data '<json>'] [--target browser\|cli\|agent\|all]` | Envia um evento ao navegador pelo canal SSE (ex: `emit agent-status --data '{"message":"Aplicando..."}'`) |
+| `node "$CLI" start` | Inicia o servidor local em background na porta `4747` |
+| `node "$CLI" inject` | Injeta automaticamente a tag do canvas no arquivo de entrada do app |
+| `node "$CLI" inject src/app/minha-pagina.tsx` | Injeta no arquivo de entrada indicado |
+| `node "$CLI" app [--json] [--wait <s>] [--route /caminho] [--port <n>]` | Imprime a URL do app. Sai com código `0` se estiver rodando ou `4` se estiver parado |
+| `node "$CLI" wait` | Aguarda o clique em **Ajeitar Código** e imprime o payload JSON |
+| `node "$CLI" clean` | Remove a tag `<script data-ajeito>` injetada e encerra o servidor |
+| `node "$CLI" emit <evento> [--data '<json>'] [--target browser\|cli\|agent\|all]` | Envia um evento pelo canal SSE |
+
+Em um clone com `src-canvas/`, `node "$CLI" build [--watch]` recompila o bundle. `node "$CLI" start --watch` também avisa o navegador para recarregar a cada recompilação.
 
 > [!TIP]
-> A porta do servidor pode ser customizada definindo a variável de ambiente `AJEITO_PORT` (ex: `AJEITO_PORT=4848 node scripts/ajeito-cli.mjs start`).
+> Configure `AJEITO_PORT` antes de executar a CLI para usar outra porta no servidor do canvas.
 
 ### Comandos novos (loop de verificação e segurança)
 
@@ -337,12 +248,12 @@ Você também pode utilizar o Ajeito manualmente pelo terminal, sem agente de IA
 [ Usuário no Chat: "bora ajeitar" ]
        │
        ▼
-[ SKILL.md ] ───► `node scripts/ajeito-cli.mjs start && inject`
+[ SKILL.md ] ───► CLI instalada executa `start` e `inject`
        │                   │
        │                   ├──► Inicia `ajeito-server.mjs` (http://127.0.0.1:4747)
        │                   └──► Injeta tag `<script data-ajeito>` no layout.tsx / index.html
        │
-       ├───► `node scripts/ajeito-cli.mjs wait` (Fica em escuta no endpoint /wait)
+       ├───► CLI instalada executa `wait` e escuta o endpoint /wait
        │
        ▼
 [ Navegador em localhost:3000 ]
@@ -361,7 +272,7 @@ Você também pode utilizar o Ajeito manualmente pelo terminal, sem agente de IA
        `ajeito-cli.mjs wait` recebe o payload JSON e finaliza
                    │
                    ▼
-       [ Agente de IA aplica as edições via Fast-Path (1 a 2 segundos) ]
+       [ Agente de IA aplica as edições ]
 ```
 
 ### Por que 100% Agent Skill (Sem Extensão do Chrome)?
@@ -435,7 +346,7 @@ ajeito/
 | :--- | :--- |
 | **Frameworks Web** | Next.js (App Router e Pages Router), Vite (React e Vue 3), Remix, Nuxt 3, Astro, HTML/CSS estático. |
 | **Sistemas Operacionais** | Linux, macOS e Windows (com suporte completo a caminhos `C:\` e quebras de linha `CRLF/LF`). |
-| **Agentes de IA** | Claude Code, Google Antigravity, Gemini CLI, Cursor, Windsurf. |
+| **Agentes de IA** | Codex, Claude Code, Google Antigravity, Gemini CLI, Cursor, Windsurf. |
 | **Runtimes** | Node.js `>= 18` em runtime (ver matriz abaixo). Zero dependências extras de runtime. |
 
 ### Compatibilidade por versão do Node.js
@@ -456,7 +367,7 @@ Este projeto segue rigorosamente o padrão **[Semantic Versioning (SemVer 2.0.0)
 * **MINOR (`+0.1.0`):** Novas funcionalidades completas (ex: detecção de comportamentos e estados interativos, novas ferramentas no Canvas, novas flags CLI como `--force`).
 * **PATCH (`+0.0.1`):** Correções de bugs, ajustes visuais pontuais, melhorias em testes e correções de documentação.
 
-Para consultar o histórico completo de lançamentos e novidades de cada versão, consulte o **[CHANGELOG.md](file:///c:/Users/sutil/dev/Pessoal/skills/ajeito/CHANGELOG.md)**.
+Consulte o [CHANGELOG.md](CHANGELOG.md) para ver as mudanças de cada versão.
 
 ---
 
@@ -466,26 +377,27 @@ Para consultar o histórico completo de lançamentos e novidades de cada versão
 <summary><b>1. A porta 4747 já está em uso na minha máquina. O que fazer?</b></summary>
 <br>
 Você pode definir outra porta facilmente definindo a variável de ambiente <code>AJEITO_PORT</code>:
-<pre><code>AJEITO_PORT=4848 node scripts/ajeito-cli.mjs start</code></pre>
+<pre><code>AJEITO_PORT=4848 node "$CLI" start</code></pre>
+No PowerShell, rode <code>$env:AJEITO_PORT = "4848"</code> antes de <code>node "$CLI" start</code>.
 O script injetado e as chamadas de API apontarão automaticamente para a nova porta configurada.
 </details>
 
 <details>
 <summary><b>2. O Ajeito altera arquivos do meu repositório sem permissão?</b></summary>
 <br>
-Não! Durante a edição no navegador, as mudanças são puramente visuais na memória do navegador. Quando você clica em <b>"✨ Ajeitar Código (Pronto)"</b>, o payload JSON é entregue ao agente de IA, que apresenta ou aplica as mudanças de acordo com o fluxo padrão do seu agente (com diff e revisão se aplicável).
+Ao abrir, o Ajeito injeta uma tag temporária no arquivo de entrada do app. Os ajustes no canvas ficam no navegador até você clicar em <b>Ajeitar Código</b>. O agente recebe o payload e aplica as mudanças conforme o fluxo da sessão. Rode <code>clean</code> para remover a tag temporária.
 </details>
 
 <details>
 <summary><b>3. O que acontece se a página for recarregada pelo Vite / Next.js HMR?</b></summary>
 <br>
-O Ajeito mantém a tag injetada até você solicitar <code>"fechar o ajeito"</code> (ou rodar <code>node scripts/ajeito-cli.mjs clean</code>). Mesmo que o HMR recarregue a página, o canvas permanece ativo e pronto para novas seleções.
+O Ajeito mantém a tag injetada até você solicitar <code>"fechar o ajeito"</code> ou rodar <code>node "$CLI" clean</code>. Mesmo que o HMR recarregue a página, o canvas permanece ativo e pronto para novas seleções.
 </details>
 
 <details>
-<summary><b>4. Como desinstalar ou limpar tudo?</b></summary>
+<summary><b>4. Como encerrar a sessão ou desinstalar?</b></summary>
 <br>
-Basta dizer <code>"fechar o ajeito"</code> para o seu agente ou rodar <code>node scripts/ajeito-cli.mjs clean</code>. A tag <code>&lt;script data-ajeito&gt;</code> é removida do layout e o micro-servidor é encerrado imediatamente.
+Diga <code>"fechar o ajeito"</code> ou rode <code>node "$CLI" clean</code> para encerrar a sessão. Siga <a href="#encerrar-e-desinstalar">as instruções de desinstalação</a> para remover a skill do agente.
 </details>
 
 ---

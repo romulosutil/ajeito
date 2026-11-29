@@ -50,6 +50,8 @@ const REQUIRED_FILES = [
   'scripts/cli/emit.mjs',
   'scripts/cli/install.mjs',
   'scripts/cli/update.mjs',
+  'scripts/cli/skill-paths.mjs',
+  'scripts/cli/skill-integrity.mjs',
   'scripts/cli/git.mjs',
   'scripts/cli/ast.mjs',
   'scripts/cli/help.mjs',

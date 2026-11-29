@@ -1,0 +1,139 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      font-family: 'Inter', sans-serif;
+      color: #F2F2F2;
+      overflow: hidden;
+    }
+    .s4-bg { position: absolute; inset: 0; background: #0B0C10; }
+    .s4-glow {
+      position: absolute;
+      width: 820px;
+      height: 820px;
+      left: 130px;
+      top: 130px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(34, 197, 94, 0.20) 0%, rgba(59, 130, 246, 0.14) 48%, rgba(11, 12, 16, 0) 72%);
+    }
+    .s4-grid {
+      position: absolute;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+      background-size: 44px 44px;
+    }
+    .s4-stage {
+      position: absolute;
+      inset: 0;
+      padding: 96px 78px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 34px;
+    }
+    .s4-cta-btn {
+      background: #1D4ED8;
+      color: #FFFFFF;
+      font-family: 'Montserrat', 'Inter', sans-serif;
+      font-size: 32px;
+      font-weight: 800;
+      padding: 22px 44px;
+      border-radius: 18px;
+      box-shadow: 0 18px 50px rgba(29, 78, 216, 0.45);
+      display: inline-flex;
+      align-items: center;
+      gap: 16px;
+    }
+    .s4-diff-panel {
+      width: 900px;
+      background: #14161D;
+      border: 1.5px solid #2E3446;
+      border-radius: 22px;
+      padding: 34px 36px;
+      box-shadow: 0 28px 80px rgba(0, 0, 0, 0.72);
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+    .s4-diff-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid #262A38;
+      padding-bottom: 18px;
+    }
+    .s4-diff-line {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 28px;
+      padding: 18px 22px;
+      border-radius: 14px;
+      font-weight: 700;
+    }
+    .s4-diff-del { background: #2C1215; border: 1.5px solid #7F1D1D; color: #FCA5A5; }
+    .s4-diff-add { background: #102A1A; border: 1.5px solid #15803D; color: #86EFAC; }
+    .s4-stack {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 22px;
+      color: #CBD5E1;
+      text-align: center;
+    }
+  </style>
+
+  <div id="root" data-composition-id="scene-4-diff" data-width="1080" data-height="1080">
+    <div class="s4-bg">
+      <div id="s4-glow" class="s4-glow"></div>
+      <div class="s4-grid"></div>
+    </div>
+
+    <div class="s4-stage">
+      <div id="s4-btn-clip" class="clip" data-start="0" data-duration="3.75">
+        <div id="s4-btn" class="s4-cta-btn">
+          <span>Ajeitar Código</span>
+          <span style="font-family:'JetBrains Mono',monospace;font-size:22px;background:#1E3A8A;padding:4px 14px;border-radius:999px;" data-layout-ignore>3</span>
+        </div>
+      </div>
+
+      <div id="s4-panel-clip" class="clip" data-start="0.45" data-duration="3.30">
+        <div id="s4-panel" class="s4-diff-panel">
+          <div class="s4-diff-head">
+            <span style="font-family:'JetBrains Mono',monospace;font-size:20px;font-weight:700;color:#93C5FD;" data-layout-ignore>HeroCard.tsx:42</span>
+            <span style="font-family:'JetBrains Mono',monospace;font-size:17px;font-weight:700;color:#86EFAC;background:#102A1A;padding:6px 14px;border-radius:999px;" data-layout-ignore>✓ AST VALIDADO</span>
+          </div>
+          <div id="s4-del" class="s4-diff-line s4-diff-del">- p-4 rounded-lg bg-slate-800</div>
+          <div id="s4-add" class="s4-diff-line s4-diff-add">+ p-6 rounded-2xl bg-blue-600</div>
+        </div>
+      </div>
+
+      <div id="s4-stack-clip" class="clip" data-start="1.55" data-duration="2.20">
+        <div id="s4-stack" class="s4-stack" data-layout-ignore>Zero deps · React · Vue · Next.js · Vite</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const tl = gsap.timeline({ paused: true });
+
+    tl.fromTo("#s4-btn", { opacity: 0, scale: 0.92 }, { opacity: 1, scale: 1, duration: 0.25, ease: "expo.out" }, 0);
+    tl.to("#s4-btn", { scale: 0.95, duration: 0.08, ease: "power2.in" }, 0.38);
+    tl.to("#s4-btn", { scale: 1, duration: 0.14, ease: "back.out(1.6)" }, 0.46);
+
+    tl.fromTo("#s4-panel", { opacity: 0, y: 24, scale: 0.97 }, { opacity: 1, y: 0, scale: 1, duration: 0.35, ease: "expo.out" }, 0.48);
+
+    // // beat-grid: diff-del at 14.22s, diff-add at 14.76s
+    tl.fromTo("#s4-del", { opacity: 0, x: -18 }, { opacity: 1, x: 0, duration: 0.22, ease: "power4.out" }, 1.02);
+    tl.fromTo("#s4-add", { opacity: 0, x: -18 }, { opacity: 1, x: 0, duration: 0.22, ease: "power4.out" }, 1.56);
+    tl.fromTo("#s4-stack", { opacity: 0 }, { opacity: 1, duration: 0.25, ease: "power2.out" }, 1.65);
+
+    tl.fromTo("#s4-glow", { scale: 0.95, opacity: 0.6 }, { scale: 1.1, opacity: 0.95, duration: 0.5, ease: "power2.out" }, 1.56);
+
+    tl.to("#s4-btn", { opacity: 0, duration: 0.2, ease: "power3.in" }, 3.55);
+    tl.to("#s4-panel", { opacity: 0, filter: "blur(8px)", duration: 0.22, ease: "power3.in" }, 3.55);
+    tl.to("#s4-stack", { opacity: 0, duration: 0.2, ease: "power3.in" }, 3.55);
+
+    window.__timelines["scene-4-diff"] = tl;
+  </script>
+</template>

@@ -25,6 +25,7 @@ test('pacote instalado em projeto limpo inclui a licença, instala a skill e ser
   const tempRoot = path.resolve(os.tmpdir());
   const temp = await fs.mkdtemp(path.join(tempRoot, 'ajeito-package-'));
   const project = path.join(temp, 'app');
+  const upstream = path.join(temp, 'ajeito.bundle');
   const env = {
     ...process.env,
     npm_config_cache: path.join(temp, 'npm-cache'),
@@ -32,7 +33,7 @@ test('pacote instalado em projeto limpo inclui a licença, instala a skill e ser
     GIT_CONFIG_NOSYSTEM: '1',
     GIT_CONFIG_GLOBAL: path.join(temp, 'gitconfig'),
     GIT_TERMINAL_PROMPT: '0',
-    AJEITO_REPO_URL: repo,
+    AJEITO_REPO_URL: upstream,
   };
   const runNpm = (args, cwd = project) => execFileSync(process.execPath, [npm, ...args], {
     cwd, env, encoding: 'utf8', timeout: 30_000,
@@ -47,13 +48,19 @@ test('pacote instalado em projeto limpo inclui a licença, instala a skill e ser
     const installed = path.join(project, 'node_modules', pack.name);
     assert.match(await fs.readFile(path.join(installed, 'LICENSE'), 'utf8'), /^MIT License/);
     assert.equal(runNpm(['exec', '--offline', '--', 'ajeito', '--version']).trim(), `v${pack.version}`);
+
+    const git = (...args) => execFileSync('git', args, { cwd: installed, env, stdio: 'pipe', timeout: 30_000 });
+    git('init', '-q', '-b', 'main');
+    git('add', '--', '.');
+    git('-c', 'user.name=Ajeito Teste', '-c', 'user.email=teste@example.invalid', 'commit', '-qm', 'Pacote de teste');
+    git('bundle', 'create', upstream, 'HEAD', 'refs/heads/main');
     runNpm(['exec', '--offline', '--', 'ajeito', 'install', '--claude']);
     const skill = path.join(project, '.claude', 'skills', 'ajeito');
     await fs.access(path.join(skill, 'SKILL.md'));
     await fs.access(path.join(skill, 'scripts', 'ajeito-canvas.js'));
-    assert.match(execFileSync(process.execPath, [path.join(skill, 'scripts', 'ajeito-cli.mjs'), '--version'], {
+    assert.equal(execFileSync(process.execPath, [path.join(skill, 'scripts', 'ajeito-cli.mjs'), '--version'], {
       cwd: project, env, encoding: 'utf8', timeout: 5_000,
-    }), /^v\d+\.\d+\.\d+/);
+    }).trim(), `v${pack.version}`);
 
     const port = await freePort();
     ajeitoUrl = `http://127.0.0.1:${port}`;

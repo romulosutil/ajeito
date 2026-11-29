@@ -26,10 +26,11 @@ function runCli(args, cwd) {
 describe('Ajeito CLI — install e update', () => {
   it('exibe o banner de ajuda com os novos comandos de install e update', () => {
     const output = execSync(`node "${CLI_PATH}" --help`, { encoding: 'utf8' });
-    assert.ok(output.includes('npx ajeito <comando>'));
+    assert.ok(output.includes('node <pasta-da-skill>/scripts/ajeito-cli.mjs <comando>'));
     assert.ok(output.includes('install'));
     assert.ok(output.includes('update'));
     assert.ok(output.includes('--global'));
+    assert.ok(output.includes('--codex'));
   });
 
   it('detecta instalações git locais existentes no comando update (e falha sem remoto, exit 1)', () => {
@@ -60,13 +61,13 @@ describe('Ajeito CLI — install e update', () => {
 
       assert.equal(r.status, 0);
       assert.ok(r.out.includes('Nenhuma instalação do Ajeito encontrada'));
-      assert.ok(r.out.includes('npx --yes github:romulosutil/ajeito install'));
+      assert.ok(r.out.includes('npx --yes --package=git+https://github.com/romulosutil/ajeito.git -- ajeito install'));
     } finally {
       fs.rmSync(tmpEmpty, { recursive: true, force: true });
     }
   });
 
-  it('executa sincronização quando a pasta já existe no comando install (sem falhar o install)', () => {
+  it('recusa uma pasta existente que não contém uma instalação válida', () => {
     const tmpProject = fs.mkdtempSync(path.join(os.tmpdir(), 'ajeito-test-exist-'));
     const targetDir = path.join(tmpProject, 'custom-skill');
     fs.mkdirSync(targetDir, { recursive: true });
@@ -74,14 +75,33 @@ describe('Ajeito CLI — install e update', () => {
     try {
       execSync('git init -q -b main', { cwd: targetDir, stdio: 'ignore' });
 
-      const r = runCli(['install', '--path', targetDir], tmpProject);
-
-      assert.equal(r.status, 0, r.out);
-      assert.ok(r.out.includes('Pasta já existe'));
-      assert.ok(r.out.includes('Sincronizando'));
-      assert.ok(r.out.includes(`Destino: ${targetDir}`));
+      for (const gitRepo of [true, false]) {
+        const target = gitRepo ? targetDir : path.join(tmpProject, 'pasta-vazia');
+        fs.mkdirSync(target, { recursive: true });
+        const r = runCli(['install', '--path', target], tmpProject);
+        assert.equal(r.status, 1, r.out);
+        assert.match(r.out, /Arquivo essencial ausente: SKILL\.md/);
+        assert.doesNotMatch(r.out, /Sincronizando|Instalado em:/);
+        assert.deepEqual(fs.readdirSync(target), gitRepo ? ['.git'] : []);
+      }
     } finally {
       fs.rmSync(tmpProject, { recursive: true, force: true });
+    }
+  });
+
+  it('recusa origem incompleta de link sem recorrer a clone', () => {
+    const project = fs.mkdtempSync(path.join(os.tmpdir(), 'ajeito-test-link-'));
+    try {
+      const source = path.join(project, 'source');
+      const dest = path.join(project, 'dest');
+      fs.mkdirSync(source);
+      const r = runCli(['install', '--path', dest, '--link', source], project);
+      assert.equal(r.status, 1, r.out);
+      assert.match(r.out, /Arquivo essencial ausente: scripts\/ajeito-cli\.mjs/);
+      assert.doesNotMatch(r.out, /Clonando|Instalado em:/);
+      assert.equal(fs.existsSync(dest), false);
+    } finally {
+      fs.rmSync(project, { recursive: true, force: true });
     }
   });
 });
