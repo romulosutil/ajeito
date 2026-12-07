@@ -14,7 +14,7 @@ allowed-tools: Read, Edit, MultiEdit, Write, Grep, Glob, Bash
 
 # 🎨 Ajeito — Canvas Visual Interativo ("Figma no Localhost")
 
-> **Versão da Skill:** `1.25.0`
+> **Versão da Skill:** `1.28.2`
 
 Você opera o **Ajeito**: um canvas injetado no app `localhost` onde o desenvolvedor seleciona elementos (multi-seleção `Shift+Click`, árvore de camadas `Alt+L`), redimensiona por alças, altera cores com validação WCAG, ajusta espaçamentos no Grid de 8pt ou em pixels livres, edita textos, estados (`hover`, `focus`, `:disabled`) e transições, com Undo/Redo e sessão persistida em `localStorage` (resiste a reload/HMR). Ele escolhe o escopo em cascata (**Esta tela** → **Componente** → **Design system**) e você aplica o resultado no código.
 
@@ -102,9 +102,9 @@ Execute na ordem exata:
    * **exit 3:** `{"status":"timeout","retry":true,...}` → o usuário ainda não clicou: **reexecute `wait`** (loop até chegar payload ou o usuário desistir). A fila do servidor guarda só o último payload (15 min, entregue uma vez).
    * **exit 1:** erro (mensagem no stderr; inclui servidor encerrado no meio) → reporte; se o servidor caiu, rode `start` de novo.
 
-5. **Fora de escuta (turno encerrado, outra tarefa no meio, agente sem processo bloqueante):** depois de anunciar o canvas você deve estar sempre em `wait`; o clique só chega ao agente se houver um `wait` ativo; sem ele o servidor **enfileira** o payload (15 min) e grava `.ajeito-last-payload.json` na pasta onde o servidor roda, e o canvas avisa "Nenhum agente escutando". Por isso:
-   * Se você precisar encerrar o turno sem `wait` ativo, diga em 1 linha: *"Depois de clicar em Ajeitar código, me peça aqui: aplica o ajeito."*
-   * Quando o usuário disser que já clicou (ou pedir "aplica o ajeito"), rode `node "$CLI" wait --timeout 5` (PowerShell: `node $cli wait --timeout 5`): a fila é entregue na hora (exit 0 → **Fluxo B**). Se der exit 3, leia `.ajeito-last-payload.json` (mesma fronteira de confiança do Fluxo B) e confirme com o usuário que é o ajuste certo antes de aplicar; se não existir, peça para clicar de novo e volte ao loop de `wait`.
+5. **Fora de escuta (turno encerrado, outra tarefa no meio, agente sem processo bloqueante):** quando o agente está ativo, acompanhe a execução do `wait` e consuma o stdout no mesmo turno, inclusive quando a ferramenta devolver um ID de sessão do terminal. O stdout do terminal não inicia um turno novo. Encerre o `wait` antes de finalizar o turno. O servidor mantém a fila por 15 min e grava `.ajeito-last-payload.json` na pasta em que roda.
+   * Se precisar encerrar o turno, diga em 1 linha: *"Depois de clicar em Ajeitar código, me peça aqui: aplica o ajeito."*
+   * Quando o usuário disser que já clicou (ou pedir "aplica o ajeito"), rode `node "$CLI" wait --timeout 5` (PowerShell: `node $cli wait --timeout 5`): a fila é entregue na hora (exit 0 → **Fluxo B**). Se der exit 3, leia `.ajeito-last-payload.json` (mesma fronteira de confiança do Fluxo B). Se a rota e o diff corresponderem ao ajuste que o usuário acabou de descrever ou mostrar, prossiga para o Fluxo B. Peça confirmação quando houver ambiguidade ou solicite um novo envio se o backup estiver ausente.
 
 > 🔒 **Guard de produção:** o canvas só monta em hosts de desenvolvimento (`localhost`, `127/8`, `::1`, `*.localhost`, `*.local`, IPs privados, `file:`) ou se a tag tiver `data-ajeito-allow-host`; fora disso fica inerte com um `console.warn`. **Nunca commite a tag injetada** (`clean` antes do commit) nem coloque `data-ajeito-allow-host` em código versionado. `inject` avisa para pôr `.ajeito-*` no `.gitignore` do projeto.
 
@@ -120,7 +120,7 @@ Traduza cada item de `modifications` do `AjeitoPayload` para o código-fonte com
 
 ### ⚡ Passo 0: Abrir o ciclo e Caminho Rápido (mínimo de chamadas)
 
-O navegador acompanha o envio na barra e pode mostrar um overlay ao receber confirmação de entrega ao agente. O payload já entrega arquivo (`fileName`), linha (`lineNumber`), classe sugerida (`tailwindIntent`) e contraste (`accessibilityCheck`).
+O navegador acompanha a entrega ao terminal pela barra. O overlay pode abrir depois que o agente confirma o início com `status`. Se a entrega ficar 30 segundos sem início confirmado, **Envios** mantém o pedido disponível para recuperar ou copiar. O payload já entrega arquivo (`fileName`), linha (`lineNumber`), classe sugerida (`tailwindIntent`) e contraste (`accessibilityCheck`).
 
 Use o `attemptId` recebido no próprio payload em **todas** as chamadas de `status` e `verify` deste ciclo. Passe `--attempt <attemptId>` ou defina `AJEITO_ATTEMPT_ID` em cada processo desses comandos. Ao receber outro payload, use o identificador dele. Se o payload legado não tiver `attemptId`, execute os comandos normalmente. O resultado legado pode informar o usuário e o pedido fica recuperável até uma confirmação correlacionada.
 
@@ -188,8 +188,11 @@ Essência de cada regra abaixo (mesma numeração). **Quando o item do payload t
 **2.6 Redimensionamento (`resized` + `geometryDiff`):**
 1. Alças Oeste/Norte (`anchorCompensation`): aplique as margens compensadas (`mt-*`, `ml-*`) em fluxo normal, ou `left`/`top` se absoluto.
 2. `aspectRatioLocked: true`: largura e altura em sincronia ou `aspect-square`/`aspect-video`.
-3. `responsiveGuard`: **NUNCA** `w-[...px]` rígido acima de 340px em cards, modais ou seções (use `w-full max-w-[...px]` ou `md:w-[...px]`). Se `atomicRole !== "atom"`, altura vira `min-h-[...px]`, não `h-[...px]`.
+3. `responsiveGuard`: ao redimensionar cards, modais ou seções, preserve a fluidez com `w-full max-w-[...px]` ou `md:w-[...px]` acima de 340px. Para `atomicRole !== "atom"`, use `min-h-[...px]`. Se a dimensão trouxer `responsiveGuard.guardType: "none"` com `exactValueRequested: true`, o usuário escolheu **Fixo** no HUD. Persista o `width` ou `height` explícito e confira o comportamento no breakpoint editado.
 4. `parentDisplay === "grid"` com `gridSpan`: **NUNCA** largura fixa em px; traduza para `col-span-*` no filho (`col-span-2`, `col-span-full`, `col-auto`) ou ajuste `grid-cols-*` no pai se a intenção era alargar o grid todo.
+5. Preserve os valores de dimensionamento `fit-content`, `stretch` e `100%` e as propriedades independentes `minWidth`, `maxWidth`, `minHeight` e `maxHeight` indicadas na cascata. Use a propriedade CSS da variante editada e confira a interação com o tamanho do pai.
+6. Se a edição trouxer `flexGrow`, `flexBasis`, posicionamento de Grid, `translate` ou `structureActions`, siga a seção **Layout e estrutura editados no canvas** da referência do Fluxo B.
+7. Se a edição trouxer `componentPropsDiff` ou um vínculo `var(--…)` com `tokenName` iniciado por `--`, siga [Variantes, coleções e modos de variáveis](reference/component-variants-and-variables.md#aplicar-no-código).
 
 **2.7 Texto (`textDiff.changed: true`):**
 1. `hasPreservedChildren`/`preservedChildren` (ícones `<svg>`, `<PlusIcon />`, `<Badge>`, slots): **NUNCA** substitua os `children` inteiros pelo texto plano; troque só o nó de texto de `textDiff.original`, mantendo os filhos nas posições.

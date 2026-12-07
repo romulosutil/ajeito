@@ -6,22 +6,20 @@
 import { AjeitoIcons } from '../icons';
 import { SelectionEngine } from '../../core/selection-engine';
 import { escapeHtml, SCOPE_LABELS, formatContrastBadgeText } from './hud-helpers';
+import { renderDimensionControls } from './dimension-controls';
+import { renderAdvancedFlexControls } from './flex-layout-controls';
 import type { HudViewModel } from './view-model';
 import type { FloatingHUD } from '../floating-hud';
 
 /** Accordion Layout (direção, centralizar, gap, padding). */
 export function renderLayoutSection(this: FloatingHUD, v: HudViewModel): string {
-  const { currentPadding, currentGap, isRowDir, isColumnDir, isCentered, spacingStatusHtml } = v;
-  const rect = this.activeElement?.getBoundingClientRect();
+  const { currentPadding, currentGap, isRowDir, isColumnDir, isCentered, spacingStatusHtml, computedFlexLayout } = v;
   return this.renderAccordionSection(
           'spacing',
           'Layout',
           spacingStatusHtml,
           `
-          ${rect ? `<div class="ajeito-prop-grid">${(['width', 'height'] as const).map((dimension) => {
-            const label = dimension === 'width' ? 'Largura' : 'Altura';
-            return `<label class="ajeito-prop"><span class="ajeito-prop-caption">${label} (px)</span><input class="ajeito-field ajeito-field-input" id="ajeito-dimension-${dimension}" data-resize-dimension="${dimension}" type="number" min="0" value="${Math.round(rect[dimension])}"></label>`;
-          }).join('')}</div>` : ''}
+          ${this.activeElement ? renderDimensionControls.call(this, this.activeElement) : ''}
           <div class="ajeito-prop">
             <span class="ajeito-prop-caption">Direção</span>
             <div class="ajeito-prop-row">
@@ -32,6 +30,7 @@ export function renderLayoutSection(this: FloatingHUD, v: HudViewModel): string 
               <button type="button" class="ajeito-icon-btn" data-flex-center="true" aria-pressed="${isCentered ? 'true' : 'false'}" aria-label="Centralizar" title="Centralizar">${AjeitoIcons.alignCenter(14)}</button>
             </div>
           </div>
+          ${renderAdvancedFlexControls(computedFlexLayout)}
           <div class="ajeito-prop-grid">
             ${this.renderNumberField({ fieldId: 'ajeito-scrubber-gap', inputId: 'ajeito-input-gap', label: 'Gap', icon: AjeitoIcons.gap(12), value: currentGap, unit: 'px', menuKey: 'gap' })}
             ${this.renderNumberField({ fieldId: 'ajeito-scrubber-padding', inputId: 'ajeito-input-padding', label: 'Padding', icon: AjeitoIcons.padding(12), value: currentPadding, unit: 'px', menuKey: 'padding' })}

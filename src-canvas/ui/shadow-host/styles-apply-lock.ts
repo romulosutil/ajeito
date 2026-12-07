@@ -52,9 +52,6 @@ export const APPLY_LOCK_STYLES = `
         border-radius: 50%;
         animation: ajeito-spin 0.8s linear infinite;
       }
-      .ajeito-apply-lock[data-phase="queued"] .ajeito-apply-lock-spinner {
-        border-top-color: var(--ajeito-warning);
-      }
       .ajeito-apply-lock-title {
         flex: 1;
         min-width: 0;
@@ -147,9 +144,6 @@ export const APPLY_LOCK_STYLES = `
         font-size: var(--ajeito-text-xs);
         line-height: 1.45;
         color: var(--ajeito-text-tertiary);
-      }
-      .ajeito-apply-lock[data-phase="queued"] .ajeito-apply-lock-help {
-        color: var(--ajeito-warning);
       }
       .ajeito-apply-lock-actions {
         display: flex;

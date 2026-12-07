@@ -61,7 +61,7 @@ test.describe('fronteiras do DOM da app', () => {
           super();
           const root = this.attachShadow({ mode: 'open' });
           root.innerHTML =
-            '<button id="inner-btn" style="display:block;width:160px;height:48px;margin:8px">Dentro do shadow</button>';
+            '<button id="inner-btn" style="display:block;width:160px;height:48px;margin:8px"><span id="inner-label">Dentro do shadow</span></button>';
         }
       }
       customElements.define('e2e-card', E2ECard);
@@ -72,7 +72,7 @@ test.describe('fronteiras do DOM da app', () => {
       document.querySelector('main').prepend(host);
     });
 
-    await pressAt(page, '#inner-btn');
+    await pressAt(page, '#inner-label');
     await expect.poll(() => selectedId(page)).toBe('inner-btn');
     const ctx = await page.evaluate(() => {
       const app = window.__AJEITO_INSTANCE__;

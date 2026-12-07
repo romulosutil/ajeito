@@ -2,6 +2,7 @@ import type { AjeitoPayload, ApplyStatusEvent, ApplyStatusPhase } from '../types
 import type { SessionStore } from '../core/session-store';
 
 const CONFIRMATION_MS = 10 * 60 * 1000;
+const START_CONFIRMATION_MS = 30 * 1000;
 const PHASE_ORDER: ApplyStatusPhase[] = ['queued', 'delivered', 'working', 'done', 'failed'];
 
 export interface ApplyAttempt {
@@ -11,6 +12,7 @@ export interface ApplyAttempt {
   startedAt: number;
   acceptedAt?: number;
   deliveryAt?: number;
+  workingAt?: number;
   phase: ApplyStatusPhase | 'sending' | 'uncertain';
   message?: string;
   expiresAt?: number;
@@ -25,12 +27,28 @@ export interface ApplyQueue {
 export const APPLY_PHASE_LABELS: Record<ApplyAttempt['phase'], string> = {
   sending: 'Enviando',
   queued: 'Na fila',
-  delivered: 'Agente recebeu',
+  delivered: 'Aguardando início da aplicação',
   working: 'Aplicando',
   done: 'Concluído',
   failed: 'Falhou',
   uncertain: 'Sem confirmação',
 };
+
+function confirmationDeadline(item: ApplyAttempt, phase = item.phase, expiresAt = item.expiresAt): number {
+  switch (phase) {
+    case 'queued': return expiresAt ?? item.startedAt + CONFIRMATION_MS;
+    case 'delivered': return (item.deliveryAt ?? item.startedAt) + START_CONFIRMATION_MS;
+    case 'working': return (item.workingAt ?? item.deliveryAt ?? item.startedAt) + CONFIRMATION_MS;
+    default: return Infinity;
+  }
+}
+
+function confirmationExpiredMessage(phase: ApplyAttempt['phase']): string {
+  if (phase === 'delivered') {
+    return 'O pedido chegou ao terminal, mas o agente ainda não confirmou o início. Você pode recuperar ou copiar o pedido.';
+  }
+  return 'O prazo de acompanhamento terminou. Você pode recuperar ou copiar o pedido.';
+}
 
 export class ApplyAttempts {
   public attempts: ApplyAttempt[] = [];
@@ -73,26 +91,21 @@ export class ApplyAttempts {
     this.save();
     this.onChange(attempt);
     clearTimeout(this.deadline);
-    let next = Infinity;
-    const now = Date.now();
-    for (const item of this.attempts) {
-      if (item.phase === 'queued') next = Math.min(next, item.expiresAt ?? item.startedAt + CONFIRMATION_MS);
-      if (item.phase === 'working' || item.phase === 'delivered') next = Math.min(next, (item.deliveryAt ?? item.startedAt) + CONFIRMATION_MS);
-    }
+    const next = Math.min(...this.attempts.map((item) => confirmationDeadline(item)));
     if (Number.isFinite(next)) {
       this.deadline = setTimeout(() => {
         const at = Date.now();
         for (const item of this.attempts) {
-          const until = item.phase === 'queued' ? item.expiresAt ?? item.startedAt + CONFIRMATION_MS : (item.deliveryAt ?? item.startedAt) + CONFIRMATION_MS;
-          if (['queued', 'working', 'delivered'].includes(item.phase) && at >= until) {
-            this.markUncertain(item, 'O prazo de acompanhamento terminou. Você pode recuperar ou copiar o pedido.');
+          if (at >= confirmationDeadline(item)) {
+            this.markUncertain(item, confirmationExpiredMessage(item.phase));
           }
         }
-      }, Math.max(0, next - now));
+      }, Math.max(0, next - Date.now()));
     }
   }
 
   private markUncertain(item: ApplyAttempt, message: string): void {
+    if (item.phase === 'uncertain' && item.message === message) return;
     item.phase = 'uncertain';
     item.message = message;
     this.changed(item);
@@ -110,13 +123,17 @@ export class ApplyAttempts {
     if (event.sessionId && event.sessionId !== item.sessionId) return false;
     if (item.phase === 'done' || item.phase === 'failed') return true;
     if (PHASE_ORDER.indexOf(phase) < PHASE_ORDER.indexOf(item.phase as ApplyStatusPhase)) return true;
-    if (phase === 'queued' && event.expiresAt !== undefined && event.expiresAt <= Date.now()) {
-      this.markUncertain(item, 'O prazo da fila terminou.');
+    if ((phase === 'queued' && (item.deliveryAt !== undefined || item.workingAt !== undefined)) ||
+        (phase === 'delivered' && item.workingAt !== undefined)) return true;
+    const now = Date.now();
+    if (phase === 'delivered') item.deliveryAt ??= event.at ?? now;
+    if (phase === 'working') item.workingAt ??= event.at ?? now;
+    if (now >= confirmationDeadline(item, phase, event.expiresAt)) {
+      this.markUncertain(item, confirmationExpiredMessage(phase));
       return true;
     }
     if (item.phase === phase && item.message === event.message && item.expiresAt === event.expiresAt) return true;
     item.phase = phase;
-    if ((phase === 'delivered' || phase === 'working') && !item.deliveryAt) item.deliveryAt = event.at || Date.now();
     item.message = event.message;
     item.expiresAt = event.expiresAt;
     if (phase === 'done') item.payload = null;

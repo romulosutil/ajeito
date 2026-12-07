@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="pt-BR" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Componentes e design system</title>
+  <style>
+    :root { --color-brand: rgb(34, 83, 205); --color-accent: var(--color-brand); --space-control: 22px; --media-ink: rgb(26, 27, 28); }
+    :root[data-theme="dark"] { --color-brand: rgb(119, 178, 253); }
+    :root[data-theme="alto-contraste"] { --color-brand: rgb(251, 150, 19); }
+    @media (prefers-color-scheme: dark) { :root { --media-ink: rgb(225, 226, 227); } }
+    @media (prefers-color-scheme: light) and (min-width: 2000px) { :root { --media-ink: red; } }
+    main { margin: 100px 42px; }
+    .action { padding: 6px 12px; border: 1px solid black; background-color: rgb(210, 211, 212); }
+    .action[data-size="lg"] { padding: 14px 24px; }
+    .action[data-variant="outline"] { border-width: 3px; }
+    .action[data-state="pending"] { opacity: .6; }
+    #media-sample { color: var(--media-ink); }
+  </style>
+  <script src="http://127.0.0.1:4747/ajeito-canvas.js" defer data-ajeito="true"></script>
+</head>
+<body>
+  <main>
+    <button id="action" class="action" data-size="md" data-variant="solid" data-state="idle" data-ajeito-props='{
+      "size":{"type":"choice","label":"Tamanho","attribute":"data-size","options":{"md":"Médio","lg":"Grande"}},
+      "variant":{"type":"choice","label":"Variante","attribute":"data-variant","options":{"solid":"Sólido","outline":"Contorno"}},
+      "status":{"type":"choice","label":"Estado da instância","attribute":"data-state","options":{"idle":"Disponível","pending":"Pendente"}},
+      "disabled":{"type":"boolean","label":"Desativar instância","attribute":"disabled"},
+      "label":{"type":"text","label":"Rótulo","slot":"label"},
+      "showIcon":{"type":"visibility","label":"Mostrar ícone","slot":"icon"},
+      "unsafe":{"type":"choice","label":"Evento","attribute":"onclick","options":{"invalid":"Inválido"}}
+    }'>
+      <span data-ajeito-slot="icon" aria-hidden="true">★</span>
+      <span data-ajeito-slot="label">Salvar</span>
+    </button>
+    <button id="other-action" class="action" data-size="md">Outra instância</button>
+    <div id="variant-edge" data-size="" data-loading="true" data-ajeito-props='{
+      "size":{"type":"choice","label":"Tamanho opcional","attribute":"data-size","options":{"lg":"Grande"}},
+      "loading":{"type":"boolean","label":"Carregando","attribute":"data-loading"},
+      "label":{"type":"text","label":"Texto literal","slot":"label"}
+    }'>
+      <span data-ajeito-slot="label"><!-- framework anchor -->Linha 1
+Linha 2</span>
+    </div>
+    <p id="media-sample">Modo de cor</p>
+  </main>
+</body>
+</html>

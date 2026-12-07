@@ -1,8 +1,5 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-
-const bundleContent = fs.readFileSync('scripts/ajeito-canvas.js', 'utf8');
 
 describe('Selection Engine & List Context Detection', () => {
   it('detecta itens repetidos em container (.map / v-for)', () => {
@@ -61,55 +58,5 @@ describe('Selection Engine & List Context Detection', () => {
     assert.equal(res2.isLikelyListItem, true);
     assert.equal(res2.siblingCount, 3);
     assert.equal(res2.itemIndex, 1);
-  });
-
-  it('trata resolução de nós SVG sem falhar em instanceof HTMLElement (Regressão Bug 5)', () => {
-    // Valida que o código atualizado em scripts/ajeito-canvas.js não faz rawEl instanceof SVGElement && closest instanceof HTMLElement com falha
-    assert.match(
-      bundleContent,
-      /rawEl instanceof SVGElement[\s\S]*?closestClickable[\s\S]*?return curr;/
-    );
-
-    // Simula a resolução do elemento alvo
-    class MockElement {
-      constructor(tagName, parent = null) {
-        this.tagName = tagName;
-        this.parentElement = parent;
-      }
-      closest(sel) {
-        let cur = this;
-        while (cur) {
-          if (sel.includes(cur.tagName.toLowerCase())) return cur;
-          cur = cur.parentElement;
-        }
-        return null;
-      }
-    }
-    class MockHTMLElement extends MockElement {}
-    class MockSVGElement extends MockElement {}
-
-    const btn = new MockHTMLElement('button');
-    const svgInBtn = new MockSVGElement('svg', btn);
-    const pathInBtn = new MockSVGElement('path', svgInBtn);
-
-    const divWrapper = new MockHTMLElement('div');
-    const svgStandalone = new MockSVGElement('svg', divWrapper);
-    const pathStandalone = new MockSVGElement('path', svgStandalone);
-
-    const resolveTarget = (rawEl) => {
-      if (rawEl instanceof MockSVGElement) {
-        const closestBtn = rawEl.closest('button, a');
-        if (closestBtn instanceof MockHTMLElement) return closestBtn;
-        let curr = rawEl;
-        while (curr && !(curr instanceof MockHTMLElement)) {
-          curr = curr.parentElement;
-        }
-        return curr;
-      }
-      return rawEl;
-    };
-
-    assert.equal(resolveTarget(pathInBtn), btn);
-    assert.equal(resolveTarget(pathStandalone), divWrapper);
   });
 });

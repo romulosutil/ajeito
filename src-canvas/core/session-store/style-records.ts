@@ -8,7 +8,7 @@ import {
   buildDeterministicSelector,
 } from '../fiber-inspector';
 import { SessionStoreTailwind } from './tailwind-statics';
-import { SessionStoreStatePreview } from './state-preview';
+import { SessionStoreStatePreview, normalizeFlexAlignmentValue } from './state-preview';
 import { SessionStoreRecords } from './records';
 import { detectColorScheme, isColorProperty, resolveSchemeForEdit } from './color-scheme';
 import type { ColorSchemeDetection } from './color-scheme';
@@ -40,7 +40,8 @@ export class SessionStoreStyleRecords extends SessionStoreStatePreview {
       stateTarget?: InteractiveStateTarget;
       anchorCompensated?: boolean;
       responsiveGuard?: ResponsiveGuardInfo;
-    } = {}
+    } = {},
+    replayedBreakpointWidth?: number,
   ): void {
     // Alvo ausente ou removido do DOM (evento tardio de um controle cujo elemento já saiu da tela):
     // não há o que pintar, e gravar criaria um record fantasma (e undo) para um nó morto.
@@ -51,14 +52,19 @@ export class SessionStoreStyleRecords extends SessionStoreStatePreview {
     const record = this.ensureRecord(el);
     // Snapshots para o undo reverter TUDO que esta mutação causa (flags, geometria, efeitos auto).
     const flagsBefore = [...record.canvasActions];
+    const stateTarget = options.stateTarget || record.behaviorContext?.activeStateTarget || 'default';
+    const explicitFixedSize = options.responsiveGuard?.guardType === 'none';
+    const isGeometryEdit = stateTarget === 'default' && options.actionType !== 'style-changed';
     const geometryKey: 'width' | 'height' | undefined =
-      cssProperty === 'width' ? 'width' : cssProperty === 'height' || cssProperty === 'minHeight' ? 'height' : undefined;
+      !isGeometryEdit ? undefined
+        : cssProperty === 'width' ? 'width'
+          : cssProperty === 'height' || cssProperty === 'minHeight' ? 'height' : undefined;
     const previousGeometryEntry = geometryKey ? record.geometryDiff?.[geometryKey] : undefined;
     const autoInline: Record<string, string> = {};
     const autoStyleDiffKeys: string[] = [];
     // Valor do base SEM estado (clone limpo): o computed real refletiria :hover/:focus sob o cursor
-    const computedBefore = this.readBaseComputed(el, cssProperty);
-    const stateTarget = options.stateTarget || record.behaviorContext?.activeStateTarget || 'default';
+    const specifiedSize = explicitFixedSize && geometryKey && el.computedStyleMap?.().get(cssProperty)?.toString();
+    const computedBefore = specifiedSize || normalizeFlexAlignmentValue(cssProperty, this.readBaseComputed(el, cssProperty));
     // No estado base o diff pode ser o PRÉ-CARREGADO das classes (só em cascadeDiffs.default)
     const existingDiff =
       stateTarget === 'default'
@@ -66,7 +72,8 @@ export class SessionStoreStyleRecords extends SessionStoreStatePreview {
         : record.cascadeDiffs?.[stateTarget]?.[cssProperty];
     // Tema escuro ativo + propriedade de cor: a intenção vira `dark:` (se o projeto usa a variante) e o
     // diff ganha `colorScheme: 'dark'`. No tema claro (ou fora de cor) nada muda.
-    const schemeDetection = isColorProperty(cssProperty) ? SessionStoreStyleRecords.detectPageColorScheme() : null;
+    const projectVariable = options.tokenName?.startsWith('--') && newValue === `var(${options.tokenName})`;
+    const schemeDetection = !projectVariable && isColorProperty(cssProperty) ? SessionStoreStyleRecords.detectPageColorScheme() : null;
     const isDarkEdit = schemeDetection?.scheme === 'dark';
     const callerIntent =
       options.tailwindIntent && schemeDetection
@@ -147,14 +154,16 @@ export class SessionStoreStyleRecords extends SessionStoreStatePreview {
     // Cor que corresponde a um token oficial da paleta: a intenção é a classe do token
     // (ex.: bg-violet-950), não o valor arbitrário bg-[#2e1065].
     const TOKEN_PREFIX: Record<string, string> = { backgroundColor: 'bg', color: 'text', borderColor: 'border' };
-    const tokenIntent =
-      !options.tailwindIntent && detectedToken && TOKEN_PREFIX[cssProperty]
-        ? `${TOKEN_PREFIX[cssProperty]}-${detectedToken}`
-        : undefined;
+    const tokenIntent = projectVariable
+      ? `[${cssProperty.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}:${newValue}]`
+      : detectedToken && TOKEN_PREFIX[cssProperty] ? `${TOKEN_PREFIX[cssProperty]}-${detectedToken}` : undefined;
     let twIntent =
       options.tailwindIntent ||
       tokenIntent ||
-      SessionStoreTailwind.inferTailwindIntent(cssProperty, newValue, stateTarget, { atomicRole: primaryRole });
+      SessionStoreTailwind.inferTailwindIntent(cssProperty, newValue, stateTarget, {
+        atomicRole: primaryRole,
+        preserveFixedSize: explicitFixedSize,
+      });
 
     // `inferTailwindIntent` já devolve a variante do estado (`open` => `data-[state=open]:`); só prefixa o
     // que ainda não carrega a variante (intenções do chamador), senão saía `open:data-[state=open]:...`.
@@ -199,7 +208,8 @@ export class SessionStoreStyleRecords extends SessionStoreStatePreview {
     const isRevert =
       Boolean(existingDiff) &&
       !existingDiff!.isPreloaded &&
-      String(newValue ?? '').trim() === String(existingDiff!.before ?? '').trim();
+      normalizeFlexAlignmentValue(cssProperty, String(newValue ?? '').trim()) ===
+        normalizeFlexAlignmentValue(cssProperty, String(existingDiff!.before ?? '').trim());
 
     if (isRevert) {
       delete record.cascadeDiffs[stateTarget]![cssProperty];
@@ -232,7 +242,7 @@ export class SessionStoreStyleRecords extends SessionStoreStatePreview {
     // converte para inline-block para que a edição manual tenha impacto visual real imediato
     if (
       !isRevert &&
-      ['padding', 'paddingTop', 'paddingBottom', 'margin', 'marginTop', 'marginBottom', 'width', 'height', 'minHeight'].includes(cssProperty) &&
+      ['padding', 'paddingTop', 'paddingBottom', 'margin', 'marginTop', 'marginBottom', 'width', 'height', 'minWidth', 'minHeight', 'maxWidth', 'maxHeight'].includes(cssProperty) &&
       typeof window !== 'undefined' &&
       typeof window.getComputedStyle === 'function'
     ) {
@@ -315,7 +325,7 @@ export class SessionStoreStyleRecords extends SessionStoreStatePreview {
       ) {
         record.canvasActions = record.canvasActions.filter((a) => a !== 'resized');
       }
-    } else if (cssProperty === 'width' || cssProperty === 'height' || cssProperty === 'minHeight') {
+    } else if (geometryKey) {
       // Se mudou largura ou altura/minHeight, sincroniza também em geometryDiff
       record.geometryDiff = record.geometryDiff || {};
       const numMatch = newValue.match(/^(\d+(?:\.\d+)?)px$/);
@@ -340,7 +350,7 @@ export class SessionStoreStyleRecords extends SessionStoreStatePreview {
           } : undefined),
         };
       } else {
-        const isMinHeightGuard = (cssProperty === 'minHeight' || primaryRole !== 'atom');
+        const isMinHeightGuard = cssProperty === 'minHeight' || Boolean(numMatch && primaryRole !== 'atom');
         record.geometryDiff.height = {
           before: originalBefore,
           after: newValue,
@@ -361,6 +371,10 @@ export class SessionStoreStyleRecords extends SessionStoreStatePreview {
     // Sempre recalcula o contraste WCAG para manter o badge de acessibilidade atualizado
     record.accessibilityCheck = this.computeContrast(el);
 
+    const previousBreakpointWidth = record.computedContext?.activeBreakpointWidth;
+    const breakpointWidth = replayedBreakpointWidth ?? window.innerWidth;
+    if (record.computedContext) record.computedContext.activeBreakpointWidth = breakpointWidth;
+
     this.undoStack.push({
       element: el,
       selectorPath: buildDeterministicSelector(el),
@@ -369,6 +383,8 @@ export class SessionStoreStyleRecords extends SessionStoreStatePreview {
       previousInlineValue: previousInline,
       newValue,
       previousDiffEntry: existingDiff ? { ...existingDiff } : undefined,
+      breakpointWidth,
+      previousBreakpointWidth,
       styleOptions: { ...options, stateTarget },
       ...SessionStoreRecords.flagDelta(flagsBefore, record.canvasActions),
       geometryKey,

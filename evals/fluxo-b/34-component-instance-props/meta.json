@@ -1,0 +1,15 @@
+{
+  "id": "34-component-instance-props",
+  "title": "Variantes: altera props no call-site selecionado e mantém o padrão compartilhado",
+  "skillRule": "Variantes, coleções e modos de variáveis: confirme a API e atualize as props no call-site de Esta tela.",
+  "rules": ["component-props", "scope-instance-only", "scope-page-equivalence"],
+  "files": [
+    {"workPath":"src/app/orders/page.tsx", "before":"before.page.tsx", "expected":"expected.page.tsx"},
+    {"workPath":"src/app/orders/action-button.tsx", "before":"before.button.tsx", "unchanged":true}
+  ],
+  "mustContain": [
+    {"regex":"<ActionButton(?=[^>]*\\bid=\"save\")(?=[^>]*\\bvariant=\"outline\")(?=[^>]*\\blabel=\"Revisar pedido\")[^>]*/>"},
+    {"regex":"<ActionButton(?=[^>]*\\bid=\"cancel\")(?=[^>]*\\bvariant=\"solid\")(?=[^>]*\\blabel=\"Cancelar\")[^>]*/>"}
+  ],
+  "mustNotContain": [{"token":"data-variant", "file":"src/app/orders/page.tsx"}]
+}

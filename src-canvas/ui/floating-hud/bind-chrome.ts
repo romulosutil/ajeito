@@ -8,6 +8,7 @@ import { bindDragStart, listenForDrag } from '../../core/drag-input';
 import { SelectionEngine } from '../../core/selection-engine';
 import { AjeitoIcons } from '../icons';
 import { detectCssModuleClass, generateCssModuleRule, generateJsxDiffSnippet } from './code-generation';
+import { ADVANCED_FLEX_PROPERTIES } from './flex-layout-controls';
 import type { HudBindContext } from './hud-helpers';
 import type { FloatingHUD } from '../floating-hud';
 
@@ -22,21 +23,6 @@ export function bindHeaderAndTabs(this: FloatingHUD, b: HudBindContext): void {
   this.hudEl.querySelector('#ajeito-hud-edit-text')?.addEventListener('click', () => {
     this.enableInlineTextEdit(el);
   });
-  for (const field of this.hudEl.querySelectorAll<HTMLInputElement>('[data-resize-dimension]')) {
-    const dimension = field.dataset.resizeDimension === 'width' ? 'width' : 'height';
-    const commit = () => {
-      if (!b.isLive() || field.value === field.defaultValue) return;
-      if (field.value === '' || !field.validity.valid) { field.value = field.defaultValue; return; }
-      field.defaultValue = field.value;
-      this.onResizeDimension?.(el, dimension, field.valueAsNumber);
-    };
-    field.addEventListener('change', commit);
-    field.addEventListener('keydown', (e) => {
-      if (e.key !== 'Enter' || e.isComposing) return;
-      e.preventDefault();
-      commit();
-    });
-  }
 
   // Alternar Accordions (Clique e Acessibilidade por Teclado: Enter / Espaço)
   this.hudEl.querySelectorAll<HTMLElement>('.ajeito-accordion-header').forEach((header) => {
@@ -64,6 +50,10 @@ export function bindHeaderAndTabs(this: FloatingHUD, b: HudBindContext): void {
       }
 
       this.recordUserSectionOverride(el, sectionId, willBeOpen);
+      if (willBeOpen && sectionId === 'variables') {
+        this.renderContent();
+        this.hudEl.querySelector<HTMLElement>('[data-accordion-header="variables"]')?.focus();
+      }
     };
 
     // Ações no header (reverter, corrigir contraste) não alternam a seção
@@ -232,6 +222,7 @@ export function bindMenusAndBreadcrumbs(this: FloatingHUD, b: HudBindContext): v
 
   // Ação: Adicionar Estado de Foco (Borda / Ring)
   this.hudEl.querySelector('#ajeito-action-add-focus')?.addEventListener('click', () => {
+    this.gridTrackEditor?.keepForSelection(null);
     this.store.setElementStateTarget(el, 'focus');
     edit('borderWidth', '2px', { stateTarget: 'focus' });
     edit('borderColor', '#38bdf8', { stateTarget: 'focus' });
@@ -287,6 +278,7 @@ export function bindDragAndCascadeContext(this: FloatingHUD, b: HudBindContext):
   this.hudEl.querySelectorAll<HTMLButtonElement>('[data-state-target]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const target = btn.dataset.stateTarget as InteractiveStateTarget;
+      if (target !== 'default') this.gridTrackEditor?.keepForSelection(null);
       this.store.setElementStateTarget(el, target);
       if (target === 'disabled') {
         this.openSections.add('disabled');
@@ -323,6 +315,7 @@ export function bindCascadeRevert(this: FloatingHUD, b: HudBindContext): void {
         this.store.removeStateStyleOverride(el, 'padding', target);
         this.store.removeStateStyleOverride(el, 'paddingTop', target);
         this.store.removeStateStyleOverride(el, 'gap', target);
+        for (const prop of ADVANCED_FLEX_PROPERTIES) this.resetEditToOriginal(b.ctx, prop);
       } else if (section === 'opacity') {
         this.store.removeStateStyleOverride(el, 'opacity', target);
         this.store.removeStateStyleOverride(el, 'cursor', target);

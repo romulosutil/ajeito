@@ -1,0 +1,22 @@
+{
+  "sessionId": "eval-fluxo-b-34",
+  "timestamp": "2026-12-07T14:05:00.000Z",
+  "url": "http://localhost:3000/orders",
+  "viewport": { "width": 1440, "height": 900 },
+  "designFidelity": "snap-to-system",
+  "modifications": [{
+    "id": "ajeito-1", "tagName": "button", "selectorPath": "#save",
+    "componentStack": [
+      {"componentName":"ActionButton", "fileName":"src/app/orders/action-button.tsx", "lineNumber":3, "columnNumber":1, "isDesignSystemPrimitive":false, "atomicRole":"atom", "props":{"id":"save", "variant":"solid", "label":"Salvar"}},
+      {"componentName":"Page", "fileName":"src/app/orders/page.tsx", "lineNumber":6, "columnNumber":7, "isDesignSystemPrimitive":false, "atomicRole":"page"}
+    ],
+    "targetScope": "instance-only", "listContext": {"isLikelyListItem":false, "siblingCount":0, "itemIndex":0, "listScope":"all-items"},
+    "behaviorContext": {"hasBehaviors":true, "isInteractive":true, "types":["clickable"], "eventHandlers":[], "detectedStates":[], "stateAttributes":{}, "behavioralClasses":[], "hasStateHooks":false, "activeStateTarget":"default", "cssImpactNotes":[]},
+    "originalClasses": "", "computedContext": {"parentDisplay":"block", "activeBreakpointWidth":1440},
+    "canvasActions": [], "styleDiff": {},
+    "componentPropsDiff": [
+      {"prop":"variant", "type":"choice", "before":"solid", "after":"outline", "attribute":"data-variant"},
+      {"prop":"label", "type":"text", "before":"Salvar", "after":"Revisar pedido", "slot":"label"}
+    ]
+  }]
+}

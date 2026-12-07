@@ -5,8 +5,42 @@
 
 import type { CssPropertyBag, ElementModificationRecord } from '../../types/schema';
 import { SessionStoreTextLayoutRecords } from './text-layout-records';
+import { SessionStoreComponentRecords } from './component-records';
 
-export class SessionStoreUndoRedo extends SessionStoreTextLayoutRecords {
+export class SessionStoreUndoRedo extends SessionStoreComponentRecords {
+  public batchLayoutEdit(edit: () => void): void {
+    const start = this.undoStack.length;
+    this.emitSuppressionDepth++;
+    try {
+      edit();
+    } finally {
+      this.emitSuppressionDepth--;
+      const entries = this.undoStack.slice(start);
+      if (entries.length > 1) {
+        const group = `layout-${Date.now()}-${Math.random()}`;
+        for (const entry of entries) entry.group = group;
+      }
+      if (entries.length) {
+        this.persistToLocalStorage();
+        this.emitChange();
+      }
+    }
+  }
+
+  public undoLayoutEdit(): HTMLElement | null {
+    const group = this.undoStack[this.undoStack.length - 1]?.group;
+    const result = this.undoLastAction();
+    while (group && this.undoStack[this.undoStack.length - 1]?.group === group) this.undoLastAction();
+    return result;
+  }
+
+  public redoLayoutEdit(): HTMLElement | null {
+    const group = this.redoStack[this.redoStack.length - 1]?.group;
+    const result = this.redoLastAction();
+    while (group && this.redoStack[this.redoStack.length - 1]?.group === group) this.redoLastAction();
+    return result;
+  }
+
   /**
    * Desfaz a última alteração realizada na sessão (`Ctrl+Z`).
    */
@@ -45,6 +79,9 @@ export class SessionStoreUndoRedo extends SessionStoreTextLayoutRecords {
       const rec =
         this.records.get(last.element) || (last.previousDiffEntry ? this.ensureRecord(last.element) : undefined);
       if (rec) {
+        if (rec.computedContext && last.previousBreakpointWidth !== undefined) {
+          rec.computedContext.activeBreakpointWidth = last.previousBreakpointWidth;
+        }
         for (const k of last.autoStyleDiffKeys || []) delete rec.styleDiff[k];
         restoreFlagsAndGeometry(rec);
         // Restaura o ramo correto da cascata (default → styleDiff[prop]; estados → styleDiff["hover:prop"]).
@@ -88,6 +125,7 @@ export class SessionStoreUndoRedo extends SessionStoreTextLayoutRecords {
     } else if (last.type === 'text') {
       if (typeof last.previousHtml === 'string') {
         last.element.innerHTML = last.previousHtml;
+        this.structureDraft?.rebindCreatedTree(last.element);
       } else if (typeof last.previousText === 'string') {
         last.element.textContent = last.previousText;
       }
@@ -100,6 +138,12 @@ export class SessionStoreUndoRedo extends SessionStoreTextLayoutRecords {
         restoreFlagsAndGeometry(rec);
         this.cleanupEmptyRecord(last.element);
       }
+    } else if (last.type === 'component-prop' && last.componentChange && last.componentPrevious !== undefined) {
+      this.applyComponentChange(last.element, last.componentChange, last.componentPrevious, true, last.componentChange.after);
+    } else if (last.type === 'structure' && last.structure) {
+      last.structure.undo();
+      const index = this.structureDraft.active.indexOf(last.structure);
+      if (index !== -1) this.structureDraft.active.splice(index, 1);
     } else if (last.type === 'reorder' && last.parent) {
       const parent = last.parent;
       const element = last.element;
@@ -159,18 +203,40 @@ export class SessionStoreUndoRedo extends SessionStoreTextLayoutRecords {
   public redoLastAction(): HTMLElement | null {
     const entry = this.redoStack.pop();
     if (!entry) return null;
+    if (entry.type !== 'structure' && entry.selectorPath?.startsWith('[data-ajeito-structure=')) {
+      const element = this.structureDraft.resolve(entry.selectorPath);
+      if (!element?.isConnected) return null;
+      entry.element = element;
+    }
 
+    const depth = this.undoStack.length;
     this.isPerformingRedo = true;
     try {
       if (entry.type === 'style' && entry.cssProperty && entry.newValue !== undefined) {
-        this.recordStyleChange(entry.element, entry.cssProperty, entry.newValue, entry.styleOptions);
+        this.recordStyleChange(entry.element, entry.cssProperty, entry.newValue, entry.styleOptions, entry.breakpointWidth);
+      } else if (entry.type === 'component-prop' && entry.componentChange && entry.componentPrevious !== undefined) {
+        if (this.applyComponentChange(entry.element, entry.componentChange, entry.componentChange.after, false, entry.componentPrevious)) {
+          this.undoStack.push(entry);
+        }
       } else if (entry.type === 'text' && typeof entry.newText === 'string') {
         if (typeof entry.newHtml === 'string') {
           entry.element.innerHTML = entry.newHtml;
+          this.structureDraft?.rebindCreatedTree(entry.element);
         } else {
           entry.element.textContent = entry.newText;
         }
         this.recordTextChange(entry.element, entry.previousText || '', entry.newText, entry.textDetails);
+      } else if (entry.type === 'structure') {
+        const structural = entry.structure || (entry.structureData && this.structureDraft.prepare(entry.structureData,
+          (source, copy) => this.prepareDuplicateBaseline(source, copy)));
+        if (structural) {
+          structural.redo();
+          this.structureDraft.active.push(structural);
+          this.ensureRecord(structural.anchor);
+          entry.structure = structural;
+          entry.element = structural.selection;
+          this.undoStack.push(entry);
+        }
       } else if (
         entry.type === 'reorder' &&
         entry.parent &&
@@ -182,6 +248,8 @@ export class SessionStoreUndoRedo extends SessionStoreTextLayoutRecords {
     } finally {
       this.isPerformingRedo = false;
     }
+
+    if (this.undoStack.length > depth && entry.group) this.undoStack[this.undoStack.length - 1].group = entry.group;
 
     this.persistToLocalStorage();
     this.emitChange();

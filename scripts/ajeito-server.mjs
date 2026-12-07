@@ -126,7 +126,7 @@ function emitApplyStatus(phase, message, sessionId, attemptId, expiresAt) {
 
 function describeDelivery(payload) {
   const n = payload && Array.isArray(payload.modifications) ? payload.modifications.length : 0;
-  return `Agente recebeu ${n} ajuste(s)`;
+  return `Pedido com ${n} ajuste(s) entregue ao terminal. Aguardando início da aplicação.`;
 }
 
 /**
@@ -456,6 +456,33 @@ function validateApplyPayload(payload) {
       for (const tf of ['original', 'current', 'originalHtml', 'currentHtml', 'suggestedReplacement']) {
         const err = checkOptionalString(mod.textDiff[tf], `modifications[${i}].textDiff.${tf}`);
         if (err) return err;
+      }
+    }
+    if (mod.componentPropsDiff !== undefined) {
+      const field = `modifications[${i}].componentPropsDiff`;
+      if (!Array.isArray(mod.componentPropsDiff) || mod.componentPropsDiff.length > 32) {
+        return `${field} deve ser um array com até 32 opções.`;
+      }
+      const names = new Set();
+      for (const [index, change] of mod.componentPropsDiff.entries()) {
+        const label = `${field}[${index}]`;
+        if (!change || typeof change !== 'object' || typeof change.prop !== 'string' ||
+            !/^[a-zA-Z][\w-]{0,63}$/.test(change.prop) || names.has(change.prop)) return `${label} tem uma prop inválida.`;
+        names.add(change.prop);
+        const { type, before, after, attribute, slot } = change;
+        if (type === 'choice' || type === 'text') {
+          for (const value of [before, after]) {
+            if (type === 'choice' && value === null) continue;
+            if (typeof value !== 'string' || value.length > APPLY_MAX_STRING_LENGTH) return `${label} tem um valor inválido.`;
+          }
+        } else if ((type !== 'boolean' && type !== 'visibility') || typeof before !== 'boolean' || typeof after !== 'boolean') {
+          return `${label} tem um tipo ou valor inválido.`;
+        }
+        const isSlot = type === 'text' || type === 'visibility';
+        if (isSlot ? typeof slot !== 'string' || !/^[a-zA-Z][\w-]{0,63}$/.test(slot) || attribute !== undefined
+          : typeof attribute !== 'string' || !(/^data-(?!ajeito-)[a-z][a-z0-9-]{0,63}$/.test(attribute) || type === 'boolean' && attribute === 'disabled') || slot !== undefined) {
+          return `${label} tem um slot ou atributo inválido.`;
+        }
       }
     }
     if (mod.componentStack !== undefined) {

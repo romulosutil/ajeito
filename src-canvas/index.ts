@@ -32,6 +32,12 @@ import { InteractionLock } from './core/interaction-lock';
 import { findPageInstances } from './core/page-instances';
 import { resolveEffectiveScope } from './ui/floating-hud/hud-helpers';
 import { ApplyLock } from './ui/apply-lock';
+import { ReferenceGuides } from './ui/reference-guides';
+import { GridTrackEditor } from './ui/grid-editor';
+import { ContainerGuides } from './ui/container-guides';
+import { isScreenPreviewFrame, screenPreviewDraftKey, ScreenPreview } from './ui/screen-preview';
+import type { HudStructureEdit } from './ui/floating-hud/layout-actions';
+import type { StructureEdit } from './core/session-store/structure';
 
 declare global {
   interface Window {
@@ -58,6 +64,9 @@ export class AjeitoCanvasApp {
   private sseClient!: AjeitoSSEClient;
   private interactionLock!: InteractionLock;
   private applyLock!: ApplyLock;
+  private referenceGuides!: ReferenceGuides;
+  private screenPreview?: ScreenPreview;
+  private pendingMove: HTMLElement[] | null = null;
   /** true quando o guard de produção bloqueou a montagem (instância inerte: sem UI, SSE ou fetch). */
   public readonly blockedByRuntimeGuard: boolean = false;
 
@@ -82,14 +91,23 @@ export class AjeitoCanvasApp {
     AjeitoCanvasApp.suppressAstroDevToolbar();
 
     this.shadowHost = new ShadowHost();
+    this.referenceGuides = new ReferenceGuides(this.shadowHost.getOverlayLayer());
     this.store = new SessionStore();
-    this.store.isolateTabDraft();
+    const sharedDraft = screenPreviewDraftKey();
+    if (sharedDraft) this.store.setStorageKey(sharedDraft);
+    else this.store.isolateTabDraft();
     const serverUrl = resolveAjeitoServerUrl(AJEITO_BOOT_SCRIPT);
 
     this.shield = new EventShield({
       onUndoShortcut: () => this.handleUndo(),
       onRedoShortcut: () => this.handleRedo(),
       onEscapePressed: () => {
+        if (this.referenceGuides.cancelDrag() || this.hud.gridTrackEditor?.cancelDrag()) return;
+        if (this.pendingMove) {
+          this.pendingMove = null;
+          this.shadowHost.showToast('Movimentação cancelada.', 'info');
+          return;
+        }
         if (this.topbar?.dismissInner()) return;
         if (this.hud.activeScrub) { this.hud.activeScrub.cancel(); return; }
         if (this.hud.openMenu) {
@@ -201,7 +219,14 @@ export class AjeitoCanvasApp {
         this.overlay.setHoveredElement(el);
       },
       onSelectChange: (el, listCtx, allSelected) => {
+        if (el && this.pendingMove && !this.pendingMove.includes(el)) {
+          const targets = this.pendingMove;
+          this.pendingMove = null;
+          if (this.commitStructure({ type: 'move', targets, parent: el })) return;
+          this.pendingMove = targets;
+        }
         const selectionList = allSelected && allSelected.length > 0 ? allSelected : (el ? [el] : []);
+        this.hud.gridTrackEditor?.keepForSelection(el);
         this.notifySelectionBoundary(el);
         this.syncPageInstances(el, listCtx);
         this.overlay.setSelectedElement(el, selectionList);
@@ -243,6 +268,46 @@ export class AjeitoCanvasApp {
       this.topbar.focusControl('ajeito-btn-layers');
     };
     this.hud.onResizeDimension = (el, dimension, value) => this.overlay.resizeDimension(el, dimension, value);
+    this.hud.gridTrackEditor = new GridTrackEditor(this.shadowHost.getOverlayLayer(), this.store, () => {
+      this.overlay.scheduleSync();
+      this.gizmos.syncPositions();
+      this.hud.refresh();
+    });
+    this.dragEngine.editsGridPlacement = (parent) => Boolean(this.hud.gridTrackEditor?.editsItemsIn(parent));
+    this.hud.containerGuides = new ContainerGuides(this.shadowHost.getOverlayLayer());
+    this.store.onChange(() => this.hud.containerGuides?.schedule());
+    this.hud.onStructureEdit = (edit) => this.handleStructureEdit(edit);
+    if (!isScreenPreviewFrame()) {
+      this.screenPreview = new ScreenPreview(this.shadowHost.getUILayer(), AJEITO_BOOT_SCRIPT,
+        () => {
+          if (this.applyLock.isLocked() || !this.topbar.canShowApplyOverlay()) return null;
+          this.clearSelection();
+          if (!this.store.persistToLocalStorage()) {
+            this.shadowHost.showToast('Ative o armazenamento local para levar o rascunho à prévia.', 'warning');
+            return null;
+          }
+          this.store.enableAutoPersistence(false);
+          this.sseClient.disconnect();
+          this.setEditMode(false);
+          return this.store.getStorageKey();
+        },
+        (hadEditor) => {
+          this.store.enableAutoPersistence();
+          if (hadEditor) {
+            this.store.clearSession(true, true);
+            // Se o rascunho foi descartado na prévia, o armazenamento pode estar vazio.
+            this.store.restoreFromLocalStorage();
+            this.referenceGuides.reload();
+            this.hud.containerGuides?.reload();
+          }
+          this.topbar.render();
+          this.setEditMode(this.store.isEditMode());
+          this.sseClient.connect();
+          this.topbar.restoreAttempts();
+          this.topbar.focusControl('ajeito-btn-more');
+        },
+        (message) => this.shadowHost.showToast(message, 'warning'));
+    }
 
     this.topbar = new TopBarBridge(
       this.shadowHost.getUILayer(),
@@ -250,6 +315,9 @@ export class AjeitoCanvasApp {
       {
         onToggleEditMode: (enabled) => this.setEditMode(enabled),
         onToggleLayers: () => this.toggleLayersDrawer(),
+        onToggleReferenceGuides: () => this.referenceGuides.toggle(),
+        areReferenceGuidesEnabled: () => this.referenceGuides.isEnabled(),
+        onScreenPreview: this.screenPreview ? () => this.screenPreview?.open() : undefined,
         onSelectParent: () => {
           const parent = this.selectionEngine.selectParentElement();
           if (!parent) {
@@ -263,8 +331,8 @@ export class AjeitoCanvasApp {
         onApplyChange: (attempt) => {
           if (!attempt.released && this.topbar.canShowApplyOverlay() && !this.applyLock.isLocked() && attempt.payload &&
             this.store.getModificationCount() === 0 && !this.hud.isInlineEditing() &&
-            (attempt.phase === 'delivered' || attempt.phase === 'working')) {
-            this.applyLock.open(attempt.payload, 1, attempt.deliveryAt ?? attempt.startedAt);
+            attempt.phase === 'working') {
+            this.applyLock.open(attempt.payload, attempt.workingAt ?? attempt.startedAt);
           }
           if (!this.applyLock.matches(attempt.id)) return;
           if (attempt.phase === 'uncertain') this.applyLock.release('timeout', null, false);
@@ -276,12 +344,13 @@ export class AjeitoCanvasApp {
       serverUrl
     );
 
-    // Overlay de "aplicando no código": abre quando o /apply é aceito e fecha no apply-status done/failed
+    // O overlay abre quando o agente confirma o início e fecha quando o acompanhamento termina.
     this.applyLock = new ApplyLock(this.shadowHost.getShadowRoot(), {
       guard: this.interactionLock,
       onToast: (msg, variant, durationMs) => this.shadowHost.showToast(msg, variant, durationMs),
       onLockChange: (locked) => {
         this.topbar.setApplyLocked(locked);
+        if (locked) this.referenceGuides.cancelDrag();
         if (!locked && !this.shadowHost.getShadowRoot().activeElement) this.topbar.focusControl('ajeito-btn-apply');
       },
       onRelease: (id) => this.topbar.releaseApply(id),
@@ -487,6 +556,8 @@ export class AjeitoCanvasApp {
   }
 
   public setEditMode(enabled: boolean): void {
+    this.referenceGuides.setEditMode(enabled);
+    this.hud.containerGuides?.setEditMode(enabled);
     if (enabled) {
       // A seleção precisa registrar seus ouvintes ANTES do shield: o shield bloqueia `dblclick`
       // com stopImmediatePropagation na fase de captura e, se rodasse primeiro, a edição de texto
@@ -495,6 +566,7 @@ export class AjeitoCanvasApp {
       this.shield.enable();
       this.dragEngine.enable();
     } else {
+      this.pendingMove = null;
       this.shield.disable();
       this.selectionEngine.disable();
       this.dragEngine.disable();
@@ -506,14 +578,40 @@ export class AjeitoCanvasApp {
     this.selectionEngine.clearSelection();
   }
 
+  private handleStructureEdit(edit: HudStructureEdit): void {
+    if (edit.type === 'move') {
+      this.pendingMove = edit.targets;
+      this.shadowHost.showToast('Selecione o container de destino no canvas ou em Camadas. Esc cancela.', 'info', 4800);
+      return;
+    }
+    this.pendingMove = null;
+    if (edit.type === 'insert') this.commitStructure(edit);
+    else this.commitStructure({ type: edit.type, targets: edit.targets });
+  }
+
+  private commitStructure(edit: StructureEdit): boolean {
+    const selection = this.store.recordStructureEdit(edit);
+    if (!selection) {
+      this.shadowHost.showToast(edit.type === 'wrap' ? 'Selecione irmãos consecutivos que possam compartilhar um container.'
+        : 'Esta operação precisa de elementos e containers compatíveis.', 'warning');
+      return false;
+    }
+    this.selectionEngine.selectElementProgrammatically(selection);
+    this.hud.hudEl.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
+    return true;
+  }
+
   public toggleLayersDrawer(): void {
     const isOpen = this.layersDrawer.toggle();
     this.topbar.setLayersOpen(isOpen);
   }
 
   private handleUndo(): void {
-    const restoredEl = this.store.undoLastAction();
+    const restoredEl = this.store.undoLayoutEdit();
     if (restoredEl) {
+      if (this.selectionEngine.getSelectedElements().some((el) => !el.isConnected)) {
+        this.selectionEngine.selectElementProgrammatically(restoredEl.isConnected ? restoredEl : null);
+      }
       this.overlay.scheduleSync();
       this.gizmos.syncPositions();
       this.hud.refresh();
@@ -523,8 +621,11 @@ export class AjeitoCanvasApp {
   }
 
   private handleRedo(): void {
-    const restoredEl = this.store.redoLastAction();
+    const restoredEl = this.store.redoLayoutEdit();
     if (restoredEl) {
+      if (this.selectionEngine.getSelectedElements().some((el) => !el.isConnected)) {
+        this.selectionEngine.selectElementProgrammatically(restoredEl.isConnected ? restoredEl : null);
+      }
       this.overlay.scheduleSync();
       this.gizmos.syncPositions();
       this.hud.refresh();

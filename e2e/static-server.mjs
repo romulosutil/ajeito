@@ -10,10 +10,15 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.E2E_PAGE_PORT || 4798);
+const PREVIEW_ROUTE = '/layout-preview-route';
+const LAYOUT_FIXTURE = path.join(ROOT, 'e2e', 'fixtures', 'layout-editing.html');
 
 const ROUTES = {
   '/': path.join(ROOT, 'e2e', 'fixtures', 'index.html'),
   '/index.html': path.join(ROOT, 'e2e', 'fixtures', 'index.html'),
+  '/layout-editing.html': LAYOUT_FIXTURE,
+  [PREVIEW_ROUTE]: LAYOUT_FIXTURE,
+  '/design-system.html': path.join(ROOT, 'e2e', 'fixtures', 'design-system.html'),
 };
 
 function prepareDemo() {
@@ -50,7 +55,9 @@ http
       return;
     }
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-    res.end(fs.readFileSync(file));
+    const html = fs.readFileSync(file, 'utf8');
+    // Simula a rota da SPA que carrega sem a tag. A resposta real preserva o espaço de rede loopback.
+    res.end(pathname === PREVIEW_ROUTE ? html.replace(/<script\b[^>]*data-ajeito[^>]*><\/script>/, '') : html);
   })
   .listen(PORT, '127.0.0.1');
 

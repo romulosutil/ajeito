@@ -24,7 +24,7 @@ import { readApplyIdentity } from './status.mjs';
 import { parseFlagValue } from './args.mjs';
 import { checkServerHealth } from './server.mjs';
 import { postEvent } from './emit.mjs';
-import { collectCleanTargets } from './clean.mjs';
+import { collectCleanTargets, hasInjectedScript } from './clean.mjs';
 
 /** `--files a b c` (variádico até a próxima flag) + `--files=a,b`. */
 export function parseVerifyFiles(args = []) {
@@ -45,7 +45,7 @@ function findInjectedFiles(rootDir) {
   for (const file of collectCleanTargets(rootDir)) {
     try {
       const text = fs.readFileSync(file, 'utf8');
-      if (text.includes('data-ajeito') || text.includes('ajeito-canvas.js')) found.push(path.relative(rootDir, file));
+      if (hasInjectedScript(text)) found.push(path.relative(rootDir, file));
     } catch {}
   }
   return found;
@@ -126,7 +126,7 @@ export async function handleVerify(rawArgs = []) {
   const checklist = [];
   if (!server.up) checklist.push('Servidor Ajeito offline: rode `npx ajeito start` se precisar do canvas/toasts.');
   checklist.push('Aguarde o HMR e recarregue a página (confirme que o canvas volta e o console não tem erros).');
-  checklist.push(`Compare o resultado no navegador com o payload aplicado (${lastPayload}): cada modification deve refletir o styleDiff pedido.`);
+  checklist.push(`Compare o resultado no navegador com os ajustes solicitados no payload aplicado (${lastPayload}), incluindo estilos, estrutura e props de componente.`);
   if (ast) {
     checklist.push(
       ast.failed.length === 0

@@ -24,6 +24,7 @@ export class SessionStorePersistence extends SessionStoreUndoRedo {
 
       const state: SerializedSessionState = JSON.parse(raw);
       if (!state || state.version !== 1) return false;
+      if (this.structureDraft?.active.length) this.clearSession(true, true);
 
       if (state.sessionId) this.sessionId = state.sessionId;
       if (state.designFidelity) this.designFidelity = state.designFidelity;
@@ -53,6 +54,30 @@ export class SessionStorePersistence extends SessionStoreUndoRedo {
       }
 
       let restoredCount = 0;
+      const structureActions = Array.isArray(state.structure) ? state.structure : [];
+      const pendingStructure = (Array.isArray(state.redoStack) ? state.redoStack : [])
+        .flatMap((entry) => entry?.type === 'structure' && entry.structureData ? [entry.structureData] : []);
+      const usesStructureSelectors = structureActions.length > 0 || pendingStructure.length > 0;
+      const shape = this.structureDraft;
+      if (usesStructureSelectors && shape) {
+        const refs = [...structureActions, ...pendingStructure].filter(Boolean).flatMap((action) => [
+          action.anchor, action.parent, action.before, ...(Array.isArray(action.targets) ? action.targets : []),
+        ]);
+        shape.rememberReferences([
+          ...refs, ...((state.records || []).map((item) => item?.selectorPath)),
+          ...(state.undoStack || []).flatMap((item) => [item?.selectorPath, item?.parentSelector]),
+          ...(state.redoStack || []).flatMap((item) => [item?.selectorPath, item?.parentSelector]),
+        ]);
+        for (const [parent, nodes] of previewOrders) this.applyChildOrder(parent, nodes);
+        for (const action of structureActions) {
+          const change = shape.prepare(action);
+          if (!change) continue;
+          this.ensureRecord(change.anchor);
+          change.redo();
+          shape.active.push(change);
+          restoredCount++;
+        }
+      }
 
       if (Array.isArray(state.records) && typeof document !== 'undefined') {
         for (const item of state.records) {
@@ -60,12 +85,14 @@ export class SessionStorePersistence extends SessionStoreUndoRedo {
           if (!item || typeof item !== 'object' || !item.selectorPath) continue;
           let el: HTMLElement | null = null;
           try {
-            el = document.querySelector(item.selectorPath) as HTMLElement | null;
+            el = usesStructureSelectors ? shape.resolve(item.selectorPath) : document.querySelector(item.selectorPath) as HTMLElement | null;
           } catch {}
           if (!el) continue;
 
           const rec = this.ensureRecord(el);
           rec.targetScope = item.targetScope || 'instance-only';
+          const editedAt = item.activeBreakpointWidth;
+          if (typeof editedAt === 'number' && Number.isFinite(editedAt) && editedAt > 0) rec.computedContext.activeBreakpointWidth = editedAt;
           if (item.listScope === 'single-item' || item.listScope === 'all-items') {
             rec.listContext.listScope = item.listScope;
           } else if (item.textDiff?.changed && rec.listContext.isLikelyListItem) {
@@ -84,7 +111,6 @@ export class SessionStorePersistence extends SessionStoreUndoRedo {
           }
           if (item.styleDiff) rec.styleDiff = item.styleDiff;
           if (item.textDiff) rec.textDiff = item.textDiff;
-
           // Re-aplica estilos inline no elemento
           if (item.styleDiff) {
             for (const [prop, diff] of Object.entries(item.styleDiff)) {
@@ -98,9 +124,14 @@ export class SessionStorePersistence extends SessionStoreUndoRedo {
           if (item.textDiff?.changed) {
             if (typeof item.textDiff.currentHtml === 'string') {
               el.innerHTML = item.textDiff.currentHtml;
+              this.structureDraft?.rebindCreatedTree(el);
             } else if (typeof item.textDiff.current === 'string') {
               el.textContent = item.textDiff.current;
             }
+          }
+
+          if (Array.isArray(item.componentPropsDiff)) {
+            for (const change of item.componentPropsDiff) this.restoreComponentChange(el, change);
           }
 
           // Re-aplica a cascata UMA vez, no estado ativo do elemento (normalmente "default").
@@ -120,17 +151,26 @@ export class SessionStorePersistence extends SessionStoreUndoRedo {
         if (!item || typeof item !== 'object' || !item.selectorPath) return null;
         let el: HTMLElement | null = null;
         try {
-          el = document.querySelector(item.selectorPath) as HTMLElement | null;
+          el = usesStructureSelectors ? shape.resolve(item.selectorPath) : document.querySelector(item.selectorPath) as HTMLElement | null;
         } catch {}
+        const structure = item.structureData && shape?.active.find((entry) => entry.data.id === item.structureData?.id);
+        if (structure) el = structure.selection;
+        if (!el && item.type === 'structure' && item.structureData) el = shape?.resolve(item.structureData.anchor);
+        if (!el && usesStructureSelectors && item.selectorPath.startsWith('[data-ajeito-structure=')) el = document.body;
         if (!el) return null;
         let parent: HTMLElement | undefined;
         if (item.parentSelector) {
           try {
-            parent = (document.querySelector(item.parentSelector) as HTMLElement) || undefined;
+            parent = (usesStructureSelectors ? shape.resolve(item.parentSelector) : document.querySelector(item.parentSelector) as HTMLElement) || undefined;
           } catch {}
         }
         return {
           element: el,
+          group: item.group,
+          structure: structure || undefined,
+          structureData: item.structureData,
+          componentChange: item.componentChange,
+          componentPrevious: item.componentPrevious,
           selectorPath: item.selectorPath,
           type: item.type,
           cssProperty: item.cssProperty,
@@ -145,6 +185,8 @@ export class SessionStorePersistence extends SessionStoreUndoRedo {
             ? { originalHtml: item.previousHtml, currentHtml: item.newHtml }
             : undefined),
           previousDiffEntry: item.previousDiffEntry,
+          breakpointWidth: item.breakpointWidth,
+          previousBreakpointWidth: item.previousBreakpointWidth,
           parent,
           parentSelector: item.parentSelector,
           previousIndex: item.previousIndex,
@@ -179,7 +221,7 @@ export class SessionStorePersistence extends SessionStoreUndoRedo {
       }
 
       // Os seletores de registros e do histórico referenciam a ordem original da página.
-      for (const [parent, nodes] of previewOrders) this.applyChildOrder(parent, nodes);
+      if (!usesStructureSelectors) for (const [parent, nodes] of previewOrders) this.applyChildOrder(parent, nodes);
 
       this.emitChange();
       // Só sobrou redo (desfez tudo): também é uma sessão restaurada
@@ -254,7 +296,7 @@ export class SessionStorePersistence extends SessionStoreUndoRedo {
    * Limpa todas as modificações da sessão atual e remove dados persistidos no localStorage.
    * Se resetDom for true, desfaz as alterações visuais aplicadas nos elementos DOM da página.
    */
-  public clearSession(resetDom = false): void {
+  public clearSession(resetDom = false, preserveStorage = false): void {
     if (resetDom) {
       for (const [el, rec] of this.records.entries()) {
         // Restaura o inline ORIGINAL (não o computed "before", que deixava ex. font-size: 18px
@@ -265,15 +307,18 @@ export class SessionStorePersistence extends SessionStoreUndoRedo {
         } else if (typeof rec.textDiff?.original === 'string') {
           el.textContent = rec.textDiff.original;
         }
+        if (rec.componentPropsDiff?.length) this.resetComponentProps(el, rec.componentPropsDiff);
       }
+      for (const entry of (this.structureDraft?.active || []).slice().reverse()) entry.undo();
       for (const [parent, nodes] of this.originalChildOrders) this.applyChildOrder(parent, nodes);
     }
     this.records.clear();
     this.originalChildOrders.clear();
+    this.structureDraft?.clear();
     this.undoStack = [];
     this.redoStack = [];
     this.userNotes = '';
-    this.clearLocalStorage();
+    if (!preserveStorage) this.clearLocalStorage();
     this.emitChange();
   }
 }

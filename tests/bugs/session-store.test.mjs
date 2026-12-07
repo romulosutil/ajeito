@@ -128,7 +128,7 @@ let env;
 
 function setup({ base = {}, computed = {}, persist = false } = {}) {
   registry = new Map();
-  env = { computed: { display: 'block', overflow: 'visible', ...computed } };
+  env = { viewportWidth: 1280, computed: { display: 'block', overflow: 'visible', ...computed } };
   const sheet = { textContent: '' };
   const document = {
     head: { appendChild() {} },
@@ -140,7 +140,7 @@ function setup({ base = {}, computed = {}, persist = false } = {}) {
     },
   };
   const window = {
-    innerWidth: 1280,
+    get innerWidth() { return env.viewportWidth; },
     innerHeight: 800,
     location: { href: 'http://localhost/page', pathname: '/page' },
     getComputedStyle: () => ({ ...env.computed }),
@@ -507,6 +507,25 @@ describe('Persistência (localStorage)', () => {
     s.readBaseComputed = (_el, prop) => (prop === 'color' ? 'rgb(0, 0, 0)' : '');
     return s;
   };
+
+  it('o breakpoint da última edição acompanha o rascunho, desfazer e refazer', () => {
+    const element = mk('responsive');
+    env.viewportWidth = 390;
+    store.recordStyleChange(element, 'opacity', '0.75');
+    env.viewportWidth = 768;
+    store.recordStyleChange(element, 'padding', '12px');
+    env.viewportWidth = 1440;
+
+    mk('responsive');
+    const restored = freshStore();
+    assert.equal(restored.restoreFromLocalStorage(), true);
+    const editedWidth = () => restored.buildPayload().modifications[0].computedContext.activeBreakpointWidth;
+    assert.equal(editedWidth(), 768);
+    restored.undoLastAction();
+    assert.equal(editedWidth(), 390);
+    restored.redoLastAction();
+    assert.equal(editedWidth(), 768);
+  });
 
   it('roundtrip: persiste e restaura estilo + undo, e o undo restaurado funciona', () => {
     const a = mk('a');

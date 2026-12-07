@@ -85,6 +85,7 @@ const ALLOWED_LIVE_SELECTION_READS = {
   renderContent: 'render lê o elemento para DESENHAR o painel; não grava estilo',
   renderHudHeader: 'template do cabeçalho lê a multi-seleção só para DESENHAR o banner "N itens"; não grava estilo',
   renderLayoutSection: 'render lê o tamanho atual das caixas para mostrar as dimensões',
+  renderLayoutActions: 'render habilita os controles de layout conforme a seleção',
   renderTypographySection: 'render verifica a disponibilidade da edição de texto no elemento mostrado',
   reposition: 'mede a seleção para posicionar o painel, sem escrever estilos nela',
   refresh: 'guarda "há elemento?" antes de re-renderizar; não grava estilo',

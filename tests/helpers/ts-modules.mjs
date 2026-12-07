@@ -35,7 +35,7 @@ function assertNoImports(rel, code) {
 
 /** Código do SessionStore (todos os módulos) no formato do bundle, pronto para concatenar. */
 export function sessionStoreBundleCode() {
-  return sessionStoreFiles().map((rel) => bundleStyleCode(rel)).join('\n');
+  return ['src-canvas/core/component-variants.ts', ...sessionStoreFiles()].map((rel) => bundleStyleCode(rel)).join('\n');
 }
 
 /** Código do módulo no mesmo formato do bundle (sem import/export), pronto para concatenar. */
@@ -119,9 +119,14 @@ export function loadFloatingHudClasses({ window, document, HTMLElement, extra = 
   const code = [
     pure('src-canvas/core/tailwind-colors.ts'),
     pure('src-canvas/core/edit-target.ts'),
+    bundleStyleCode('src-canvas/core/variable-collections.ts'),
+    bundleStyleCode('src-canvas/core/variable-modes.ts'),
     bundleStyleCode('src-canvas/core/drag-input.ts'),
     sessionStoreBundleCode(),
     bundleStyleCode('src-canvas/ui/icons.ts'),
+    bundleStyleCode('src-canvas/ui/grid-editor.ts'),
+    bundleStyleCode('src-canvas/ui/smart-selection.ts'),
+    bundleStyleCode('src-canvas/ui/screen-preview.ts'),
     // Módulos do HUD (src-canvas/ui/floating-hud/*) em ordem topológica + a entrada floating-hud.ts.
     ...floatingHudFiles().map((rel) => bundleStyleCode(rel)),
     'return { SessionStore, FloatingHUD, setCustomTailwindColors, clearCustomTailwindColors };',

@@ -10,6 +10,8 @@ import { fontFamilyLabel, classifyFontFamily } from './font-family';
 import { escapeHtml, ROLE_LABELS, FONT_WEIGHT_LABELS, CURSOR_LABELS, TRANSITION_PROP_LABELS, TRANSITION_EASE_LABELS, normalizeTransitionProp, durationToMs } from './hud-helpers';
 import { detectCssModuleClass, resolveCssModuleFileName, generateCssModuleRule, generateJsxDiffSnippet } from './code-generation';
 import { registerFieldMenuPresets } from './field-menu-presets';
+import { ADVANCED_FLEX_PROPERTIES } from './flex-layout-controls';
+import { viewportBreakpoint } from '../screen-preview';
 import type { FloatingHUD } from '../floating-hud';
 
 /** Resultado de `buildHudViewModel`: tudo o que os templates do painel precisam. */
@@ -19,7 +21,7 @@ export type HudViewModel = ReturnType<typeof buildHudViewModel>;
  * Deriva os valores do render a partir da cascata efetiva do elemento. Efeitos colaterais, na mesma ordem de
  * sempre: `hudEl.dataset.scope`, limpeza de `fieldMenus` e registro dos presets de cada menu.
  */
-export function buildHudViewModel(this: FloatingHUD, el: HTMLElement) {
+export function buildHudViewModel(this: FloatingHUD, el: HTMLElement, targets: readonly HTMLElement[]) {
   const record = this.store.ensureRecord(el);
   const primaryFrame = record.componentStack[0] || {
     componentName: `<${record.tagName}>`,
@@ -162,6 +164,7 @@ export function buildHudViewModel(this: FloatingHUD, el: HTMLElement) {
   const computedLayout =
     typeof window !== 'undefined' && typeof window.getComputedStyle === 'function' ? window.getComputedStyle(el) : null;
   const isFlexLayout = Boolean(computedLayout && /flex/.test(computedLayout.display || ''));
+  const computedFlexLayout = isFlexLayout ? computedLayout : null;
   const flexDir = isFlexLayout ? String(computedLayout?.flexDirection || 'row') : '';
   const isRowDir = isFlexLayout && flexDir.startsWith('row');
   const isColumnDir = isFlexLayout && flexDir.startsWith('column');
@@ -170,8 +173,7 @@ export function buildHudViewModel(this: FloatingHUD, el: HTMLElement) {
 
   // Breakpoint ativo (escala Tailwind) para a cascata responsiva
   const winW = window.innerWidth;
-  const bpName =
-    winW >= 1536 ? '2xl' : winW >= 1280 ? 'xl' : winW >= 1024 ? 'lg' : winW >= 768 ? 'md' : winW >= 640 ? 'sm' : 'xs';
+  const bpName = viewportBreakpoint(winW);
 
   // Status de herança vs sobrescrita no header das seções (só fora do estado Padrão)
   const renderInheritanceBadge = (isOverridden: boolean, revertKey: string) => {
@@ -190,7 +192,8 @@ export function buildHudViewModel(this: FloatingHUD, el: HTMLElement) {
     `<button type="button" class="ajeito-icon-btn ajeito-autofix-hint" id="ajeito-action-autofix-contrast" aria-label="Corrigir contraste" title="Corrigir contraste para 4.5:1 (${contrast.autoFixHex || ''})"${canAutoFix ? '' : ' hidden'}>${AjeitoIcons.alertTriangle(12)}</button>`;
   const typoStatusHtml = renderInheritanceBadge(!weightStyle.isInherited || !sizeStyle.isInherited || !familyStyle.isInherited, 'typography');
   const borderStatusHtml = renderInheritanceBadge(!borderWidthStyle.isInherited || !borderColorStyle.isInherited || !radiusStyle.isInherited, 'borders');
-  const spacingStatusHtml = renderInheritanceBadge(!paddingStyle.isInherited || !gapStyle.isInherited, 'spacing');
+  const hasFlexOverrides = ADVANCED_FLEX_PROPERTIES.some((prop) => record.cascadeDiffs?.[activeTarget]?.[prop]?.isPreloaded === false);
+  const spacingStatusHtml = renderInheritanceBadge(!paddingStyle.isInherited || !gapStyle.isInherited || hasFlexOverrides, 'spacing');
   const opacityStatusHtml = renderInheritanceBadge(!opacityStyle.isInherited || !cursorStyle.isInherited, 'opacity');
   const transitionStatusHtml = renderInheritanceBadge(!transPropStyle.isInherited || !transDurStyle.isInherited || !transEaseStyle.isInherited, 'transitions');
 
@@ -346,11 +349,11 @@ export function buildHudViewModel(this: FloatingHUD, el: HTMLElement) {
         : AjeitoIcons.mapPin(10);
 
   return {
-   el, record, primaryFrame, activeTarget, bgIsInherited, bgOwnHex, bgAlphaPct, bgSwatchCss, fgHex,
+   el, targets, record, primaryFrame, activeTarget, bgIsInherited, bgOwnHex, bgAlphaPct, bgSwatchCss, fgHex,
    borderHex, reopenMenuKey, bgToken, fgToken, borderToken, currentFamily, paletteFamiliesHtml,
    paletteShadesHtml, contrast, wcagClass, canAutoFix, contrastTypeIcon, contrastTooltip, currentPadding,
    currentRadius, currentGap, currentFontSize, currentBorderWidth, currentOpacityPct, isRowDir,
-   isColumnDir, isCentered, winW, bpName, colorsStatusHtml, typoStatusHtml, borderStatusHtml,
+   isColumnDir, isCentered, computedFlexLayout, winW, bpName, colorsStatusHtml, typoStatusHtml, borderStatusHtml,
    spacingStatusHtml, opacityStatusHtml, transitionStatusHtml, breadcrumbsHtml, hasReactHierarchy,
    reactBreadcrumbsHtml, hasFocusState, stateDot, stateTitle, statePressed, impactNotes,
    compiledTailwindClasses, cssModFileName, jsxDiffResult, cssModHtml, propsCount, frameLine, fileTooltip,

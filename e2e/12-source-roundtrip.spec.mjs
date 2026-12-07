@@ -125,7 +125,6 @@ test('porta da injeção leva o ajuste até a CLI, confirma e recarrega o códig
     expect(await button.locator('svg').evaluate((el) => el.outerHTML)).toBe(icon);
 
     await page.locator('#ajeito-btn-apply').click();
-    await expect(page.locator('.ajeito-apply-lock')).toBeVisible();
     if (withAntigravity) {
       const { stdout, stderr, error } = await agent;
       console.log(stdout);
@@ -141,13 +140,15 @@ test('porta da injeção leva o ajuste até a CLI, confirma e recarrega o códig
       expect(change.styleDiff.backgroundColor.after).toBe('#047857');
       expect(change.textDiff.current).toBe('Emitir fatura');
 
+      const attempt = received.payload.attemptId;
+      await runCli(['status', '--attempt', attempt, 'Editando index.html']);
+      await expect(page.locator('.ajeito-apply-lock')).toBeVisible();
       // Aplicação determinística do payload para a regressão rodar sem credenciais de um modelo.
       const content = await fs.readFile(index, 'utf8');
       const withEdits = content.replace('Criar fatura', change.textDiff.current)
         .replace('#1e40af', change.styleDiff.backgroundColor.after);
       await runCli(['safe-write', 'index.html', '--content', withEdits]);
-      const attempt = received.payload.attemptId;
-      await runCli(['verify', ...(attempt ? ['--attempt', attempt] : []), '--files', 'index.html']);
+      await runCli(['verify', '--attempt', attempt, '--files', 'index.html']);
     }
     await expect(page.locator('.ajeito-apply-lock')).toHaveCount(0);
 

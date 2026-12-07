@@ -12,6 +12,7 @@ import type {
   InteractiveStateTarget,
 } from '../../types/schema';
 import { SessionStorePersistence } from './persistence';
+import type { StructureChange, StructureEdit } from './structure';
 
 /** Conta as instâncias iguais de um elemento na página (injetado pelo bootstrap; ver core/page-instances). */
 export type PageInstanceCounter = (
@@ -21,6 +22,52 @@ export type PageInstanceCounter = (
 
 export class SessionStore extends SessionStorePersistence {
   private pageInstanceCounter: PageInstanceCounter | null = null;
+
+  public recordStructureEdit(edit: StructureEdit): HTMLElement | null {
+    const change = this.structureDraft.create(edit, (el) => this.getStorageSelector(el, undefined, true),
+      (source, copy) => this.prepareDuplicateBaseline(source, copy));
+    if (!change) return null;
+    this.batchLayoutEdit(() => {
+      this.ensureRecord(change.anchor);
+      change.redo();
+      this.structureDraft.active.push(change);
+      this.undoStack.push({ type: 'structure', element: change.selection, structure: change });
+      if (!this.isPerformingRedo) this.redoStack = [];
+      this.copyDraftToDuplicate(change.copies);
+    });
+    return change.selection.isConnected ? change.selection : change.parents.find((parent) => parent.isConnected) || null;
+  }
+
+  private copyDraftToDuplicate(pairs: StructureChange['copies']): void {
+    for (const { source, copy } of pairs || []) {
+      const record = this.getRecordForElement(source);
+      if (!record) continue;
+      const text = record.textDiff;
+      if (text?.changed) {
+        const keepHtml = Boolean(copy.childElementCount || text.originalHtml && text.original === text.current);
+        this.recordTextChange(copy, text.original, text.current, {
+          ...text, originalHtml: keepHtml ? text.originalHtml : undefined, currentHtml: keepHtml ? copy.innerHTML : undefined,
+        });
+      }
+
+      for (const [key, diff] of Object.entries(record.styleDiff)) {
+        if (diff.isPreloaded) continue;
+        const property = key.includes(':') ? key.slice(key.indexOf(':') + 1) : key;
+        const guard = property === 'width' || property === 'height' ? record.geometryDiff?.[property]?.responsiveGuard : undefined;
+        this.recordStyleChange(copy, property, diff.after, {
+          stateTarget: diff.stateTarget || 'default',
+          tailwindIntent: diff.tailwindIntent,
+          exactValueRequested: diff.exactValueRequested,
+          tokenName: diff.tokenName,
+          responsiveGuard: guard,
+        }, record.computedContext?.activeBreakpointWidth);
+      }
+
+      for (const change of record.componentPropsDiff || []) {
+        if (this.restoreComponentChange(copy, change)) this.pushComponentUndo(copy, change, change.before);
+      }
+    }
+  }
 
   /** Separa os rascunhos de abas da mesma página e migra a sessão salva antes desse isolamento. */
   public isolateTabDraft(): void {
@@ -60,11 +107,20 @@ export class SessionStore extends SessionStorePersistence {
    */
   public buildPayload(): AjeitoPayload {
     const activeModifications: ElementModificationRecord[] = [];
+    const structures = this.structureDraft?.active || [];
     for (const [el, rec] of this.records.entries()) {
-      if (!SessionStore.hasModifications(rec)) continue;
+      const actions = structures.filter((entry) => entry.anchor === el).map((entry) => entry.data);
+      if (!actions.length && !SessionStore.hasModifications(rec)) continue;
       // Elemento que saiu do DOM (HMR/remount): a prévia sumiu junto e o seletor pode apontar
       // para outro nó; não vai para o agente.
-      if (el.isConnected === false) continue;
+      if (el.isConnected === false) {
+        if (actions.length) activeModifications.push({
+          ...rec, selectorPath: this.getStorageSelector(el, rec.selectorPath), styleDiff: {},
+          cascadeDiffs: undefined, textDiff: undefined, geometryDiff: undefined, layoutAction: undefined,
+          componentPropsDiff: undefined, structureActions: actions,
+        });
+        continue;
+      }
       // O instantâneo da última edição pode estar velho (outra edição mudou o fundo de um
       // ancestral, HMR trocou classes): recalcula agora, sobre o DOM atual, no estado default.
       rec.accessibilityCheck = this.computeContrastInDefaultState(el, rec);
@@ -77,7 +133,10 @@ export class SessionStore extends SessionStorePersistence {
           // contagem é informativa
         }
       }
-      activeModifications.push(rec);
+      const structuralSelector = this.structureDraft?.selector(el);
+      activeModifications.push(actions.length || structuralSelector
+        ? { ...rec, selectorPath: structuralSelector || rec.selectorPath, ...(actions.length ? { structureActions: actions } : {}) }
+        : rec);
     }
 
     return {
@@ -138,6 +197,8 @@ export class SessionStore extends SessionStorePersistence {
   /** Separa o rascunho do lote que já foi persistido pelo controle de envio. */
   public detachApplyDraft(payload: AjeitoPayload): void {
     const sent = new Set(payload.modifications.map((mod) => mod.id));
+    const structureIds = new Set(payload.modifications.flatMap((mod) => (mod.structureActions || []).map((action) => action.id)));
+    this.structureDraft?.forget(structureIds);
     const elements = new Set<HTMLElement>();
     for (const [el, rec] of this.records) {
       if (!sent.has(rec.id)) continue;
@@ -149,8 +210,10 @@ export class SessionStore extends SessionStorePersistence {
       this.originalStyleAttrs.set(el, el.getAttribute('style') || '');
       if (rec.layoutAction && el.parentElement) this.originalChildOrders.delete(el.parentElement);
     }
-    this.undoStack = this.undoStack.filter((entry) => !elements.has(entry.element));
-    this.redoStack = this.redoStack.filter((entry) => !elements.has(entry.element));
+    const keep = (entry: typeof this.undoStack[number]) => !elements.has(entry.element)
+      && !structureIds.has(entry.structure?.data.id || entry.structureData?.id || '');
+    this.undoStack = this.undoStack.filter(keep);
+    this.redoStack = this.redoStack.filter(keep);
     if (this.userNotes.trim() === (payload.userNotes || '')) this.userNotes = '';
     this.persistToLocalStorage();
     this.emitChange();
@@ -160,14 +223,31 @@ export class SessionStore extends SessionStorePersistence {
   public recoverApplyDraft(payload: AjeitoPayload): { restored: number; skipped: number } {
     let restored = 0;
     let skipped = 0;
+    const actions = payload.modifications.flatMap((mod) => (mod.structureActions || []).map((action) => ({ action, mod })));
+    actions.sort((a, b) => a.action.sequence - b.action.sequence);
+    for (const { action, mod } of actions) {
+      if (this.structureDraft.active.some((entry) => entry.data.id === action.id)) { skipped++; continue; }
+      const entry = this.structureDraft.recover(action, (source, copy) => this.prepareDuplicateBaseline(source, copy));
+      if (!entry) { skipped++; continue; }
+      const anchor = this.ensureRecord(entry.anchor);
+      anchor.targetScope = mod.targetScope;
+      anchor.listContext.listScope = mod.listContext.listScope;
+      this.structureDraft.active.push(entry);
+      this.undoStack.push({ type: 'structure', element: entry.selection, structure: entry });
+      restored++;
+    }
+    const recoveredStructure = restored > 0;
     for (const sent of payload.modifications) {
+      if (sent.structureActions?.length && !sent.geometryDiff && !sent.layoutAction && !sent.textDiff?.changed &&
+        !sent.componentPropsDiff?.length && !Object.keys(sent.styleDiff).length &&
+        !Object.values(sent.cascadeDiffs || {}).some((branch) => Object.values(branch || {}).some((diff) => !diff.isPreloaded))) continue;
       let el: HTMLElement | null;
       try {
-        el = document.querySelector<HTMLElement>(sent.selectorPath);
+        el = this.structureDraft?.resolve(sent.selectorPath) || document.querySelector<HTMLElement>(sent.selectorPath);
       } catch {
         el = null;
       }
-      if (!el || el.tagName.toLowerCase() !== sent.tagName.toLowerCase()) {
+      if (!el || !el.isConnected || el.tagName.toLowerCase() !== sent.tagName.toLowerCase()) {
         skipped++;
         continue;
       }
@@ -194,6 +274,7 @@ export class SessionStore extends SessionStorePersistence {
             tailwindIntent: diff.tailwindIntent,
             exactValueRequested: diff.exactValueRequested,
             tokenName: diff.tokenName,
+            ...(diff.tokenName?.startsWith('--') ? { actionType: 'style-changed' as const } : {}),
           });
           const recovered = target === 'default' ? current.styleDiff[property] : current.cascadeDiffs?.[target]?.[property];
           if (!recovered || recovered.isPreloaded) {
@@ -209,10 +290,20 @@ export class SessionStore extends SessionStorePersistence {
         if (current.textDiff?.changed) skipped++;
         else {
           this.recordTextChange(el, edit.original, edit.current, edit);
-          if (edit.currentHtml !== undefined) el.innerHTML = edit.currentHtml;
-          else el.textContent = edit.current;
+          if (edit.currentHtml !== undefined) {
+            el.innerHTML = edit.currentHtml;
+            this.structureDraft?.rebindCreatedTree(el);
+          } else el.textContent = edit.current;
           restored++;
         }
+      }
+      for (const change of sent.componentPropsDiff || []) {
+        if (current.componentPropsDiff?.some((diff) => diff.prop === change.prop) || !this.restoreComponentChange(el, change, true)) {
+          skipped++;
+          continue;
+        }
+        this.pushComponentUndo(el, change, change.before);
+        restored++;
       }
       const layout = sent.layoutAction;
       if (layout && el.parentElement) {
@@ -232,6 +323,10 @@ export class SessionStore extends SessionStorePersistence {
     }
     if (!this.userNotes && payload.userNotes) {
       this.setUserNotes(payload.userNotes);
+      this.emitChange();
+    }
+    if (recoveredStructure) {
+      this.persistToLocalStorage();
       this.emitChange();
     }
     return { restored, skipped };

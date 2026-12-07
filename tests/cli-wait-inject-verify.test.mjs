@@ -204,6 +204,34 @@ describe('inject: candidatos, fallback estruturado e lembrete', () => {
     assert.deepEqual(parseInjectArgs(['--json', '--target', 'y.html']), { target: 'y.html', json: true });
   });
 
+  it('injeta, verifica e limpa sem confundir declarações de variantes com a tag do canvas', () => {
+    const dir = mkTmp();
+    try {
+      const original = [
+        '<html><body>',
+        '<script src="/app.js" data-ajeito-config="variants"></script>',
+        `<button data-ajeito-props='{"size":{"type":"choice","attribute":"data-size","options":{"md":"Médio"}}}'>Ação</button>`,
+        '</body></html>',
+      ].join('\n');
+      const entry = write(dir, 'index.html', original);
+      const cli = (...args) => {
+        const result = runCli([...args, '--json'], { cwd: dir, port });
+        assert.equal(result.status, 0, result.stderr + result.stdout);
+        return JSON.parse(result.stdout);
+      };
+
+      assert.equal(cli('verify', '--no-toast').tag.injected, false);
+      assert.equal(cli('inject').status, 'injected');
+      assert.equal(cli('inject').status, 'already-present');
+      assert.equal(cli('verify', '--no-toast').tag.injected, true);
+      assert.deepEqual(cli('clean').remaining, []);
+      assert.equal(fs.readFileSync(entry, 'utf8'), original);
+      assert.equal(cli('verify', '--no-toast').tag.injected, false);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('candidato extra (app/root.jsx do Remix) é detectado quando nada mais existe', () => {
     const dir = mkTmp();
     try {

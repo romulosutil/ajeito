@@ -1,7 +1,7 @@
 # 🎨 Ajeito — Canvas Visual Interativo no Localhost ("Figma no Localhost")
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.25.0-blue.svg?style=flat-square" alt="Version 1.25.0" />
+  <img src="https://img.shields.io/badge/version-1.28.2-blue.svg?style=flat-square" alt="Version 1.28.2" />
   <img src="https://img.shields.io/badge/license-MIT-green.svg?style=flat-square" alt="License MIT" />
   <img src="https://img.shields.io/badge/node-%3E%3D18-brightgreen.svg?style=flat-square" alt="Node >= 18" />
   <img src="https://img.shields.io/badge/dependencies-0-success.svg?style=flat-square" alt="Zero Dependencies" />
@@ -46,6 +46,7 @@ Para levar os ajustes ao código do seu próprio app, [instale a skill](#-instal
 - [📁 Estrutura do Projeto](#-estrutura-do-projeto)
 - [🌐 Compatibilidade](#-compatibilidade)
 - [📝 Versionamento & Changelog](#-versionamento--changelog)
+- [Roadmap](ROADMAP.md)
 - [❓ FAQ & Solução de Problemas](#-faq--solução-de-problemas)
 - [🛡️ Licença](#️-licença)
 
@@ -165,7 +166,7 @@ Para encerrar a sessão, diga **"fechar o ajeito"**.
 
 | Ação | Como Fazer | Descrição |
 | :--- | :--- | :--- |
-| **Hover & Seleção** | Passe o mouse e dê um clique | Destaca o elemento e abre a caixa delimitadora azul. Cliques nativos da página são bloqueados com segurança. |
+| **Hover & Seleção** | Passe o mouse e dê um clique | Seleciona o botão ou link inteiro ao clicar no ícone ou rótulo. Use **Camadas** para selecionar uma parte interna. No modo Editar, o clique não aciona a página. |
 | **Multi-seleção** | `Shift + Clique` no canvas ou na árvore | Seleciona múltiplos elementos simultaneamente com caixas secundárias e badge de contagem. Permite aplicar estilos e Nudge em lote. |
 | **Árvore de Camadas (Layers)** | Botão `Camadas` na TopBar ou `Alt + L` | Abre a gaveta de camadas hierárquica estilo Figma UI3 com busca instantânea, toggle de visibilidade (Eye), trava de seleção (Lock) e navegação sincronizada. |
 | **Drill-down na Árvore** | `Alt + Scroll` (para cima / baixo) | Navega diretamente entre elementos filhos, pais e componentes React/Vue na árvore hierárquica. |
@@ -175,8 +176,18 @@ Para encerrar a sessão, diga **"fechar o ajeito"**.
 | **Redimensionar** | Arraste uma das **8 alças** | Redimensiona a caixa com snap magnético inteligente em múltiplos de 4pt/8pt. |
 | **Compensação de Âncora (O/N)** | Arraste alças Oeste (`w`) ou Norte (`n`) | Mantém matematicamente fixos os lados opostos (Leste e Sul) na tela via contra-compensação de margens/posição (com badge `⚓ O/N`). |
 | **Trava de Proporção** | Botão `🔒` no dimPill ou segurar `Shift` | Mantém o aspect ratio ($W/H$) travado durante o redimensionamento em cantos e laterais. |
-| **Guards Responsivos** | Automático em larguras > 340px e alturas | Recomenda `w-full max-w-*` para prevenir overflow mobile e converte altura em `min-h-*` em moléculas/organismos. |
+| **Proteção responsiva** | Ao redimensionar pelas alças | Recomenda larguras fluidas acima de 340 px em cards, modais e seções, e altura mínima para manter o conteúdo legível. O modo **Fixo** do HUD registra a dimensão explícita no breakpoint editado. |
 | **Suporte a CSS Grid** | Arraste elementos em containers grid | Snapa magneticamente para `col-span-*` / `col-span-full` e `row-span-*` sem quebrar o grid com larguras fixas. |
+| **Dimensionamento** | Seção `Layout` do HUD | Escolha tamanho fixo, ajuste ao conteúdo ou preenchimento por eixo. Abra **Limites de tamanho** para editar mínimos e máximos. |
+| **Controles de Flexbox e Grid** | Seções `Layout` e `Grid` do HUD | Configure quebra, alinhamento e distribuição nos containers Flexbox. Em Grid, edite as faixas do container ou a posição de um item. |
+| **Edição direta de Grid** | `Grid` → `Editar divisões no canvas` no container | Arraste as divisões ou ajuste com as setas. No Grid do item, ative **Mover item entre células** para arrastá-lo mantendo sua extensão. |
+| **Guias de régua** | `Mais` → `Guias de régua` no modo Editar | Arraste uma guia da régua ou pressione `Enter` com a régua focada. Use as setas para mover a guia focada e `Delete` para removê-la. |
+| **Guias do container** | Seção `Guias do container` do HUD | Adicione uma grade visual com colunas, linhas e intervalo. A grade fica salva na rota atual. |
+| **Alinhar e distribuir** | Seção `Smart Selection` do HUD com seleção múltipla | Alinhe bordas e centros com dois ou mais elementos. Selecione ao menos três para equalizar o espaço entre eles. |
+| **Edição estrutural** | Seção `Estrutura` do HUD | Insira, duplique ou remova elementos, envolva irmãos em um container e mova um elemento para outro container pelo canvas ou por **Camadas**. |
+| **Presets de tela** | `Mais` → `Presets de tela` | Edite a aplicação em larguras reais de celular, tablet ou desktop e consulte o breakpoint na barra da prévia. Use `Shift + Esc` para voltar à tela atual. |
+| **Variantes de componentes** | Seção `Variantes do componente` do HUD | Ajuste as opções e os slots declarados pela instância. Veja como configurar [variantes e slots no projeto](reference/component-variants-and-variables.md#expor-as-opções-de-um-componente-no-hud). |
+| **Variáveis CSS e modos** | Seção `Variáveis` do HUD | Vincule uma propriedade a um token da coleção e experimente os modos disponíveis na página. Veja [como vincular tokens e visualizar modos](reference/component-variants-and-variables.md#vincular-tokens-e-visualizar-modos). |
 | **Arraste Livre** | Segure `Alt` ou modo `Pixel Exato` | Desabilita o snap magnético para ajuste fino em pixels arbitrários (ex: `w-[327px]`). |
 | **Border Radius & Cantos** | Arraste as alças circulares internas | Puxe para arredondar todos os cantos. Segure `Alt` para **desacoplar cantos individuais** (`rounded-tl-*`, `rounded-tr-*`, etc.). Conta com **guarda de overflow-hidden** automática para conter filhos sem vazamento visual. |
 | **Padding** | Puxe as barras internas violetas | Ajusta o respiro interno do elemento visualmente. Segure `Alt` para ajuste simétrico em 2 lados opostos (`py-*`/`px-*`) ou `Alt + Shift` para **ajuste uniforme nos 4 lados simultâneos** (`p-*`). Conta com **guarda contra colapso de conteúdo** inteligente que impede o esmagamento de filhos ou texto além do limiar seguro. |
@@ -192,6 +203,8 @@ Para encerrar a sessão, diga **"fechar o ajeito"**.
 | **Comportamentos & Cascata CSS** | HUD Flutuante Hierárquico | Subordina **Cores**, **Tipografia & Peso**, **Bordas & Raio**, **Espaçamento**, **Usabilidade (WCAG)** e **Responsividade** à cascata do estado ativo (`🟢 Padrão`, `✨ :hover`, `🎯 :focus`, `📂 :open`). Suporta preview ao vivo e herança com 1 clique. |
 
 ---
+
+Mudanças de estrutura e de opções do componente abrem **Revisar alterações** antes do envio. Depois da entrega ao terminal, a barra aguarda o agente iniciar a aplicação. Se passarem 30 segundos sem confirmação de início, abra **Envios** para recuperar ou copiar o pedido.
 
 ## 💻 Uso Direto via CLI (Modo Standalone)
 

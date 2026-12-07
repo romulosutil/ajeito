@@ -1,8 +1,7 @@
-import type { AjeitoPayload, ApplyStatusEvent, ApplyStatusPhase } from '../types/schema';
+import type { AjeitoPayload, ApplyStatusEvent } from '../types/schema';
 import type { InteractionLock } from '../core/interaction-lock';
 import { buildApplyPlan, renderApplyPlanHtml } from './apply-plan';
 
-type LockPhase = Extract<ApplyStatusPhase, 'queued' | 'delivered' | 'working'>;
 type ReleaseReason = 'user' | 'done' | 'failed' | 'timeout';
 
 export interface ApplyLockDeps {
@@ -13,18 +12,6 @@ export interface ApplyLockDeps {
   now?: () => number;
 }
 
-const LOCK_PHASE_TITLES: Record<LockPhase, string> = {
-  queued: 'Na fila',
-  delivered: 'Agente recebeu · preparando',
-  working: 'Aplicando no código',
-};
-
-const LOCK_STATUS: Record<LockPhase, string> = {
-  queued: 'O pedido aguarda um agente.',
-  delivered: 'O agente está lendo o pedido.',
-  working: 'O agente está editando os arquivos.',
-};
-
 export function formatElapsed(ms: number): string {
   const seconds = Math.max(0, Math.floor(ms / 1000));
   return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
@@ -32,7 +19,7 @@ export function formatElapsed(ms: number): string {
 
 /** Apresenta a tentativa acompanhada na barra e bloqueia a interação até liberar. */
 export class ApplyLock {
-  private state: { attemptId?: string; sessionId: string; startedAt: number; phase: LockPhase } | null = null;
+  private state: { attemptId?: string; sessionId: string; startedAt: number } | null = null;
   private root: HTMLElement | null = null;
   private tick: ReturnType<typeof setInterval> | undefined;
   private previousFocus: HTMLElement | null = null;
@@ -51,9 +38,9 @@ export class ApplyLock {
     return this.deps.now?.() ?? Date.now();
   }
 
-  public open(payload: AjeitoPayload, delivered?: number, startedAt = this.now()): void {
+  public open(payload: AjeitoPayload, startedAt = this.now()): void {
     if (this.state) return;
-    this.state = { attemptId: payload.attemptId, sessionId: payload.sessionId, startedAt, phase: delivered === 0 ? 'queued' : 'delivered' };
+    this.state = { attemptId: payload.attemptId, sessionId: payload.sessionId, startedAt };
     this.previousFocus = (this.container as ShadowRoot).activeElement as HTMLElement | null || document.activeElement as HTMLElement | null;
     const root = document.createElement('div');
     root.className = 'ajeito-apply-lock';
@@ -62,7 +49,7 @@ export class ApplyLock {
       <div class="ajeito-apply-lock-card" role="dialog" aria-modal="true" aria-labelledby="ajeito-apply-lock-title" aria-describedby="ajeito-apply-lock-status" tabindex="-1">
         <div class="ajeito-apply-lock-head">
           <span class="ajeito-apply-lock-spinner" aria-hidden="true"></span>
-          <h2 class="ajeito-apply-lock-title" id="ajeito-apply-lock-title"></h2>
+          <h2 class="ajeito-apply-lock-title" id="ajeito-apply-lock-title">Aplicando no código</h2>
           <span class="ajeito-apply-lock-timer" role="timer" aria-label="Tempo decorrido"></span>
         </div>
         <p class="ajeito-apply-lock-status" id="ajeito-apply-lock-status" aria-live="polite"></p>
@@ -96,9 +83,7 @@ export class ApplyLock {
       this.release(event.phase, event.message);
       return;
     }
-    if (current.phase === 'working' && event.phase !== 'working') return;
-    current.phase = event.phase;
-    this.renderState(event.message);
+    if (event.phase === 'working') this.renderState(event.message);
   }
 
   public release(reason: ReleaseReason, message?: string | null, toast = true): void {
@@ -121,12 +106,8 @@ export class ApplyLock {
 
   private renderState(message?: string): void {
     if (!this.state || !this.root) return;
-    const phase = this.state.phase;
-    this.root.setAttribute('data-phase', phase);
-    const title = this.root.querySelector('.ajeito-apply-lock-title');
-    if (title) title.textContent = LOCK_PHASE_TITLES[phase];
     const status = this.root.querySelector('.ajeito-apply-lock-status');
-    if (status) status.textContent = message || LOCK_STATUS[phase];
+    if (status) status.textContent = message || 'O agente está editando os arquivos.';
     this.renderTimer();
   }
 

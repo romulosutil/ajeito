@@ -52,6 +52,11 @@ const STATE_LABELS: Record<string, string> = {
   disabled: 'desativado',
 };
 
+const STRUCTURE_LABELS = {
+  insert: 'inserir elemento', duplicate: 'duplicar elemento', remove: 'remover elemento',
+  wrap: 'envolver em container', move: 'mover elemento',
+};
+
 function kebab(prop: string): string {
   return prop.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
 }
@@ -105,9 +110,22 @@ export function summarizeRecordChanges(rec: ElementModificationRecord): string {
     parts.push(`texto "${text.length > 24 ? `${text.slice(0, 23)}…` : text}"`);
   }
   if (rec.layoutAction?.type === 'reorder-in-parent') parts.push('nova ordem');
+  for (const action of rec.structureActions || []) parts.push(STRUCTURE_LABELS[action.type]);
+  for (const change of rec.componentPropsDiff || []) parts.push(`${change.prop} ${shortComponentValue(change.before)}→${shortComponentValue(change.after)}`);
   if (parts.length === 0) return 'ajustes visuais';
   const shown = parts.slice(0, MAX_CHANGES_PER_ITEM).join(', ');
   return parts.length > MAX_CHANGES_PER_ITEM ? `${shown} +${parts.length - MAX_CHANGES_PER_ITEM}` : shown;
+}
+
+function componentValue(value: string | boolean | null): string {
+  if (value === null) return 'padrão';
+  if (typeof value === 'boolean') return value ? 'sim' : 'não';
+  return value || 'vazio';
+}
+
+function shortComponentValue(value: string | boolean | null): string {
+  const label = componentValue(value).replace(/\s+/g, ' ');
+  return label.length > 24 ? `${label.slice(0, 23)}…` : label;
 }
 
 function shortFile(rec: ElementModificationRecord): string | null {
@@ -143,7 +161,15 @@ function describeReviewDetails(rec: ElementModificationRecord): string[] {
     }
   }
   if (rec.textDiff?.changed) details.push(`Padrão · texto · ${rec.textDiff.original} → ${rec.textDiff.current}`);
+  for (const change of rec.componentPropsDiff || []) {
+    details.push(`Componente · ${change.prop} · ${componentValue(change.before)} → ${componentValue(change.after)}`);
+  }
   if (rec.layoutAction) details.push(`Padrão · posição · ${rec.layoutAction.previousIndex + 1} → ${rec.layoutAction.newIndex + 1}`);
+  for (const action of rec.structureActions || []) {
+    const target = action.targets.join(', ') || (action.tag ? `<${action.tag}>` : '');
+    details.push([STRUCTURE_LABELS[action.type], target, action.parent, action.before && `antes de ${action.before}`, action.text]
+      .filter(Boolean).join(' · '));
+  }
   if (rec.accessibilityCheck?.wcagLevel === 'FAIL') details.push(`Contraste abaixo de AA (${rec.accessibilityCheck.contrastRatio}:1)`);
   if (rec.boundaryContext?.warning) details.push(rec.boundaryContext.warning);
   for (const dimension of [rec.geometryDiff?.width, rec.geometryDiff?.height]) {

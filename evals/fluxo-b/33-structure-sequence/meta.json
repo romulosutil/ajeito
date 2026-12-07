@@ -1,0 +1,12 @@
+{
+  "id": "33-structure-sequence",
+  "title": "Estrutura: envolve dois irmãos e move o novo container pela ordem de sequence",
+  "skillRule": "Layout e estrutura editados no canvas: ordenar as ações e seguir a identidade do container recém-criado.",
+  "rules": ["structure-sequence"],
+  "files": [{"workPath":"src/app/page.tsx", "before":"before.tsx", "expected":"expected.tsx"}],
+  "mustContain": [
+    {"regex":"<section id=\"source\">\\s*<p id=\"keep\">Histórico</p>\\s*</section>"},
+    {"regex":"<aside id=\"destination\">\\s*<h2>Atalhos</h2>\\s*<div>\\s*<p id=\"first\">Resumo</p>\\s*<p id=\"second\">Detalhes</p>\\s*</div>\\s*</aside>"}
+  ],
+  "mustNotContain": [{"token":"data-ajeito-structure"}]
+}

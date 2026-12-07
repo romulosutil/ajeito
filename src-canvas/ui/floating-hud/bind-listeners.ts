@@ -6,7 +6,11 @@
 import type { StyleChangeOptions } from '../../types/schema';
 import { bindHeaderAndTabs, bindCodeCopy, bindMenusAndBreadcrumbs, bindDragAndCascadeContext, bindCascadeRevert } from './bind-chrome';
 import { bindColorControls } from './bind-colors';
+import { bindGridControls } from './grid-controls';
 import { bindScrubberFields } from './bind-scrubber';
+import { bindDimensionControls } from './dimension-controls';
+import { bindLayoutActions } from './layout-actions';
+import { bindDesignSystemControls } from './design-system-controls';
 import { bindOpacityField, bindFlexControls, bindFontFamilyField } from './bind-fields';
 import type { HudBindContext } from './hud-helpers';
 import type { FloatingHUD } from '../floating-hud';
@@ -34,10 +38,14 @@ export function bindHUDListeners(this: FloatingHUD, el: HTMLElement): void {
   bindCodeCopy.call(this, b);
   bindMenusAndBreadcrumbs.call(this, b);
   bindDragAndCascadeContext.call(this, b);
+  bindGridControls.call(this, b);
+  bindLayoutActions.call(this, b);
+  bindDesignSystemControls.call(this, b);
   bindColorControls.call(this, b);
   bindCascadeRevert.call(this, b);
   bindOpacityField.call(this, b);
   bindScrubberFields.call(this, b);
+  bindDimensionControls.call(this, b);
   bindFontFamilyField.call(this, b);
   bindFlexControls.call(this, b);
 }

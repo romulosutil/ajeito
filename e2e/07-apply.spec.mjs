@@ -52,6 +52,9 @@ test('entrega imediata, falha correlacionada e recuperação com clipboard negad
   const payload = await (await result).json();
   expect(payload.attemptId).toMatch(/^[\w-]{16,100}$/);
   expect(payload.userNotes).toBe('nota da primeira tentativa');
+  await expect(status(page)).toContainText('Aguardando início da aplicação');
+  await expect(page.locator('.ajeito-apply-lock')).toHaveCount(0);
+  await report(request, payload, 'working');
   await expect(page.locator('.ajeito-apply-lock')).toBeVisible();
   await report(request, payload, 'failed', 'Falha simulada');
   await expect(page.locator('.ajeito-apply-lock')).toHaveCount(0);
@@ -82,9 +85,10 @@ test('fila sobrevive ao reload e só o done do próprio lote consome as pendênc
   await page.reload();
   await expect(status(page)).toContainText('Na fila');
   const payload = await (await request.get(`${SERVER}/wait?timeout=5`)).json();
-  await expect(page.locator('.ajeito-apply-lock')).toBeVisible();
+  await expect(status(page)).toContainText('Aguardando início da aplicação');
   await report(request, { attemptId: 'another-unrelated-attempt' }, 'done', 'Evento de outro lote');
-  await expect(page.locator('.ajeito-apply-lock')).toBeVisible();
+  await expect(status(page)).toContainText('Aguardando início da aplicação');
+  await expect(page.locator('.ajeito-apply-lock')).toHaveCount(0);
   await report(request, payload, 'working', 'Editando index.html');
   await expect(page.locator('.ajeito-apply-lock-status')).toHaveText('Editando index.html');
   await report(request, payload, 'done', 'Pronto');
@@ -179,14 +183,16 @@ test('liberar tela mantém o acompanhamento e isola resultados entre abas', asyn
   const firstWait = await listen(page, request);
   await apply(page);
   const first = await (await firstWait.result).json();
+  await report(request, first, 'working');
   await page.locator('#ajeito-apply-lock-release').click();
   await expect(page.locator('.ajeito-apply-lock')).toHaveCount(0);
-  await expect(status(page)).toContainText('Agente recebeu');
+  await expect(status(page)).toContainText('Aplicando');
   await edit(page, '#008800');
   await edit(other, '#0033cc');
   const otherWait = await listen(other, request);
   await apply(other);
   const second = await (await otherWait.result).json();
+  await report(request, second, 'working');
   expect(second.attemptId).not.toBe(first.attemptId);
   await report(request, first, 'done');
   await expect(status(page)).toContainText('Concluído');
@@ -196,6 +202,52 @@ test('liberar tela mantém o acompanhamento e isola resultados entre abas', asyn
   await report(request, second, 'failed');
   await expect(status(other)).toContainText('Falhou');
   await expect(status(page)).toContainText('Concluído');
+});
+
+test('entrega a um wait sem confirmação mantém o canvas livre e o lote recuperável após recarregar', async ({ page, request }) => {
+  await page.clock.install();
+  await openCanvas(page);
+  await edit(page, '#ff0000', 'lote recebido pelo terminal');
+  const { result } = await listen(page, request);
+  expect((await apply(page)).ok()).toBeTruthy();
+  const payload = await (await result).json();
+  await expect(status(page)).toContainText('Aguardando início da aplicação');
+  await expect(page.locator('.ajeito-apply-lock')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Interagir', exact: true }).click();
+  await page.getByRole('button', { name: 'Editar', exact: true }).click();
+  await page.clock.fastForward(31_000);
+  await expect(status(page)).toContainText('Sem confirmação');
+
+  await page.reload();
+  await expect(status(page)).toContainText('Sem confirmação');
+  const history = await openHistory(page);
+  await expect(history).toContainText('não confirmou o início');
+  await history.getByRole('button', { name: 'Recuperar alterações' }).click();
+  await expect(page.locator('#ajeito-input-notes')).toHaveValue('lote recebido pelo terminal');
+  await expect(page.locator('#cta-btn')).toHaveCSS('background-color', 'rgb(255, 0, 0)');
+  await report(request, payload, 'failed');
+});
+
+test('payload de um slot Vue aponta para o componente que declarou o nó', async ({ page, request }) => {
+  await openCanvas(page);
+  await page.evaluate(() => {
+    const node = document.querySelector('#cta-btn');
+    const owner = { type: { __name: 'InboxView', __file: 'src/views/InboxView.vue' } };
+    node.__vnode = { ctx: owner };
+    node.__vueParentComponent = {
+      type: { __name: 'MediaComposer', __file: 'src/components/MediaComposer.vue' },
+      parent: owner,
+    };
+  });
+  await edit(page, '#ff0000');
+  const { result } = await listen(page, request);
+  await apply(page);
+  const payload = await (await result).json();
+  expect(payload.modifications[0].componentStack[0]).toMatchObject({
+    componentName: 'InboxView',
+    fileName: 'src/views/InboxView.vue',
+  });
+  await report(request, payload, 'done');
 });
 
 test('confirmação explícita de substituição deixa o primeiro lote recuperável', async ({ page, request }) => {

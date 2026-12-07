@@ -17,7 +17,26 @@ import {
   LAST_PAYLOAD_FILE,
 } from './config.mjs';
 
-const hasTag = (text) => text.includes('data-ajeito') || text.includes('ajeito-canvas.js');
+const SCRIPT_START = String.raw`<script(?=[\s/>])((?:[^"'<>]|"[^"]*"|'[^']*')*?)`;
+
+function isAjeitoScriptAttributes(attributes) {
+  const tokens = /(?:^|\s)([a-z][\w:-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>]+)))?/gi;
+  for (const [, name, double, single, unquoted] of attributes.matchAll(tokens)) {
+    const attribute = name.toLowerCase();
+    if (attribute === 'data-ajeito') return true;
+    if (attribute === 'src' && /(?:^|\/)ajeito-canvas\.js(?:[?#]|$)/i.test(double ?? single ?? unquoted ?? '')) return true;
+  }
+  return false;
+}
+
+export function hasInjectedScript(text) {
+  // A URL também pode vir de configuração de framework, como app.head.script no Nuxt.
+  if (text.includes('ajeito-canvas.js')) return true;
+  for (const [, attributes] of text.matchAll(new RegExp(`${SCRIPT_START}>`, 'gi'))) {
+    if (isAjeitoScriptAttributes(attributes)) return true;
+  }
+  return false;
+}
 
 /** Arquivos que podem conter a tag: registrado no state + candidatos (raiz, subdiretórios, extras). */
 export function collectCleanTargets(rootDir) {
@@ -70,18 +89,16 @@ export function cleanInjectedScript(options = {}) {
   const cleaned = [];
   /** @type {{ file: string, error: string }[]} */
   const failed = [];
-  // Remove linhas que contenham data-ajeito ou ajeito-canvas.js
-  const tagLineRegex = /^[ \t]*<script[^>]*?(?:data-ajeito|ajeito-canvas\.js)[^>]*?(?:><\/script>|\/>)\r?\n?/gim;
-  const tagInlineRegex = /[ \t]*<script[^>]*?(?:data-ajeito|ajeito-canvas\.js)[^>]*?(?:><\/script>|\/>)\r?\n?/gim;
+  const emptyScript = `${SCRIPT_START}(?:\\/>|>\\s*<\\/script\\s*>)`;
+  const tagLineRegex = new RegExp(`^[ \\t]*${emptyScript}[ \\t]*(?:\\r?\\n|$)`, 'gim');
+  const tagInlineRegex = new RegExp(emptyScript, 'gi');
+  const removeScript = (tag, attributes) => isAjeitoScriptAttributes(attributes) ? '' : tag;
 
   for (const file of filesToCheck) {
     if (!fs.existsSync(file)) continue;
     const original = fs.readFileSync(file, 'utf8');
-    if (hasTag(original)) {
-      let result = original.replace(tagLineRegex, '');
-      if (hasTag(result)) {
-        result = result.replace(tagInlineRegex, '');
-      }
+    const result = original.replace(tagLineRegex, removeScript).replace(tagInlineRegex, removeScript);
+    if (result !== original) {
       const writeRes = safeWriteFile(file, result);
       if (writeRes.success) {
         cleaned.push(rel(file));
@@ -98,7 +115,7 @@ export function cleanInjectedScript(options = {}) {
   const remaining = [];
   for (const file of filesToCheck) {
     try {
-      if (fs.existsSync(file) && hasTag(fs.readFileSync(file, 'utf8'))) remaining.push(rel(file));
+      if (fs.existsSync(file) && hasInjectedScript(fs.readFileSync(file, 'utf8'))) remaining.push(rel(file));
     } catch {}
   }
 

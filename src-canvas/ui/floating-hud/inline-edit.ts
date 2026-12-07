@@ -5,6 +5,7 @@
 
 import { detectInterpolations, detectPreservedChildren, extractRichTextTags } from '../../core/fiber-inspector';
 import { AjeitoIcons } from '../icons';
+import { openComponentTextControl } from './design-system-controls';
 import type { FloatingHUD } from '../floating-hud';
 
 /**
@@ -83,6 +84,7 @@ export function enableInlineTextEdit(this: FloatingHUD, el: HTMLElement): void {
   if (this.activeInlineEdit) {
     this.finishCurrentInlineEdit();
   }
+  if (openComponentTextControl.call(this, el)) return;
 
   const originalHtml = el.innerHTML;
   const originalText = el.textContent || '';

@@ -5,6 +5,9 @@
 
 import { AjeitoIcons } from '../icons';
 import { escapeHtml, resolveEffectiveScope } from './hud-helpers';
+import { renderGridSection } from './grid-controls';
+import { renderLayoutActions } from './layout-actions';
+import { renderComponentVariants, renderVariableControls } from './design-system-controls';
 import type { HudViewModel } from './view-model';
 import { renderLayoutSection, renderColorsSection, renderTypographySection, renderBordersSection, renderAppearanceSection, renderTransitionSection } from './render-design-sections';
 import type { FloatingHUD } from '../floating-hud';
@@ -90,6 +93,10 @@ export function renderHudAccordions(this: FloatingHUD, v: HudViewModel): string 
       <div class="ajeito-accordion-group">
         <!-- 1. Layout -->
         ${renderLayoutSection.call(this, v)}
+        ${renderGridSection.call(this, v)}
+        ${v.activeTarget === 'default' ? renderLayoutActions.call(this, v.el) : ''}
+        ${v.activeTarget === 'default' && v.targets.length === 1 ? renderComponentVariants.call(this, v.el) : ''}
+        ${renderVariableControls.call(this, v)}
 
         <!-- 2. Cor -->
         ${renderColorsSection.call(this, v)}

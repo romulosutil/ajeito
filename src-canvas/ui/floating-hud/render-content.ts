@@ -21,7 +21,8 @@ export function renderContent(this: FloatingHUD): void {
   const el = this.activeElement;
   if (!el) return;
 
-  const v = buildHudViewModel.call(this, el);
+  const targets = this.allSelectedElements.length ? this.allSelectedElements : [el];
+  const v = buildHudViewModel.call(this, el, targets);
   const { reopenMenuKey } = v;
   const sameTarget = this.renderEditCtx?.primary === el;
   const active = (this.hudEl.getRootNode() as Document | ShadowRoot).activeElement;

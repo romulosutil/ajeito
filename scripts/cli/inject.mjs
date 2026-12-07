@@ -24,6 +24,7 @@ import {
   FRAMEWORK_HINTS,
 } from './config.mjs';
 import { parseFlagValue } from './args.mjs';
+import { hasInjectedScript } from './clean.mjs';
 
 /** Primeira ocorrência de `token` fora de comentários HTML (`<!-- ... -->`); -1 se não houver. */
 function indexOutsideHtmlComments(content, token) {
@@ -163,7 +164,7 @@ export function injectScriptTag(customTarget, options = {}) {
   const content = fs.readFileSync(targetFile, 'utf8');
 
   // Idempotência: se já estiver injetado, não duplica
-  if (content.includes('data-ajeito') || content.includes('/ajeito-canvas.js')) {
+  if (hasInjectedScript(content)) {
     if (!fs.existsSync(STATE_FILE)) writeState(targetFile);
     if (json) {
       console.log(JSON.stringify({ ok: true, status: 'already-present', injectedFile: rel(targetFile), tag: SCRIPT_TAG_HTML, reminder: INJECT_REMINDER, ...gitignoreFields() }));

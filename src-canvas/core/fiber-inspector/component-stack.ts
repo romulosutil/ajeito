@@ -173,13 +173,17 @@ export function extractComponentStack(el: HTMLElement, maxFrames = 4): Component
   // Server Components acima de Client Components (ex.: ClientButton < ServerCard < Page)
   pushServerFrames();
 
-  // 3. Inspeção direta via Vue 3 (`__vueParentComponent`)
+  // 3. Inspeção direta via Vue 3
   if (stack.length === 0) {
-    let vueEl: (HTMLElement & { __vueParentComponent?: FrameworkInternal }) | null = el;
-    while (vueEl && !vueEl.__vueParentComponent) {
-      vueEl = vueEl.parentElement;
+    let vueComp: FrameworkInternal;
+    for (let cursor: HTMLElement | null = el; cursor && !vueComp; cursor = cursor.parentElement) {
+      const vueEl = cursor as HTMLElement & {
+        __vnode?: { ctx?: FrameworkInternal };
+        __vueParentComponent?: FrameworkInternal;
+      };
+      // Em slots, o dono do VNode declara o nó e o componente pai apenas o renderiza.
+      vueComp = vueEl.__vnode?.ctx ?? vueEl.__vueParentComponent;
     }
-    let vueComp = vueEl?.__vueParentComponent;
     while (vueComp && stack.length < maxFrames) {
       const rawFile = vueComp.type?.__file || null;
       const fileName = normalizeSourceFilePath(rawFile);

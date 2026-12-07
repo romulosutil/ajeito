@@ -5,20 +5,28 @@
  * tipos públicos (entrada de undo/redo e formato serializado no localStorage).
  */
 
-import type { CanvasActionType, DesignFidelityMode, ElementModificationRecord, GeometryDiffMap, GeometryDimensionDiff, GeometryDimensionKey, InteractiveStateTarget, ListScopeMode, ReorderLayoutAction, ResponsiveGuardInfo, StyleChangeOptions, StyleValueDiff, TargetScopeMode, TextContentDiff, TextEditDetails } from '../../types/schema';
+import type { CanvasActionType, ComponentPropDiff, ComponentPropValue, DesignFidelityMode, ElementModificationRecord, GeometryDiffMap, GeometryDimensionDiff, GeometryDimensionKey, InteractiveStateTarget, ListScopeMode, ReorderLayoutAction, ResponsiveGuardInfo, StructureAction, StyleChangeOptions, StyleValueDiff, TargetScopeMode, TextContentDiff, TextEditDetails } from '../../types/schema';
 import {
   buildDeterministicSelector,
 } from '../fiber-inspector';
 import { SessionStoreTailwind } from './tailwind-statics';
+import { StructureDraft, type StructureChange, type StructureEdit } from './structure';
 
 export interface UndoEntry {
+  group?: string;
   element: HTMLElement;
   selectorPath?: string;
-  type: 'style' | 'text' | 'reorder';
+  type: 'style' | 'text' | 'reorder' | 'structure' | 'component-prop';
+  structure?: StructureChange;
+  structureData?: StructureAction;
+  componentChange?: ComponentPropDiff;
+  componentPrevious?: ComponentPropValue;
   cssProperty?: string;
   previousInlineValue?: string;
   newValue?: string;
   previousDiffEntry?: StyleValueDiff;
+  breakpointWidth?: number;
+  previousBreakpointWidth?: number;
   styleOptions?: StyleChangeOptions;
   previousText?: string;
   newText?: string;
@@ -61,14 +69,20 @@ export interface SerializedSessionRecord {
   styleDiff: Record<string, StyleValueDiff>;
   cascadeDiffs?: Partial<Record<InteractiveStateTarget, Record<string, StyleValueDiff>>>;
   textDiff?: TextContentDiff;
+  componentPropsDiff?: ComponentPropDiff[];
+  activeBreakpointWidth?: number;
   canvasActions: CanvasActionType[];
   geometryDiff?: GeometryDiffMap;
   layoutAction?: ReorderLayoutAction;
 }
 
 export interface SerializedUndoEntry {
+  group?: string;
   selectorPath: string;
-  type: 'style' | 'text' | 'reorder';
+  type: UndoEntry['type'];
+  structureData?: StructureAction;
+  componentChange?: ComponentPropDiff;
+  componentPrevious?: ComponentPropValue;
   cssProperty?: string;
   previousInlineValue?: string;
   newValue?: string;
@@ -79,6 +93,8 @@ export interface SerializedUndoEntry {
   newHtml?: string;
   textDetails?: TextEditDetails;
   previousDiffEntry?: StyleValueDiff;
+  breakpointWidth?: number;
+  previousBreakpointWidth?: number;
   parentSelector?: string;
   previousIndex?: number;
   newIndex?: number;
@@ -102,6 +118,7 @@ export interface SerializedSessionState {
   userNotes: string;
   editModeEnabled?: boolean;
   childOrders?: { parentSelector: string; order: number[] }[];
+  structure?: StructureAction[];
   records: SerializedSessionRecord[];
   undoStack: SerializedUndoEntry[];
   redoStack: SerializedUndoEntry[];
@@ -114,11 +131,13 @@ export interface SerializedSessionState {
 export interface SessionStoreBase {
   applyStatePreview(el: HTMLElement, target: InteractiveStateTarget): void;
   resetInlineIfUnused(el: HTMLElement, record: ElementModificationRecord, prop: string): void;
+  recordStructureEdit(edit: StructureEdit): HTMLElement | null;
 }
 
 export class SessionStoreBase extends SessionStoreTailwind {
   protected sessionId: string;
   protected records = new Map<HTMLElement, ElementModificationRecord>();
+  protected structureDraft = new StructureDraft();
   protected undoStack: UndoEntry[] = [];
   protected redoStack: UndoEntry[] = [];
   protected designFidelity: DesignFidelityMode = 'snap-to-system';
@@ -160,9 +179,11 @@ export class SessionStoreBase extends SessionStoreTailwind {
     }
   }
 
-  protected getStorageSelector(el: HTMLElement, fallback?: string): string {
+  protected getStorageSelector(el: HTMLElement, fallback?: string, positional = false): string {
+    const structural = this.structureDraft?.selector(el);
+    if (structural) return structural;
     const selectorPath = fallback || buildDeterministicSelector(el);
-    if (selectorPath.startsWith('#') || !this.originalChildOrders.size || !el.ownerDocument) {
+    if (selectorPath.startsWith('#') || (!positional && !this.originalChildOrders.size) || !el.ownerDocument) {
       return selectorPath;
     }
 
@@ -179,8 +200,8 @@ export class SessionStoreBase extends SessionStoreTailwind {
       segments.unshift(`:nth-child(${index + 1})`);
       node = parent;
     }
-    return touched && node === el.ownerDocument.documentElement
-      ? `:root > ${segments.join(' > ')}`
+    return (positional || touched) && node === el.ownerDocument.documentElement
+      ? [':root', ...segments].join(' > ')
       : selectorPath;
   }
 
@@ -297,7 +318,7 @@ export class SessionStoreBase extends SessionStoreTailwind {
    * Persiste o estado completo da sessão no localStorage.
    */
   public persistToLocalStorage(customKey?: string): boolean {
-    if (!this.autoPersistenceEnabled) return false;
+    if (!this.autoPersistenceEnabled || this.emitSuppressionDepth > 0) return false;
     const storage = this.getStorage();
     if (!storage) return false;
 
@@ -305,13 +326,15 @@ export class SessionStoreBase extends SessionStoreTailwind {
 
     try {
       const activeRecords: SerializedSessionRecord[] = [];
+      const structures = this.structureDraft?.active;
+      const structuralAnchors = new Set(structures?.map((entry) => entry.anchor));
       for (const [el, rec] of this.records.entries()) {
         const hasStyles = Object.keys(rec.styleDiff).length > 0;
         const hasText = Boolean(rec.textDiff?.changed);
         const hasGeo = Boolean(rec.geometryDiff && Object.keys(rec.geometryDiff).length > 0);
         const hasLayout = Boolean(rec.layoutAction);
 
-        if (hasStyles || hasText || hasGeo || hasLayout) {
+        if (hasStyles || hasText || hasGeo || hasLayout || rec.componentPropsDiff?.length || structuralAnchors.has(el)) {
           activeRecords.push({
             selectorPath: this.getStorageSelector(el, rec.selectorPath),
             tagName: rec.tagName,
@@ -321,6 +344,8 @@ export class SessionStoreBase extends SessionStoreTailwind {
             styleDiff: rec.styleDiff,
             cascadeDiffs: rec.cascadeDiffs,
             textDiff: rec.textDiff,
+            componentPropsDiff: rec.componentPropsDiff,
+            activeBreakpointWidth: rec.computedContext?.activeBreakpointWidth,
             canvasActions: rec.canvasActions,
             geometryDiff: rec.geometryDiff,
             layoutAction: rec.layoutAction,
@@ -345,7 +370,12 @@ export class SessionStoreBase extends SessionStoreTailwind {
 
       // Local de propósito: os testes extraem este método isolado do bundle (sem helpers/estáticos).
       const serializeEntry = (entry: UndoEntry): SerializedUndoEntry => ({
-        selectorPath: this.getStorageSelector(entry.element, entry.selectorPath),
+        group: entry.group,
+        structureData: entry.structure?.data || entry.structureData,
+        componentChange: entry.componentChange,
+        componentPrevious: entry.componentPrevious,
+        selectorPath: entry.selectorPath?.startsWith('[data-ajeito-structure=') ? entry.selectorPath
+          : this.getStorageSelector(entry.element, entry.selectorPath),
         type: entry.type,
         cssProperty: entry.cssProperty,
         previousInlineValue: entry.previousInlineValue,
@@ -357,6 +387,8 @@ export class SessionStoreBase extends SessionStoreTailwind {
         newHtml: entry.newHtml,
         textDetails: entry.textDetails,
         previousDiffEntry: entry.previousDiffEntry,
+        breakpointWidth: entry.breakpointWidth,
+        previousBreakpointWidth: entry.previousBreakpointWidth,
         parentSelector: entry.parent ? this.getStorageSelector(entry.parent, entry.parentSelector) : undefined,
         previousIndex: entry.previousIndex,
         newIndex: entry.newIndex,
@@ -374,9 +406,10 @@ export class SessionStoreBase extends SessionStoreTailwind {
       const serializedRedo: SerializedUndoEntry[] = this.redoStack.map(serializeEntry);
       const childOrders: NonNullable<SerializedSessionState['childOrders']> = [];
       for (const [parent, original] of this.originalChildOrders) {
-        if (parent.isConnected === false || parent.childNodes.length !== original.length) continue;
+        const preview = this.structureDraft?.originalPreviewOrder(parent) || Array.from(parent.childNodes);
+        if (preview.length !== original.length) continue;
         const originalIndex = new Map(original.map((node, index) => [node, index]));
-        const order = Array.from(parent.childNodes, (node) => originalIndex.get(node) ?? -1);
+        const order = preview.map((node) => originalIndex.get(node) ?? -1);
         if (order.includes(-1) || order.every((index, position) => index === position)) continue;
         childOrders.push({ parentSelector: this.getStorageSelector(parent), order });
       }
@@ -393,6 +426,7 @@ export class SessionStoreBase extends SessionStoreTailwind {
         undoStack: serializedUndo,
         redoStack: serializedRedo,
         childOrders: childOrders.length > 0 ? childOrders : undefined,
+        structure: structures?.length ? structures.map((entry) => entry.data) : undefined,
       };
 
       try {

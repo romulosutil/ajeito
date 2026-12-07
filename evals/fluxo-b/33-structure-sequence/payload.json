@@ -1,0 +1,27 @@
+{
+  "sessionId": "eval-fluxo-b-33",
+  "timestamp": "2026-12-07T14:00:00.000Z",
+  "url": "http://localhost:3000/",
+  "viewport": { "width": 1440, "height": 900 },
+  "designFidelity": "snap-to-system",
+  "modifications": [
+    {
+      "id": "ajeito-2", "tagName": "div", "selectorPath": "[data-ajeito-structure=\"wrap-1\"]",
+      "componentStack": [{"componentName":"Page", "fileName":"src/app/page.tsx", "lineNumber":1, "columnNumber":1, "isDesignSystemPrimitive":false, "atomicRole":"page"}],
+      "targetScope": "instance-only", "listContext": {"isLikelyListItem":false, "siblingCount":0, "itemIndex":0, "listScope":"all-items"},
+      "behaviorContext": {"hasBehaviors":false, "isInteractive":false, "types":[], "eventHandlers":[], "detectedStates":[], "stateAttributes":{}, "behavioralClasses":[], "hasStateHooks":false, "activeStateTarget":"default", "cssImpactNotes":[]},
+      "originalClasses": "", "computedContext": {"parentDisplay":"block", "activeBreakpointWidth":1440},
+      "canvasActions": [], "styleDiff": {},
+      "structureActions": [{"id":"move-2", "sequence":2, "type":"move", "anchor":"[data-ajeito-structure=\"wrap-1\"]", "targets":["[data-ajeito-structure=\"wrap-1\"]"], "parent":"#destination"}]
+    },
+    {
+      "id": "ajeito-1", "tagName": "p", "selectorPath": "#first",
+      "componentStack": [{"componentName":"Page", "fileName":"src/app/page.tsx", "lineNumber":5, "columnNumber":9, "isDesignSystemPrimitive":false, "atomicRole":"page"}],
+      "targetScope": "instance-only", "listContext": {"isLikelyListItem":false, "siblingCount":0, "itemIndex":0, "listScope":"all-items"},
+      "behaviorContext": {"hasBehaviors":false, "isInteractive":false, "types":[], "eventHandlers":[], "detectedStates":[], "stateAttributes":{}, "behavioralClasses":[], "hasStateHooks":false, "activeStateTarget":"default", "cssImpactNotes":[]},
+      "originalClasses": "", "computedContext": {"parentDisplay":"block", "activeBreakpointWidth":1440},
+      "canvasActions": [], "styleDiff": {},
+      "structureActions": [{"id":"wrap-1", "sequence":1, "type":"wrap", "anchor":"#first", "targets":["#first", "#second"], "parent":"#source", "before":"#first", "created":"[data-ajeito-structure=\"wrap-1\"]", "tag":"div"}]
+    }
+  ]
+}

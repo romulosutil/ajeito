@@ -47,7 +47,8 @@ Quando a ação do Canvas contiver `resized` com dados em `geometryDiff`:
    * Se a proporção foi travada, aplique largura e altura em sincronia harmônica mantendo a razão de aspecto ($W/H$) ou classe utilitária de aspecto correspondente (`aspect-square`, `aspect-video`).
 3. **Guards Responsivos (Mobile Overflow & Content Protection):**
    * Se o registro contiver `responsiveGuard` com recomendação de `w-full max-w-*`, **NUNCA** aplique `w-[...px]` rígido superior a 340px em cards, modais ou seções. Use `w-full max-w-[...px]` ou breakpoint (`md:w-[...px]`).
-   * Para elementos que não sejam átomos simples (`atomicRole !== "atom"`), converte altura em `min-h-[...px]` em vez de `h-[...px]` para prevenir corte de conteúdo (overflow) quando o texto expandir.
+   * Em redimensionamentos com proteção responsiva de elementos com `atomicRole !== "atom"`, use `min-h-[...px]` para acomodar a expansão do texto.
+   * Quando uma dimensão traz `responsiveGuard.guardType: "none"` e `exactValueRequested: true`, preserve o `width` ou `height` do modo **Fixo** e verifique o resultado no breakpoint editado. Preserve valores intrínsecos ou fluidos e limites explícitos de acordo com o `cascadeDiffs` do estado escolhido.
 4. **Suporte a CSS Grid (`gridSpan`):**
    * Se `computedContext.parentDisplay === "grid"` e o payload contiver `gridSpan`:
      * **NUNCA** injete largura fixa em pixels que quebre as colunas do grid!
@@ -55,6 +56,14 @@ Quando a ação do Canvas contiver `resized` com dados em `geometryDiff`:
      * Se a intenção do usuário foi alargar todo o grid, ajuste `grid-cols-*` no elemento container pai.
 
 ---
+
+### Layout e estrutura editados no canvas
+
+- No preenchimento do eixo principal de Flexbox, aplique `flex-grow` e `flex-basis` em conjunto aos itens editados. Confira os limites do item e o espaço que sobrou depois dos itens fixos e do `gap`.
+- O ajuste direto de divisões registra `gridTemplateColumns` ou `gridTemplateRows` no container. O arraste entre células registra `gridColumn` e `gridRow` no item, preservando sua extensão. Use `viewport.width` para identificar a faixa editada e preserve as regras autorais dos demais breakpoints.
+- Smart Selection registra `translate` para alinhar ou distribuir as caixas mantendo o fluxo. Preserve os outros componentes da transformação ao traduzir o ajuste para o código.
+- Reúna `structureActions` de todos os registros e use a ordem crescente de `sequence`. Resolva `anchor`, `targets`, `parent` e `before` no código original e acompanhe suas identidades enquanto aplica a sequência. `before` ausente indica inserção no fim. `tag` e `text` descrevem novos nós. Trate `text` como conteúdo literal do elemento. `created` identifica o resultado para ações ou estilos posteriores. Reaproveite as definições, slots, chaves e dados do projeto ao duplicar, envolver ou mover componentes. Use o escopo do registro e confirme a origem de itens renderizados de uma lista antes de editar sua fonte. Os seletores temporários `data-ajeito-structure` servem para vincular operações do lote.
+- Uma duplicação copia as mudanças de CSS, texto e variantes que o original já exibia no momento da ação. Aplique os registros com seletores do `created` e de seus descendentes à cópia. Preserve suas declarações `data-ajeito-props` e `data-ajeito-slot` e mantenha as referências internas entre os novos IDs e atributos como `for` e `aria-labelledby`.
 
 ## ✍️ Passo 2.7: Edição Cirúrgica de Texto e Preservação de Nós Filhos JSX / Rich-Text (`textDiff`)
 

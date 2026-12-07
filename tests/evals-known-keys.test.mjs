@@ -109,6 +109,8 @@ const GROUPS = {
   behavior: { iface: 'ComponentBehaviorInfo' },
   computed: { iface: 'ComputedLayoutContext' },
   styleValue: { iface: 'StyleValueDiff' },
+  structureAction: { iface: 'StructureAction' },
+  componentProp: { iface: 'ComponentPropDiff' },
   geometry: { inline: ['ElementModificationRecord', 'geometryDiff'] },
   dimension: { iface: 'GeometryDimensionDiff' },
   responsiveGuard: { iface: 'ResponsiveGuardInfo' },

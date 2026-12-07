@@ -1,4 +1,4 @@
-import { test, expect, openCanvas, pressAt, rectOf, selectedId } from './helpers.mjs';
+import { test, expect, openCanvas, centerOf, pressAt, rectOf, selectedId } from './helpers.mjs';
 
 test.describe('seleção', () => {
   test('clicar num elemento o seleciona e o HUD aparece', async ({ page, errors }) => {
@@ -12,6 +12,67 @@ test.describe('seleção', () => {
     await expect.poll(() => selectedId(page)).toBe('card-1-title');
     await expect(hud.locator('.ajeito-hud-name')).toBeVisible();
     expect(errors).toEqual([]);
+  });
+
+  test('ícone e rótulo selecionam o botão, inclusive quando o contêiner já está selecionado', async ({ page }) => {
+    await openCanvas(page);
+    await page.locator('#cta-btn').evaluate(button => {
+      document.querySelector('#card-1').appendChild(button);
+      Object.assign(button.style, { display: 'inline-flex', alignItems: 'center', gap: '8px' });
+      button.innerHTML = `
+        <span id="cta-label"><strong>Começar Agora</strong></span>
+        <span><svg width="20" height="20" viewBox="0 0 20 20"><path id="cta-icon" d="M0 0h20v20H0z"/></svg></span>`;
+      button.addEventListener('click', () => { button.dataset.activated = 'true'; });
+      window.__AJEITO_INSTANCE__.getSelectionEngine().selectElementProgrammatically(button.parentElement);
+    });
+    await pressAt(page, '#cta-label strong');
+    await expect.poll(() => selectedId(page)).toBe('cta-btn');
+    await expect.poll(() => page.evaluate(() =>
+      window.__AJEITO_INSTANCE__.getSelectionEngine().getHoveredElement()?.id
+    )).toBe('cta-btn');
+
+    await page.waitForTimeout(500); // Fora da janela de duplo clique.
+    await pressAt(page, '#cta-icon');
+    expect(await selectedId(page)).toBe('cta-btn');
+    expect(await page.locator('#cta-btn').getAttribute('data-activated')).toBeNull();
+
+    const { x, y } = await centerOf(page, '#cta-label strong');
+    await page.mouse.dblclick(x, y);
+    await expect(page.locator('#cta-label strong')).toHaveAttribute('contenteditable', 'true');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#cta-btn #cta-icon')).toBeAttached();
+  });
+
+  test('seleciona controles com conteúdo aninhado e preserva a seleção de cards com link sobreposto', async ({ page }) => {
+    await openCanvas(page);
+    await page.locator('main').evaluate(main => {
+      main.insertAdjacentHTML('afterbegin', `<div style="display:flex;gap:24px;align-items:center">
+        <div id="link-wrapper" style="display:inline-flex">
+          <a id="header-link" href="#destino" style="display:block;padding:8px 16px"><span id="link-label">Catálogo</span></a>
+        </div>
+        <div role="button" id="role-button" style="display:inline-block;padding:8px"><span id="role-label">Abrir</span></div>
+        <div id="link-card" style="display:inline-block;position:relative;width:100px;height:40px">
+          <a id="overlay-link" href="#destino" style="position:absolute;inset:0"><span id="overlay-label">Ver card</span></a>
+        </div>
+        <div id="svg-wrapper" style="display:inline-block">
+          <svg width="24" height="24"><path id="standalone-icon" d="M0 0h24v24H0z"/></svg>
+        </div>
+      </div>`);
+    });
+
+    await pressAt(page, '#link-label');
+    expect(await selectedId(page)).toBe('header-link');
+    await page.keyboard.press('Escape');
+    await pressAt(page, '#role-label');
+    expect(await selectedId(page)).toBe('role-button');
+    await page.keyboard.press('Escape');
+    await pressAt(page, '#overlay-label');
+    expect(await selectedId(page)).toBe('link-card');
+    await pressAt(page, '#overlay-label');
+    expect(await selectedId(page)).toBe('overlay-link');
+    await page.keyboard.press('Escape');
+    await pressAt(page, '#standalone-icon');
+    expect(await selectedId(page)).toBe('svg-wrapper');
   });
 
   test('as alças de padding acompanham a seleção ao rolar a página e um contêiner', async ({ page }) => {

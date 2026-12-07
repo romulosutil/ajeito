@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Layout e edição no canvas</title>
+  <style>
+    #layout-lab { position: fixed; top: 48px; left: 36px; background: white; color: black; z-index: 10; }
+    #layout-flex { display: flex; width: 420px; gap: 10px; }
+    #layout-flex > div { width: 70px; height: 28px; background: wheat; }
+    #layout-grid { display: grid; grid-template-columns: 90px 120px 150px; grid-template-rows: 48px 62px; gap: 8px; width: max-content; }
+    #grid-mover { grid-area: 1 / 1; background: lightblue; }
+    #layout-align { position: relative; width: 416px; height: 90px; }
+    #layout-align > div { position: absolute; width: 40px; height: 20px; background: silver; }
+    #layout-a { top: 8px; left: 12px; }
+    #layout-b { top: 20px; left: 106px; }
+    #layout-c { top: 30px; left: 224px; }
+    #screen-query { color: rgb(29, 40, 51); }
+    @media (min-width: 700px) { #screen-query { color: rgb(64, 75, 86); } }
+  </style>
+  <script src="http://127.0.0.1:4747/ajeito-canvas.js" defer data-ajeito="true"></script>
+</head>
+<body>
+  <section id="layout-lab">
+    <div id="layout-flex"><div id="fill-a">A</div><div id="fill-b">B</div><div id="fill-fixed">C</div></div>
+    <div id="layout-grid"><div id="grid-mover">Grid</div></div>
+    <div id="layout-align"><div id="layout-a"></div><div id="layout-b"></div><div id="layout-c"></div></div>
+    <section id="structure-source"><p>Um</p><p>Dois</p><p>Três</p></section>
+    <section id="structure-dest"><p>Destino</p></section>
+    <section id="structure-components">
+      <button id="structure-variant" data-size="md"
+        data-ajeito-props='{"size":{"type":"choice","attribute":"data-size","options":{"sm":"Pequeno","md":"Médio","lg":"Grande"}},"label":{"type":"text","slot":"label"}}'>
+        <span data-ajeito-slot="label">Original</span>
+      </button>
+    </section>
+    <p id="screen-query">Media query</p>
+  </section>
+</body>
+</html>

@@ -10,7 +10,19 @@ import {
 } from '../tailwind-colors';
 import { SessionStoreRecords } from './records';
 
+/** Chromium serializa os aliases flex-start/end como flow-start/end. O HUD grava a grafia legada. */
+export function normalizeFlexAlignmentValue(prop: string, value: string): string {
+  if (prop !== 'justifyContent' && prop !== 'alignItems' && prop !== 'alignContent') return value;
+  if (value === 'flow-start') return 'flex-start';
+  if (value === 'flow-end') return 'flex-end';
+  return value;
+}
+
 export class SessionStoreStatePreview extends SessionStoreRecords {
+  public invalidateComputedStyles(): void {
+    this.baseComputedCache = new WeakMap();
+  }
+
   /**
    * Atualiza o estado interativo alvo da edição no HUD ('default', 'hover', 'focus', 'active', 'open').
    * Aplica preview em tempo real no elemento conforme a cascata CSS.

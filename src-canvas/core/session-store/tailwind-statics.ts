@@ -520,19 +520,63 @@ export class SessionStoreTailwind extends SessionStoreContrast {
     options: {
       atomicRole?: AtomicDesignRole;
       isGrid?: boolean;
+      preserveFixedSize?: boolean;
     } = {}
   ): string | undefined {
     let baseIntent: string | undefined;
 
+    if (cssProperty === 'flexWrap' || cssProperty === 'justifyContent' || cssProperty === 'alignItems' || cssProperty === 'alignContent') {
+      const flexLayoutIntents = {
+        flexWrap: { nowrap: 'flex-nowrap', wrap: 'flex-wrap', 'wrap-reverse': 'flex-wrap-reverse' },
+        justifyContent: {
+          normal: '[justify-content:normal]',
+          'flex-start': 'justify-start',
+          center: 'justify-center',
+          'flex-end': 'justify-end',
+          'space-between': 'justify-between',
+          'space-around': 'justify-around',
+          'space-evenly': 'justify-evenly',
+        },
+        alignItems: {
+          normal: '[align-items:normal]',
+          'flex-start': 'items-start',
+          center: 'items-center',
+          'flex-end': 'items-end',
+          stretch: 'items-stretch',
+          baseline: 'items-baseline',
+        },
+        alignContent: {
+          normal: '[align-content:normal]',
+          'flex-start': 'content-start',
+          center: 'content-center',
+          'flex-end': 'content-end',
+          'space-between': 'content-between',
+          'space-around': 'content-around',
+          'space-evenly': 'content-evenly',
+          stretch: 'content-stretch',
+        },
+      };
+      const intents: Record<string, string> = flexLayoutIntents[cssProperty];
+      const key = value.trim();
+      if (Object.hasOwn(intents, key)) baseIntent = intents[key];
+    }
+
     // 1. Suporte a CSS Grid Columns e Rows
-    if (cssProperty === 'gridColumn') {
+    if (cssProperty === 'gridTemplateColumns' || cssProperty === 'gridTemplateRows') {
+      const v = value.trim();
+      const utility = cssProperty === 'gridTemplateColumns' ? 'grid-cols' : 'grid-rows';
+      const tracks = /^repeat\(\s*([1-9]\d*)\s*,\s*minmax\(\s*0\s*,\s*1fr\s*\)\s*\)$/i.exec(v);
+      if (tracks) baseIntent = `${utility}-${tracks[1]}`;
+      else if (v === 'none' || v === 'subgrid') baseIntent = `${utility}-${v}`;
+      else baseIntent = `${utility}-[${v.replace(/_/g, '\\_').replace(/\s+/g, '_')}]`;
+    } else if (cssProperty === 'gridColumn') {
       const v = value.trim();
       if (v === '1 / -1' || v === 'full' || v === '1/-1') {
         baseIntent = 'col-span-full';
       } else if (v === 'auto' || v === 'span 1') {
         baseIntent = v === 'auto' ? 'col-auto' : 'col-span-1';
       } else {
-        const m = v.match(/span\s+(\d+)/);
+        const m = v.match(/^span\s+(\d+)(?:\s*\/\s*span\s+\1)?$/);
         if (m) {
           baseIntent = `col-span-${m[1]}`;
         } else {
@@ -546,7 +590,7 @@ export class SessionStoreTailwind extends SessionStoreContrast {
       } else if (v === 'auto' || v === 'span 1') {
         baseIntent = v === 'auto' ? 'row-auto' : 'row-span-1';
       } else {
-        const m = v.match(/span\s+(\d+)/);
+        const m = v.match(/^span\s+(\d+)(?:\s*\/\s*span\s+\1)?$/);
         if (m) {
           baseIntent = `row-span-${m[1]}`;
         } else {
@@ -557,6 +601,18 @@ export class SessionStoreTailwind extends SessionStoreContrast {
 
     // Suporte a margens auto (ml-auto, mr-auto, mt-auto, mb-auto, mx-auto, m-auto)
     const trimmedVal = value.trim().toLowerCase();
+    const dimensionPrefixes: Record<string, string> = {
+      width: 'w', height: 'h', minWidth: 'min-w', minHeight: 'min-h', maxWidth: 'max-w', maxHeight: 'max-h',
+    };
+    const dimensionPrefix = dimensionPrefixes[cssProperty];
+    if (dimensionPrefix) {
+      const simpleSizing: Record<string, string> = { 'fit-content': 'fit', '100%': 'full' };
+      const keywords = ['stretch', 'auto', 'none'];
+      if (simpleSizing[trimmedVal]) baseIntent = `${dimensionPrefix}-${simpleSizing[trimmedVal]}`;
+      else if (keywords.includes(trimmedVal) || /^\d+(?:\.\d+)?(?:%|rem|em|ch|vw|vh|vmin|vmax)$/.test(trimmedVal)) {
+        baseIntent = `${dimensionPrefix}-[${trimmedVal}]`;
+      }
+    }
     if (!baseIntent && (trimmedVal === 'auto' || trimmedVal === '0 auto')) {
       if (cssProperty === 'marginLeft') baseIntent = 'ml-auto';
       else if (cssProperty === 'marginRight') baseIntent = 'mr-auto';
@@ -585,9 +641,7 @@ export class SessionStoreTailwind extends SessionStoreContrast {
         gap: 'gap',
         columnGap: 'gap-x',
         rowGap: 'gap-y',
-        width: 'w',
-        height: 'h',
-        minHeight: 'min-h',
+        ...dimensionPrefixes,
       };
 
       const cornerPropMap: Record<string, string> = {
@@ -651,14 +705,18 @@ export class SessionStoreTailwind extends SessionStoreContrast {
         else baseIntent = `border-[${px}px]`;
       } else if (cssProperty === 'width') {
         // Guard Responsivo: se largura > 340px em não-átomos, recomenda w-full max-w-[...px] para prevenir quebra mobile
-        if (px > 340 && options.atomicRole && options.atomicRole !== 'atom') {
+        if (options.preserveFixedSize) {
+          baseIntent = `w-[${px}px]`;
+        } else if (px > 340 && options.atomicRole && options.atomicRole !== 'atom') {
           baseIntent = isScale && scaleUnit > 0 ? `w-full max-w-${scaleUnit}` : `w-full max-w-[${px}px]`;
         } else {
           baseIntent = isScale && scaleUnit > 0 ? `w-${scaleUnit}` : `w-[${px}px]`;
         }
       } else if (cssProperty === 'height') {
         // Guard Responsivo: em moléculas/organismos/páginas, nunca emite h-[...px] rígido que corta conteúdo; usa min-h
-        if (options.atomicRole && options.atomicRole !== 'atom') {
+        if (options.preserveFixedSize) {
+          baseIntent = `h-[${px}px]`;
+        } else if (options.atomicRole && options.atomicRole !== 'atom') {
           baseIntent = isScale && scaleUnit > 0 ? `min-h-${scaleUnit}` : `min-h-[${px}px]`;
         } else {
           baseIntent = isScale && scaleUnit > 0 ? `h-${scaleUnit}` : `h-[${px}px]`;

@@ -163,6 +163,17 @@ export interface StyleValueDiff {
 /** Tema de cor ativo da página no momento da edição. */
 export type ColorSchemeName = 'light' | 'dark';
 
+export type ComponentPropValue = string | boolean | null;
+
+export interface ComponentPropDiff {
+  prop: string;
+  type: 'choice' | 'text' | 'visibility' | 'boolean';
+  before: ComponentPropValue;
+  after: ComponentPropValue;
+  attribute?: string;
+  slot?: string;
+}
+
 /**
  * Fronteira do elemento selecionado (opcional, 1.19+): `<iframe>` (caixa opaca, conteúdo não editável)
  * ou elemento dentro de Shadow DOM aberto (selectorPath relativo à shadow root).
@@ -246,6 +257,20 @@ export interface ReorderLayoutAction {
   suggestedAction?: string;         // Instrução clara para o Agente (reordenar array vs mover nó JSX)
 }
 
+/** Referências do DOM inicial ou seletores de nós criados em uma operação anterior do lote. */
+export interface StructureAction {
+  id: string;
+  sequence: number;
+  type: 'insert' | 'duplicate' | 'remove' | 'wrap' | 'move';
+  anchor: string;
+  targets: string[];
+  parent?: string;
+  before?: string;
+  created?: string;
+  tag?: 'div' | 'p' | 'span' | 'button';
+  text?: string;
+}
+
 export type PreservedChildType = 'icon' | 'badge' | 'interpolation' | 'element';
 
 export interface PreservedChildNodeInfo {
@@ -308,6 +333,8 @@ export interface ElementModificationRecord {
     aspectRatioLocked?: boolean;
   };
   layoutAction?: ReorderLayoutAction;
+  structureActions?: StructureAction[];
+  componentPropsDiff?: ComponentPropDiff[];
   styleDiff: Record<string, StyleValueDiff>;
   // Estrutura hierárquica da cascata CSS: propriedades subordinadas a cada comportamento/estado
   cascadeDiffs?: Partial<Record<InteractiveStateTarget, Record<string, StyleValueDiff>>>;

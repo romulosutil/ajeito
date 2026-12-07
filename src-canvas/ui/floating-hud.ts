@@ -27,6 +27,7 @@ import { renderAccordionSection, renderNumberField, renderSelectField } from './
 import { findFirstEditableTextNode, toggleInlineCodeFormat, removeInlineToolbar, enableInlineTextEdit } from './floating-hud/inline-edit';
 import { renderContent } from './floating-hud/render-content';
 import { bindHUDListeners } from './floating-hud/bind-listeners';
+import { DesignSystemControls } from './floating-hud/design-system-controls';
 
 export {
   detectCssModuleClass,
@@ -50,6 +51,10 @@ export class FloatingHUD {
   onToast?: (msg: string, variant?: HudToastVariant) => void;
   onClose?: () => void;
   onResizeDimension?: (el: HTMLElement, dimension: 'width' | 'height', value: number) => void;
+  gridTrackEditor?: import('./grid-editor').GridTrackEditor;
+  containerGuides?: import('./container-guides').ContainerGuides;
+  onStructureEdit?: (edit: import('./floating-hud/layout-actions').HudStructureEdit) => void;
+  readonly designSystem = new DesignSystemControls();
 
   hudEl: HTMLElement;
 

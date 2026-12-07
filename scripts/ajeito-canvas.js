@@ -89,7 +89,10 @@
    * Fronteira do elemento selecionado (opcional, 1.19+): `<iframe>` (caixa opaca, conteúdo não editável)
    * ou elemento dentro de Shadow DOM aberto (selectorPath relativo à shadow root).
    */
-                                          
+                               
+
+  /** Referências do DOM inicial ou seletores de nós criados em uma operação anterior do lote. */
+            
 
   /** Como as instâncias iguais da página foram reconhecidas (ver `ElementModificationRecord.pageInstances`). */
        
@@ -1444,13 +1447,14 @@
     // Server Components acima de Client Components (ex.: ClientButton < ServerCard < Page)
     pushServerFrames();
 
-    // 3. Inspeção direta via Vue 3 (`__vueParentComponent`)
+    // 3. Inspeção direta via Vue 3
     if (stack.length === 0) {
-      let vueEl = el;
-      while (vueEl && !vueEl.__vueParentComponent) {
-        vueEl = vueEl.parentElement;
+      let vueComp;
+      for (let cursor = el; cursor && !vueComp; cursor = cursor.parentElement) {
+        const vueEl = cursor;
+        // Em slots, o dono do VNode declara o nó e o componente pai apenas o renderiza.
+        vueComp = vueEl.__vnode?.ctx ?? vueEl.__vueParentComponent;
       }
-      let vueComp = vueEl?.__vueParentComponent;
       while (vueComp && stack.length < maxFrames) {
         const rawFile = vueComp.type?.__file || null;
         const fileName = normalizeSourceFilePath(rawFile);
@@ -2694,6 +2698,7 @@
     'BR',
     'ASTRO-DEV-TOOLBAR',
   ]);
+  const CONTROL_SELECTOR = 'button, a, [role="button"], [role="link"]';
 
   class SelectionEngine {
     enabled = false;
@@ -3071,14 +3076,14 @@
       return defaultCtx;
     }
 
-    resolveTargetElementAtPoint(clientX, clientY) {
+    resolveTargetElementAtPoint(clientX, clientY, preferControl = true) {
       // Desce por shadow roots ABERTAS da app (equivale a composedPath()[0]); nunca na do #ajeito-root.
       const rawEl = deepElementFromPoint(document, clientX, clientY, SelectionEngine.isOpaqueShadowHost);
       if (!rawEl) return null;
 
       // Camada travada no painel de camadas (e UI interna) usa data-ajeito-ignore: nem hover nem seleção
       // pelo canvas, para o elemento e todos os seus descendentes (atravessando hosts de shadow root).
-      if (typeof rawEl.closest === 'function' && composedClosest(rawEl, '[data-ajeito-ignore]')) return null;
+      if (composedClosest(rawEl, '[data-ajeito-ignore], #ajeito-root, astro-dev-toolbar')) return null;
 
       // Iframe sem hit-testing (modo edição): o ponto caiu no que está atrás do frame. Seleciona o próprio
       // <iframe> como caixa opaca; o conteúdo interno nunca é tocado.
@@ -3087,47 +3092,39 @@
         return composedClosest(frame, '[data-ajeito-ignore], #ajeito-root') ? null : frame;
       }
 
-      // Se for um elemento interno de um <svg> (<path>, <circle>, <rect>, <svg>), localiza o elemento clicável ou container HTML
+      if (rawEl.tagName.startsWith('ASTRO-') || IGNORED_TAGS.has(rawEl.tagName)) return null;
+
+      // Ícone, rótulo e padding do mesmo controle compartilham o alvo de seleção.
+      const control = preferControl || rawEl instanceof SVGElement ? composedClosest(rawEl, CONTROL_SELECTOR) : null;
+      if (control instanceof HTMLElement && !(rawEl instanceof HTMLElement && rawEl.isContentEditable) &&
+        !composedClosest(rawEl, '[contenteditable="true"]')) {
+        return this.resolveControlTarget(control);
+      }
+
       if (rawEl instanceof SVGElement) {
-        const closestClickable = rawEl.closest('button, a, [role="button"]');
-        if (closestClickable instanceof HTMLElement) {
-          return closestClickable;
-        }
         let curr = rawEl;
         while (curr && !(curr instanceof HTMLElement)) {
-          curr = curr.parentElement;
+          curr = composedParentElement(curr);
         }
-        if (curr instanceof HTMLElement && curr !== document.body && curr.id !== 'ajeito-root') {
-          return curr;
-        }
+        return curr instanceof HTMLElement && curr !== document.body ? curr : null;
       }
 
-      if (!(rawEl instanceof HTMLElement)) return null;
-      if (rawEl.id === 'ajeito-root' || composedClosest(rawEl, '#ajeito-root')) return null;
-      if (rawEl.closest('astro-dev-toolbar')) return null;
-      if (rawEl.tagName.startsWith('ASTRO-')) return null;
-      if (IGNORED_TAGS.has(rawEl.tagName)) return null;
+      return rawEl instanceof HTMLElement ? rawEl : null;
+    }
 
-      // Tratamento de Stretched Link (Tailwind card pattern: <a class="absolute inset-0">)
-      // Se o elemento clicado for um link <a> cujo tamanho cobre quase 100% do pai, o usuário clicou no card!
-      if (rawEl.tagName === 'A' && rawEl.parentElement) {
-        const parent = rawEl.parentElement;
-        if (parent !== document.body && parent !== document.documentElement) {
-          const aRect = rawEl.getBoundingClientRect();
-          const pRect = parent.getBoundingClientRect();
-          const isStretchedOverlay =
-            pRect.width > 24 &&
-            pRect.height > 24 &&
-            Math.abs(aRect.width - pRect.width) <= 8 &&
-            Math.abs(aRect.height - pRect.height) <= 8;
+    /** Num card com link sobreposto, o primeiro clique seleciona o card. */
+    resolveControlTarget(control) {
+      const parent = control.parentElement;
+      if (control.tagName !== 'A' || !parent || parent === this.selectedElement ||
+        parent === document.body || parent === document.documentElement ||
+        getComputedStyle(control).position !== 'absolute') return control;
 
-          if (isStretchedOverlay && this.selectedElement !== parent) {
-            return parent.closest('[data-ajeito-ignore]') ? null : parent;
-          }
-        }
-      }
-
-      return rawEl;
+      const linkRect = control.getBoundingClientRect();
+      const parentRect = parent.getBoundingClientRect();
+      const isStretchedOverlay = parentRect.width > 24 && parentRect.height > 24 &&
+        Math.abs(linkRect.left - parentRect.left) <= 8 && Math.abs(linkRect.right - parentRect.right) <= 8 &&
+        Math.abs(linkRect.top - parentRect.top) <= 8 && Math.abs(linkRect.bottom - parentRect.bottom) <= 8;
+      return isStretchedOverlay ? parent : control;
     }
 
     /** Host cuja shadow root não pertence à app (UI do Ajeito / camada travada): não descer nele. */
@@ -3214,7 +3211,8 @@
         return;
       }
 
-      if (!isDoubleClickSequence && this.selectedElement &&
+      // Um clique direto no controle pode entrar no contêiner selecionado e mantém o controle ativo.
+      if (!isDoubleClickSequence && this.selectedElement && !target.matches?.(CONTROL_SELECTOR) &&
         (target === this.selectedElement || this.selectedElement.contains(target))) {
         if (canDrag) this.beginPendingPromote(e, target, this.selectedElement);
         else if (!this.selectParentElement()) this.selectElementProgrammatically(target, false);
@@ -3319,7 +3317,15 @@
       if (!this.enabled || this.isMultiSelectMode()) return;
       if (EventShield.isEventInsideAjeitoUI(e)) return;
 
-      const target = this.selectedElement || this.resolveTargetElementAtPoint(e.clientX, e.clientY);
+      let target = this.selectedElement || this.resolveTargetElementAtPoint(e.clientX, e.clientY);
+      if (target?.matches?.(CONTROL_SELECTOR)) {
+        const directTarget = this.resolveTargetElementAtPoint(e.clientX, e.clientY, false);
+        if (directTarget !== target && SelectionEngine.canEditText(directTarget) &&
+          composedClosest(directTarget, CONTROL_SELECTOR) === target) {
+          this.selectElementProgrammatically(directTarget);
+          target = directTarget;
+        }
+      }
       if (SelectionEngine.canEditText(target)) {
         e.preventDefault();
         e.stopPropagation();
@@ -5346,15 +5352,58 @@
     static inferTailwindIntent(cssProperty, value, stateTarget = 'default', options = {}) {
       let baseIntent;
 
+      if (cssProperty === 'flexWrap' || cssProperty === 'justifyContent' || cssProperty === 'alignItems' || cssProperty === 'alignContent') {
+        const flexLayoutIntents = {
+          flexWrap: { nowrap: 'flex-nowrap', wrap: 'flex-wrap', 'wrap-reverse': 'flex-wrap-reverse' },
+          justifyContent: {
+            normal: '[justify-content:normal]',
+            'flex-start': 'justify-start',
+            center: 'justify-center',
+            'flex-end': 'justify-end',
+            'space-between': 'justify-between',
+            'space-around': 'justify-around',
+            'space-evenly': 'justify-evenly',
+          },
+          alignItems: {
+            normal: '[align-items:normal]',
+            'flex-start': 'items-start',
+            center: 'items-center',
+            'flex-end': 'items-end',
+            stretch: 'items-stretch',
+            baseline: 'items-baseline',
+          },
+          alignContent: {
+            normal: '[align-content:normal]',
+            'flex-start': 'content-start',
+            center: 'content-center',
+            'flex-end': 'content-end',
+            'space-between': 'content-between',
+            'space-around': 'content-around',
+            'space-evenly': 'content-evenly',
+            stretch: 'content-stretch',
+          },
+        };
+        const intents = flexLayoutIntents[cssProperty];
+        const key = value.trim();
+        if (Object.hasOwn(intents, key)) baseIntent = intents[key];
+      }
+
       // 1. Suporte a CSS Grid Columns e Rows
-      if (cssProperty === 'gridColumn') {
+      if (cssProperty === 'gridTemplateColumns' || cssProperty === 'gridTemplateRows') {
+        const v = value.trim();
+        const utility = cssProperty === 'gridTemplateColumns' ? 'grid-cols' : 'grid-rows';
+        const tracks = /^repeat\(\s*([1-9]\d*)\s*,\s*minmax\(\s*0\s*,\s*1fr\s*\)\s*\)$/i.exec(v);
+        if (tracks) baseIntent = `${utility}-${tracks[1]}`;
+        else if (v === 'none' || v === 'subgrid') baseIntent = `${utility}-${v}`;
+        else baseIntent = `${utility}-[${v.replace(/_/g, '\\_').replace(/\s+/g, '_')}]`;
+      } else if (cssProperty === 'gridColumn') {
         const v = value.trim();
         if (v === '1 / -1' || v === 'full' || v === '1/-1') {
           baseIntent = 'col-span-full';
         } else if (v === 'auto' || v === 'span 1') {
           baseIntent = v === 'auto' ? 'col-auto' : 'col-span-1';
         } else {
-          const m = v.match(/span\s+(\d+)/);
+          const m = v.match(/^span\s+(\d+)(?:\s*\/\s*span\s+\1)?$/);
           if (m) {
             baseIntent = `col-span-${m[1]}`;
           } else {
@@ -5368,7 +5417,7 @@
         } else if (v === 'auto' || v === 'span 1') {
           baseIntent = v === 'auto' ? 'row-auto' : 'row-span-1';
         } else {
-          const m = v.match(/span\s+(\d+)/);
+          const m = v.match(/^span\s+(\d+)(?:\s*\/\s*span\s+\1)?$/);
           if (m) {
             baseIntent = `row-span-${m[1]}`;
           } else {
@@ -5379,6 +5428,18 @@
 
       // Suporte a margens auto (ml-auto, mr-auto, mt-auto, mb-auto, mx-auto, m-auto)
       const trimmedVal = value.trim().toLowerCase();
+      const dimensionPrefixes = {
+        width: 'w', height: 'h', minWidth: 'min-w', minHeight: 'min-h', maxWidth: 'max-w', maxHeight: 'max-h',
+      };
+      const dimensionPrefix = dimensionPrefixes[cssProperty];
+      if (dimensionPrefix) {
+        const simpleSizing = { 'fit-content': 'fit', '100%': 'full' };
+        const keywords = ['stretch', 'auto', 'none'];
+        if (simpleSizing[trimmedVal]) baseIntent = `${dimensionPrefix}-${simpleSizing[trimmedVal]}`;
+        else if (keywords.includes(trimmedVal) || /^\d+(?:\.\d+)?(?:%|rem|em|ch|vw|vh|vmin|vmax)$/.test(trimmedVal)) {
+          baseIntent = `${dimensionPrefix}-[${trimmedVal}]`;
+        }
+      }
       if (!baseIntent && (trimmedVal === 'auto' || trimmedVal === '0 auto')) {
         if (cssProperty === 'marginLeft') baseIntent = 'ml-auto';
         else if (cssProperty === 'marginRight') baseIntent = 'mr-auto';
@@ -5407,9 +5468,7 @@
           gap: 'gap',
           columnGap: 'gap-x',
           rowGap: 'gap-y',
-          width: 'w',
-          height: 'h',
-          minHeight: 'min-h',
+          ...dimensionPrefixes,
         };
 
         const cornerPropMap = {
@@ -5473,14 +5532,18 @@
           else baseIntent = `border-[${px}px]`;
         } else if (cssProperty === 'width') {
           // Guard Responsivo: se largura > 340px em não-átomos, recomenda w-full max-w-[...px] para prevenir quebra mobile
-          if (px > 340 && options.atomicRole && options.atomicRole !== 'atom') {
+          if (options.preserveFixedSize) {
+            baseIntent = `w-[${px}px]`;
+          } else if (px > 340 && options.atomicRole && options.atomicRole !== 'atom') {
             baseIntent = isScale && scaleUnit > 0 ? `w-full max-w-${scaleUnit}` : `w-full max-w-[${px}px]`;
           } else {
             baseIntent = isScale && scaleUnit > 0 ? `w-${scaleUnit}` : `w-[${px}px]`;
           }
         } else if (cssProperty === 'height') {
           // Guard Responsivo: em moléculas/organismos/páginas, nunca emite h-[...px] rígido que corta conteúdo; usa min-h
-          if (options.atomicRole && options.atomicRole !== 'atom') {
+          if (options.preserveFixedSize) {
+            baseIntent = `h-[${px}px]`;
+          } else if (options.atomicRole && options.atomicRole !== 'atom') {
             baseIntent = isScale && scaleUnit > 0 ? `min-h-${scaleUnit}` : `min-h-[${px}px]`;
           } else {
             baseIntent = isScale && scaleUnit > 0 ? `h-${scaleUnit}` : `h-[${px}px]`;
@@ -5620,6 +5683,331 @@
   }
 
   // ============================================================================
+  // MÓDULO: src-canvas/core/session-store/structure.ts
+  // ============================================================================
+
+  const containerTags = new Set(['ARTICLE', 'ASIDE', 'BLOCKQUOTE', 'BODY', 'DD', 'DETAILS', 'DIV', 'FIGCAPTION',
+    'FIGURE', 'FOOTER', 'FORM', 'HEADER', 'LI', 'MAIN', 'NAV', 'SECTION', 'TD', 'TH']);
+  const noStructure = 'iframe,object,embed,video,audio,canvas,script,style,link,template,slot,#ajeito-root,[data-ajeito-ignore]';
+  const contextDependentTags = new Set(['CAPTION', 'COL', 'COLGROUP', 'DD', 'DT', 'LEGEND', 'LI', 'OPTGROUP', 'OPTION',
+    'RP', 'RT', 'SUMMARY', 'TBODY', 'TD', 'TFOOT', 'TH', 'THEAD', 'TR']);
+
+  function canEditStructure(el) {
+    return el.isConnected && el.getRootNode?.() === document && el !== document.body &&
+      el !== document.documentElement && !el.closest(noStructure) && !el.isContentEditable;
+  }
+
+  function isStructureContainer(el) {
+    return (el === document.body || canEditStructure(el)) && containerTags.has(el.tagName);
+  }
+
+  function containsInteractive(el) {
+    const selector = 'a[href],button,details,embed,iframe,input,select,textarea,summary,label,form,[tabindex]';
+    return el.matches(selector) || Boolean(el.querySelector(selector));
+  }
+
+  function canDuplicate(source) {
+    const unsupported = (el) => el.localName.includes('-') || el.hasAttribute('is') || Boolean(el.shadowRoot);
+    return !unsupported(source) && !source.querySelector(noStructure) &&
+      !Array.from(source.querySelectorAll('*')).some(unsupported);
+  }
+
+  function isValidPlacement(destination, nodes, type, tag) {
+    if (destination.closest('a,button,label') && (tag === 'button' || nodes.some(containsInteractive))) return false;
+    if (destination.closest('form') && nodes.some((node) => node.matches('form') || node.querySelector('form'))) return false;
+    if (type === 'wrap') return nodes.every((node) => !contextDependentTags.has(node.tagName));
+    // Uma operação entre containers só produz filhos cujo HTML é válido no novo pai.
+    return nodes.every((node) => node.parentElement === destination || !contextDependentTags.has(node.tagName));
+  }
+
+  function getSiblingTargets(parent, targets) {
+    const selected = new Set(targets);
+    return Array.from(parent.children).filter((node) => selected.has(node));
+  }
+
+  function canWrapTargets(nodes, parent) {
+    if (nodes.some((node, index) => node.parentElement !== parent ||
+      (index > 0 && nodes[index - 1].nextElementSibling !== node))) return false;
+    const end = nodes[nodes.length - 1];
+    for (let node = nodes[0]; node && node !== end; node = node.nextSibling) {
+      if (node.nodeType === Node.TEXT_NODE && node.textContent?.trim()) return false;
+    }
+    return true;
+  }
+
+  function cloneForStructure(source, id, prepareDuplicate) {
+    const copy = source.cloneNode(true);
+    const nodes = [copy, ...copy.querySelectorAll('*')];
+    const originals = [source, ...source.querySelectorAll('*')];
+    const pairs = [];
+    const ids = new Map();
+    for (const [index, el] of nodes.entries()) {
+      const original = originals[index];
+      if (el instanceof HTMLElement && original instanceof HTMLElement) {
+        pairs.push({ source: original, copy: el });
+        prepareDuplicate?.(original, el);
+      }
+      const oldId = el.getAttribute('id');
+      if (!oldId) continue;
+      const nextId = `${id}-${index + 1}`;
+      if (!ids.has(oldId)) ids.set(oldId, nextId);
+      el.setAttribute('id', nextId);
+    }
+
+    const references = new Set(['aria-activedescendant', 'aria-controls', 'aria-describedby', 'aria-details', 'aria-errormessage',
+      'aria-flowto', 'aria-labelledby', 'aria-owns', 'for', 'form', 'headers', 'list', 'popovertarget']);
+    for (const el of nodes) {
+      for (const attr of Array.from(el.attributes)) {
+        const runtimeAttribute = attr.name.startsWith('data-ajeito-') && attr.name !== 'data-ajeito-props' &&
+          attr.name !== 'data-ajeito-slot';
+        if (attr.name.startsWith('on') || runtimeAttribute) {
+          el.removeAttribute(attr.name);
+        } else if (references.has(attr.name)) {
+          attr.value = attr.value.replace(/\S+/g, (token) => ids.get(token) || token);
+        } else if (attr.name === 'href' || attr.name === 'xlink:href') {
+          const target = attr.value.startsWith('#') && ids.get(attr.value.slice(1));
+          if (target) attr.value = `#${target}`;
+        } else if (attr.value.includes('url(')) {
+          attr.value = attr.value.replace(/url\((["']?)#([^\s"')]+)\1\)/g, (match, quote, token) => {
+            const target = ids.get(token);
+            return target ? `url(${quote}#${target}${quote})` : match;
+          });
+        }
+      }
+    }
+    return { copy, pairs };
+  }
+
+
+
+  /** Guarda identidades antes de uma mutação mudar seletores posicionais. */
+  class StructureDraft {
+    active = [];
+    submitted = new Map();
+    refs = new Map();
+    selectors = new WeakMap();
+    initialChildren = new WeakMap();
+    sequence = 0;
+
+    clear() {
+      this.active.length = 0;
+      this.submitted.clear();
+      this.refs.clear();
+      this.selectors = new WeakMap();
+      this.initialChildren = new WeakMap();
+      this.sequence = 0;
+    }
+
+    selector(el) { return this.selectors.get(el); }
+
+    originalPreviewOrder(parent) {
+      return this.active.some((entry) => entry.parents.includes(parent)) ? this.initialChildren.get(parent) : undefined;
+    }
+
+    rememberReferences(selectors) {
+      for (const selector of selectors) {
+        if (typeof selector !== 'string' || !selector || selector.startsWith('[data-ajeito-structure=')) continue;
+        const el = this.resolve(selector);
+        if (el) this.refs.set(selector, el);
+      }
+    }
+
+    resolve(selector) {
+      const known = this.refs.get(selector);
+      if (known) return known;
+      try {
+        const el = document.querySelector(selector);
+        return el instanceof HTMLElement ? el : null;
+      } catch { return null; }
+    }
+
+    bindTree(root, selectorFor) {
+      for (const el of [root, ...root.querySelectorAll('*')]) {
+        if (!(el instanceof HTMLElement) || el.closest('#ajeito-root,[data-ajeito-ignore]') || this.selectors.has(el)) continue;
+        const selector = selectorFor(el);
+        if (!selector) continue;
+        this.selectors.set(el, selector);
+        this.refs.set(selector, el);
+      }
+    }
+
+    bindSource(root, selectorFor) {
+      this.bindTree(root, (el) => this.selectors.get(el) || selectorFor(el));
+    }
+
+    bindCreated(el, ref) {
+      this.selectors.set(el, ref);
+      this.refs.set(ref, el);
+      this.bindTree(el, (node) => {
+        const segments = [];
+        for (let child = node; child !== el && child.parentElement; child = child.parentElement) {
+          segments.unshift(`:nth-child(${Array.from(child.parentElement.children).indexOf(child) + 1})`);
+        }
+        return [ref, ...segments].join(' > ');
+      });
+    }
+
+    rebindCreatedTree(el) {
+      const ref = this.selectors.get(el);
+      if (ref?.startsWith('[data-ajeito-structure=')) this.bindCreated(el, ref);
+    }
+
+    create(edit, selectorFor, prepareDuplicate) {
+      let targets = 'targets' in edit ? [...new Set(edit.targets)] : [];
+      const source = targets[0]?.parentElement;
+      const destination = 'parent' in edit ? edit.parent : source;
+      if (edit.type === 'insert' ? !destination : !source || !targets.every((el) => el.parentElement === source)) return null;
+      if (targets.some((el) => !canEditStructure(el))) return null;
+      if (edit.type !== 'remove' && (!destination || !isStructureContainer(destination))) return null;
+      if (edit.type === 'duplicate' && (targets.length !== 1 || !canDuplicate(targets[0]))) return null;
+      if (edit.type === 'wrap' && source) {
+        targets = getSiblingTargets(source, targets);
+        if (!canWrapTargets(targets, source)) return null;
+      }
+      if (edit.type === 'move' && (targets.length !== 1 || edit.parent === source && edit.before === undefined ||
+        targets.some((el) => el.contains(edit.parent)) || (edit.before && edit.before.parentElement !== edit.parent))) return null;
+      if (edit.type === 'move' && (edit.before === targets[0] ||
+        (edit.parent === source && edit.before === targets[0].nextElementSibling))) return null;
+      if (edit.type !== 'remove' && destination &&
+        !isValidPlacement(destination, targets, edit.type, edit.type === 'insert' ? edit.tag : undefined)) return null;
+
+      if (source) this.bindSource(source, selectorFor);
+      if (destination && destination !== source) this.bindSource(destination, selectorFor);
+      const anchor = edit.type === 'insert' ? destination : targets[0];
+      if (!anchor) return null;
+      const ref = (el) => this.selectors.get(el) || selectorFor(el);
+      const next = edit.type === 'duplicate' ? targets[0].nextElementSibling : edit.type === 'wrap' ? targets[0]
+        : edit.type === 'move' ? edit.before : null;
+      const sequence = ++this.sequence;
+      const id = `structure-${Date.now().toString(36)}-${sequence}-${Math.random().toString(36).slice(2, 7)}`;
+      const creates = ['insert', 'duplicate', 'wrap'].includes(edit.type);
+      const data = {
+        id, sequence, type: edit.type, anchor: ref(anchor), targets: targets.map(ref),
+        parent: destination && edit.type !== 'remove' ? ref(destination) : undefined,
+        before: next instanceof HTMLElement ? ref(next) : undefined,
+        created: creates ? `[data-ajeito-structure="${id}"]` : undefined,
+        tag: edit.type === 'insert' ? edit.tag : edit.type === 'wrap' ? 'div' : undefined,
+        text: edit.type === 'insert' ? edit.text : undefined,
+      };
+      return this.prepare(data, prepareDuplicate);
+    }
+
+    prepare(data, prepareDuplicate) {
+      if (!data || !Array.isArray(data.targets) || !['insert', 'duplicate', 'remove', 'wrap', 'move'].includes(data.type)) return null;
+      const anchor = this.resolve(data.anchor);
+      const targets = data.targets.map((ref) => this.resolve(ref));
+      if (!anchor?.isConnected || targets.some((el) => !el || !canEditStructure(el))) return null;
+      const nodes = targets;
+      const parent = data.parent && this.resolve(data.parent);
+      const before = data.before ? this.resolve(data.before) : null;
+      if (data.type !== 'remove' && (!parent || !isStructureContainer(parent) || nodes.some((el) => el.contains(parent)))) return null;
+      if (parent && !isValidPlacement(parent, nodes, data.type, data.tag)) return null;
+      if (data.before && before?.parentElement !== parent) return null;
+      if (!nodes.length && data.type !== 'insert') return null;
+      if (data.type === 'insert' && (nodes.length || parent !== anchor)) return null;
+      if (data.type === 'duplicate' && (nodes.length !== 1 || nodes[0].parentElement !== parent || !canDuplicate(nodes[0]))) return null;
+      if (data.type === 'wrap' && (!parent || data.tag !== 'div' || before !== nodes[0] || !canWrapTargets(nodes, parent))) return null;
+      if (data.type === 'move' && (nodes.length !== 1 || before === nodes[0])) return null;
+      const removedFrom = data.type === 'remove' ? nodes[0].parentElement : null;
+      if (data.type === 'remove' && (!removedFrom || nodes.some((node) => node.parentElement !== removedFrom))) return null;
+      // Durante o replay, registra todos os irmãos antes de mudar os índices do DOM.
+      const remember = (el) => {
+        const path = (node) => {
+          const known = this.selectors.get(node);
+          if (known) return known;
+          const p = node.parentElement;
+          return p ? `${path(p)} > :nth-child(${Array.from(p.children).indexOf(node) + 1})` : ':root';
+        };
+        this.bindTree(el, path);
+      };
+      remember(anchor);
+      for (const node of nodes) {
+        if (node.parentElement && node.parentElement !== parent && node.parentElement !== anchor) remember(node.parentElement);
+      }
+      if (parent && parent !== anchor) remember(parent);
+      const parents = [...new Set([...nodes.flatMap((el) => el.parentElement ? [el.parentElement] : []), ...(parent ? [parent] : [])])];
+      for (const ref of [data.anchor, data.parent, data.before, ...data.targets]) {
+        if (ref) {
+          const el = this.resolve(ref);
+          if (el) this.refs.set(ref, el);
+        }
+      }
+      this.sequence = Math.max(this.sequence, data.sequence || 0);
+      let created;
+      let copies;
+      if (data.created && data.created === `[data-ajeito-structure="${data.id}"]` && /^[\w-]+$/.test(data.id)) {
+        if (data.type === 'duplicate') {
+          const duplicate = cloneForStructure(nodes[0], data.id, prepareDuplicate);
+          created = duplicate.copy;
+          copies = duplicate.pairs;
+        }
+        else if (data.tag && ['div', 'p', 'span', 'button'].includes(data.tag)) {
+          created = document.createElement(data.tag);
+          if (created instanceof HTMLButtonElement) created.type = 'button';
+          if (data.type === 'insert') created.textContent = data.text || '';
+        }
+        if (created) {
+          created.dataset.ajeitoStructure = data.id;
+          this.bindCreated(created, data.created);
+        }
+      }
+      if (['insert', 'duplicate', 'wrap'].includes(data.type) && !created) return null;
+      const orderedNodes = removedFrom ? getSiblingTargets(removedFrom, nodes) : nodes;
+      const placements = orderedNodes.map((element) => ({ element, parent: element.parentElement, before: element.nextSibling }));
+      const redo = () => {
+        for (const container of parents) {
+          if (!this.active.some((change) => change.parents.includes(container))) {
+            this.initialChildren.set(container, Array.from(container.childNodes));
+          }
+        }
+        if (created && parent) parent.insertBefore(created, before?.parentElement === parent ? before : null);
+        if (data.type === 'wrap' && created) created.append(...nodes);
+        if (data.type === 'move' && parent) parent.insertBefore(nodes[0], before?.parentElement === parent ? before : null);
+        if (data.type === 'remove') for (const node of nodes) node.remove();
+      };
+      const undo = () => {
+        if (['wrap', 'move', 'remove'].includes(data.type)) {
+          for (const placement of placements.slice().reverse()) {
+            placement.parent?.insertBefore(placement.element,
+              placement.before?.parentNode === placement.parent ? placement.before : null);
+          }
+        }
+        created?.remove();
+      };
+      return { data, anchor, selection: created || nodes[0], parents, copies, undo, redo };
+    }
+
+    forget(ids) {
+      for (const entry of this.active.splice(0)) {
+        if (ids.has(entry.data.id)) this.submitted.set(entry.data.id, entry);
+        else this.active.push(entry);
+      }
+    }
+
+    recover(data, prepareDuplicate) {
+      const entry = this.submitted.get(data.id);
+      this.submitted.delete(data.id);
+      if (entry) {
+        const reachable = (element, visited = new Set()) => {
+          if (element.isConnected) return true;
+          if (visited.has(element)) return false;
+          visited.add(element);
+          // Um ancestral removido depois da edição ainda faz parte da mesma prévia.
+          for (const change of [...this.active, ...this.submitted.values()]) {
+            if (change.data.type !== 'remove' || !change.data.targets.some((target) => this.resolve(target)?.contains(element))) continue;
+            if (change.parents.some((parent) => reachable(parent, visited))) return true;
+          }
+          return false;
+        };
+        return [entry.anchor, entry.selection, ...entry.parents].some((element) => reachable(element)) ? entry : null;
+      }
+      const restored = this.prepare(data, prepareDuplicate);
+      restored?.redo();
+      return restored;
+    }
+  }
+
+  // ============================================================================
   // MÓDULO: src-canvas/core/session-store/base.ts
   // ============================================================================
 
@@ -5643,6 +6031,7 @@
   class SessionStoreBase extends SessionStoreTailwind {
     sessionId;
     records = new Map();
+    structureDraft = new StructureDraft();
     undoStack = [];
     redoStack = [];
     designFidelity = 'snap-to-system';
@@ -5684,9 +6073,11 @@
       }
     }
 
-    getStorageSelector(el, fallback) {
+    getStorageSelector(el, fallback, positional = false) {
+      const structural = this.structureDraft?.selector(el);
+      if (structural) return structural;
       const selectorPath = fallback || buildDeterministicSelector(el);
-      if (selectorPath.startsWith('#') || !this.originalChildOrders.size || !el.ownerDocument) {
+      if (selectorPath.startsWith('#') || (!positional && !this.originalChildOrders.size) || !el.ownerDocument) {
         return selectorPath;
       }
 
@@ -5703,8 +6094,8 @@
         segments.unshift(`:nth-child(${index + 1})`);
         node = parent;
       }
-      return touched && node === el.ownerDocument.documentElement
-        ? `:root > ${segments.join(' > ')}`
+      return (positional || touched) && node === el.ownerDocument.documentElement
+        ? [':root', ...segments].join(' > ')
         : selectorPath;
     }
 
@@ -5821,7 +6212,7 @@
      * Persiste o estado completo da sessão no localStorage.
      */
     persistToLocalStorage(customKey) {
-      if (!this.autoPersistenceEnabled) return false;
+      if (!this.autoPersistenceEnabled || this.emitSuppressionDepth > 0) return false;
       const storage = this.getStorage();
       if (!storage) return false;
 
@@ -5829,13 +6220,15 @@
 
       try {
         const activeRecords = [];
+        const structures = this.structureDraft?.active;
+        const structuralAnchors = new Set(structures?.map((entry) => entry.anchor));
         for (const [el, rec] of this.records.entries()) {
           const hasStyles = Object.keys(rec.styleDiff).length > 0;
           const hasText = Boolean(rec.textDiff?.changed);
           const hasGeo = Boolean(rec.geometryDiff && Object.keys(rec.geometryDiff).length > 0);
           const hasLayout = Boolean(rec.layoutAction);
 
-          if (hasStyles || hasText || hasGeo || hasLayout) {
+          if (hasStyles || hasText || hasGeo || hasLayout || rec.componentPropsDiff?.length || structuralAnchors.has(el)) {
             activeRecords.push({
               selectorPath: this.getStorageSelector(el, rec.selectorPath),
               tagName: rec.tagName,
@@ -5845,6 +6238,8 @@
               styleDiff: rec.styleDiff,
               cascadeDiffs: rec.cascadeDiffs,
               textDiff: rec.textDiff,
+              componentPropsDiff: rec.componentPropsDiff,
+              activeBreakpointWidth: rec.computedContext?.activeBreakpointWidth,
               canvasActions: rec.canvasActions,
               geometryDiff: rec.geometryDiff,
               layoutAction: rec.layoutAction,
@@ -5869,7 +6264,12 @@
 
         // Local de propósito: os testes extraem este método isolado do bundle (sem helpers/estáticos).
         const serializeEntry = (entry) => ({
-          selectorPath: this.getStorageSelector(entry.element, entry.selectorPath),
+          group: entry.group,
+          structureData: entry.structure?.data || entry.structureData,
+          componentChange: entry.componentChange,
+          componentPrevious: entry.componentPrevious,
+          selectorPath: entry.selectorPath?.startsWith('[data-ajeito-structure=') ? entry.selectorPath
+            : this.getStorageSelector(entry.element, entry.selectorPath),
           type: entry.type,
           cssProperty: entry.cssProperty,
           previousInlineValue: entry.previousInlineValue,
@@ -5881,6 +6281,8 @@
           newHtml: entry.newHtml,
           textDetails: entry.textDetails,
           previousDiffEntry: entry.previousDiffEntry,
+          breakpointWidth: entry.breakpointWidth,
+          previousBreakpointWidth: entry.previousBreakpointWidth,
           parentSelector: entry.parent ? this.getStorageSelector(entry.parent, entry.parentSelector) : undefined,
           previousIndex: entry.previousIndex,
           newIndex: entry.newIndex,
@@ -5898,9 +6300,10 @@
         const serializedRedo = this.redoStack.map(serializeEntry);
         const childOrders = [];
         for (const [parent, original] of this.originalChildOrders) {
-          if (parent.isConnected === false || parent.childNodes.length !== original.length) continue;
+          const preview = this.structureDraft?.originalPreviewOrder(parent) || Array.from(parent.childNodes);
+          if (preview.length !== original.length) continue;
           const originalIndex = new Map(original.map((node, index) => [node, index]));
-          const order = Array.from(parent.childNodes, (node) => originalIndex.get(node) ?? -1);
+          const order = preview.map((node) => originalIndex.get(node) ?? -1);
           if (order.includes(-1) || order.every((index, position) => index === position)) continue;
           childOrders.push({ parentSelector: this.getStorageSelector(parent), order });
         }
@@ -5917,6 +6320,7 @@
           undoStack: serializedUndo,
           redoStack: serializedRedo,
           childOrders: childOrders.length > 0 ? childOrders : undefined,
+          structure: structures?.length ? structures.map((entry) => entry.data) : undefined,
         };
 
         try {
@@ -5952,8 +6356,10 @@
      */
     getModificationCount() {
       let n = 0;
+      const anchors = new Set(this.structureDraft?.active.map((entry) => entry.anchor));
       for (const [el, rec] of this.records.entries()) {
         // Elemento que saiu do DOM (HMR/remount) não vai no payload: também não conta no botão.
+        if (anchors.has(el)) { n++; continue; }
         if (el.isConnected === false) continue;
         if (SessionStoreRecords.hasModifications(rec)) n++;
       }
@@ -6002,6 +6408,7 @@
       return (
         Object.keys(rec.styleDiff).length > 0 ||
         Boolean(rec.textDiff?.changed) ||
+        Boolean(rec.componentPropsDiff?.length) ||
         Boolean(rec.geometryDiff && Object.keys(rec.geometryDiff).length > 0) ||
         Boolean(rec.layoutAction)
       );
@@ -6009,6 +6416,11 @@
 
     getRecordForElement(el) {
       return this.records.get(el);
+    }
+
+    getDuplicateBaselineStyle(el) {
+      const styles = this.records.get(el)?.styleDiff;
+      return styles && Object.keys(styles).length ? this.originalStyleAttrs.get(el) : undefined;
     }
 
     getRecord(el) {
@@ -6177,8 +6589,8 @@
       const hasStyles = Object.keys(rec.styleDiff).length > 0;
       const hasText = Boolean(rec.textDiff?.changed);
       const hasGeo = Boolean(rec.geometryDiff && Object.keys(rec.geometryDiff).length > 0);
-      const hasLayout = Boolean(rec.layoutAction);
-      if (!hasStyles && !hasText && !hasGeo && !hasLayout) {
+      const hasLayout = Boolean(rec.layoutAction) || this.structureDraft?.active.some((entry) => entry.anchor === el);
+      if (!hasStyles && !hasText && !hasGeo && !hasLayout && !rec.componentPropsDiff?.length) {
         this.restoreOriginalInlineStyles(el, rec);
         this.records.delete(el);
       }
@@ -6236,7 +6648,19 @@
 
 
 
+  /** Chromium serializa os aliases flex-start/end como flow-start/end. O HUD grava a grafia legada. */
+  function normalizeFlexAlignmentValue(prop, value) {
+    if (prop !== 'justifyContent' && prop !== 'alignItems' && prop !== 'alignContent') return value;
+    if (value === 'flow-start') return 'flex-start';
+    if (value === 'flow-end') return 'flex-end';
+    return value;
+  }
+
   class SessionStoreStatePreview extends SessionStoreRecords {
+    invalidateComputedStyles() {
+      this.baseComputedCache = new WeakMap();
+    }
+
     /**
      * Atualiza o estado interativo alvo da edição no HUD ('default', 'hover', 'focus', 'active', 'open').
      * Aplica preview em tempo real no elemento conforme a cascata CSS.
@@ -6747,7 +7171,7 @@
      * Aplica e registra uma mutação de estilo CSS no elemento, calculando contraste WCAG
      * sempre que cores forem alteradas e preservando a flag `exactValueRequested`.
      */
-    recordStyleChange(el, cssProperty, newValue, options = {}) {
+    recordStyleChange(el, cssProperty, newValue, options = {}, replayedBreakpointWidth) {
       // Alvo ausente ou removido do DOM (evento tardio de um controle cujo elemento já saiu da tela):
       // não há o que pintar, e gravar criaria um record fantasma (e undo) para um nó morto.
       if (!el || !el.style || el.isConnected === false) return;
@@ -6757,14 +7181,19 @@
       const record = this.ensureRecord(el);
       // Snapshots para o undo reverter TUDO que esta mutação causa (flags, geometria, efeitos auto).
       const flagsBefore = [...record.canvasActions];
+      const stateTarget = options.stateTarget || record.behaviorContext?.activeStateTarget || 'default';
+      const explicitFixedSize = options.responsiveGuard?.guardType === 'none';
+      const isGeometryEdit = stateTarget === 'default' && options.actionType !== 'style-changed';
       const geometryKey =
-        cssProperty === 'width' ? 'width' : cssProperty === 'height' || cssProperty === 'minHeight' ? 'height' : undefined;
+        !isGeometryEdit ? undefined
+          : cssProperty === 'width' ? 'width'
+            : cssProperty === 'height' || cssProperty === 'minHeight' ? 'height' : undefined;
       const previousGeometryEntry = geometryKey ? record.geometryDiff?.[geometryKey] : undefined;
       const autoInline = {};
       const autoStyleDiffKeys = [];
       // Valor do base SEM estado (clone limpo): o computed real refletiria :hover/:focus sob o cursor
-      const computedBefore = this.readBaseComputed(el, cssProperty);
-      const stateTarget = options.stateTarget || record.behaviorContext?.activeStateTarget || 'default';
+      const specifiedSize = explicitFixedSize && geometryKey && el.computedStyleMap?.().get(cssProperty)?.toString();
+      const computedBefore = specifiedSize || normalizeFlexAlignmentValue(cssProperty, this.readBaseComputed(el, cssProperty));
       // No estado base o diff pode ser o PRÉ-CARREGADO das classes (só em cascadeDiffs.default)
       const existingDiff =
         stateTarget === 'default'
@@ -6772,7 +7201,8 @@
           : record.cascadeDiffs?.[stateTarget]?.[cssProperty];
       // Tema escuro ativo + propriedade de cor: a intenção vira `dark:` (se o projeto usa a variante) e o
       // diff ganha `colorScheme: 'dark'`. No tema claro (ou fora de cor) nada muda.
-      const schemeDetection = isColorProperty(cssProperty) ? SessionStoreStyleRecords.detectPageColorScheme() : null;
+      const projectVariable = options.tokenName?.startsWith('--') && newValue === `var(${options.tokenName})`;
+      const schemeDetection = !projectVariable && isColorProperty(cssProperty) ? SessionStoreStyleRecords.detectPageColorScheme() : null;
       const isDarkEdit = schemeDetection?.scheme === 'dark';
       const callerIntent =
         options.tailwindIntent && schemeDetection
@@ -6853,14 +7283,16 @@
       // Cor que corresponde a um token oficial da paleta: a intenção é a classe do token
       // (ex.: bg-violet-950), não o valor arbitrário bg-[#2e1065].
       const TOKEN_PREFIX = { backgroundColor: 'bg', color: 'text', borderColor: 'border' };
-      const tokenIntent =
-        !options.tailwindIntent && detectedToken && TOKEN_PREFIX[cssProperty]
-          ? `${TOKEN_PREFIX[cssProperty]}-${detectedToken}`
-          : undefined;
+      const tokenIntent = projectVariable
+        ? `[${cssProperty.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}:${newValue}]`
+        : detectedToken && TOKEN_PREFIX[cssProperty] ? `${TOKEN_PREFIX[cssProperty]}-${detectedToken}` : undefined;
       let twIntent =
         options.tailwindIntent ||
         tokenIntent ||
-        SessionStoreTailwind.inferTailwindIntent(cssProperty, newValue, stateTarget, { atomicRole: primaryRole });
+        SessionStoreTailwind.inferTailwindIntent(cssProperty, newValue, stateTarget, {
+          atomicRole: primaryRole,
+          preserveFixedSize: explicitFixedSize,
+        });
 
       // `inferTailwindIntent` já devolve a variante do estado (`open` => `data-[state=open]:`); só prefixa o
       // que ainda não carrega a variante (intenções do chamador), senão saía `open:data-[state=open]:...`.
@@ -6905,7 +7337,8 @@
       const isRevert =
         Boolean(existingDiff) &&
         !existingDiff.isPreloaded &&
-        String(newValue ?? '').trim() === String(existingDiff.before ?? '').trim();
+        normalizeFlexAlignmentValue(cssProperty, String(newValue ?? '').trim()) ===
+          normalizeFlexAlignmentValue(cssProperty, String(existingDiff.before ?? '').trim());
 
       if (isRevert) {
         delete record.cascadeDiffs[stateTarget][cssProperty];
@@ -6938,7 +7371,7 @@
       // converte para inline-block para que a edição manual tenha impacto visual real imediato
       if (
         !isRevert &&
-        ['padding', 'paddingTop', 'paddingBottom', 'margin', 'marginTop', 'marginBottom', 'width', 'height', 'minHeight'].includes(cssProperty) &&
+        ['padding', 'paddingTop', 'paddingBottom', 'margin', 'marginTop', 'marginBottom', 'width', 'height', 'minWidth', 'minHeight', 'maxWidth', 'maxHeight'].includes(cssProperty) &&
         typeof window !== 'undefined' &&
         typeof window.getComputedStyle === 'function'
       ) {
@@ -7021,7 +7454,7 @@
         ) {
           record.canvasActions = record.canvasActions.filter((a) => a !== 'resized');
         }
-      } else if (cssProperty === 'width' || cssProperty === 'height' || cssProperty === 'minHeight') {
+      } else if (geometryKey) {
         // Se mudou largura ou altura/minHeight, sincroniza também em geometryDiff
         record.geometryDiff = record.geometryDiff || {};
         const numMatch = newValue.match(/^(\d+(?:\.\d+)?)px$/);
@@ -7046,7 +7479,7 @@
             } : undefined),
           };
         } else {
-          const isMinHeightGuard = (cssProperty === 'minHeight' || primaryRole !== 'atom');
+          const isMinHeightGuard = cssProperty === 'minHeight' || Boolean(numMatch && primaryRole !== 'atom');
           record.geometryDiff.height = {
             before: originalBefore,
             after: newValue,
@@ -7067,6 +7500,10 @@
       // Sempre recalcula o contraste WCAG para manter o badge de acessibilidade atualizado
       record.accessibilityCheck = this.computeContrast(el);
 
+      const previousBreakpointWidth = record.computedContext?.activeBreakpointWidth;
+      const breakpointWidth = replayedBreakpointWidth ?? window.innerWidth;
+      if (record.computedContext) record.computedContext.activeBreakpointWidth = breakpointWidth;
+
       this.undoStack.push({
         element: el,
         selectorPath: buildDeterministicSelector(el),
@@ -7075,6 +7512,8 @@
         previousInlineValue: previousInline,
         newValue,
         previousDiffEntry: existingDiff ? { ...existingDiff } : undefined,
+        breakpointWidth,
+        previousBreakpointWidth,
         styleOptions: { ...options, stateTarget },
         ...SessionStoreRecords.flagDelta(flagsBefore, record.canvasActions),
         geometryKey,
@@ -7460,6 +7899,11 @@
       );
       const targetSibling = siblings[newIndex];
       if (!targetSibling) return;
+      if (this.structureDraft?.originalPreviewOrder(parent)) {
+        const before = newIndex > previousIndex ? targetSibling.nextElementSibling : targetSibling;
+        this.recordStructureEdit({ type: 'move', targets: [el], parent, before: before instanceof HTMLElement ? before : null });
+        return;
+      }
       // Posição serializável do irmão seguinte (entre os filhos, sem o próprio el); -1 = era o último
       const elPos = siblings.indexOf(el);
       const previousSiblingIndex = elPos >= 0 ? (elPos < siblings.length - 1 ? elPos : -1) : undefined;
@@ -7538,6 +7982,188 @@
   }
 
   // ============================================================================
+  // MÓDULO: src-canvas/core/component-variants.ts
+  // ============================================================================
+
+  const COMPONENT_ATTRIBUTE = 'data-ajeito-props';
+  const SLOT_ATTRIBUTE = 'data-ajeito-slot';
+  const PROP_NAME = /^[a-zA-Z][\w-]{0,63}$/;
+  const DATA_ATTRIBUTE = /^data-(?!ajeito-)[a-z][a-z0-9-]{0,63}$/;
+  const TEXT_TAG = /^(a|b|button|code|div|em|h[1-6]|label|p|small|span|strong)$/;
+  const VISIBILITY_TAG = /^(a|b|button|code|div|em|h[1-6]|i|img|label|p|small|span|strong|svg|ul|ol|li|section|aside|header|footer|figure)$/;
+
+
+
+  function readSlot(owner, name) {
+    const candidates = [owner, ...Array.from(owner.querySelectorAll(`[${SLOT_ATTRIBUTE}]`))];
+    const slots = candidates.filter((node) => node.getAttribute(SLOT_ATTRIBUTE) === name && node.closest(`[${COMPONENT_ATTRIBUTE}]`) === owner);
+    return slots.length === 1 ? slots[0] : undefined;
+  }
+
+  function findComponentVariantOwner(element) {
+    if (element.getRootNode() !== element.ownerDocument || element.closest('#ajeito-root')) return null;
+    const owner = element.closest(`[${COMPONENT_ATTRIBUTE}]`);
+    return owner instanceof HTMLElement ? owner : null;
+  }
+
+  function readComponentFields(owner) {
+    const raw = owner.getAttribute(COMPONENT_ATTRIBUTE);
+    if (!raw || raw.length > 16384) return [];
+    let config;
+    try { config = JSON.parse(raw); } catch { return []; }
+    if (!config || typeof config !== 'object' || Array.isArray(config)) return [];
+
+    const fields = [];
+    for (const [prop, descriptor] of Object.entries(config).slice(0, 32)) {
+      if (!PROP_NAME.test(prop) || !descriptor || typeof descriptor !== 'object') continue;
+      const { type, attribute, slot, options } = descriptor;
+      const label = typeof descriptor.label === 'string' && descriptor.label.trim() ? descriptor.label.slice(0, 100) : prop;
+      if (type === 'choice' && typeof attribute === 'string' && DATA_ATTRIBUTE.test(attribute) &&
+          options && typeof options === 'object' && !Array.isArray(options)) {
+        const choices = Object.entries(options).slice(0, 64).filter((entry) =>
+          entry[0].length > 0 && entry[0].length <= 100 && typeof entry[1] === 'string' && entry[1].length <= 100);
+        if (choices.length) fields.push({ prop, label, type, element: owner, attribute, options: choices });
+      } else if (type === 'boolean' && typeof attribute === 'string' && (DATA_ATTRIBUTE.test(attribute) ||
+          (attribute === 'disabled' && /^(button|input|select|textarea|fieldset|optgroup|option)$/.test(owner.localName)))) {
+        fields.push({ prop, label, type, element: owner, attribute });
+      } else if ((type === 'text' || type === 'visibility') && typeof slot === 'string' && PROP_NAME.test(slot)) {
+        const target = readSlot(owner, slot);
+        if (!target) continue;
+        if (type === 'text' && (!TEXT_TAG.test(target.localName) || target.childElementCount ||
+            target.hasAttribute('contenteditable') || (target instanceof HTMLElement && target.isContentEditable))) continue;
+        if (type === 'visibility' && (!VISIBILITY_TAG.test(target.localName) || target.getAttribute('hidden') === 'until-found')) continue;
+        fields.push({ prop, label, type, element: target, slot });
+      }
+    }
+    return fields.filter((field) => fields.filter((other) => field.element === other.element &&
+      (field.attribute ? field.attribute === other.attribute : field.type === other.type && field.slot === other.slot)).length === 1);
+  }
+
+  function readComponentValue(field) {
+    if (field.type === 'choice') return field.element.getAttribute(field.attribute);
+    if (field.type === 'text') return field.element.textContent || '';
+    return field.type === 'visibility' ? !field.element.hasAttribute('hidden') : field.element.hasAttribute(field.attribute);
+  }
+
+  function componentPresenceAttribute(field) {
+    if (field.type === 'visibility') return 'hidden';
+    if (field.type === 'boolean') return field.attribute;
+  }
+
+  function writeComponentValue(field, value, restore = false, presenceValue = '') {
+    if (field.type === 'choice') {
+      if (value !== null && (typeof value !== 'string' || (!restore && !field.options?.some(([option]) => option === value)))) return false;
+      if (value === null) field.element.removeAttribute(field.attribute);
+      else field.element.setAttribute(field.attribute, value);
+    } else if (field.type === 'text') {
+      if (typeof value !== 'string' || (!restore && value.length > 500)) return false;
+      const [text, ...remaining] = Array.from(field.element.childNodes).filter((node) => node.nodeType === 3);
+      if (text) {
+        text.nodeValue = value;
+        for (const node of remaining) node.nodeValue = '';
+      } else if (value) {
+        field.element.appendChild(field.element.ownerDocument.createTextNode(value));
+      }
+    } else {
+      if (typeof value !== 'boolean') return false;
+      const attribute = componentPresenceAttribute(field);
+      const present = field.type === 'visibility' ? !value : value;
+      if (!present) field.element.removeAttribute(attribute);
+      else if (!field.element.hasAttribute(attribute)) field.element.setAttribute(attribute, presenceValue);
+    }
+    return true;
+  }
+
+  // ============================================================================
+  // MÓDULO: src-canvas/core/session-store/component-records.ts
+  // ============================================================================
+
+  class SessionStoreComponentRecords extends SessionStoreTextLayoutRecords {
+    // O payload guarda a presença do atributo. O histórico da prévia também preserva o seu texto autoral.
+    componentPresenceValues = new WeakMap();
+
+    prepareDuplicateBaseline(source, copy) {
+      const inline = this.getDuplicateBaselineStyle(source);
+      if (inline !== undefined) {
+        if (inline) copy.setAttribute('style', inline);
+        else copy.removeAttribute('style');
+      }
+      for (const change of this.records.get(source)?.componentPropsDiff || []) {
+        const original = this.findComponentField(source, change);
+        const field = this.findComponentField(copy, change, true);
+        if (!original || !field) continue;
+        const presence = componentPresenceAttribute(field);
+        const previousValue = presence && this.componentPresenceValues.get(original.element)?.get(presence);
+        writeComponentValue(field, change.before, true, previousValue || '');
+      }
+    }
+
+    recordComponentChange(el, prop, after) {
+      if (!el.isConnected || findComponentVariantOwner(el) !== el) return false;
+      const field = readComponentFields(el).find((item) => item.prop === prop);
+      if (!field) return false;
+      const previous = readComponentValue(field);
+      if (previous === after) return false;
+      const { type, attribute, slot } = field;
+      const existing = this.records.get(el)?.componentPropsDiff?.find((item) =>
+        item.prop === prop && item.type === type && item.attribute === attribute && item.slot === slot && item.after === previous);
+      const change = { prop, type, before: existing ? existing.before : previous, after, attribute, slot };
+      if (!this.applyComponentChange(el, change, after, false)) return false;
+      this.pushComponentUndo(el, change, previous);
+      return true;
+    }
+
+    restoreComponentChange(el, change, acceptPreview = false) {
+      const field = this.findComponentField(el, change);
+      if (!field || change.after === change.before) return false;
+      const current = readComponentValue(field);
+      if (current !== change.before && !(acceptPreview && current === change.after)) return false;
+      return this.applyComponentChange(el, change, change.after, false);
+    }
+
+    pushComponentUndo(el, change, previous) {
+      this.undoStack.push({ type: 'component-prop', element: el, componentChange: change, componentPrevious: previous });
+      if (!this.isPerformingRedo) this.redoStack = [];
+      this.persistToLocalStorage();
+      this.emitChange();
+    }
+
+    resetComponentProps(el, changes) {
+      for (const change of changes) this.applyComponentChange(el, change, change.before, true, change.after);
+    }
+
+    applyComponentChange(el, change, value, restore, expected) {
+      const field = this.findComponentField(el, change);
+      if (!field || (expected !== undefined && readComponentValue(field) !== expected)) return false;
+      // Captura o fonte/estado original antes da mutação do DOM.
+      const record = this.ensureRecord(el);
+      const presence = componentPresenceAttribute(field);
+      const previousValue = presence ? field.element.getAttribute(presence) : null;
+      const presenceValues = this.componentPresenceValues.get(field.element);
+      const restoredValue = presence && (restore || value === change.before) ? presenceValues?.get(presence) : undefined;
+      if (!writeComponentValue(field, value, restore, restoredValue)) return false;
+      if (presence && previousValue !== null && !field.element.hasAttribute(presence)) {
+        const removed = presenceValues || new Map();
+        removed.set(presence, previousValue);
+        if (!presenceValues) this.componentPresenceValues.set(field.element, removed);
+      }
+      this.invalidateComputedStyles();
+      const current = (record.componentPropsDiff || []).filter((item) => item.prop !== change.prop);
+      if (value !== change.before) current.push({ ...change, after: value });
+      if (current.length) record.componentPropsDiff = current;
+      else delete record.componentPropsDiff;
+      this.cleanupEmptyRecord(el);
+      return true;
+    }
+
+    findComponentField(el, change, detached = false) {
+      if (!change || (!detached && findComponentVariantOwner(el) !== el)) return;
+      return readComponentFields(el).find((item) => item.prop === change.prop && item.type === change.type &&
+        item.attribute === change.attribute && item.slot === change.slot);
+    }
+  }
+
+  // ============================================================================
   // MÓDULO: src-canvas/core/session-store/undo-redo.ts
   // ============================================================================
 
@@ -7548,7 +8174,40 @@
 
 
 
-  class SessionStoreUndoRedo extends SessionStoreTextLayoutRecords {
+  class SessionStoreUndoRedo extends SessionStoreComponentRecords {
+    batchLayoutEdit(edit) {
+      const start = this.undoStack.length;
+      this.emitSuppressionDepth++;
+      try {
+        edit();
+      } finally {
+        this.emitSuppressionDepth--;
+        const entries = this.undoStack.slice(start);
+        if (entries.length > 1) {
+          const group = `layout-${Date.now()}-${Math.random()}`;
+          for (const entry of entries) entry.group = group;
+        }
+        if (entries.length) {
+          this.persistToLocalStorage();
+          this.emitChange();
+        }
+      }
+    }
+
+    undoLayoutEdit() {
+      const group = this.undoStack[this.undoStack.length - 1]?.group;
+      const result = this.undoLastAction();
+      while (group && this.undoStack[this.undoStack.length - 1]?.group === group) this.undoLastAction();
+      return result;
+    }
+
+    redoLayoutEdit() {
+      const group = this.redoStack[this.redoStack.length - 1]?.group;
+      const result = this.redoLastAction();
+      while (group && this.redoStack[this.redoStack.length - 1]?.group === group) this.redoLastAction();
+      return result;
+    }
+
     /**
      * Desfaz a última alteração realizada na sessão (`Ctrl+Z`).
      */
@@ -7587,6 +8246,9 @@
         const rec =
           this.records.get(last.element) || (last.previousDiffEntry ? this.ensureRecord(last.element) : undefined);
         if (rec) {
+          if (rec.computedContext && last.previousBreakpointWidth !== undefined) {
+            rec.computedContext.activeBreakpointWidth = last.previousBreakpointWidth;
+          }
           for (const k of last.autoStyleDiffKeys || []) delete rec.styleDiff[k];
           restoreFlagsAndGeometry(rec);
           // Restaura o ramo correto da cascata (default → styleDiff[prop]; estados → styleDiff["hover:prop"]).
@@ -7630,6 +8292,7 @@
       } else if (last.type === 'text') {
         if (typeof last.previousHtml === 'string') {
           last.element.innerHTML = last.previousHtml;
+          this.structureDraft?.rebindCreatedTree(last.element);
         } else if (typeof last.previousText === 'string') {
           last.element.textContent = last.previousText;
         }
@@ -7642,6 +8305,12 @@
           restoreFlagsAndGeometry(rec);
           this.cleanupEmptyRecord(last.element);
         }
+      } else if (last.type === 'component-prop' && last.componentChange && last.componentPrevious !== undefined) {
+        this.applyComponentChange(last.element, last.componentChange, last.componentPrevious, true, last.componentChange.after);
+      } else if (last.type === 'structure' && last.structure) {
+        last.structure.undo();
+        const index = this.structureDraft.active.indexOf(last.structure);
+        if (index !== -1) this.structureDraft.active.splice(index, 1);
       } else if (last.type === 'reorder' && last.parent) {
         const parent = last.parent;
         const element = last.element;
@@ -7701,18 +8370,40 @@
     redoLastAction() {
       const entry = this.redoStack.pop();
       if (!entry) return null;
+      if (entry.type !== 'structure' && entry.selectorPath?.startsWith('[data-ajeito-structure=')) {
+        const element = this.structureDraft.resolve(entry.selectorPath);
+        if (!element?.isConnected) return null;
+        entry.element = element;
+      }
 
+      const depth = this.undoStack.length;
       this.isPerformingRedo = true;
       try {
         if (entry.type === 'style' && entry.cssProperty && entry.newValue !== undefined) {
-          this.recordStyleChange(entry.element, entry.cssProperty, entry.newValue, entry.styleOptions);
+          this.recordStyleChange(entry.element, entry.cssProperty, entry.newValue, entry.styleOptions, entry.breakpointWidth);
+        } else if (entry.type === 'component-prop' && entry.componentChange && entry.componentPrevious !== undefined) {
+          if (this.applyComponentChange(entry.element, entry.componentChange, entry.componentChange.after, false, entry.componentPrevious)) {
+            this.undoStack.push(entry);
+          }
         } else if (entry.type === 'text' && typeof entry.newText === 'string') {
           if (typeof entry.newHtml === 'string') {
             entry.element.innerHTML = entry.newHtml;
+            this.structureDraft?.rebindCreatedTree(entry.element);
           } else {
             entry.element.textContent = entry.newText;
           }
           this.recordTextChange(entry.element, entry.previousText || '', entry.newText, entry.textDetails);
+        } else if (entry.type === 'structure') {
+          const structural = entry.structure || (entry.structureData && this.structureDraft.prepare(entry.structureData,
+            (source, copy) => this.prepareDuplicateBaseline(source, copy)));
+          if (structural) {
+            structural.redo();
+            this.structureDraft.active.push(structural);
+            this.ensureRecord(structural.anchor);
+            entry.structure = structural;
+            entry.element = structural.selection;
+            this.undoStack.push(entry);
+          }
         } else if (
           entry.type === 'reorder' &&
           entry.parent &&
@@ -7724,6 +8415,8 @@
       } finally {
         this.isPerformingRedo = false;
       }
+
+      if (this.undoStack.length > depth && entry.group) this.undoStack[this.undoStack.length - 1].group = entry.group;
 
       this.persistToLocalStorage();
       this.emitChange();
@@ -7758,6 +8451,7 @@
 
         const state = JSON.parse(raw);
         if (!state || state.version !== 1) return false;
+        if (this.structureDraft?.active.length) this.clearSession(true, true);
 
         if (state.sessionId) this.sessionId = state.sessionId;
         if (state.designFidelity) this.designFidelity = state.designFidelity;
@@ -7787,6 +8481,30 @@
         }
 
         let restoredCount = 0;
+        const structureActions = Array.isArray(state.structure) ? state.structure : [];
+        const pendingStructure = (Array.isArray(state.redoStack) ? state.redoStack : [])
+          .flatMap((entry) => entry?.type === 'structure' && entry.structureData ? [entry.structureData] : []);
+        const usesStructureSelectors = structureActions.length > 0 || pendingStructure.length > 0;
+        const shape = this.structureDraft;
+        if (usesStructureSelectors && shape) {
+          const refs = [...structureActions, ...pendingStructure].filter(Boolean).flatMap((action) => [
+            action.anchor, action.parent, action.before, ...(Array.isArray(action.targets) ? action.targets : []),
+          ]);
+          shape.rememberReferences([
+            ...refs, ...((state.records || []).map((item) => item?.selectorPath)),
+            ...(state.undoStack || []).flatMap((item) => [item?.selectorPath, item?.parentSelector]),
+            ...(state.redoStack || []).flatMap((item) => [item?.selectorPath, item?.parentSelector]),
+          ]);
+          for (const [parent, nodes] of previewOrders) this.applyChildOrder(parent, nodes);
+          for (const action of structureActions) {
+            const change = shape.prepare(action);
+            if (!change) continue;
+            this.ensureRecord(change.anchor);
+            change.redo();
+            shape.active.push(change);
+            restoredCount++;
+          }
+        }
 
         if (Array.isArray(state.records) && typeof document !== 'undefined') {
           for (const item of state.records) {
@@ -7794,12 +8512,14 @@
             if (!item || typeof item !== 'object' || !item.selectorPath) continue;
             let el = null;
             try {
-              el = document.querySelector(item.selectorPath);
+              el = usesStructureSelectors ? shape.resolve(item.selectorPath) : document.querySelector(item.selectorPath);
             } catch {}
             if (!el) continue;
 
             const rec = this.ensureRecord(el);
             rec.targetScope = item.targetScope || 'instance-only';
+            const editedAt = item.activeBreakpointWidth;
+            if (typeof editedAt === 'number' && Number.isFinite(editedAt) && editedAt > 0) rec.computedContext.activeBreakpointWidth = editedAt;
             if (item.listScope === 'single-item' || item.listScope === 'all-items') {
               rec.listContext.listScope = item.listScope;
             } else if (item.textDiff?.changed && rec.listContext.isLikelyListItem) {
@@ -7818,7 +8538,6 @@
             }
             if (item.styleDiff) rec.styleDiff = item.styleDiff;
             if (item.textDiff) rec.textDiff = item.textDiff;
-
             // Re-aplica estilos inline no elemento
             if (item.styleDiff) {
               for (const [prop, diff] of Object.entries(item.styleDiff)) {
@@ -7832,9 +8551,14 @@
             if (item.textDiff?.changed) {
               if (typeof item.textDiff.currentHtml === 'string') {
                 el.innerHTML = item.textDiff.currentHtml;
+                this.structureDraft?.rebindCreatedTree(el);
               } else if (typeof item.textDiff.current === 'string') {
                 el.textContent = item.textDiff.current;
               }
+            }
+
+            if (Array.isArray(item.componentPropsDiff)) {
+              for (const change of item.componentPropsDiff) this.restoreComponentChange(el, change);
             }
 
             // Re-aplica a cascata UMA vez, no estado ativo do elemento (normalmente "default").
@@ -7854,17 +8578,26 @@
           if (!item || typeof item !== 'object' || !item.selectorPath) return null;
           let el = null;
           try {
-            el = document.querySelector(item.selectorPath);
+            el = usesStructureSelectors ? shape.resolve(item.selectorPath) : document.querySelector(item.selectorPath);
           } catch {}
+          const structure = item.structureData && shape?.active.find((entry) => entry.data.id === item.structureData?.id);
+          if (structure) el = structure.selection;
+          if (!el && item.type === 'structure' && item.structureData) el = shape?.resolve(item.structureData.anchor);
+          if (!el && usesStructureSelectors && item.selectorPath.startsWith('[data-ajeito-structure=')) el = document.body;
           if (!el) return null;
           let parent;
           if (item.parentSelector) {
             try {
-              parent = (document.querySelector(item.parentSelector)) || undefined;
+              parent = (usesStructureSelectors ? shape.resolve(item.parentSelector) : document.querySelector(item.parentSelector)) || undefined;
             } catch {}
           }
           return {
             element: el,
+            group: item.group,
+            structure: structure || undefined,
+            structureData: item.structureData,
+            componentChange: item.componentChange,
+            componentPrevious: item.componentPrevious,
             selectorPath: item.selectorPath,
             type: item.type,
             cssProperty: item.cssProperty,
@@ -7879,6 +8612,8 @@
               ? { originalHtml: item.previousHtml, currentHtml: item.newHtml }
               : undefined),
             previousDiffEntry: item.previousDiffEntry,
+            breakpointWidth: item.breakpointWidth,
+            previousBreakpointWidth: item.previousBreakpointWidth,
             parent,
             parentSelector: item.parentSelector,
             previousIndex: item.previousIndex,
@@ -7913,7 +8648,7 @@
         }
 
         // Os seletores de registros e do histórico referenciam a ordem original da página.
-        for (const [parent, nodes] of previewOrders) this.applyChildOrder(parent, nodes);
+        if (!usesStructureSelectors) for (const [parent, nodes] of previewOrders) this.applyChildOrder(parent, nodes);
 
         this.emitChange();
         // Só sobrou redo (desfez tudo): também é uma sessão restaurada
@@ -7988,7 +8723,7 @@
      * Limpa todas as modificações da sessão atual e remove dados persistidos no localStorage.
      * Se resetDom for true, desfaz as alterações visuais aplicadas nos elementos DOM da página.
      */
-    clearSession(resetDom = false) {
+    clearSession(resetDom = false, preserveStorage = false) {
       if (resetDom) {
         for (const [el, rec] of this.records.entries()) {
           // Restaura o inline ORIGINAL (não o computed "before", que deixava ex. font-size: 18px
@@ -7999,15 +8734,18 @@
           } else if (typeof rec.textDiff?.original === 'string') {
             el.textContent = rec.textDiff.original;
           }
+          if (rec.componentPropsDiff?.length) this.resetComponentProps(el, rec.componentPropsDiff);
         }
+        for (const entry of (this.structureDraft?.active || []).slice().reverse()) entry.undo();
         for (const [parent, nodes] of this.originalChildOrders) this.applyChildOrder(parent, nodes);
       }
       this.records.clear();
       this.originalChildOrders.clear();
+      this.structureDraft?.clear();
       this.undoStack = [];
       this.redoStack = [];
       this.userNotes = '';
-      this.clearLocalStorage();
+      if (!preserveStorage) this.clearLocalStorage();
       this.emitChange();
     }
   }
@@ -8026,11 +8764,58 @@
 
 
 
+
   /** Conta as instâncias iguais de um elemento na página (injetado pelo bootstrap; ver core/page-instances). */
 
 
   class SessionStore extends SessionStorePersistence {
     pageInstanceCounter = null;
+
+    recordStructureEdit(edit) {
+      const change = this.structureDraft.create(edit, (el) => this.getStorageSelector(el, undefined, true),
+        (source, copy) => this.prepareDuplicateBaseline(source, copy));
+      if (!change) return null;
+      this.batchLayoutEdit(() => {
+        this.ensureRecord(change.anchor);
+        change.redo();
+        this.structureDraft.active.push(change);
+        this.undoStack.push({ type: 'structure', element: change.selection, structure: change });
+        if (!this.isPerformingRedo) this.redoStack = [];
+        this.copyDraftToDuplicate(change.copies);
+      });
+      return change.selection.isConnected ? change.selection : change.parents.find((parent) => parent.isConnected) || null;
+    }
+
+    copyDraftToDuplicate(pairs) {
+      for (const { source, copy } of pairs || []) {
+        const record = this.getRecordForElement(source);
+        if (!record) continue;
+        const text = record.textDiff;
+        if (text?.changed) {
+          const keepHtml = Boolean(copy.childElementCount || text.originalHtml && text.original === text.current);
+          this.recordTextChange(copy, text.original, text.current, {
+            ...text, originalHtml: keepHtml ? text.originalHtml : undefined, currentHtml: keepHtml ? copy.innerHTML : undefined,
+          });
+        }
+
+        for (const [key, diff] of Object.entries(record.styleDiff)) {
+          if (diff.isPreloaded) continue;
+          const property = key.includes(':') ? key.slice(key.indexOf(':') + 1) : key;
+          const guard = property === 'width' || property === 'height' ? record.geometryDiff?.[property]?.responsiveGuard : undefined;
+          this.recordStyleChange(copy, property, diff.after, {
+            stateTarget: diff.stateTarget || 'default',
+            tailwindIntent: diff.tailwindIntent,
+            exactValueRequested: diff.exactValueRequested,
+            tokenName: diff.tokenName,
+            responsiveGuard: guard,
+          }, record.computedContext?.activeBreakpointWidth);
+        }
+
+        for (const change of record.componentPropsDiff || []) {
+          if (this.restoreComponentChange(copy, change)) this.pushComponentUndo(copy, change, change.before);
+        }
+      }
+    }
 
     /** Separa os rascunhos de abas da mesma página e migra a sessão salva antes desse isolamento. */
     isolateTabDraft() {
@@ -8070,11 +8855,20 @@
      */
     buildPayload() {
       const activeModifications = [];
+      const structures = this.structureDraft?.active || [];
       for (const [el, rec] of this.records.entries()) {
-        if (!SessionStore.hasModifications(rec)) continue;
+        const actions = structures.filter((entry) => entry.anchor === el).map((entry) => entry.data);
+        if (!actions.length && !SessionStore.hasModifications(rec)) continue;
         // Elemento que saiu do DOM (HMR/remount): a prévia sumiu junto e o seletor pode apontar
         // para outro nó; não vai para o agente.
-        if (el.isConnected === false) continue;
+        if (el.isConnected === false) {
+          if (actions.length) activeModifications.push({
+            ...rec, selectorPath: this.getStorageSelector(el, rec.selectorPath), styleDiff: {},
+            cascadeDiffs: undefined, textDiff: undefined, geometryDiff: undefined, layoutAction: undefined,
+            componentPropsDiff: undefined, structureActions: actions,
+          });
+          continue;
+        }
         // O instantâneo da última edição pode estar velho (outra edição mudou o fundo de um
         // ancestral, HMR trocou classes): recalcula agora, sobre o DOM atual, no estado default.
         rec.accessibilityCheck = this.computeContrastInDefaultState(el, rec);
@@ -8087,7 +8881,10 @@
             // contagem é informativa
           }
         }
-        activeModifications.push(rec);
+        const structuralSelector = this.structureDraft?.selector(el);
+        activeModifications.push(actions.length || structuralSelector
+          ? { ...rec, selectorPath: structuralSelector || rec.selectorPath, ...(actions.length ? { structureActions: actions } : {}) }
+          : rec);
       }
 
       return {
@@ -8145,6 +8942,8 @@
     /** Separa o rascunho do lote que já foi persistido pelo controle de envio. */
     detachApplyDraft(payload) {
       const sent = new Set(payload.modifications.map((mod) => mod.id));
+      const structureIds = new Set(payload.modifications.flatMap((mod) => (mod.structureActions || []).map((action) => action.id)));
+      this.structureDraft?.forget(structureIds);
       const elements = new Set();
       for (const [el, rec] of this.records) {
         if (!sent.has(rec.id)) continue;
@@ -8156,8 +8955,10 @@
         this.originalStyleAttrs.set(el, el.getAttribute('style') || '');
         if (rec.layoutAction && el.parentElement) this.originalChildOrders.delete(el.parentElement);
       }
-      this.undoStack = this.undoStack.filter((entry) => !elements.has(entry.element));
-      this.redoStack = this.redoStack.filter((entry) => !elements.has(entry.element));
+      const keep = (entry) => !elements.has(entry.element)
+        && !structureIds.has(entry.structure?.data.id || entry.structureData?.id || '');
+      this.undoStack = this.undoStack.filter(keep);
+      this.redoStack = this.redoStack.filter(keep);
       if (this.userNotes.trim() === (payload.userNotes || '')) this.userNotes = '';
       this.persistToLocalStorage();
       this.emitChange();
@@ -8167,14 +8968,31 @@
     recoverApplyDraft(payload) {
       let restored = 0;
       let skipped = 0;
+      const actions = payload.modifications.flatMap((mod) => (mod.structureActions || []).map((action) => ({ action, mod })));
+      actions.sort((a, b) => a.action.sequence - b.action.sequence);
+      for (const { action, mod } of actions) {
+        if (this.structureDraft.active.some((entry) => entry.data.id === action.id)) { skipped++; continue; }
+        const entry = this.structureDraft.recover(action, (source, copy) => this.prepareDuplicateBaseline(source, copy));
+        if (!entry) { skipped++; continue; }
+        const anchor = this.ensureRecord(entry.anchor);
+        anchor.targetScope = mod.targetScope;
+        anchor.listContext.listScope = mod.listContext.listScope;
+        this.structureDraft.active.push(entry);
+        this.undoStack.push({ type: 'structure', element: entry.selection, structure: entry });
+        restored++;
+      }
+      const recoveredStructure = restored > 0;
       for (const sent of payload.modifications) {
+        if (sent.structureActions?.length && !sent.geometryDiff && !sent.layoutAction && !sent.textDiff?.changed &&
+          !sent.componentPropsDiff?.length && !Object.keys(sent.styleDiff).length &&
+          !Object.values(sent.cascadeDiffs || {}).some((branch) => Object.values(branch || {}).some((diff) => !diff.isPreloaded))) continue;
         let el;
         try {
-          el = document.querySelector(sent.selectorPath);
+          el = this.structureDraft?.resolve(sent.selectorPath) || document.querySelector(sent.selectorPath);
         } catch {
           el = null;
         }
-        if (!el || el.tagName.toLowerCase() !== sent.tagName.toLowerCase()) {
+        if (!el || !el.isConnected || el.tagName.toLowerCase() !== sent.tagName.toLowerCase()) {
           skipped++;
           continue;
         }
@@ -8201,6 +9019,7 @@
               tailwindIntent: diff.tailwindIntent,
               exactValueRequested: diff.exactValueRequested,
               tokenName: diff.tokenName,
+              ...(diff.tokenName?.startsWith('--') ? { actionType: 'style-changed'} : {}),
             });
             const recovered = target === 'default' ? current.styleDiff[property] : current.cascadeDiffs?.[target]?.[property];
             if (!recovered || recovered.isPreloaded) {
@@ -8216,10 +9035,20 @@
           if (current.textDiff?.changed) skipped++;
           else {
             this.recordTextChange(el, edit.original, edit.current, edit);
-            if (edit.currentHtml !== undefined) el.innerHTML = edit.currentHtml;
-            else el.textContent = edit.current;
+            if (edit.currentHtml !== undefined) {
+              el.innerHTML = edit.currentHtml;
+              this.structureDraft?.rebindCreatedTree(el);
+            } else el.textContent = edit.current;
             restored++;
           }
+        }
+        for (const change of sent.componentPropsDiff || []) {
+          if (current.componentPropsDiff?.some((diff) => diff.prop === change.prop) || !this.restoreComponentChange(el, change, true)) {
+            skipped++;
+            continue;
+          }
+          this.pushComponentUndo(el, change, change.before);
+          restored++;
         }
         const layout = sent.layoutAction;
         if (layout && el.parentElement) {
@@ -8239,6 +9068,10 @@
       }
       if (!this.userNotes && payload.userNotes) {
         this.setUserNotes(payload.userNotes);
+        this.emitChange();
+      }
+      if (recoveredStructure) {
+        this.persistToLocalStorage();
         this.emitChange();
       }
       return { restored, skipped };
@@ -9634,6 +10467,457 @@
   }
 
   // ============================================================================
+  // MÓDULO: src-canvas/core/variable-collections.ts
+  // ============================================================================
+
+  const VARIABLE_NAME = /^--[\w-]+$/;
+  const COLLECTION_KEY = 'ajeito:variable-collections';
+  const COMMON_COLLECTIONS = new Map([
+    ['color', 'Cores'], ['space', 'Espaçamento'], ['spacing', 'Espaçamento'],
+    ['size', 'Dimensões'], ['radius', 'Raios'], ['font', 'Tipografia'], ['text', 'Tipografia'],
+    ['shadow', 'Sombras'], ['duration', 'Animação'],
+  ]);
+
+  function readProjectVariables(elements, property) {
+    if (!elements.length) return [];
+    const styles = elements.map((el) => getComputedStyle(el));
+    return Array.from(styles[0]).filter((name) => VARIABLE_NAME.test(name) && !/^--(?:ajeito|tw)-/.test(name))
+      .map((name) => ({ name, value: styles[0].getPropertyValue(name).trim() }))
+      .filter(({ name, value }) => value && CSS.supports(property, value) && styles.slice(1).every((style) => {
+        const candidate = style.getPropertyValue(name).trim();
+        return candidate && CSS.supports(property, candidate);
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  class VariableCollections {
+    custom = new Map();
+
+    constructor() {
+      try {
+        const entries = JSON.parse(localStorage.getItem(COLLECTION_KEY) || '[]');
+        if (Array.isArray(entries)) for (const entry of entries) {
+          if (Array.isArray(entry) && typeof entry[0] === 'string' && VARIABLE_NAME.test(entry[0]) &&
+              typeof entry[1] === 'string' && entry[1].length <= 48 && entry[1].trim()) {
+            this.custom.set(entry[0], entry[1].trim());
+          }
+        }
+      } catch { /* Coleções padrão continuam disponíveis */ }
+    }
+
+    collectionFor(name) {
+      const explicit = this.custom.get(name);
+      if (explicit) return explicit;
+      const family = /^--([\w]+)-/.exec(name)?.[1];
+      return family ? COMMON_COLLECTIONS.get(family) || family : 'Geral';
+    }
+
+    move(name, collection) {
+      if (!VARIABLE_NAME.test(name)) return;
+      const label = collection.trim().slice(0, 48);
+      if (label) this.custom.set(name, label);
+      else this.custom.delete(name);
+      try { localStorage.setItem(COLLECTION_KEY, JSON.stringify([...this.custom])); } catch { /* Mantém a organização em memória */ }
+    }
+  }
+
+  // ============================================================================
+  // MÓDULO: src-canvas/core/variable-modes.ts
+  // ============================================================================
+
+  const THEME_ATTRIBUTES = [
+      'data-theme',
+      'data-mode',
+      'data-color-scheme',
+      'data-bs-theme'
+  ];
+  const SELECTOR_MODE = /^(?:(html|body|:root))?(?:\.(light|dark)|\[(data-theme|data-mode|data-color-scheme|data-bs-theme)\s*=\s*(?:"([\w-]+)"|'([\w-]+)'|([\w-]+))\])$/i;
+  const MEDIA_SCHEME = /\(\s*prefers-color-scheme\s*:\s*(light|dark)\s*\)/gi;
+  function discoverModes(doc) {
+      const { documentElement: root, body } = doc;
+      const inventory = {
+          values: new Set(),
+          classes: new Set(),
+          attributes: new Map(),
+          media: new Set()
+      };
+      const addSchemes = ()=>{
+          inventory.values.add('light');
+          inventory.values.add('dark');
+      };
+      const addAttribute = (element, attribute, value)=>{
+          const attributes = inventory.attributes.get(element) || new Map();
+          const values = attributes.get(attribute) || new Set();
+          values.add(value);
+          attributes.set(attribute, values);
+          inventory.attributes.set(element, attributes);
+          if (value === 'light' || value === 'dark') addSchemes();
+          else if (value !== 'system' && value !== 'auto') inventory.values.add(value);
+      };
+      const addMedia = (media)=>{
+          if (!media.mediaText.match(MEDIA_SCHEME)) return;
+          inventory.media.add(media);
+          addSchemes();
+      };
+      const seen = new Set();
+      const visitSheet = (sheet)=>{
+          if (seen.has(sheet) || sheet.disabled || sheet.ownerNode?.id === 'ajeito-preview-sheet') return;
+          seen.add(sheet);
+          try {
+              visitRules(sheet.cssRules);
+          } catch  {}
+          addMedia(sheet.media);
+      };
+      const visitRules = (rules)=>{
+          for (const rule of Array.from(rules)){
+              if (rule instanceof CSSMediaRule || rule instanceof CSSImportRule) addMedia(rule.media);
+              if (rule instanceof CSSImportRule && rule.styleSheet) visitSheet(rule.styleSheet);
+              if (rule instanceof CSSStyleRule) {
+                  for (const selector of rule.selectorText.split(',')){
+                      const match = SELECTOR_MODE.exec(selector.trim());
+                      if (!match) continue;
+                      const [, prefix, className, attribute, doubleQuoted, singleQuoted, unquoted] = match;
+                      if (className) {
+                          inventory.classes.add(prefix === 'body' || !prefix && !root.classList.contains(className) && body?.classList.contains(className) ? body : root);
+                          addSchemes();
+                      } else {
+                          const element = prefix === 'body' || !prefix && !root.hasAttribute(attribute) && body?.hasAttribute(attribute) ? body : root;
+                          addAttribute(element, attribute, doubleQuoted ?? singleQuoted ?? unquoted);
+                      }
+                  }
+              }
+              if ('cssRules' in rule) visitRules(rule.cssRules);
+          }
+      };
+      for (const element of [
+          root,
+          body
+      ].filter(Boolean)){
+          if (element.matches('.dark, .light')) {
+              inventory.classes.add(element);
+              addSchemes();
+          }
+          for (const attribute of THEME_ATTRIBUTES){
+              const value = element.getAttribute(attribute);
+              if (value === 'light' || value === 'dark') addAttribute(element, attribute, value);
+          }
+      }
+      for (const sheet of [
+          ...Array.from(doc.styleSheets),
+          ...doc.adoptedStyleSheets || []
+      ])visitSheet(sheet);
+      return inventory;
+  }
+  class VariableModePreview {
+      doc;
+      active = '';
+      inventory;
+      restorable = [];
+      constructor(doc) {
+          this.doc = doc;
+      }
+      modes() {
+          if (!this.active || !this.inventory) this.inventory = discoverModes(this.doc);
+          return [
+              ...this.inventory.values
+          ].sort((a, b)=>a.localeCompare(b));
+      }
+      setMode(mode) {
+          for (const restore of this.restorable.splice(0).reverse())restore();
+          this.active = '';
+          if (!mode) return;
+          const inventory = this.inventory = discoverModes(this.doc);
+          if (!inventory.values.has(mode)) return;
+          this.active = mode;
+          const scheme = mode === 'light' || mode === 'dark' ? mode : null;
+          if (scheme) {
+              for (const element of inventory.classes){
+                  for (const name of [
+                      'light',
+                      'dark'
+                  ]){
+                      this.override(()=>element.classList.contains(name), (value)=>{
+                          element.classList.toggle(name, value);
+                      }, name === scheme);
+                  }
+              }
+              for (const query of inventory.media){
+                  const preview = query.mediaText.replace(MEDIA_SCHEME, (_whole, name)=>name.toLowerCase() === scheme ? '(min-width: 0px)' : '(width < 0px)');
+                  this.override(()=>query.mediaText, (value)=>{
+                      query.mediaText = value;
+                  }, preview);
+              }
+              const style = this.doc.documentElement.style;
+              this.override(()=>style.colorScheme, (value)=>{
+                  style.colorScheme = value;
+              }, scheme);
+          }
+          for (const [element, attributes] of inventory.attributes){
+              for (const [attribute, known] of attributes){
+                  if (!known.has(mode) && !(scheme && (known.has('light') || known.has('dark')))) continue;
+                  this.override(()=>element.getAttribute(attribute), (value)=>{
+                      if (value === null) element.removeAttribute(attribute);
+                      else element.setAttribute(attribute, value);
+                  }, mode);
+              }
+          }
+      }
+      override(read, write, value) {
+          try {
+              const previous = read();
+              if (previous === value) return;
+              write(value);
+              const applied = read();
+              if (applied !== previous) this.restorable.push(()=>{
+                  try {
+                      if (read() === applied) write(previous);
+                  } catch  {}
+              });
+          } catch  {}
+      }
+  }
+
+  // ============================================================================
+  // MÓDULO: src-canvas/ui/floating-hud/design-system-controls.ts
+  // ============================================================================
+
+  const PROPERTIES = {
+    backgroundColor: ['background-color', 'Cor do fundo'], color: ['color', 'Cor do texto'],
+    borderColor: ['border-color', 'Cor da borda'], borderRadius: ['border-radius', 'Raio da borda'],
+    borderWidth: ['border-width', 'Espessura da borda'], boxShadow: ['box-shadow', 'Sombra'],
+    width: ['width', 'Largura'], height: ['height', 'Altura'],
+    minWidth: ['min-width', 'Largura mínima'], minHeight: ['min-height', 'Altura mínima'],
+    maxWidth: ['max-width', 'Largura máxima'], maxHeight: ['max-height', 'Altura máxima'],
+    gap: ['gap', 'Intervalo'], padding: ['padding', 'Preenchimento'], margin: ['margin', 'Margem'],
+    fontFamily: ['font-family', 'Família tipográfica'], fontSize: ['font-size', 'Tamanho do texto'],
+    fontWeight: ['font-weight', 'Peso do texto'], lineHeight: ['line-height', 'Altura da linha'],
+    letterSpacing: ['letter-spacing', 'Espaçamento entre letras'], opacity: ['opacity', 'Opacidade'],
+  };
+
+
+
+  class DesignSystemControls {
+    collections = new VariableCollections();
+    mode = new VariableModePreview(document);
+    property = 'backgroundColor';
+    collection = '';
+    token = '';
+  }
+
+  function option(value, label, current) {
+    return `<option value="${escapeHtml(value)}"${value === current ? ' selected' : ''}>${escapeHtml(label)}</option>`;
+  }
+
+  function renderComponentVariants(el) {
+    const owner = findComponentVariantOwner(el);
+    if (!owner) return '';
+    if (owner !== el) return this.renderAccordionSection('component-variants', 'Variantes do componente', '',
+      '<button type="button" class="ajeito-btn" id="ajeito-variant-owner">Selecionar instância</button>');
+
+    const fields = readComponentFields(el);
+    if (!fields.length) return '';
+    const controls = fields.map((field) => {
+      const label = escapeHtml(field.label);
+      const key = escapeHtml(field.prop);
+      const value = readComponentValue(field);
+      if (field.type === 'choice') {
+        const current = typeof value === 'string' ? value : null;
+        const unavailable = current !== null && !field.options?.some(([choice]) => choice === current);
+        const choices = field.options?.map(([choice, text]) => option(choice, text, current)).join('') || '';
+        return `<div class="ajeito-prop"><label for="ajeito-component-${key}" class="ajeito-prop-caption">${label}</label>
+          <select id="ajeito-component-${key}" class="ajeito-field ajeito-field--native-select" data-ajeito-component-field="${key}">
+            ${option('', 'Padrão do componente', current === null ? '' : null)}${unavailable ? `<option disabled selected>${escapeHtml(current || 'Valor vazio')}</option>` : ''}${choices}
+          </select></div>`;
+      }
+      if (field.type === 'text') {
+        return `<form class="ajeito-design-form" data-ajeito-component-text="${key}">
+          <div class="ajeito-prop"><label for="ajeito-component-text-${key}" class="ajeito-prop-caption">${label}</label>
+            <textarea id="ajeito-component-text-${key}" name="text" rows="1" class="ajeito-field ajeito-field-input" maxlength="500">\n${escapeHtml(String(value))}</textarea></div>
+          <button type="submit" class="ajeito-btn" aria-label="Aplicar ${label}">Aplicar</button></form>`;
+      }
+      return `<label class="ajeito-design-checkbox"><input type="checkbox" data-ajeito-component-field="${key}"${value ? ' checked' : ''}> ${label}</label>`;
+    });
+    return this.renderAccordionSection('component-variants', 'Variantes do componente', '', `<div class="ajeito-design-fields">${controls.join('')}</div>`);
+  }
+
+  /** Mantém a edição de um slot literal no mesmo rascunho que os demais controles da instância. */
+  function openComponentTextControl(el) {
+    if (!el.hasAttribute?.('data-ajeito-slot')) return false;
+    const owner = findComponentVariantOwner(el);
+    const field = owner && readComponentFields(owner).find((item) => item.type === 'text' && item.element === el);
+    if (!owner || !field) return false;
+
+    const selected = this.renderEditCtx;
+    if (selected?.primary !== owner || selected.targets.length !== 1) {
+      if (this.onSelectElement) this.onSelectElement(owner);
+      else this.showForElement(owner);
+    }
+    if (this.renderEditCtx?.primary !== owner) return true;
+    if (this.store.getRecordForElement(owner)?.behaviorContext.activeStateTarget !== 'default') {
+      this.store.setElementStateTarget(owner, 'default');
+      this.onUpdateOverlay();
+    }
+    this.currentTab = 'design';
+    this.openSections.add('component-variants');
+    this.refresh();
+    this.hudEl.querySelector(`#ajeito-component-text-${field.prop}`)?.focus();
+    return true;
+  }
+
+  function renderVariableControls(v) {
+    if (v.el.getRootNode() !== document) return '';
+    if (!this.openSections.has('variables')) return this.renderAccordionSection('variables', 'Variáveis', '', '');
+    const settings = this.designSystem;
+    const record = this.store.getRecordForElement(v.el);
+    const diff = record?.cascadeDiffs?.[v.activeTarget]?.[settings.property];
+    const bound = /^var\((--[\w-]+)\)$/.exec(diff?.after || (v.activeTarget === 'default' ? v.el.style.getPropertyValue(PROPERTIES[settings.property][0]) : ''))?.[1];
+    const tokens = readProjectVariables(v.targets, PROPERTIES[settings.property][0]);
+    const byCollection = new Map();
+    for (const token of tokens) {
+      const group = settings.collections.collectionFor(token.name);
+      const entries = byCollection.get(group) || [];
+      entries.push(token);
+      byCollection.set(group, entries);
+    }
+    const groupNames = [...byCollection.keys()].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+    const collection = byCollection.has(settings.collection) ? settings.collection : '';
+    const visibleGroups = collection ? [collection] : groupNames;
+    const choices = visibleGroups.flatMap((group) => byCollection.get(group) || []);
+    const token = choices.some((item) => item.name === settings.token) ? settings.token : bound || '';
+    const modes = settings.mode.modes();
+    const modeName = (mode) => mode === 'light' ? 'Claro' : mode === 'dark' ? 'Escuro' : mode;
+    return this.renderAccordionSection('variables', 'Variáveis', '', `<div class="ajeito-design-fields">
+      ${modes.length ? `<div class="ajeito-prop"><label for="ajeito-variable-mode" class="ajeito-prop-caption">Modo da página</label>
+        <select id="ajeito-variable-mode" class="ajeito-field ajeito-field--native-select">
+          ${option('', 'Modo do projeto', settings.mode.active)}${modes.map((mode) => option(mode, modeName(mode), settings.mode.active)).join('')}
+        </select></div>` : ''}
+      <div class="ajeito-prop-grid">
+        <div class="ajeito-prop"><label for="ajeito-variable-property" class="ajeito-prop-caption">Propriedade</label>
+          <select id="ajeito-variable-property" class="ajeito-field ajeito-field--native-select">
+            ${Object.entries(PROPERTIES).map(([key, [, label]]) => option(key, label, settings.property)).join('')}
+          </select></div>
+        <div class="ajeito-prop"><label for="ajeito-variable-collection" class="ajeito-prop-caption">Coleção</label>
+          <select id="ajeito-variable-collection" class="ajeito-field ajeito-field--native-select">
+            ${option('', 'Todas', collection)}${groupNames.map((group) => option(group, group, collection)).join('')}
+          </select></div>
+      </div>
+      ${choices.length ? `<div class="ajeito-prop"><label for="ajeito-variable-token" class="ajeito-prop-caption">Variável</label>
+        <select id="ajeito-variable-token" class="ajeito-field ajeito-field--native-select">
+          ${option('', 'Selecionar variável', token)}${visibleGroups.map((group) => `<optgroup label="${escapeHtml(group)}">${
+            byCollection.get(group)?.map(({ name, value }) => option(name, `${name} · ${value.slice(0, 55)}`, token)).join('')
+          }</optgroup>`).join('')}
+        </select></div>` : '<p class="ajeito-scope-explanation">Nenhuma variável disponível para esta propriedade.</p>'}
+      <div class="ajeito-layout-actions">
+        ${choices.length ? '<button id="ajeito-variable-bind" type="button" class="ajeito-btn">Vincular</button>' : ''}
+        ${bound && !diff?.isPreloaded && diff ? '<button id="ajeito-variable-unbind" type="button" class="ajeito-btn">Remover vínculo</button>' : ''}
+      </div>
+      ${bound ? `<p class="ajeito-scope-explanation">Vínculo atual <code>${escapeHtml(bound)}</code></p>` : ''}
+      ${choices.length ? `<form id="ajeito-variable-move" class="ajeito-design-form">
+        <label class="ajeito-prop"><span class="ajeito-prop-caption">Destino da variável</span>
+          <input name="collection" maxlength="48" placeholder="Coleção padrão" class="ajeito-field ajeito-field-input"></label>
+        <button type="submit" class="ajeito-btn">Mover variável</button>
+      </form>` : ''}
+    </div>`);
+  }
+
+  function bindDesignSystemControls(b) {
+    const { el, ctx, isLive, edit } = b;
+    const settings = this.designSystem;
+    const select = (id) => this.hudEl.querySelector(`#ajeito-variable-${id}`);
+    const refresh = (selector) => {
+      this.onUpdateOverlay();
+      this.refresh();
+      this.hudEl.querySelector(selector)?.focus();
+    };
+
+    this.hudEl.querySelector('#ajeito-variant-owner')?.addEventListener('click', () => {
+      const owner = findComponentVariantOwner(el);
+      if (isLive() && owner?.isConnected) this.onSelectElement?.(owner);
+    });
+    for (const field of this.hudEl.querySelectorAll('[data-ajeito-component-field]')) {
+      field.addEventListener('change', () => {
+        const key = field.dataset.ajeitoComponentField;
+        const value = field.tagName === 'INPUT' ? (field).checked : field.value || null;
+        if (isLive() && this.store.recordComponentChange(el, key, value)) refresh(`[data-ajeito-component-field="${key}"]`);
+      });
+    }
+    for (const form of this.hudEl.querySelectorAll('[data-ajeito-component-text]')) {
+      form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        const key = form.dataset.ajeitoComponentText;
+        const value = new FormData(form).get('text');
+        if (isLive() && typeof value === 'string' && this.store.recordComponentChange(el, key, value)) {
+          refresh(`#ajeito-component-text-${key}`);
+        }
+      });
+    }
+    for (const key of ['property', 'collection', 'mode']) {
+      select(key)?.addEventListener('change', (event) => {
+        if (!isLive()) return;
+        const value = (event.currentTarget).value;
+        if (key === 'property' && Object.hasOwn(PROPERTIES, value)) {
+          settings.property = value;
+          settings.collection = '';
+        }
+        if (key === 'collection') settings.collection = value;
+        if (key === 'mode') {
+          settings.mode.setMode(value);
+          this.store.invalidateComputedStyles();
+        }
+        settings.token = '';
+        refresh(`#ajeito-variable-${key}`);
+      });
+    }
+
+    const chosen = select('token');
+    const bind = this.hudEl.querySelector('#ajeito-variable-bind');
+    const move = this.hudEl.querySelector('#ajeito-variable-move');
+    const syncButtons = () => {
+      if (bind) bind.disabled = !chosen?.value;
+      const submit = move?.querySelector('button');
+      if (submit) submit.disabled = !chosen?.value;
+    };
+    chosen?.addEventListener('change', () => {
+      if (!isLive()) return;
+      settings.token = chosen.value;
+      syncButtons();
+    });
+    syncButtons();
+
+    bind?.addEventListener('click', () => {
+      const name = chosen?.value;
+      if (!isLive() || !name || !ctx.targets.every((target) => target.isConnected)) return;
+      if (!readProjectVariables(ctx.targets, PROPERTIES[settings.property][0]).some((token) => token.name === name)) return;
+      this.store.batchLayoutEdit(() => edit(settings.property, `var(${name})`, {
+        tokenName: name, exactValueRequested: false, actionType: 'style-changed',
+      }));
+      refresh('#ajeito-variable-token');
+    });
+    this.hudEl.querySelector('#ajeito-variable-unbind')?.addEventListener('click', () => {
+      if (!isLive()) return;
+      const stateTarget = b.stateTargetNow();
+      this.store.batchLayoutEdit(() => {
+        for (const target of ctx.targets) {
+          const change = this.store.getRecordForElement(target)?.cascadeDiffs?.[stateTarget]?.[settings.property];
+          if (change && !change.isPreloaded && change.tokenName?.startsWith('--')) {
+            this.store.recordStyleChange(target, settings.property, change.before, { stateTarget, actionType: 'style-changed' });
+          }
+        }
+      });
+      refresh('#ajeito-variable-token');
+    });
+    move?.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const collection = new FormData(move).get('collection');
+      if (!isLive() || !chosen?.value || typeof collection !== 'string') return;
+      settings.collections.move(chosen.value, collection);
+      settings.token = chosen.value;
+      settings.collection = settings.collections.collectionFor(chosen.value);
+      refresh('#ajeito-variable-collection');
+    });
+  }
+
+  // ============================================================================
   // MÓDULO: src-canvas/ui/floating-hud/inline-edit.ts
   // ============================================================================
 
@@ -9720,6 +11004,7 @@
     if (this.activeInlineEdit) {
       this.finishCurrentInlineEdit();
     }
+    if (openComponentTextControl.call(this, el)) return;
 
     const originalHtml = el.innerHTML;
     const originalText = el.textContent || '';
@@ -10333,6 +11618,244 @@
   }
 
   // ============================================================================
+  // MÓDULO: src-canvas/ui/floating-hud/flex-layout-controls.ts
+  // ============================================================================
+
+  const FLEX_ALIGNMENT_OPTIONS = {
+    normal: 'Padrão CSS',
+    'flex-start': 'Início',
+    center: 'Centro',
+    'flex-end': 'Fim',
+  };
+
+  const FLEX_DISTRIBUTION_OPTIONS = {
+    'space-between': 'Entre itens',
+    'space-around': 'Ao redor',
+    'space-evenly': 'Por igual',
+  };
+
+  const FLEX_CONTROL_OPTIONS = {
+    flexWrap: { nowrap: 'Sem quebra', wrap: 'Quebrar', 'wrap-reverse': 'Quebrar ao contrário' },
+    justifyContent: { ...FLEX_ALIGNMENT_OPTIONS, ...FLEX_DISTRIBUTION_OPTIONS },
+    alignItems: { ...FLEX_ALIGNMENT_OPTIONS, stretch: 'Esticar', baseline: 'Linha de base' },
+    alignContent: { ...FLEX_ALIGNMENT_OPTIONS, ...FLEX_DISTRIBUTION_OPTIONS, stretch: 'Esticar' },
+  };
+
+
+  const ADVANCED_FLEX_PROPERTIES = Object.keys(FLEX_CONTROL_OPTIONS);
+
+  function renderFlexSelect(prop, label, computedValue) {
+    const value = normalizeFlexAlignmentValue(prop, computedValue);
+    const options = Object.entries(FLEX_CONTROL_OPTIONS[prop]);
+    if (!options.some(([option]) => option === value)) {
+      options.unshift([value, value]);
+    }
+    return `<label class="ajeito-prop" title="${label}">
+      <span class="ajeito-prop-caption">${label}</span>
+      <select class="ajeito-field ajeito-field--native-select" id="ajeito-flex-${prop}" data-flex-property="${prop}">
+        ${options.map(([option, text]) => `<option value="${escapeHtml(option)}"${option === value ? ' selected' : ''}>${escapeHtml(text)}</option>`).join('')}
+      </select>
+    </label>`;
+  }
+
+  function renderAdvancedFlexControls(computed) {
+    if (!computed) return '';
+
+    const wrap = computed.flexWrap || 'nowrap';
+    const crossAxis = computed.flexDirection.startsWith('column') ? 'colunas' : 'linhas';
+    return `<div class="ajeito-prop-grid">
+      ${renderFlexSelect('flexWrap', 'Quebra', wrap)}
+      ${renderFlexSelect('justifyContent', 'Eixo principal', computed.justifyContent || 'normal')}
+      ${renderFlexSelect('alignItems', 'Eixo transversal', computed.alignItems || 'normal')}
+      ${wrap !== 'nowrap' ? renderFlexSelect('alignContent', `Alinhar ${crossAxis}`, computed.alignContent || 'normal') : ''}
+    </div>`;
+  }
+
+  function bindAdvancedFlexControls(b) {
+    for (const prop of ADVANCED_FLEX_PROPERTIES) {
+      const select = this.hudEl.querySelector(`[data-flex-property="${prop}"]`);
+      select?.addEventListener('change', () => {
+        if (!Object.hasOwn(FLEX_CONTROL_OPTIONS[prop], select.value)) return;
+        b.edit(prop, select.value);
+        if (b.isLive()) this.renderContent();
+        this.onUpdateOverlay();
+      });
+    }
+  }
+
+  // ============================================================================
+  // MÓDULO: src-canvas/ui/screen-preview.ts
+  // ============================================================================
+
+  const SCREEN_PRESETS = [
+      [
+          'mobile',
+          'Celular',
+          390
+      ],
+      [
+          'tablet',
+          'Tablet',
+          768
+      ],
+      [
+          'desktop',
+          'Desktop',
+          1440
+      ]
+  ];
+  const SCREEN_PREVIEW_ATTRIBUTE = 'data-ajeito-screen-preview';
+  const SCREEN_PREVIEW_ROUTE_ATTRIBUTE = 'data-ajeito-screen-preview-route';
+  const SCREEN_PREVIEW_DRAFT_ATTRIBUTE = 'data-ajeito-screen-preview-draft';
+  function viewportBreakpoint(width) {
+      return width >= 1536 ? '2xl' : width >= 1280 ? 'xl' : width >= 1024 ? 'lg' : width >= 768 ? 'md' : width >= 640 ? 'sm' : 'xs';
+  }
+  function isScreenPreviewFrame() {
+      return Boolean(window.frameElement?.hasAttribute(SCREEN_PREVIEW_ATTRIBUTE));
+  }
+  function screenPreviewDraftKey() {
+      const frame = window.frameElement;
+      if (!frame?.hasAttribute(SCREEN_PREVIEW_ATTRIBUTE) || frame.getAttribute(SCREEN_PREVIEW_ROUTE_ATTRIBUTE) !== window.location.pathname) {
+          return null;
+      }
+      return frame.getAttribute(SCREEN_PREVIEW_DRAFT_ATTRIBUTE);
+  }
+  class ScreenPreview {
+      script;
+      onOpen;
+      onClose;
+      onError;
+      shell = document.createElement('dialog');
+      frame = null;
+      timer = 0;
+      ready = false;
+      onCloseShortcut = (event)=>{
+          if (!this.frame || event.isComposing || event.key !== 'Escape' || !event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
+          event.preventDefault();
+          this.close();
+      };
+      constructor(layer, script, onOpen, onClose, onError) {
+          this.script = script;
+          this.onOpen = onOpen;
+          this.onClose = onClose;
+          this.onError = onError;
+          this.shell.className = 'ajeito-screen-preview';
+          this.shell.setAttribute('aria-label', 'Prévia responsiva da aplicação');
+          this.shell.innerHTML = `
+        <div class="ajeito-screen-preview-controls" role="group" aria-label="Largura da tela">
+          ${SCREEN_PRESETS.map(([id, label])=>`<button type="button" class="ajeito-btn" data-screen="${id}" aria-pressed="false">${label}</button>`).join('')}
+          <span class="ajeito-badge ajeito-badge--mono" role="status"></span>
+          <button type="button" class="ajeito-btn" data-screen-close aria-keyshortcuts="Shift+Escape"
+            title="Voltar à tela atual (Shift+Esc)">Voltar à tela atual</button>
+        </div>
+        <div class="ajeito-screen-preview-area"></div>`;
+          layer.append(this.shell);
+          for (const button of this.shell.querySelectorAll('[data-screen]')){
+              button.addEventListener('click', ()=>this.select(button.dataset.screen));
+          }
+          this.shell.querySelector('[data-screen-close]')?.addEventListener('click', ()=>this.close());
+          this.shell.addEventListener('cancel', (event)=>{
+              event.preventDefault();
+              this.close();
+          });
+          this.shell.addEventListener('keydown', this.onCloseShortcut);
+      }
+      open() {
+          if (this.frame) return;
+          const draftKey = this.onOpen();
+          if (!draftKey) return;
+          this.shell.showModal();
+          this.ready = false;
+          const frame = document.createElement('iframe');
+          frame.className = 'ajeito-screen-preview-frame';
+          frame.title = 'Aplicação na largura selecionada';
+          frame.setAttribute(SCREEN_PREVIEW_ATTRIBUTE, '');
+          frame.setAttribute(SCREEN_PREVIEW_ROUTE_ATTRIBUTE, window.location.pathname);
+          frame.setAttribute(SCREEN_PREVIEW_DRAFT_ATTRIBUTE, draftKey);
+          frame.addEventListener('load', ()=>this.handleLoad(frame));
+          frame.src = window.location.href;
+          this.frame = frame;
+          this.select('mobile');
+          this.shell.querySelector('.ajeito-screen-preview-area')?.append(frame);
+          this.shell.querySelector('[data-screen="mobile"]')?.focus();
+          this.timer = window.setTimeout(()=>this.fail(), 12000);
+      }
+      select(preset) {
+          const entry = SCREEN_PRESETS.find(([id])=>id === preset);
+          if (!this.frame || !entry) return;
+          const [id, , width] = entry;
+          this.frame.style.width = `${width}px`;
+          const area = this.shell.querySelector('.ajeito-screen-preview-area');
+          for (const button of this.shell.querySelectorAll('[data-screen]')){
+              button.setAttribute('aria-pressed', String(button.dataset.screen === id));
+          }
+          const status = this.shell.querySelector('[role="status"]');
+          if (status) status.textContent = `${width} px · ${viewportBreakpoint(width)}`;
+          if (area) area.scrollLeft = Math.max(0, (width - area.clientWidth) / 2);
+      }
+      handleLoad(frame) {
+          if (frame !== this.frame) return;
+          const doc = frame.contentDocument;
+          if (!doc) {
+              this.fail();
+              return;
+          }
+          if (doc.URL === 'about:blank') return;
+          doc.defaultView?.addEventListener('keydown', this.onCloseShortcut, true);
+          const isCurrentDocument = ()=>frame === this.frame && frame.contentDocument === doc;
+          const mounted = ()=>{
+              if (!isCurrentDocument()) return;
+              this.ready = true;
+              window.clearTimeout(this.timer);
+          };
+          if (doc.getElementById('ajeito-root')) {
+              mounted();
+              return;
+          }
+          const src = this.script?.getAttribute('src');
+          if (!src) {
+              this.fail();
+              return;
+          }
+          const injected = doc.createElement('script');
+          injected.src = new URL(src, document.baseURI).href;
+          for (const attr of Array.from(this.script?.attributes || [])){
+              if (attr.name.startsWith('data-ajeito') || [
+                  'type',
+                  'crossorigin',
+                  'integrity',
+                  'referrerpolicy'
+              ].includes(attr.name)) {
+                  injected.setAttribute(attr.name, attr.value);
+              }
+          }
+          injected.onload = ()=>{
+              if (!isCurrentDocument()) return;
+              if (doc.getElementById('ajeito-root')) mounted();
+              else this.fail();
+          };
+          injected.onerror = ()=>{
+              if (isCurrentDocument()) this.fail();
+          };
+          doc.head.append(injected);
+      }
+      fail() {
+          if (!this.frame) return;
+          this.close();
+          this.onError('Esta página impediu a abertura da prévia responsiva.');
+      }
+      close() {
+          if (!this.frame) return;
+          window.clearTimeout(this.timer);
+          this.frame.contentDocument?.defaultView?.removeEventListener('keydown', this.onCloseShortcut, true);
+          this.frame.remove();
+          this.frame = null;
+          this.shell.close();
+          this.onClose(this.ready);
+      }
+  }
+
+  // ============================================================================
   // MÓDULO: src-canvas/ui/floating-hud/view-model.ts
   // ============================================================================
 
@@ -10350,7 +11873,7 @@
    * Deriva os valores do render a partir da cascata efetiva do elemento. Efeitos colaterais, na mesma ordem de
    * sempre: `hudEl.dataset.scope`, limpeza de `fieldMenus` e registro dos presets de cada menu.
    */
-  function buildHudViewModel(el) {
+  function buildHudViewModel(el, targets) {
     const record = this.store.ensureRecord(el);
     const primaryFrame = record.componentStack[0] || {
       componentName: `<${record.tagName}>`,
@@ -10493,6 +12016,7 @@
     const computedLayout =
       typeof window !== 'undefined' && typeof window.getComputedStyle === 'function' ? window.getComputedStyle(el) : null;
     const isFlexLayout = Boolean(computedLayout && /flex/.test(computedLayout.display || ''));
+    const computedFlexLayout = isFlexLayout ? computedLayout : null;
     const flexDir = isFlexLayout ? String(computedLayout?.flexDirection || 'row') : '';
     const isRowDir = isFlexLayout && flexDir.startsWith('row');
     const isColumnDir = isFlexLayout && flexDir.startsWith('column');
@@ -10501,8 +12025,7 @@
 
     // Breakpoint ativo (escala Tailwind) para a cascata responsiva
     const winW = window.innerWidth;
-    const bpName =
-      winW >= 1536 ? '2xl' : winW >= 1280 ? 'xl' : winW >= 1024 ? 'lg' : winW >= 768 ? 'md' : winW >= 640 ? 'sm' : 'xs';
+    const bpName = viewportBreakpoint(winW);
 
     // Status de herança vs sobrescrita no header das seções (só fora do estado Padrão)
     const renderInheritanceBadge = (isOverridden, revertKey) => {
@@ -10521,7 +12044,8 @@
       `<button type="button" class="ajeito-icon-btn ajeito-autofix-hint" id="ajeito-action-autofix-contrast" aria-label="Corrigir contraste" title="Corrigir contraste para 4.5:1 (${contrast.autoFixHex || ''})"${canAutoFix ? '' : ' hidden'}>${AjeitoIcons.alertTriangle(12)}</button>`;
     const typoStatusHtml = renderInheritanceBadge(!weightStyle.isInherited || !sizeStyle.isInherited || !familyStyle.isInherited, 'typography');
     const borderStatusHtml = renderInheritanceBadge(!borderWidthStyle.isInherited || !borderColorStyle.isInherited || !radiusStyle.isInherited, 'borders');
-    const spacingStatusHtml = renderInheritanceBadge(!paddingStyle.isInherited || !gapStyle.isInherited, 'spacing');
+    const hasFlexOverrides = ADVANCED_FLEX_PROPERTIES.some((prop) => record.cascadeDiffs?.[activeTarget]?.[prop]?.isPreloaded === false);
+    const spacingStatusHtml = renderInheritanceBadge(!paddingStyle.isInherited || !gapStyle.isInherited || hasFlexOverrides, 'spacing');
     const opacityStatusHtml = renderInheritanceBadge(!opacityStyle.isInherited || !cursorStyle.isInherited, 'opacity');
     const transitionStatusHtml = renderInheritanceBadge(!transPropStyle.isInherited || !transDurStyle.isInherited || !transEaseStyle.isInherited, 'transitions');
 
@@ -10677,11 +12201,11 @@
           : AjeitoIcons.mapPin(10);
 
     return {
-     el, record, primaryFrame, activeTarget, bgIsInherited, bgOwnHex, bgAlphaPct, bgSwatchCss, fgHex,
+     el, targets, record, primaryFrame, activeTarget, bgIsInherited, bgOwnHex, bgAlphaPct, bgSwatchCss, fgHex,
      borderHex, reopenMenuKey, bgToken, fgToken, borderToken, currentFamily, paletteFamiliesHtml,
      paletteShadesHtml, contrast, wcagClass, canAutoFix, contrastTypeIcon, contrastTooltip, currentPadding,
      currentRadius, currentGap, currentFontSize, currentBorderWidth, currentOpacityPct, isRowDir,
-     isColumnDir, isCentered, winW, bpName, colorsStatusHtml, typoStatusHtml, borderStatusHtml,
+     isColumnDir, isCentered, computedFlexLayout, winW, bpName, colorsStatusHtml, typoStatusHtml, borderStatusHtml,
      spacingStatusHtml, opacityStatusHtml, transitionStatusHtml, breadcrumbsHtml, hasReactHierarchy,
      reactBreadcrumbsHtml, hasFocusState, stateDot, stateTitle, statePressed, impactNotes,
      compiledTailwindClasses, cssModFileName, jsxDiffResult, cssModHtml, propsCount, frameLine, fileTooltip,
@@ -10812,6 +12336,724 @@
   }
 
   // ============================================================================
+  // MÓDULO: src-canvas/ui/grid-editor.ts
+  // ============================================================================
+
+  function isGrid(display) {
+      return display === 'grid' || display === 'inline-grid';
+  }
+  function readGridTracks(el, axis) {
+      const css = getComputedStyle(el);
+      if (!isGrid(css.display) || !css.writingMode.startsWith('horizontal')) return null;
+      const horizontal = axis === 'column';
+      const reversed = horizontal && css.direction === 'rtl';
+      const template = horizontal ? css.gridTemplateColumns : css.gridTemplateRows;
+      const tokens = template.match(/\[[^\]]*\]|[^\s]+/g) || [];
+      const slots = [];
+      const sizes = [];
+      for (const [index, token] of tokens.entries()){
+          if (token.startsWith('[')) continue;
+          if (!/^\d+(?:\.\d+)?px$/.test(token)) return null;
+          slots.push(index);
+          sizes.push(parseFloat(token));
+      }
+      if (!sizes.length || sizes.length > 120) return null;
+      const rect = el.getBoundingClientRect();
+      const a = parseFloat(horizontal ? css.paddingLeft : css.paddingTop) || 0;
+      const b = parseFloat(horizontal ? css.paddingRight : css.paddingBottom) || 0;
+      const border = horizontal ? el.clientLeft : el.clientTop;
+      const content = (horizontal ? el.clientWidth : el.clientHeight) - a - b;
+      const initialGap = horizontal ? css.columnGap : css.rowGap;
+      const gap = (parseFloat(initialGap) || 0) * (initialGap.endsWith('%') ? content / 100 : 1);
+      const alignment = (horizontal ? css.justifyContent : css.alignContent).replace(/^(safe|unsafe) /, '');
+      const space = Math.max(0, content - sizes.reduce((sum, size)=>sum + size, 0) - gap * (sizes.length - 1));
+      const extra = alignment === 'space-between' && sizes.length > 1 ? space / (sizes.length - 1) : alignment === 'space-evenly' ? space / (sizes.length + 1) : alignment === 'space-around' ? space / sizes.length : 0;
+      const alignEnd = [
+          'end',
+          'flex-end'
+      ].includes(alignment) || (reversed ? alignment === 'left' : alignment === 'right');
+      const offset = alignEnd ? space : alignment === 'center' ? space / 2 : alignment === 'space-evenly' ? extra : alignment === 'space-around' ? extra / 2 : 0;
+      const leadingEdge = (horizontal ? rect.left - el.scrollLeft : rect.top - el.scrollTop) + border;
+      let cursor = reversed ? leadingEdge + el.clientWidth - b - offset : leadingEdge + a + offset;
+      const tracks = sizes.map((size)=>{
+          const start = reversed ? cursor - size : cursor;
+          cursor += (reversed ? -1 : 1) * (size + gap + extra);
+          return {
+              start,
+              end: start + size,
+              size
+          };
+      });
+      const prop = horizontal ? [
+          'gridColumnStart',
+          'gridColumnEnd'
+      ] : [
+          'gridRowStart',
+          'gridRowEnd'
+      ];
+      const explicitOffset = Array.from(el.children).some((child)=>{
+          const style = getComputedStyle(child);
+          return prop.some((key)=>/^-\d+$/.test(style[key]));
+      }) ? -1 : 0;
+      return {
+          tracks,
+          tokens,
+          slots,
+          reversed,
+          explicitOffset
+      };
+  }
+  function gridDrop(el, anchorX, anchorY, x, y) {
+      const parent = el.parentElement;
+      if (!parent) return null;
+      const parentRect = parent.getBoundingClientRect();
+      if (x < parentRect.left || x > parentRect.right || y < parentRect.top || y > parentRect.bottom) return null;
+      const rect = el.getBoundingClientRect();
+      const css = getComputedStyle(el);
+      const axes = [
+          'column',
+          'row'
+      ].map((axis)=>{
+          const geometry = readGridTracks(parent, axis);
+          if (!geometry || geometry.explicitOffset < 0) return null;
+          const { tracks } = geometry;
+          const col = axis === 'column';
+          const position = col ? x : y;
+          const first = col ? rect.left : rect.top;
+          const last = col ? rect.right : rect.bottom;
+          const start = col ? css.gridColumnStart : css.gridRowStart;
+          const end = col ? css.gridColumnEnd : css.gridRowEnd;
+          const measured = tracks.map((track, index)=>({
+                  track,
+                  index
+              })).filter(({ track })=>track.end > first + 0.5 && track.start < last - 0.5);
+          const explicitSpan = Number(/^span (\d+)$/.exec(start)?.[1] || /^span (\d+)$/.exec(end)?.[1]) || (/^\d+$/.test(start) && /^\d+$/.test(end) ? Number(end) - Number(start) : 0);
+          const span = Math.min(tracks.length, Math.max(1, explicitSpan || measured.length));
+          const closest = (point)=>tracks.reduce((best, track, index)=>{
+                  const distance = (t)=>Math.max(t.start - point, 0, point - t.end);
+                  return distance(track) < distance(tracks[best]) ? index : best;
+              }, 0);
+          const original = /^\d+$/.test(start) ? Number(start) - 1 : measured[0]?.index ?? closest(col ? anchorX : anchorY);
+          const index = Math.max(0, Math.min(tracks.length - span, original + closest(position) - closest(col ? anchorX : anchorY)));
+          const box = tracks.slice(index, index + span);
+          return {
+              value: `${index + 1} / span ${span}`,
+              changed: index !== original,
+              start: Math.min(...box.map((track)=>track.start)),
+              end: Math.max(...box.map((track)=>track.end))
+          };
+      });
+      const [col, row] = axes;
+      if (!col || !row || !col.changed && !row.changed) return null;
+      return {
+          col,
+          row
+      };
+  }
+  class GridTrackEditor {
+      store;
+      refresh;
+      lines = document.createElement('div');
+      target = null;
+      placementParent = null;
+      cancel = null;
+      frame = 0;
+      layoutKey = '';
+      observer = new ResizeObserver(()=>this.schedule());
+      constructor(overlay, store, refresh) {
+          this.store = store;
+          this.refresh = refresh;
+          this.lines.className = 'ajeito-grid-lines';
+          overlay.append(this.lines);
+          window.addEventListener('resize', ()=>this.schedule());
+          window.addEventListener('scroll', ()=>this.schedule(), true);
+          store.onChange(()=>this.schedule());
+      }
+      isOpen(el) {
+          return this.target === el;
+      }
+      editsItemsIn(el) {
+          return Boolean(el && this.placementParent === el);
+      }
+      setItemPlacement(el) {
+          this.placementParent = el;
+      }
+      keepForSelection(el) {
+          if (this.target !== el) this.show(null);
+          if (el !== this.placementParent && el?.parentElement !== this.placementParent) this.setItemPlacement(null);
+      }
+      show(el) {
+          if (this.target === el) return;
+          this.cancelDrag();
+          this.observer.disconnect();
+          this.target = el;
+          this.layoutKey = '';
+          if (el) this.observer.observe(el);
+          if (el) this.setItemPlacement(el);
+          this.draw();
+      }
+      cancelDrag() {
+          if (!this.cancel) return false;
+          this.cancel();
+          return true;
+      }
+      schedule() {
+          if (!this.target || this.frame) return;
+          this.frame = requestAnimationFrame(()=>{
+              this.frame = 0;
+              if (!this.cancel) this.draw();
+          });
+      }
+      draw() {
+          const el = this.target;
+          if (!el?.isConnected) {
+              this.lines.replaceChildren();
+              this.layoutKey = '';
+              return;
+          }
+          const rect = el.getBoundingClientRect();
+          const axes = [
+              'column',
+              'row'
+          ].map((axis)=>({
+                  axis,
+                  geometry: readGridTracks(el, axis)
+              }));
+          const key = JSON.stringify([
+              rect.left,
+              rect.top,
+              rect.width,
+              rect.height,
+              axes
+          ]);
+          if (key === this.layoutKey) return;
+          this.layoutKey = key;
+          const focused = this.lines.querySelector(':focus')?.dataset.gridLine;
+          this.lines.replaceChildren();
+          for (const { axis, geometry } of axes){
+              if (!geometry || geometry.explicitOffset < 0) continue;
+              const col = axis === 'column';
+              const position = (index)=>geometry.reversed ? (geometry.tracks[index].start + geometry.tracks[index + 1].end) / 2 : (geometry.tracks[index].end + geometry.tracks[index + 1].start) / 2;
+              for(let index = 0; index < geometry.tracks.length - 1; index++){
+                  const line = document.createElement('button');
+                  line.type = 'button';
+                  line.className = `ajeito-grid-line ajeito-grid-line--${axis}`;
+                  line.dataset.gridLine = `${axis}-${index + 1}`;
+                  line.setAttribute('aria-label', `Divisão ${index + 1} de ${col ? 'colunas' : 'linhas'}`);
+                  line.title = `${line.getAttribute('aria-label')} · arraste ou use as setas`;
+                  const origin = position(index);
+                  const move = (value)=>{
+                      line.style[col ? 'left' : 'top'] = `${value}px`;
+                  };
+                  Object.assign(line.style, col ? {
+                      top: `${rect.top}px`,
+                      height: `${rect.height}px`
+                  } : {
+                      left: `${rect.left}px`,
+                      width: `${rect.width}px`
+                  });
+                  move(origin);
+                  const clamp = (delta)=>Math.max(-geometry.tracks[index].size, Math.min(geometry.tracks[index + 1].size, delta));
+                  const commit = (delta)=>{
+                      if (!delta || !el.isConnected) return;
+                      const tokens = [
+                          ...geometry.tokens
+                      ];
+                      const size = (value)=>`${Math.round(value * 100) / 100}px`;
+                      tokens[geometry.slots[index]] = size(geometry.tracks[index].size + delta);
+                      tokens[geometry.slots[index + 1]] = size(geometry.tracks[index + 1].size - delta);
+                      this.store.recordStyleChange(el, col ? 'gridTemplateColumns' : 'gridTemplateRows', tokens.join(' '), {
+                          stateTarget: 'default',
+                          exactValueRequested: true
+                      });
+                      this.refresh();
+                  };
+                  const direction = geometry.reversed ? -1 : 1;
+                  line.addEventListener('pointerdown', (event)=>{
+                      if (event.button !== 0 || !event.isPrimary) return;
+                      event.preventDefault();
+                      line.focus();
+                      this.cancelDrag();
+                      const pointer = col ? event.clientX : event.clientY;
+                      const delta = (next)=>clamp(Math.round(((col ? next.clientX : next.clientY) - pointer) * direction));
+                      const stop = listenForDrag(event.pointerId, (next)=>move(origin + direction * delta(next)), (end)=>{
+                          this.cancel = null;
+                          move(origin);
+                          if (end) commit(delta(end));
+                          this.schedule();
+                      });
+                      this.cancel = ()=>{
+                          stop();
+                          this.cancel = null;
+                          move(origin);
+                      };
+                  });
+                  line.addEventListener('keydown', (event)=>{
+                      const step = (col ? [
+                          'ArrowLeft',
+                          'ArrowRight'
+                      ] : [
+                          'ArrowUp',
+                          'ArrowDown'
+                      ]).indexOf(event.key);
+                      if (step < 0) return;
+                      event.preventDefault();
+                      commit(clamp((step ? 1 : -1) * direction * (event.shiftKey ? 10 : 1)));
+                  });
+                  this.lines.append(line);
+                  if (line.dataset.gridLine === focused) line.focus({
+                      preventScroll: true
+                  });
+              }
+          }
+      }
+  }
+
+  // ============================================================================
+  // MÓDULO: src-canvas/ui/floating-hud/grid-controls.ts
+  // ============================================================================
+
+  const gridFields = [
+    { key: 'gridTemplateColumns', css: 'grid-template-columns', label: 'Colunas do container', placeholder: 'repeat(3, minmax(0, 1fr))' },
+    { key: 'gridTemplateRows', css: 'grid-template-rows', label: 'Linhas do container', placeholder: 'auto 1fr' },
+    { key: 'gridColumn', css: 'grid-column', label: 'Posição em colunas', placeholder: '2 / span 2' },
+    { key: 'gridRow', css: 'grid-row', label: 'Posição em linhas', placeholder: '1 / 3' },
+  ];
+
+  function renderGridSection(view) {
+    const element = view.el;
+    const container = isGrid(this.store.getEffectiveStyle(element, 'display', view.activeTarget).value);
+    const item = Boolean(element.parentElement && isGrid(window.getComputedStyle(element.parentElement).display));
+    const fields = gridFields.filter((field) => field.key.startsWith('gridTemplate') ? container : item);
+    if (!fields.length) return '';
+
+    const html = fields.map((field) => {
+      const diff = view.record.cascadeDiffs?.[view.activeTarget]?.[field.key];
+      const effective = this.store.getEffectiveStyle(element, field.key, view.activeTarget);
+      const baseDiff = view.record.cascadeDiffs?.default?.[field.key];
+      // O clone sem filhos do store é útil para isolar estados, mas resolve faixas fr com outra largura.
+      const value = diff || baseDiff ? effective.value : element.computedStyleMap?.().get(field.css)?.toString()
+        || window.getComputedStyle(element).getPropertyValue(field.css);
+      const id = `ajeito-grid-${field.css}`;
+      return `<div class="ajeito-prop">
+        <label class="ajeito-prop-caption" for="${id}">${field.label}</label>
+        <input class="ajeito-field ajeito-field-input" id="${id}" data-ajeito-grid-field="${field.key}"
+          type="text" value="${escapeHtml(value)}" placeholder="${field.placeholder}"
+          autocomplete="off" spellcheck="false" aria-describedby="${id}-error">
+        <span class="ajeito-prop-caption" id="${id}-error" role="status" hidden>Valor de Grid inválido.</span>
+        ${diff && !diff.isPreloaded ? `<button class="ajeito-btn ajeito-btn--ghost" type="button" data-ajeito-grid-reset="${field.key}">Restaurar ${field.label.toLowerCase()}</button>` : ''}
+      </div>`;
+    }).join('');
+    const toggle = container && view.activeTarget === 'default' && this.gridTrackEditor
+      ? `<button type="button" class="ajeito-btn" id="ajeito-grid-visual" aria-pressed="${this.gridTrackEditor.isOpen(element)}">Editar divisões no canvas</button>` : '';
+    const placement = item && view.activeTarget === 'default' && this.gridTrackEditor
+      ? `<button type="button" class="ajeito-btn" id="ajeito-grid-placement" aria-pressed="${this.gridTrackEditor.editsItemsIn(element.parentElement)}">Mover item entre células</button>` : '';
+    return this.renderAccordionSection('grid', 'Grid', '', toggle + placement + html);
+  }
+
+  function bindGridControls({ el, ctx, isLive, edit }) {
+    const toggle = this.hudEl.querySelector('#ajeito-grid-visual');
+    toggle?.addEventListener('click', () => {
+      if (!isLive() || !el.isConnected || !this.gridTrackEditor) return;
+      const open = !this.gridTrackEditor.isOpen(el);
+      this.gridTrackEditor.show(open ? el : null);
+      if (!open) this.gridTrackEditor.setItemPlacement(null);
+      toggle.setAttribute('aria-pressed', String(open));
+    });
+    const placement = this.hudEl.querySelector('#ajeito-grid-placement');
+    placement?.addEventListener('click', () => {
+      if (!isLive() || !el.parentElement || !this.gridTrackEditor) return;
+      const enabled = !this.gridTrackEditor.editsItemsIn(el.parentElement);
+      this.gridTrackEditor.setItemPlacement(enabled ? el.parentElement : null);
+      placement.setAttribute('aria-pressed', String(enabled));
+    });
+    for (const field of gridFields) {
+      const input = this.hudEl.querySelector(`[data-ajeito-grid-field="${field.key}"]`);
+      if (!input) continue;
+      const error = this.hudEl.querySelector(`#${input.id}-error`);
+      const validValue = () => {
+        const value = input.value.trim();
+        const valid = !/[;{}]/.test(value) && window.CSS.supports(field.css, value);
+        input.setAttribute('aria-invalid', String(!valid));
+        if (error) error.hidden = valid;
+        return valid ? value : null;
+      };
+      const commit = () => {
+        const value = validValue();
+        if (value === null || value === input.defaultValue.trim()) return;
+        edit(field.key, value, { exactValueRequested: true });
+        if (isLive()) this.renderContent();
+        this.onUpdateOverlay();
+      };
+
+      input.addEventListener('input', validValue);
+      input.addEventListener('change', commit);
+      input.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' || event.isComposing) return;
+        event.preventDefault();
+        commit();
+      });
+      this.hudEl.querySelector(`[data-ajeito-grid-reset="${field.key}"]`)?.addEventListener('click', () => {
+        this.resetEditToOriginal(ctx, field.key);
+        if (isLive()) this.renderContent();
+        this.onUpdateOverlay();
+      });
+    }
+  }
+
+  // ============================================================================
+  // MÓDULO: src-canvas/ui/smart-selection.ts
+  // ============================================================================
+
+  const SELECTION_LAYOUT_ACTIONS = [
+    ['left', 'Alinhar à esquerda'],
+    ['center-x', 'Centralizar horizontalmente'],
+    ['right', 'Alinhar à direita'],
+    ['top', 'Alinhar ao topo'],
+    ['center-y', 'Centralizar verticalmente'],
+    ['bottom', 'Alinhar à base'],
+    ['space-x', 'Distribuir horizontalmente'],
+    ['space-y', 'Distribuir verticalmente'],
+  ];
+
+
+
+  function splitTranslate(value) {
+    return value === 'none' ? [] : value.match(/(?:[^\s(]+\([^)]*\)|[^\s]+)+/g) || [];
+  }
+
+  function applySmartSelection(store, elements, action) {
+    const targets = elements.filter((el) => el.isConnected && el.getClientRects().length &&
+      !elements.some((other) => other !== el && other.contains(el)));
+    const spacing = action.startsWith('space-');
+    if (targets.length < (spacing ? 3 : 2)) return false;
+    const x = ['left', 'right', 'center-x', 'space-x'].includes(action);
+    const items = targets.map((el) => {
+      const rect = el.getBoundingClientRect();
+      const start = x ? rect.left : rect.top;
+      const end = x ? rect.right : rect.bottom;
+      return { el, start, end, size: end - start, translate: splitTranslate(getComputedStyle(el).translate) };
+    }).sort((a, b) => a.start - b.start);
+    const min = items[0].start;
+    const max = Math.max(...items.map((item) => item.end));
+    const trailing = items[items.length - 1].end;
+    const gap = (trailing - min - items.reduce((total, item) => total + item.size, 0)) / (items.length - 1);
+    let cursor = min;
+    store.batchLayoutEdit(() => {
+      for (const item of items) {
+        const next = spacing ? cursor
+          : action.startsWith('center') ? (min + max - item.size) / 2
+          : ['right', 'bottom'].includes(action) ? max - item.size : min;
+        cursor += item.size + gap;
+        const delta = Math.round((next - item.start) * 100) / 100;
+        if (!delta) continue;
+        const [tx = '0px', ty = '0px', tz] = item.translate;
+        const shift = (value) => value === '0px' ? `${delta}px` : `calc(${value} + ${delta}px)`;
+        store.recordStyleChange(item.el, 'translate', [x ? shift(tx) : tx, x ? ty : shift(ty), tz].filter(Boolean).join(' '), {
+          stateTarget: 'default', exactValueRequested: true,
+        });
+      }
+    });
+    return true;
+  }
+
+  // ============================================================================
+  // MÓDULO: src-canvas/ui/floating-hud/layout-actions.ts
+  // ============================================================================
+
+  const STRUCTURE_BUTTONS = [
+    ['duplicate', 'Duplicar'],
+    ['remove', 'Remover'],
+    ['wrap', 'Envolver em container'],
+    ['move', 'Mover para container…'],
+  ];
+
+  const ELEMENT_TAGS = ['div', 'p', 'span', 'button'];
+
+  function renderLayoutActions(el) {
+    const targets = this.allSelectedElements.length ? this.allSelectedElements : [el];
+    const allEditable = targets.every(canEditStructure);
+    const siblings = allEditable && targets.every((node) => node.parentElement === el.parentElement);
+    const container = isStructureContainer(el);
+    const selection = targets.length >= 2 && allEditable ? this.renderAccordionSection('smart-selection', 'Smart Selection', '', `
+      <div class="ajeito-layout-actions" role="group" aria-label="Alinhar e distribuir">
+        ${SELECTION_LAYOUT_ACTIONS.map(([action, label]) => `<button type="button" class="ajeito-btn" data-ajeito-align="${action}"
+          ${action.startsWith('space-') && targets.length < 3 ? 'disabled' : ''}>${label}</button>`).join('')}
+      </div>`) : '';
+    const guide = container && targets.length === 1 && this.containerGuides ? this.renderAccordionSection('container-guides', 'Guias do container', '', (() => {
+      const value = this.containerGuides.get(el);
+      return `<form id="ajeito-container-guide-form">
+        <div class="ajeito-prop-grid">
+          ${([['columns', 'Colunas', 24, 1, 4], ['rows', 'Linhas', 24, 1, 1], ['gap', 'Intervalo (px)', 256, 0, 16]]).map(([key, label, max, min, fallback]) =>
+            `<label class="ajeito-prop"><span class="ajeito-prop-caption">${label}</span><input name="${key}" class="ajeito-field ajeito-field-input"
+              type="number" required min="${min}" max="${max}" value="${value?.[key] ?? fallback}"></label>`).join('')}
+        </div>
+        <div class="ajeito-layout-actions"><button class="ajeito-btn" type="submit">${value ? 'Atualizar grade' : 'Adicionar grade'}</button>
+          ${value ? '<button type="button" class="ajeito-btn" id="ajeito-remove-container-guide">Remover grade</button>' : ''}
+        </div></form>`;
+    })()) : '';
+    if (!this.onStructureEdit) return selection + guide;
+    const structure = `
+      <div class="ajeito-layout-actions">
+        ${STRUCTURE_BUTTONS.filter(([action]) => siblings && (targets.length === 1 || action === 'wrap' || action === 'remove'))
+          .map(([action, label]) => `<button type="button" class="ajeito-btn" data-ajeito-structure-action="${action}">${label}</button>`).join('')}
+      </div>
+      ${container && targets.length === 1 ? `<form id="ajeito-insert-element">
+        <div class="ajeito-prop-grid">
+          <div class="ajeito-prop"><label class="ajeito-prop-caption" for="ajeito-insert-tag">Elemento</label>
+            <select id="ajeito-insert-tag" name="tag" class="ajeito-field ajeito-field--native-select">
+              ${['Container (div)', 'Parágrafo (p)', 'Texto inline (span)', 'Botão'].map((label, index) =>
+                `<option value="${ELEMENT_TAGS[index]}">${label}</option>`).join('')}
+            </select></div>
+          <label class="ajeito-prop"><span class="ajeito-prop-caption">Texto (opcional)</span>
+            <input name="text" type="text" maxlength="500" class="ajeito-field ajeito-field-input"></label>
+        </div>
+        <button class="ajeito-btn" type="submit">Inserir no container</button>
+      </form>` : ''}`;
+    return selection + guide + (siblings || container ? this.renderAccordionSection('structure', 'Estrutura', '', structure) : '');
+  }
+
+  function bindLayoutActions({ ctx, el, isLive, stateTargetNow }) {
+    if (stateTargetNow() !== 'default') return;
+    const submitGuide = this.hudEl.querySelector('#ajeito-container-guide-form');
+    submitGuide?.addEventListener('submit', (event) => {
+      event.preventDefault();
+      if (!isLive() || !el.isConnected) return;
+      const fields = new FormData(submitGuide);
+      this.containerGuides?.set(el, {
+        columns: Number(fields.get('columns')), rows: Number(fields.get('rows')), gap: Number(fields.get('gap')),
+      });
+      this.renderContent();
+      this.hudEl.querySelector('#ajeito-container-guide-form button[type="submit"]')?.focus();
+    });
+    this.hudEl.querySelector('#ajeito-remove-container-guide')?.addEventListener('click', () => {
+      if (!isLive()) return;
+      this.containerGuides?.set(el, null);
+      this.renderContent();
+      this.hudEl.querySelector('#ajeito-container-guide-form button[type="submit"]')?.focus();
+    });
+    for (const [action] of SELECTION_LAYOUT_ACTIONS) {
+      this.hudEl.querySelector(`[data-ajeito-align="${action}"]`)?.addEventListener('click', () => {
+        if (!isLive() || !applySmartSelection(this.store, ctx.targets, action)) return;
+        this.renderContent();
+        this.hudEl.querySelector(`[data-ajeito-align="${action}"]`)?.focus();
+        this.onUpdateOverlay();
+      });
+    }
+    for (const [type] of STRUCTURE_BUTTONS) {
+      this.hudEl.querySelector(`[data-ajeito-structure-action="${type}"]`)?.addEventListener('click', () => {
+        if (isLive()) this.onStructureEdit?.({ type, targets: ctx.targets });
+      });
+    }
+    const insert = this.hudEl.querySelector('#ajeito-insert-element');
+    insert?.addEventListener('submit', (event) => {
+      event.preventDefault();
+      if (!isLive()) return;
+      const fields = new FormData(insert);
+      const tag = ELEMENT_TAGS.find((value) => value === fields.get('tag'));
+      if (tag) this.onStructureEdit?.({ type: 'insert', parent: el, tag, text: String(fields.get('text') || '') });
+    });
+  }
+
+  // ============================================================================
+  // MÓDULO: src-canvas/ui/floating-hud/dimension-controls.ts
+  // ============================================================================
+
+  const DIMENSIONS = ['width', 'height'];
+
+  const LIMITS = [
+    { prop: 'minWidth', label: 'Largura mínima', initial: 'auto' },
+    { prop: 'minHeight', label: 'Altura mínima', initial: 'auto' },
+    { prop: 'maxWidth', label: 'Largura máxima', initial: 'none' },
+    { prop: 'maxHeight', label: 'Altura máxima', initial: 'none' },
+  ];
+
+  const MODES = [
+    { key: 'original', label: 'Padrão do elemento' },
+    { key: 'fixed', label: 'Fixo' },
+    { key: 'hug', label: 'Ajustar ao conteúdo' },
+    { key: 'fill', label: 'Preencher espaço' },
+  ];
+
+  function flexMainDimension(el) {
+    if (!el.parentElement) return null;
+    const parent = window.getComputedStyle(el.parentElement);
+    const item = window.getComputedStyle(el);
+    if (!['flex', 'inline-flex'].includes(parent.display) || ['absolute', 'fixed'].includes(item.position)) return null;
+    const inlineIsWidth = !parent.writingMode || parent.writingMode.startsWith('horizontal');
+    return parent.flexDirection.startsWith('row') === inlineIsWidth ? 'width' : 'height';
+  }
+
+  function isFlexFill(hud, el) {
+    const record = hud.store.getRecordForElement(el);
+    const target = record?.behaviorContext?.activeStateTarget || 'default';
+    const basis = record?.cascadeDiffs?.[target]?.flexBasis;
+    const grow = record?.cascadeDiffs?.[target]?.flexGrow;
+    return Boolean(
+      ((basis && !basis.isPreloaded) || (grow && !grow.isPreloaded)) &&
+      hud.store.getEffectiveStyle(el, 'flexGrow').value === '1' &&
+      hud.store.getEffectiveStyle(el, 'flexBasis').value === '0px'
+    );
+  }
+
+  function dimensionMode(hud, el, dimension) {
+    if (flexMainDimension(el) === dimension && isFlexFill(hud, el)) return 'fill';
+    const record = hud.store.getRecordForElement(el);
+    const target = record?.behaviorContext?.activeStateTarget || 'default';
+    const stateDiff = record?.cascadeDiffs?.[target]?.[dimension];
+    const diff = stateDiff || record?.cascadeDiffs?.default?.[dimension] || record?.styleDiff?.[dimension];
+    if (!diff || diff.isPreloaded) return 'original';
+    const style = hud.store.getEffectiveStyle(el, dimension);
+    const value = style.value;
+    if (value === 'fit-content') return 'hug';
+    if (value === 'stretch' || value === '100%') return 'fill';
+    const explicitFixed = stateDiff && target !== 'default'
+      ? stateDiff.exactValueRequested && stateDiff.tailwindIntent?.endsWith(`-[${value}]`)
+      : record?.geometryDiff?.[dimension]?.responsiveGuard?.guardType === 'none';
+    if (explicitFixed && /^\d+(?:\.\d+)?px$/.test(value)) return 'fixed';
+    return 'original';
+  }
+
+  function fixedCssSize(el, dimension, borderBoxSize) {
+    const style = window.getComputedStyle(el);
+    if (style.boxSizing === 'border-box') return `${borderBoxSize}px`;
+    const edges = dimension === 'width' ? ['Left', 'Right'] : ['Top', 'Bottom'];
+    const offset = edges.reduce((total, edge) => total
+      + (Number.parseFloat(style.getPropertyValue(`padding-${edge.toLowerCase()}`)) || 0)
+      + (Number.parseFloat(style.getPropertyValue(`border-${edge.toLowerCase()}-width`)) || 0), 0);
+    return `${Number(Math.max(0, borderBoxSize - offset).toFixed(6))}px`;
+  }
+
+  function renderDimensionControls(el) {
+    const rect = el.getBoundingClientRect();
+    return `
+      <div class="ajeito-prop-grid">${DIMENSIONS.map((dimension) => {
+        const label = dimension === 'width' ? 'Largura' : 'Altura';
+        const currentMode = dimensionMode(this, el, dimension);
+        return `<div class="ajeito-prop">
+          <label class="ajeito-prop-caption" for="ajeito-dimension-mode-${dimension}">${label}</label>
+          <select class="ajeito-field ajeito-field--native-select" id="ajeito-dimension-mode-${dimension}" data-dimension-mode="${dimension}">
+            ${MODES.map(({key, label: name}) => `<option value="${key}"${currentMode === key ? ' selected' : ''}>${name}</option>`).join('')}
+          </select>
+          <input class="ajeito-field ajeito-field-input" id="ajeito-dimension-${dimension}" aria-label="${label} (px)" data-resize-dimension="${dimension}" type="number" min="0" step="any" value="${Math.round(rect[dimension])}">
+        </div>`;
+      }).join('')}</div>
+      <details id="ajeito-dimension-limits">
+        <summary>Limites de tamanho</summary>
+        <div class="ajeito-prop-grid">${LIMITS.map(({ prop, label, initial }) => {
+          const value = this.store.getEffectiveStyle(el, prop).value;
+          return `<label class="ajeito-prop">
+            <span class="ajeito-prop-caption">${label}</span>
+            <input class="ajeito-field ajeito-field-input" id="ajeito-dimension-${prop}" data-dimension-limit="${prop}" type="text" value="${escapeHtml(value === initial ? '' : value)}" placeholder="${initial === 'auto' ? 'Auto' : 'Sem limite'}">
+          </label>`;
+        }).join('')}</div>
+      </details>`;
+  }
+
+  /** Limites aceitam medidas CSS simples. Um número sem unidade é interpretado em pixels. */
+  function parseLimit(value, initial) {
+    const input = value.trim().toLowerCase();
+    if (!input || input === initial) return initial;
+    const parts = /^(\d+(?:\.\d+)?|\.\d+)(px|%|rem|em|ch|vw|vh|vmin|vmax)?$/.exec(input);
+    if (!parts || !Number.isFinite(Number(parts[1]))) return null;
+    return `${Number(parts[1])}${parts[2] || 'px'}`;
+  }
+
+  function bindDimensionControls(b) {
+    const { el, ctx, isLive } = b;
+    const primary = { ...ctx, targets: [el] };
+    const fixed = {
+      exactValueRequested: true,
+      responsiveGuard: { applied: false, guardType: 'none', breakpointSafe: false },
+    };
+    const edit = (prop, value, options, refresh = true) => {
+      this.applyEdit(primary, prop, value, options);
+      if (refresh && isLive()) this.renderContent();
+      this.onUpdateOverlay();
+    };
+    const leaveFlexFill = (dimension) => {
+      if (flexMainDimension(el) !== dimension || !isFlexFill(this, el)) return;
+      this.resetEditToOriginal(primary, 'flexGrow');
+      this.resetEditToOriginal(primary, 'flexBasis');
+    };
+    const refresh = () => {
+      if (isLive()) this.renderContent();
+      this.onUpdateOverlay();
+    };
+
+    for (const dimension of DIMENSIONS) {
+      const mode = this.hudEl.querySelector(`#ajeito-dimension-mode-${dimension}`);
+      const field = this.hudEl.querySelector(`#ajeito-dimension-${dimension}`);
+      if (!mode || !field) continue;
+      mode.addEventListener('change', () => {
+        if (!isEditableTarget(el)) return;
+        const cssSize = fixedCssSize(el, dimension, el.getBoundingClientRect()[dimension]);
+        this.store.batchLayoutEdit(() => {
+          if (mode.value !== 'fill') leaveFlexFill(dimension);
+          switch (mode.value) {
+          case 'fixed':
+            // A caixa pode já ter esse tamanho exato no CSS do app. A escolha continua ativa para a próxima edição.
+            this.applyEdit(primary, dimension, cssSize, fixed);
+            break;
+          case 'hug':
+            this.applyEdit(primary, dimension, 'fit-content');
+            break;
+          case 'fill':
+            if (flexMainDimension(el) === dimension) {
+              const flexOptions = { actionType: 'style-changed', exactValueRequested: true };
+              this.applyEdit(primary, 'flexBasis', '0px', flexOptions);
+              this.applyEdit(primary, 'flexGrow', '1', flexOptions);
+            } else {
+              this.applyEdit(primary, dimension, window.CSS?.supports?.(dimension, 'stretch') ? 'stretch' : '100%');
+            }
+            break;
+          default:
+            this.resetEditToOriginal(primary, dimension);
+          }
+        });
+        if (mode.value === 'fixed') this.onUpdateOverlay();
+        else refresh();
+      });
+
+      bindDimensionCommit(field, () => {
+        if (!isLive() || field.value === field.defaultValue) return;
+        if (field.value === '' || !field.validity.valid) { field.value = field.defaultValue; return; }
+        if (mode.value === 'original') {
+          field.defaultValue = field.value;
+          this.onResizeDimension?.(el, dimension, field.valueAsNumber);
+          return;
+        }
+        const cssSize = fixedCssSize(el, dimension, field.valueAsNumber);
+        this.store.batchLayoutEdit(() => {
+          leaveFlexFill(dimension);
+          this.applyEdit(primary, dimension, cssSize, fixed);
+        });
+        refresh();
+      });
+    }
+
+    for (const { prop, initial } of LIMITS) {
+      const field = this.hudEl.querySelector(`#ajeito-dimension-${prop}`);
+      if (!field) continue;
+      bindDimensionCommit(field, () => {
+        if (field.value === field.defaultValue) return;
+        const value = parseLimit(field.value, initial);
+        if (value === null) { field.value = field.defaultValue; return; }
+        edit(prop, value, { actionType: 'style-changed', exactValueRequested: true });
+      });
+    }
+  }
+
+  function bindDimensionCommit(field, commit) {
+    field.addEventListener('change', commit);
+    field.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' || event.isComposing) return;
+      event.preventDefault();
+      commit();
+    });
+  }
+
+  // ============================================================================
   // MÓDULO: src-canvas/ui/floating-hud/render-design-sections.ts
   // ============================================================================
 
@@ -10824,17 +13066,13 @@
 
   /** Accordion Layout (direção, centralizar, gap, padding). */
   function renderLayoutSection(v) {
-    const { currentPadding, currentGap, isRowDir, isColumnDir, isCentered, spacingStatusHtml } = v;
-    const rect = this.activeElement?.getBoundingClientRect();
+    const { currentPadding, currentGap, isRowDir, isColumnDir, isCentered, spacingStatusHtml, computedFlexLayout } = v;
     return this.renderAccordionSection(
             'spacing',
             'Layout',
             spacingStatusHtml,
             `
-            ${rect ? `<div class="ajeito-prop-grid">${(['width', 'height']).map((dimension) => {
-              const label = dimension === 'width' ? 'Largura' : 'Altura';
-              return `<label class="ajeito-prop"><span class="ajeito-prop-caption">${label} (px)</span><input class="ajeito-field ajeito-field-input" id="ajeito-dimension-${dimension}" data-resize-dimension="${dimension}" type="number" min="0" value="${Math.round(rect[dimension])}"></label>`;
-            }).join('')}</div>` : ''}
+            ${this.activeElement ? renderDimensionControls.call(this, this.activeElement) : ''}
             <div class="ajeito-prop">
               <span class="ajeito-prop-caption">Direção</span>
               <div class="ajeito-prop-row">
@@ -10845,6 +13083,7 @@
                 <button type="button" class="ajeito-icon-btn" data-flex-center="true" aria-pressed="${isCentered ? 'true' : 'false'}" aria-label="Centralizar" title="Centralizar">${AjeitoIcons.alignCenter(14)}</button>
               </div>
             </div>
+            ${renderAdvancedFlexControls(computedFlexLayout)}
             <div class="ajeito-prop-grid">
               ${this.renderNumberField({ fieldId: 'ajeito-scrubber-gap', inputId: 'ajeito-input-gap', label: 'Gap', icon: AjeitoIcons.gap(12), value: currentGap, unit: 'px', menuKey: 'gap' })}
               ${this.renderNumberField({ fieldId: 'ajeito-scrubber-padding', inputId: 'ajeito-input-padding', label: 'Padding', icon: AjeitoIcons.padding(12), value: currentPadding, unit: 'px', menuKey: 'padding' })}
@@ -11094,6 +13333,10 @@
         <div class="ajeito-accordion-group">
           <!-- 1. Layout -->
           ${renderLayoutSection.call(this, v)}
+          ${renderGridSection.call(this, v)}
+          ${v.activeTarget === 'default' ? renderLayoutActions.call(this, v.el) : ''}
+          ${v.activeTarget === 'default' && v.targets.length === 1 ? renderComponentVariants.call(this, v.el) : ''}
+          ${renderVariableControls.call(this, v)}
 
           <!-- 2. Cor -->
           ${renderColorsSection.call(this, v)}
@@ -11146,21 +13389,6 @@
     this.hudEl.querySelector('#ajeito-hud-edit-text')?.addEventListener('click', () => {
       this.enableInlineTextEdit(el);
     });
-    for (const field of this.hudEl.querySelectorAll('[data-resize-dimension]')) {
-      const dimension = field.dataset.resizeDimension === 'width' ? 'width' : 'height';
-      const commit = () => {
-        if (!b.isLive() || field.value === field.defaultValue) return;
-        if (field.value === '' || !field.validity.valid) { field.value = field.defaultValue; return; }
-        field.defaultValue = field.value;
-        this.onResizeDimension?.(el, dimension, field.valueAsNumber);
-      };
-      field.addEventListener('change', commit);
-      field.addEventListener('keydown', (e) => {
-        if (e.key !== 'Enter' || e.isComposing) return;
-        e.preventDefault();
-        commit();
-      });
-    }
 
     // Alternar Accordions (Clique e Acessibilidade por Teclado: Enter / Espaço)
     this.hudEl.querySelectorAll('.ajeito-accordion-header').forEach((header) => {
@@ -11188,6 +13416,10 @@
         }
 
         this.recordUserSectionOverride(el, sectionId, willBeOpen);
+        if (willBeOpen && sectionId === 'variables') {
+          this.renderContent();
+          this.hudEl.querySelector('[data-accordion-header="variables"]')?.focus();
+        }
       };
 
       // Ações no header (reverter, corrigir contraste) não alternam a seção
@@ -11356,6 +13588,7 @@
 
     // Ação: Adicionar Estado de Foco (Borda / Ring)
     this.hudEl.querySelector('#ajeito-action-add-focus')?.addEventListener('click', () => {
+      this.gridTrackEditor?.keepForSelection(null);
       this.store.setElementStateTarget(el, 'focus');
       edit('borderWidth', '2px', { stateTarget: 'focus' });
       edit('borderColor', '#38bdf8', { stateTarget: 'focus' });
@@ -11411,6 +13644,7 @@
     this.hudEl.querySelectorAll('[data-state-target]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const target = btn.dataset.stateTarget;
+        if (target !== 'default') this.gridTrackEditor?.keepForSelection(null);
         this.store.setElementStateTarget(el, target);
         if (target === 'disabled') {
           this.openSections.add('disabled');
@@ -11447,6 +13681,7 @@
           this.store.removeStateStyleOverride(el, 'padding', target);
           this.store.removeStateStyleOverride(el, 'paddingTop', target);
           this.store.removeStateStyleOverride(el, 'gap', target);
+          for (const prop of ADVANCED_FLEX_PROPERTIES) this.resetEditToOriginal(b.ctx, prop);
         } else if (section === 'opacity') {
           this.store.removeStateStyleOverride(el, 'opacity', target);
           this.store.removeStateStyleOverride(el, 'cursor', target);
@@ -12086,6 +14321,7 @@
   /** Direção do flex e centralização. */
   function bindFlexControls(b) {
     const { isLive, edit } = b;
+    bindAdvancedFlexControls.call(this, b);
     // Direção do flex (segmented com estado ativo real, lido do estilo computado no render)
     this.hudEl.querySelectorAll('[data-flex-dir]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -12150,10 +14386,14 @@
     bindCodeCopy.call(this, b);
     bindMenusAndBreadcrumbs.call(this, b);
     bindDragAndCascadeContext.call(this, b);
+    bindGridControls.call(this, b);
+    bindLayoutActions.call(this, b);
+    bindDesignSystemControls.call(this, b);
     bindColorControls.call(this, b);
     bindCascadeRevert.call(this, b);
     bindOpacityField.call(this, b);
     bindScrubberFields.call(this, b);
+    bindDimensionControls.call(this, b);
     bindFontFamilyField.call(this, b);
     bindFlexControls.call(this, b);
   }
@@ -12178,7 +14418,8 @@
     const el = this.activeElement;
     if (!el) return;
 
-    const v = buildHudViewModel.call(this, el);
+    const targets = this.allSelectedElements.length ? this.allSelectedElements : [el];
+    const v = buildHudViewModel.call(this, el, targets);
     const { reopenMenuKey } = v;
     const sameTarget = this.renderEditCtx?.primary === el;
     const active = (this.hudEl.getRootNode()).activeElement;
@@ -12303,6 +14544,10 @@
     onToast;
     onClose;
     onResizeDimension;
+    gridTrackEditor;
+    containerGuides;
+    onStructureEdit;
+    designSystem = new DesignSystemControls();
 
     hudEl;
 
@@ -15080,6 +17325,14 @@
         .ajeito-prop--wide {
           grid-column: 1 / -1;
         }
+        #ajeito-dimension-limits > summary {
+          cursor: pointer;
+          color: var(--ajeito-text-secondary);
+          font-size: var(--ajeito-text-sm);
+        }
+        #ajeito-dimension-limits[open] > .ajeito-prop-grid {
+          margin-top: var(--ajeito-space-2);
+        }
         .ajeito-field--text {
           padding: 0 4px 0 6px;
         }
@@ -15142,6 +17395,15 @@
         }
         .ajeito-field--select[aria-expanded="true"] {
           border-color: var(--ajeito-border-focus);
+        }
+        .ajeito-field--native-select {
+          padding: 0 4px;
+          color: var(--ajeito-text-primary);
+          color-scheme: dark;
+          font-family: inherit;
+          font-size: var(--ajeito-text-sm);
+          text-overflow: ellipsis;
+          cursor: pointer;
         }
         .ajeito-field-value {
           flex: 1;
@@ -16731,9 +18993,6 @@
           border-radius: 50%;
           animation: ajeito-spin 0.8s linear infinite;
         }
-        .ajeito-apply-lock[data-phase="queued"] .ajeito-apply-lock-spinner {
-          border-top-color: var(--ajeito-warning);
-        }
         .ajeito-apply-lock-title {
           flex: 1;
           min-width: 0;
@@ -16827,9 +19086,6 @@
           line-height: 1.45;
           color: var(--ajeito-text-tertiary);
         }
-        .ajeito-apply-lock[data-phase="queued"] .ajeito-apply-lock-help {
-          color: var(--ajeito-warning);
-        }
         .ajeito-apply-lock-actions {
           display: flex;
           justify-content: flex-end;
@@ -16854,6 +19110,170 @@
   `;
 
   // ============================================================================
+  // MÓDULO: src-canvas/ui/shadow-host/styles-reference-guides.ts
+  // ============================================================================
+
+  const REFERENCE_GUIDE_STYLES = `
+        .ajeito-reference-guides {
+          position: absolute;
+          inset: 0;
+          overflow: clip;
+          z-index: 5;
+          pointer-events: none;
+          --ajeito-reference-ink: #67e8f9;
+        }
+        .ajeito-reference-ruler {
+          position: absolute;
+          display: block;
+          padding: 0;
+          border: 0;
+          background-color: var(--ajeito-bg-surface);
+          background-repeat: repeat;
+          color: var(--ajeito-text-secondary);
+          font: var(--ajeito-text-xs)/1 var(--ajeito-font-mono);
+          overflow: hidden;
+          pointer-events: auto;
+          touch-action: none;
+          user-select: none;
+        }
+        .ajeito-reference-ruler--y {
+          inset: 0 0 auto var(--ajeito-ruler-size);
+          height: var(--ajeito-ruler-size);
+          border-bottom: 1px solid var(--ajeito-border-default);
+          background-image: linear-gradient(to right, var(--ajeito-text-secondary) 1px, transparent 1px);
+          background-size: 10px 5px;
+          background-position: var(--ajeito-ruler-position, 0px) bottom;
+          background-repeat: repeat-x;
+          cursor: ns-resize;
+        }
+        .ajeito-reference-ruler--x {
+          inset: var(--ajeito-ruler-size) auto 0 0;
+          width: var(--ajeito-ruler-size);
+          border-right: 1px solid var(--ajeito-border-default);
+          background-image: linear-gradient(to bottom, var(--ajeito-text-secondary) 1px, transparent 1px);
+          background-size: 5px 10px;
+          background-position: right var(--ajeito-ruler-position, 0px);
+          background-repeat: repeat-y;
+          cursor: ew-resize;
+        }
+        .ajeito-reference-ruler > span { position: absolute; inset: 0; pointer-events: none; }
+        .ajeito-reference-ruler > span > span { position: absolute; }
+        .ajeito-reference-ruler--y > span > span {
+          top: 4px;
+          left: var(--ajeito-ruler-position);
+          padding-left: 3px;
+          border-left: 1px solid currentColor;
+        }
+        .ajeito-reference-ruler--x > span > span {
+          top: var(--ajeito-ruler-position);
+          left: 4px;
+          padding-top: 3px;
+          border-top: 1px solid currentColor;
+          writing-mode: vertical-rl;
+        }
+        .ajeito-reference-guide { position: absolute; }
+        .ajeito-reference-guide--x {
+          inset: 0 auto 0 var(--ajeito-guide-position);
+          border-left: 1px dashed var(--ajeito-reference-ink);
+          box-shadow: 1px 0 #0f172a80;
+        }
+        .ajeito-reference-guide--y {
+          inset: var(--ajeito-guide-position) 0 auto 0;
+          border-top: 1px dashed var(--ajeito-reference-ink);
+          box-shadow: 0 1px #0f172a80;
+        }
+        .ajeito-reference-marker {
+          position: absolute;
+          inset: 0 auto auto 0;
+          padding: 0;
+          border: 0;
+          border-radius: var(--ajeito-radius-sm);
+          background: #164e63;
+          color: var(--ajeito-reference-ink);
+          touch-action: none;
+          pointer-events: auto;
+        }
+        .ajeito-reference-guide--x .ajeito-reference-marker {
+          width: 18px;
+          height: var(--ajeito-ruler-size);
+          transform: translateX(-50%);
+          cursor: ew-resize;
+        }
+        .ajeito-reference-guide--y .ajeito-reference-marker {
+          width: var(--ajeito-ruler-size);
+          height: 18px;
+          transform: translateY(-50%);
+          cursor: ns-resize;
+        }
+        .ajeito-reference-marker::before {
+          content: '';
+          position: absolute;
+          inset: 7px;
+          background: currentColor;
+        }
+        .ajeito-reference-marker::after {
+          content: attr(data-position-label);
+          display: none;
+          position: absolute;
+          left: 100%;
+          top: 100%;
+          padding: 3px 5px;
+          border-radius: var(--ajeito-radius-sm);
+          background: #164e63;
+          color: #ecfeff;
+          white-space: nowrap;
+          font: var(--ajeito-text-xs)/1 var(--ajeito-font-mono);
+          pointer-events: none;
+        }
+        .ajeito-reference-marker:is(:hover, :focus-visible, [data-dragging])::after { display: block; }
+        .ajeito-reference-guides button:focus-visible {
+          outline: 2px solid var(--ajeito-reference-ink);
+          outline-offset: -2px;
+        }
+  `;
+
+  // ============================================================================
+  // MÓDULO: src-canvas/ui/shadow-host/styles-layout-editor.ts
+  // ============================================================================
+
+  const LAYOUT_EDITOR_STYLES = `
+        .ajeito-grid-lines { position: absolute; inset: 0; overflow: clip; z-index: 4; pointer-events: none; }
+        .ajeito-grid-line {
+          position: absolute; border: 0; padding: 0; background: transparent;
+          color: var(--ajeito-reference-ink, #67e8f9); pointer-events: auto; touch-action: none;
+        }
+        .ajeito-grid-line::after { content: ''; position: absolute; background: currentColor; }
+        .ajeito-grid-line:hover, .ajeito-grid-line:focus-visible { color: var(--ajeito-text-primary); }
+        .ajeito-grid-line--column { width: 12px; margin-left: -6px; cursor: col-resize; }
+        .ajeito-grid-line--column::after { inset: 0 5px; }
+        .ajeito-grid-line--row { height: 12px; margin-top: -6px; cursor: row-resize; }
+        .ajeito-grid-line--row::after { inset: 5px 0; }
+        .ajeito-drop-line.ajeito-drop-line--cell {
+          box-sizing: border-box; border: 2px solid #67e8f9; background: rgb(103 232 249 / 14%); box-shadow: none;
+        }
+        .ajeito-container-guide {
+          position: fixed; display: grid; overflow: clip; pointer-events: none; z-index: 3;
+        }
+        .ajeito-container-guide > i { background-color: rgb(103 232 249 / 12%); outline: 1px solid rgb(103 232 249 / 55%); outline-offset: -1px; }
+        .ajeito-layout-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+        .ajeito-design-fields { display: grid; gap: 8px; }
+        .ajeito-design-fields .ajeito-prop { min-width: 0; }
+        .ajeito-design-fields select { max-width: 100%; }
+        .ajeito-design-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; align-items: end; }
+        .ajeito-design-form textarea { min-height: var(--ajeito-control-h); resize: vertical; }
+        .ajeito-design-checkbox { display: flex; align-items: center; gap: 6px; }
+        .ajeito-screen-preview {
+          position: fixed; inset: 0; box-sizing: border-box; width: 100%; height: 100%; max-width: none; max-height: none;
+          margin: 0; padding: 0; border: 0; display: grid; color: var(--ajeito-text-primary);
+          grid-template-rows: auto minmax(0, 1fr); background: var(--ajeito-bg-surface); pointer-events: auto;
+        }
+        .ajeito-screen-preview-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; }
+        .ajeito-screen-preview-area { position: relative; overflow: auto; background: var(--ajeito-bg-base); }
+        .ajeito-screen-preview-frame { display: block; height: 100%; border: 0; background: white; margin-inline: auto; }
+        .ajeito-screen-preview:not([open]) { display: none; }
+  `;
+
+  // ============================================================================
   // MÓDULO: src-canvas/ui/shadow-host/styles.ts
   // ============================================================================
 
@@ -16872,6 +19292,8 @@
       ACCORDIONS_PALETTE_STYLES,
       DEVMODE_TOOLBAR_TOASTS_STYLES,
       CANVAS_TOOLS_STYLES,
+      REFERENCE_GUIDE_STYLES,
+      LAYOUT_EDITOR_STYLES,
       APPLY_LOCK_STYLES,
     ];
     return '\n' + parts.map((part) => part.slice(1)).join('') + '    ';
@@ -17026,6 +19448,7 @@
   // ============================================================================
 
   const CONFIRMATION_MS = 10 * 60 * 1000;
+  const START_CONFIRMATION_MS = 30 * 1000;
   const PHASE_ORDER = [
       'queued',
       'delivered',
@@ -17036,12 +19459,30 @@
   const APPLY_PHASE_LABELS = {
       sending: 'Enviando',
       queued: 'Na fila',
-      delivered: 'Agente recebeu',
+      delivered: 'Aguardando início da aplicação',
       working: 'Aplicando',
       done: 'Concluído',
       failed: 'Falhou',
       uncertain: 'Sem confirmação'
   };
+  function confirmationDeadline(item, phase = item.phase, expiresAt = item.expiresAt) {
+      switch(phase){
+          case 'queued':
+              return expiresAt ?? item.startedAt + CONFIRMATION_MS;
+          case 'delivered':
+              return (item.deliveryAt ?? item.startedAt) + START_CONFIRMATION_MS;
+          case 'working':
+              return (item.workingAt ?? item.deliveryAt ?? item.startedAt) + CONFIRMATION_MS;
+          default:
+              return Infinity;
+      }
+  }
+  function confirmationExpiredMessage(phase) {
+      if (phase === 'delivered') {
+          return 'O pedido chegou ao terminal, mas o agente ainda não confirmou o início. Você pode recuperar ou copiar o pedido.';
+      }
+      return 'O prazo de acompanhamento terminou. Você pode recuperar ou copiar o pedido.';
+  }
   class ApplyAttempts {
       store;
       serverUrl;
@@ -17079,29 +19520,20 @@
           this.save();
           this.onChange(attempt);
           clearTimeout(this.deadline);
-          let next = Infinity;
-          const now = Date.now();
-          for (const item of this.attempts){
-              if (item.phase === 'queued') next = Math.min(next, item.expiresAt ?? item.startedAt + CONFIRMATION_MS);
-              if (item.phase === 'working' || item.phase === 'delivered') next = Math.min(next, (item.deliveryAt ?? item.startedAt) + CONFIRMATION_MS);
-          }
+          const next = Math.min(...this.attempts.map((item)=>confirmationDeadline(item)));
           if (Number.isFinite(next)) {
               this.deadline = setTimeout(()=>{
                   const at = Date.now();
                   for (const item of this.attempts){
-                      const until = item.phase === 'queued' ? item.expiresAt ?? item.startedAt + CONFIRMATION_MS : (item.deliveryAt ?? item.startedAt) + CONFIRMATION_MS;
-                      if ([
-                          'queued',
-                          'working',
-                          'delivered'
-                      ].includes(item.phase) && at >= until) {
-                          this.markUncertain(item, 'O prazo de acompanhamento terminou. Você pode recuperar ou copiar o pedido.');
+                      if (at >= confirmationDeadline(item)) {
+                          this.markUncertain(item, confirmationExpiredMessage(item.phase));
                       }
                   }
-              }, Math.max(0, next - now));
+              }, Math.max(0, next - Date.now()));
           }
       }
       markUncertain(item, message) {
+          if (item.phase === 'uncertain' && item.message === message) return;
           item.phase = 'uncertain';
           item.message = message;
           this.changed(item);
@@ -17121,13 +19553,16 @@
           if (event.sessionId && event.sessionId !== item.sessionId) return false;
           if (item.phase === 'done' || item.phase === 'failed') return true;
           if (PHASE_ORDER.indexOf(phase) < PHASE_ORDER.indexOf(item.phase)) return true;
-          if (phase === 'queued' && event.expiresAt !== undefined && event.expiresAt <= Date.now()) {
-              this.markUncertain(item, 'O prazo da fila terminou.');
+          if (phase === 'queued' && (item.deliveryAt !== undefined || item.workingAt !== undefined) || phase === 'delivered' && item.workingAt !== undefined) return true;
+          const now = Date.now();
+          if (phase === 'delivered') item.deliveryAt ??= event.at ?? now;
+          if (phase === 'working') item.workingAt ??= event.at ?? now;
+          if (now >= confirmationDeadline(item, phase, event.expiresAt)) {
+              this.markUncertain(item, confirmationExpiredMessage(phase));
               return true;
           }
           if (item.phase === phase && item.message === event.message && item.expiresAt === event.expiresAt) return true;
           item.phase = phase;
-          if ((phase === 'delivered' || phase === 'working') && !item.deliveryAt) item.deliveryAt = event.at || Date.now();
           item.message = event.message;
           item.expiresAt = event.expiresAt;
           if (phase === 'done') item.payload = null;
@@ -17269,6 +19704,11 @@
     disabled: 'desativado',
   };
 
+  const STRUCTURE_LABELS = {
+    insert: 'inserir elemento', duplicate: 'duplicar elemento', remove: 'remover elemento',
+    wrap: 'envolver em container', move: 'mover elemento',
+  };
+
   function kebab(prop) {
     return prop.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
   }
@@ -17322,9 +19762,22 @@
       parts.push(`texto "${text.length > 24 ? `${text.slice(0, 23)}…` : text}"`);
     }
     if (rec.layoutAction?.type === 'reorder-in-parent') parts.push('nova ordem');
+    for (const action of rec.structureActions || []) parts.push(STRUCTURE_LABELS[action.type]);
+    for (const change of rec.componentPropsDiff || []) parts.push(`${change.prop} ${shortComponentValue(change.before)}→${shortComponentValue(change.after)}`);
     if (parts.length === 0) return 'ajustes visuais';
     const shown = parts.slice(0, MAX_CHANGES_PER_ITEM).join(', ');
     return parts.length > MAX_CHANGES_PER_ITEM ? `${shown} +${parts.length - MAX_CHANGES_PER_ITEM}` : shown;
+  }
+
+  function componentValue(value) {
+    if (value === null) return 'padrão';
+    if (typeof value === 'boolean') return value ? 'sim' : 'não';
+    return value || 'vazio';
+  }
+
+  function shortComponentValue(value) {
+    const label = componentValue(value).replace(/\s+/g, ' ');
+    return label.length > 24 ? `${label.slice(0, 23)}…` : label;
   }
 
   function shortFile(rec) {
@@ -17360,7 +19813,15 @@
       }
     }
     if (rec.textDiff?.changed) details.push(`Padrão · texto · ${rec.textDiff.original} → ${rec.textDiff.current}`);
+    for (const change of rec.componentPropsDiff || []) {
+      details.push(`Componente · ${change.prop} · ${componentValue(change.before)} → ${componentValue(change.after)}`);
+    }
     if (rec.layoutAction) details.push(`Padrão · posição · ${rec.layoutAction.previousIndex + 1} → ${rec.layoutAction.newIndex + 1}`);
+    for (const action of rec.structureActions || []) {
+      const target = action.targets.join(', ') || (action.tag ? `<${action.tag}>` : '');
+      details.push([STRUCTURE_LABELS[action.type], target, action.parent, action.before && `antes de ${action.before}`, action.text]
+        .filter(Boolean).join(' · '));
+    }
     if (rec.accessibilityCheck?.wcagLevel === 'FAIL') details.push(`Contraste abaixo de AA (${rec.accessibilityCheck.contrastRatio}:1)`);
     if (rec.boundaryContext?.warning) details.push(rec.boundaryContext.warning);
     for (const dimension of [rec.geometryDiff?.width, rec.geometryDiff?.height]) {
@@ -17545,9 +20006,9 @@
       }
       renderStatus() {
           const attempt = this.tracker.attempts[0];
-          const connection = !this.sseConnected ? 'Servidor desconectado' : this.agentListeners === 0 ? 'Agente fora de escuta' : '';
+          const connection = !this.sseConnected ? 'Servidor desconectado' : this.agentListeners === 0 && attempt?.phase !== 'delivered' && attempt?.phase !== 'working' ? 'Agente fora de escuta' : '';
           const empty = this.store.getModificationCount() === 0;
-          const hint = this.editModeEnabled && empty && !attempt ? this.hasSelection ? 'Edite uma cor ou um texto para habilitar o envio.' : `${SELECT_ELEMENT_HINT} Faça um ajuste para enviar.` : '';
+          const hint = this.editModeEnabled && empty && !attempt ? this.hasSelection ? 'Faça um ajuste para habilitar o envio.' : `${SELECT_ELEMENT_HINT} Faça um ajuste para enviar.` : '';
           const phase = attempt ? APPLY_PHASE_LABELS[attempt.phase] : '';
           const next = `<span role="status">${[
               phase,
@@ -17702,9 +20163,20 @@
             aria-label="Nota para o agente (opcional)" value="${escapeHtmlLabel(this.store.getUserNotes())}">
           ${this.secondaryButtons('more-')}
         </div>
+        ${this.editModeEnabled && this.callbacks.onToggleReferenceGuides ? `<button type="button" class="ajeito-btn" id="ajeito-btn-reference-guides"
+          aria-pressed="${Boolean(this.callbacks.areReferenceGuidesEnabled?.())}">Guias de régua</button>` : ''}
+        ${this.callbacks.onScreenPreview ? '<button type="button" class="ajeito-btn" id="ajeito-btn-screen-preview">Presets de tela</button>' : ''}
         <button type="button" class="ajeito-btn" id="ajeito-btn-shortcuts">Ações e atalhos</button>
         <button type="button" class="ajeito-btn" id="ajeito-btn-more-close">Fechar</button>`;
           this.bindSecondary(this.moreEl, 'more-');
+          this.onClick('reference-guides', ()=>{
+              this.callbacks.onToggleReferenceGuides?.();
+              this.toggleMore(false);
+          }, this.moreEl);
+          this.onClick('screen-preview', ()=>{
+              this.toggleMore(false);
+              this.callbacks.onScreenPreview?.();
+          }, this.moreEl);
           this.onClick('more-close', ()=>this.toggleMore(false), this.moreEl);
           this.onClick('shortcuts', ()=>{
               this.toggleMore(false);
@@ -17714,10 +20186,13 @@
           <li>Duplo clique edita texto. Enter confirma e Esc cancela.</li>
           <li>No canvas, Shift+Enter seleciona o pai, Enter seleciona o filho e as setas ajustam a posição.</li>
           <li>Ctrl+Z ou Cmd+Z desfaz. Adicione Shift para refazer.</li>
+          <li>Em Mais → Guias de régua, arraste da borda superior ou esquerda para criar uma guia. Com a régua focada, Enter também cria. No marcador, use as setas para mover e Delete para remover.</li>
+          <li>No HUD → Grid, ative a edição de divisões e arraste ou use as setas. Para mover um item entre células, ative o modo no Grid do item.</li>
+          <li>No HUD → Estrutura, escolha Mover para container e selecione o destino no canvas ou em Camadas.</li>
         </ul>`, 'ajeito-btn-more');
           }, this.moreEl);
           const first = this.moreEl.querySelector('#ajeito-input-more-notes');
-          (first?.getClientRects().length ? first : this.moreEl.querySelector('#ajeito-btn-shortcuts'))?.focus();
+          (first?.getClientRects().length ? first : this.moreEl.querySelector('#ajeito-btn-reference-guides, #ajeito-btn-shortcuts'))?.focus();
       }
       showDialog(title, body, trigger) {
           this.dialogTrigger = trigger;
@@ -17744,7 +20219,7 @@
           if (this.submitting || this.checkingQueue || this.applyLocked || !this.store.getModificationCount()) return;
           const payload = structuredClone(this.store.buildPayload());
           if (!payload.modifications.length) return;
-          if (explicit || payload.modifications.some((mod)=>mod.targetScope !== 'instance-only')) {
+          if (explicit || payload.modifications.some((mod)=>mod.targetScope !== 'instance-only' || mod.structureActions?.length || mod.componentPropsDiff?.length)) {
               const queue = this.tracker.queue;
               this.review(payload, explicit ? 'ajeito-btn-review' : 'ajeito-btn-apply', queue && queue.expiresAt > Date.now() ? queue : undefined);
           } else {
@@ -18544,6 +21019,7 @@
     opacityBackup = null;
     /** Consulta externa: o HUD está em edição inline de texto? */
     isInlineEditingProbe = null;
+    editsGridPlacement;
     /**
      * Sessão de nudge (Alt+arraste / ajuste de margem) do gesto em andamento: ponto de partida do store
      * (profundidade da pilha undo) e dos estilos inline tocados. Permite REVERTER o gesto inteiro ao cancelar.
@@ -18737,6 +21213,9 @@
       );
       const initialIndex = siblings.indexOf(el);
       let candidateTargetIndex = initialIndex;
+      const gridItem = this.editsGridPlacement?.(parent) && isGrid(getComputedStyle(parent).display)
+        && !['absolute', 'fixed'].includes(computed.position);
+      let gridCandidate = null;
       let hasMovedThreshold = false;
 
       const listCtx = SelectionEngine.detectListContext(el);
@@ -18752,6 +21231,26 @@
         }
         hasMovedThreshold = true;
         this.isDragging = true;
+
+        gridCandidate = null;
+        if (gridItem && !moveEvt.altKey) {
+          this.hideGuides();
+          this.restoreDragOpacity();
+          candidateTargetIndex = initialIndex;
+          gridCandidate = gridDrop(el, startX, startY, moveEvt.clientX, moveEvt.clientY);
+          const indicator = this.dropIndicatorEl;
+          indicator.classList.toggle('ajeito-drop-line--cell', Boolean(gridCandidate));
+          this.dropBadgeEl.style.display = 'none';
+          if (gridCandidate) {
+            const { col, row } = gridCandidate;
+            Object.assign(indicator.style, {
+              display: 'block', left: `${col.start}px`, top: `${row.start}px`,
+              width: `${col.end - col.start}px`, height: `${row.end - row.start}px`,
+            });
+          } else indicator.style.display = 'none';
+          return;
+        }
+        this.dropIndicatorEl.classList.remove('ajeito-drop-line--cell');
 
         // Modo A: Se o usuário segurar Alt (ou não tiver irmãos para reordenar), faz Nudge de espaçamento com réguas vermelhas estilo Figma
         if (moveEvt.altKey || siblings.length < 2) {
@@ -18983,6 +21482,17 @@
         const wasDragging = this.isDragging;
         // Soltar confirma o ajuste já gravado durante o gesto.
         this.finishDrag();
+
+        if (wasDragging && gridCandidate && el.parentElement === parent && !event.altKey) {
+          const { col, row } = gridCandidate;
+          const options = { stateTarget: 'default', exactValueRequested: true };
+          this.store.batchLayoutEdit(() => {
+            this.store.recordStyleChange(el, 'gridColumn', col.value, options);
+            this.store.recordStyleChange(el, 'gridRow', row.value, options);
+          });
+          this.onUpdateUI();
+          return;
+        }
 
         if (wasDragging && candidateTargetIndex !== initialIndex && candidateTargetIndex >= 0) {
           this.store.recordReorderInParent(el, parent, initialIndex, candidateTargetIndex);
@@ -20691,16 +23201,6 @@
   // MÓDULO: src-canvas/ui/apply-lock.ts
   // ============================================================================
 
-  const LOCK_PHASE_TITLES = {
-      queued: 'Na fila',
-      delivered: 'Agente recebeu · preparando',
-      working: 'Aplicando no código'
-  };
-  const LOCK_STATUS = {
-      queued: 'O pedido aguarda um agente.',
-      delivered: 'O agente está lendo o pedido.',
-      working: 'O agente está editando os arquivos.'
-  };
   function formatElapsed(ms) {
       const seconds = Math.max(0, Math.floor(ms / 1000));
       return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
@@ -20725,13 +23225,12 @@
       now() {
           return this.deps.now?.() ?? Date.now();
       }
-      open(payload, delivered, startedAt = this.now()) {
+      open(payload, startedAt = this.now()) {
           if (this.state) return;
           this.state = {
               attemptId: payload.attemptId,
               sessionId: payload.sessionId,
-              startedAt,
-              phase: delivered === 0 ? 'queued' : 'delivered'
+              startedAt
           };
           this.previousFocus = this.container.activeElement || document.activeElement;
           const root = document.createElement('div');
@@ -20741,7 +23240,7 @@
         <div class="ajeito-apply-lock-card" role="dialog" aria-modal="true" aria-labelledby="ajeito-apply-lock-title" aria-describedby="ajeito-apply-lock-status" tabindex="-1">
           <div class="ajeito-apply-lock-head">
             <span class="ajeito-apply-lock-spinner" aria-hidden="true"></span>
-            <h2 class="ajeito-apply-lock-title" id="ajeito-apply-lock-title"></h2>
+            <h2 class="ajeito-apply-lock-title" id="ajeito-apply-lock-title">Aplicando no código</h2>
             <span class="ajeito-apply-lock-timer" role="timer" aria-label="Tempo decorrido"></span>
           </div>
           <p class="ajeito-apply-lock-status" id="ajeito-apply-lock-status" aria-live="polite"></p>
@@ -20776,9 +23275,7 @@
               this.release(event.phase, event.message);
               return;
           }
-          if (current.phase === 'working' && event.phase !== 'working') return;
-          current.phase = event.phase;
-          this.renderState(event.message);
+          if (event.phase === 'working') this.renderState(event.message);
       }
       release(reason, message, toast = true) {
           if (!this.state) return;
@@ -20801,17 +23298,415 @@
       }
       renderState(message) {
           if (!this.state || !this.root) return;
-          const phase = this.state.phase;
-          this.root.setAttribute('data-phase', phase);
-          const title = this.root.querySelector('.ajeito-apply-lock-title');
-          if (title) title.textContent = LOCK_PHASE_TITLES[phase];
           const status = this.root.querySelector('.ajeito-apply-lock-status');
-          if (status) status.textContent = message || LOCK_STATUS[phase];
+          if (status) status.textContent = message || 'O agente está editando os arquivos.';
           this.renderTimer();
       }
       renderTimer() {
           const timer = this.root?.querySelector('.ajeito-apply-lock-timer');
           if (timer && this.state) timer.textContent = formatElapsed(this.now() - this.state.startedAt);
+      }
+  }
+
+  // ============================================================================
+  // MÓDULO: src-canvas/ui/reference-guides.ts
+  // ============================================================================
+
+  const REFERENCE_RULER_SIZE = 24;
+  const REFERENCE_TICK_INTERVAL = 100;
+  const REFERENCE_GUIDE_LABELS = { x: 'vertical', y: 'horizontal' };
+
+  class ReferenceGuides {
+    element = document.createElement('section');
+    rulers;
+    ticks;
+    guides = [];
+    editMode = false;
+    enabled = false;
+    storageKey = '';
+    frame = 0;
+    dragCancel = null;
+
+    constructor(overlay) {
+      this.element.className = 'ajeito-reference-guides';
+      this.element.setAttribute('aria-label', 'Guias de referência');
+      this.element.hidden = true;
+      this.element.style.setProperty('--ajeito-ruler-size', `${REFERENCE_RULER_SIZE}px`);
+
+      this.rulers = { x: this.createRuler('x'), y: this.createRuler('y') };
+      this.ticks = { x: document.createElement('span'), y: document.createElement('span') };
+      for (const axis of ['x', 'y']) {
+        this.ticks[axis].setAttribute('aria-hidden', 'true');
+        this.rulers[axis].append(this.ticks[axis]);
+        this.element.append(this.rulers[axis]);
+      }
+      overlay.prepend(this.element);
+
+      window.addEventListener('scroll', () => this.scheduleDraw(), { passive: true });
+      window.addEventListener('resize', () => this.scheduleDraw());
+      window.addEventListener('popstate', () => this.loadPage());
+      const navigation = (window).navigation;
+      if (navigation) navigation.addEventListener('currententrychange', () => this.loadPage());
+      else if (typeof MutationObserver !== 'undefined' && document.body) {
+        // Em navegadores sem Navigation API, o render do roteador sinaliza a troca de página.
+        const observer = new MutationObserver(() => this.loadPage());
+        observer.observe(document.body, { childList: true, subtree: true });
+      }
+    }
+
+    setEditMode(enabled) {
+      this.editMode = enabled;
+      this.loadPage();
+      this.updateVisibility();
+    }
+
+    isEnabled() {
+      this.loadPage();
+      return this.enabled;
+    }
+
+    reload() {
+      this.storageKey = '';
+      this.loadPage();
+    }
+
+    toggle() {
+      this.loadPage();
+      this.enabled = !this.enabled;
+      this.updateVisibility();
+      this.save();
+    }
+
+    cancelDrag() {
+      const cancel = this.dragCancel;
+      if (!cancel) return false;
+      cancel();
+      return true;
+    }
+
+    loadPage() {
+      const key = `ajeito:reference-guides:${window.location.pathname}`;
+      if (this.storageKey === key) return;
+      this.cancelDrag();
+      for (const guide of this.guides.splice(0)) guide.element.remove();
+      this.storageKey = key;
+      this.enabled = false;
+      try {
+        const state = JSON.parse(window.localStorage.getItem(key) ?? 'null');
+        this.enabled = state?.enabled === true;
+        if (Array.isArray(state?.guides)) {
+          for (const guide of state.guides) {
+            if ((guide?.axis === 'x' || guide?.axis === 'y') && Number.isFinite(guide.position)) {
+              this.guides.push(this.createGuide(guide.axis, guide.position));
+            }
+          }
+        }
+      } catch { /* Guias continuam disponíveis se o navegador bloquear o armazenamento. */ }
+      this.updateVisibility();
+    }
+
+    save() {
+      const guides = this.guides.map(({ axis, position }) => ({ axis, position }));
+      try {
+        window.localStorage.setItem(this.storageKey, JSON.stringify({ enabled: this.enabled, guides }));
+      } catch { /* Mantém as guias desta página durante a sessão. */ }
+    }
+
+    updateVisibility() {
+      this.element.hidden = !(this.editMode && this.enabled);
+      if (this.element.hidden) this.cancelDrag();
+      else this.scheduleDraw();
+    }
+
+    createRuler(axis) {
+      const ruler = document.createElement('button');
+      ruler.type = 'button';
+      ruler.className = `ajeito-reference-ruler ajeito-reference-ruler--${axis}`;
+      const label = `Adicionar guia ${REFERENCE_GUIDE_LABELS[axis]}`;
+      ruler.setAttribute('aria-label', label);
+      ruler.title = `${label}. Arraste da régua ou pressione Enter.`;
+      ruler.addEventListener('pointerdown', (event) => this.startDrag(event, ruler, axis));
+      ruler.addEventListener('click', (event) => {
+        if (event.detail !== 0) return;
+        const position = this.toPagePosition(axis, this.viewportEnd(axis) / 2);
+        const guide = this.createGuide(axis, position);
+        this.guides.push(guide);
+        this.save();
+        guide.marker.focus({ preventScroll: true });
+      });
+      return ruler;
+    }
+
+    createGuide(axis, position) {
+      const element = document.createElement('div');
+      element.className = `ajeito-reference-guide ajeito-reference-guide--${axis}`;
+      const marker = document.createElement('button');
+      marker.type = 'button';
+      marker.className = 'ajeito-reference-marker';
+      const guide = { axis, position, element, marker };
+      marker.addEventListener('pointerdown', (event) => this.startDrag(event, marker, axis, guide));
+      marker.addEventListener('keydown', (event) => this.onGuideKey(event, guide));
+      element.append(marker);
+      this.element.append(element);
+      this.drawGuide(guide);
+      return guide;
+    }
+
+    startDrag(event, target, axis, existing) {
+      if (!event.isPrimary || event.button !== 0 || this.dragCancel) return;
+      event.preventDefault();
+      target.focus({ preventScroll: true });
+      target.setPointerCapture(event.pointerId);
+
+      const start = this.toPagePosition(axis, this.clientPosition(axis, event));
+      const original = existing?.position ?? start;
+      const offset = original - start;
+      const guide = existing ?? this.createGuide(axis, original);
+      guide.marker.dataset.dragging = 'true';
+      const positionAt = (e) => this.toPagePosition(axis, this.clientPosition(axis, e)) + offset;
+      const drawAt = (e) => {
+        guide.position = positionAt(e);
+        this.drawGuide(guide);
+      };
+      const restore = () => {
+        delete guide.marker.dataset.dragging;
+        if (!existing) guide.element.remove();
+        else {
+          guide.position = original;
+          this.drawGuide(guide);
+        }
+      };
+      const stopTracking = listenForDrag(event.pointerId, drawAt, (end) => {
+        this.dragCancel = null;
+        const crossesPage = end && (existing || (this.isOnPage('x', end.clientX) && this.isOnPage('y', end.clientY)));
+        if (!end || !crossesPage || !this.isOnPage(axis, positionAt(end) - this.scrollOffset(axis))) {
+          restore();
+          return;
+        }
+        drawAt(end);
+        delete guide.marker.dataset.dragging;
+        if (!existing) this.guides.push(guide);
+        this.save();
+        guide.marker.focus({ preventScroll: true });
+      });
+      this.dragCancel = () => {
+        this.dragCancel = null;
+        stopTracking();
+        if (target.hasPointerCapture(event.pointerId)) target.releasePointerCapture(event.pointerId);
+        restore();
+      };
+    }
+
+    onGuideKey(event, guide) {
+      if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+      if (event.key === 'Delete' || event.key === 'Backspace') {
+        event.preventDefault();
+        this.cancelDrag();
+        this.guides.splice(this.guides.indexOf(guide), 1);
+        guide.element.remove();
+        this.save();
+        this.rulers[guide.axis].focus({ preventScroll: true });
+        return;
+      }
+      const [start, end] = guide.axis === 'x' ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown'];
+      if (event.key !== start && event.key !== end) return;
+      event.preventDefault();
+      this.cancelDrag();
+      const step = (event.shiftKey ? 8 : 1) * (event.key === start ? -1 : 1);
+      const next = guide.position + step;
+      if (!this.isOnPage(guide.axis, next - this.scrollOffset(guide.axis))) return;
+      guide.position = next;
+      this.drawGuide(guide);
+      this.save();
+    }
+
+    scheduleDraw() {
+      if (this.element.hidden || this.frame) return;
+      this.frame = requestAnimationFrame(() => {
+        this.frame = 0;
+        this.loadPage();
+        if (this.element.hidden) return;
+        this.drawRuler('x');
+        this.drawRuler('y');
+        for (const guide of this.guides) this.drawGuide(guide);
+      });
+    }
+
+    drawRuler(axis) {
+      const rulerAxis = axis === 'x' ? 'y' : 'x';
+      const scroll = this.scrollOffset(rulerAxis);
+      const position = -REFERENCE_RULER_SIZE - scroll;
+      const first = Math.ceil(-position / REFERENCE_TICK_INTERVAL) * REFERENCE_TICK_INTERVAL;
+      const ticks = this.ticks[axis];
+      const fragment = document.createDocumentFragment();
+      for (let value = first; value + position < this.viewportEnd(rulerAxis) - REFERENCE_RULER_SIZE; value += REFERENCE_TICK_INTERVAL) {
+        const label = document.createElement('span');
+        label.textContent = String(value);
+        label.style.setProperty('--ajeito-ruler-position', `${value + position}px`);
+        fragment.append(label);
+      }
+      this.rulers[axis].style.setProperty('--ajeito-ruler-position', `${position % 10}px`);
+      ticks.replaceChildren(fragment);
+    }
+
+    drawGuide(guide) {
+      const clientPosition = guide.position - this.scrollOffset(guide.axis);
+      guide.element.hidden = !this.isOnPage(guide.axis, clientPosition);
+      guide.element.style.setProperty('--ajeito-guide-position', `${clientPosition}px`);
+      const label = `Guia ${REFERENCE_GUIDE_LABELS[guide.axis]} · ${guide.position} px`;
+      guide.marker.setAttribute('aria-label', label);
+      guide.marker.title = `${label}. Arraste ou use as setas. Pressione Delete para remover.`;
+      guide.marker.dataset.positionLabel = `${guide.position} px`;
+    }
+
+    clientPosition(axis, event) {
+      return axis === 'x' ? event.clientX : event.clientY;
+    }
+
+    scrollOffset(axis) {
+      return axis === 'x' ? window.scrollX : window.scrollY;
+    }
+
+    toPagePosition(axis, position) {
+      return Math.round(position + this.scrollOffset(axis));
+    }
+
+    viewportEnd(axis) {
+      return axis === 'x' ? document.documentElement.clientWidth : document.documentElement.clientHeight;
+    }
+
+    isOnPage(axis, position) {
+      return position >= REFERENCE_RULER_SIZE && position < this.viewportEnd(axis);
+    }
+  }
+
+  // ============================================================================
+  // MÓDULO: src-canvas/ui/container-guides.ts
+  // ============================================================================
+
+  class ContainerGuides {
+      overlay;
+      route = '';
+      settings = new Map();
+      layers = new Map();
+      observed = new Set();
+      observer = new ResizeObserver(()=>this.schedule());
+      enabled = false;
+      frame = 0;
+      constructor(overlay) {
+          this.overlay = overlay;
+          window.addEventListener('scroll', ()=>this.schedule(), true);
+          window.addEventListener('resize', ()=>this.schedule());
+          window.addEventListener('popstate', ()=>this.schedule());
+          const navigation = window.navigation;
+          navigation?.addEventListener('currententrychange', ()=>this.schedule());
+          new MutationObserver(()=>this.schedule()).observe(document.body, {
+              childList: true,
+              subtree: true
+          });
+      }
+      setEditMode(enabled) {
+          this.enabled = enabled;
+          this.draw();
+      }
+      reload() {
+          this.route = '';
+          this.draw();
+      }
+      get(el) {
+          this.loadPage();
+          return this.settings.get(buildDeterministicSelector(el));
+      }
+      set(el, value) {
+          this.loadPage();
+          const selector = buildDeterministicSelector(el);
+          if (!selector) return;
+          if (value) this.settings.set(selector, value);
+          else this.settings.delete(selector);
+          try {
+              localStorage.setItem(this.route, JSON.stringify([
+                  ...this.settings
+              ]));
+          } catch  {}
+          this.draw();
+      }
+      schedule() {
+          if (!this.enabled || this.frame) return;
+          this.frame = requestAnimationFrame(()=>{
+              this.frame = 0;
+              this.draw();
+          });
+      }
+      loadPage() {
+          const key = `ajeito:container-guides:${location.pathname}`;
+          if (key === this.route) return;
+          this.route = key;
+          this.settings.clear();
+          try {
+              const entries = JSON.parse(localStorage.getItem(key) || 'null');
+              if (!Array.isArray(entries)) return;
+              for (const entry of entries){
+                  if (!Array.isArray(entry) || typeof entry[0] !== 'string') continue;
+                  const value = entry[1];
+                  if (value && [
+                      value.columns,
+                      value.rows
+                  ].every((n)=>Number.isInteger(n) && n >= 1 && n <= 24) && Number.isFinite(value.gap) && value.gap >= 0 && value.gap <= 256) {
+                      this.settings.set(entry[0], value);
+                  }
+              }
+          } catch  {}
+      }
+      draw() {
+          this.loadPage();
+          const visible = new Set();
+          const used = new Set();
+          if (this.enabled) {
+              for (const [selector, { columns, rows, gap }] of this.settings){
+                  let el;
+                  try {
+                      el = document.querySelector(selector);
+                  } catch  {
+                      continue;
+                  }
+                  if (!el || !el.getClientRects().length) continue;
+                  const rect = el.getBoundingClientRect();
+                  let layer = this.layers.get(selector);
+                  if (!layer) {
+                      layer = document.createElement('div');
+                      layer.className = 'ajeito-container-guide';
+                      layer.setAttribute('aria-hidden', 'true');
+                      this.overlay.prepend(layer);
+                      this.layers.set(selector, layer);
+                  }
+                  visible.add(selector);
+                  used.add(el);
+                  Object.assign(layer.style, {
+                      left: `${rect.left}px`,
+                      top: `${rect.top}px`,
+                      width: `${rect.width}px`,
+                      height: `${rect.height}px`,
+                      gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+                      gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))`,
+                      columnGap: `${Math.min(gap, rect.width / columns)}px`,
+                      rowGap: `${Math.min(gap, rect.height / rows)}px`
+                  });
+                  if (layer.children.length !== columns * rows) {
+                      layer.replaceChildren(...Array.from({
+                          length: columns * rows
+                      }, ()=>document.createElement('i')));
+                  }
+              }
+          }
+          for (const [selector, layer] of this.layers){
+              if (!visible.has(selector)) {
+                  layer.remove();
+                  this.layers.delete(selector);
+              }
+          }
+          for (const el of this.observed)if (!used.has(el)) this.observer.unobserve(el);
+          for (const el of used)if (!this.observed.has(el)) this.observer.observe(el);
+          this.observed = used;
       }
   }
 
@@ -20837,6 +23732,7 @@
 
 
 
+
   // Tag `<script data-ajeito>` capturada na avaliação do script (depois, `document.currentScript` é null).
   const AJEITO_BOOT_SCRIPT =
     typeof document !== 'undefined' ? findAjeitoScriptTag(document, document.currentScript) : null;
@@ -20855,6 +23751,9 @@
     sseClient;
     interactionLock;
     applyLock;
+    referenceGuides;
+    screenPreview;
+    pendingMove = null;
     /** true quando o guard de produção bloqueou a montagem (instância inerte: sem UI, SSE ou fetch). */
     blockedByRuntimeGuard = false;
 
@@ -20879,14 +23778,23 @@
       AjeitoCanvasApp.suppressAstroDevToolbar();
 
       this.shadowHost = new ShadowHost();
+      this.referenceGuides = new ReferenceGuides(this.shadowHost.getOverlayLayer());
       this.store = new SessionStore();
-      this.store.isolateTabDraft();
+      const sharedDraft = screenPreviewDraftKey();
+      if (sharedDraft) this.store.setStorageKey(sharedDraft);
+      else this.store.isolateTabDraft();
       const serverUrl = resolveAjeitoServerUrl(AJEITO_BOOT_SCRIPT);
 
       this.shield = new EventShield({
         onUndoShortcut: () => this.handleUndo(),
         onRedoShortcut: () => this.handleRedo(),
         onEscapePressed: () => {
+          if (this.referenceGuides.cancelDrag() || this.hud.gridTrackEditor?.cancelDrag()) return;
+          if (this.pendingMove) {
+            this.pendingMove = null;
+            this.shadowHost.showToast('Movimentação cancelada.', 'info');
+            return;
+          }
           if (this.topbar?.dismissInner()) return;
           if (this.hud.activeScrub) { this.hud.activeScrub.cancel(); return; }
           if (this.hud.openMenu) {
@@ -20998,7 +23906,14 @@
           this.overlay.setHoveredElement(el);
         },
         onSelectChange: (el, listCtx, allSelected) => {
+          if (el && this.pendingMove && !this.pendingMove.includes(el)) {
+            const targets = this.pendingMove;
+            this.pendingMove = null;
+            if (this.commitStructure({ type: 'move', targets, parent: el })) return;
+            this.pendingMove = targets;
+          }
           const selectionList = allSelected && allSelected.length > 0 ? allSelected : (el ? [el] : []);
+          this.hud.gridTrackEditor?.keepForSelection(el);
           this.notifySelectionBoundary(el);
           this.syncPageInstances(el, listCtx);
           this.overlay.setSelectedElement(el, selectionList);
@@ -21040,6 +23955,46 @@
         this.topbar.focusControl('ajeito-btn-layers');
       };
       this.hud.onResizeDimension = (el, dimension, value) => this.overlay.resizeDimension(el, dimension, value);
+      this.hud.gridTrackEditor = new GridTrackEditor(this.shadowHost.getOverlayLayer(), this.store, () => {
+        this.overlay.scheduleSync();
+        this.gizmos.syncPositions();
+        this.hud.refresh();
+      });
+      this.dragEngine.editsGridPlacement = (parent) => Boolean(this.hud.gridTrackEditor?.editsItemsIn(parent));
+      this.hud.containerGuides = new ContainerGuides(this.shadowHost.getOverlayLayer());
+      this.store.onChange(() => this.hud.containerGuides?.schedule());
+      this.hud.onStructureEdit = (edit) => this.handleStructureEdit(edit);
+      if (!isScreenPreviewFrame()) {
+        this.screenPreview = new ScreenPreview(this.shadowHost.getUILayer(), AJEITO_BOOT_SCRIPT,
+          () => {
+            if (this.applyLock.isLocked() || !this.topbar.canShowApplyOverlay()) return null;
+            this.clearSelection();
+            if (!this.store.persistToLocalStorage()) {
+              this.shadowHost.showToast('Ative o armazenamento local para levar o rascunho à prévia.', 'warning');
+              return null;
+            }
+            this.store.enableAutoPersistence(false);
+            this.sseClient.disconnect();
+            this.setEditMode(false);
+            return this.store.getStorageKey();
+          },
+          (hadEditor) => {
+            this.store.enableAutoPersistence();
+            if (hadEditor) {
+              this.store.clearSession(true, true);
+              // Se o rascunho foi descartado na prévia, o armazenamento pode estar vazio.
+              this.store.restoreFromLocalStorage();
+              this.referenceGuides.reload();
+              this.hud.containerGuides?.reload();
+            }
+            this.topbar.render();
+            this.setEditMode(this.store.isEditMode());
+            this.sseClient.connect();
+            this.topbar.restoreAttempts();
+            this.topbar.focusControl('ajeito-btn-more');
+          },
+          (message) => this.shadowHost.showToast(message, 'warning'));
+      }
 
       this.topbar = new TopBarBridge(
         this.shadowHost.getUILayer(),
@@ -21047,6 +24002,9 @@
         {
           onToggleEditMode: (enabled) => this.setEditMode(enabled),
           onToggleLayers: () => this.toggleLayersDrawer(),
+          onToggleReferenceGuides: () => this.referenceGuides.toggle(),
+          areReferenceGuidesEnabled: () => this.referenceGuides.isEnabled(),
+          onScreenPreview: this.screenPreview ? () => this.screenPreview?.open() : undefined,
           onSelectParent: () => {
             const parent = this.selectionEngine.selectParentElement();
             if (!parent) {
@@ -21060,8 +24018,8 @@
           onApplyChange: (attempt) => {
             if (!attempt.released && this.topbar.canShowApplyOverlay() && !this.applyLock.isLocked() && attempt.payload &&
               this.store.getModificationCount() === 0 && !this.hud.isInlineEditing() &&
-              (attempt.phase === 'delivered' || attempt.phase === 'working')) {
-              this.applyLock.open(attempt.payload, 1, attempt.deliveryAt ?? attempt.startedAt);
+              attempt.phase === 'working') {
+              this.applyLock.open(attempt.payload, attempt.workingAt ?? attempt.startedAt);
             }
             if (!this.applyLock.matches(attempt.id)) return;
             if (attempt.phase === 'uncertain') this.applyLock.release('timeout', null, false);
@@ -21073,12 +24031,13 @@
         serverUrl
       );
 
-      // Overlay de "aplicando no código": abre quando o /apply é aceito e fecha no apply-status done/failed
+      // O overlay abre quando o agente confirma o início e fecha quando o acompanhamento termina.
       this.applyLock = new ApplyLock(this.shadowHost.getShadowRoot(), {
         guard: this.interactionLock,
         onToast: (msg, variant, durationMs) => this.shadowHost.showToast(msg, variant, durationMs),
         onLockChange: (locked) => {
           this.topbar.setApplyLocked(locked);
+          if (locked) this.referenceGuides.cancelDrag();
           if (!locked && !this.shadowHost.getShadowRoot().activeElement) this.topbar.focusControl('ajeito-btn-apply');
         },
         onRelease: (id) => this.topbar.releaseApply(id),
@@ -21284,6 +24243,8 @@
     }
 
     setEditMode(enabled) {
+      this.referenceGuides.setEditMode(enabled);
+      this.hud.containerGuides?.setEditMode(enabled);
       if (enabled) {
         // A seleção precisa registrar seus ouvintes ANTES do shield: o shield bloqueia `dblclick`
         // com stopImmediatePropagation na fase de captura e, se rodasse primeiro, a edição de texto
@@ -21292,6 +24253,7 @@
         this.shield.enable();
         this.dragEngine.enable();
       } else {
+        this.pendingMove = null;
         this.shield.disable();
         this.selectionEngine.disable();
         this.dragEngine.disable();
@@ -21303,14 +24265,40 @@
       this.selectionEngine.clearSelection();
     }
 
+    handleStructureEdit(edit) {
+      if (edit.type === 'move') {
+        this.pendingMove = edit.targets;
+        this.shadowHost.showToast('Selecione o container de destino no canvas ou em Camadas. Esc cancela.', 'info', 4800);
+        return;
+      }
+      this.pendingMove = null;
+      if (edit.type === 'insert') this.commitStructure(edit);
+      else this.commitStructure({ type: edit.type, targets: edit.targets });
+    }
+
+    commitStructure(edit) {
+      const selection = this.store.recordStructureEdit(edit);
+      if (!selection) {
+        this.shadowHost.showToast(edit.type === 'wrap' ? 'Selecione irmãos consecutivos que possam compartilhar um container.'
+          : 'Esta operação precisa de elementos e containers compatíveis.', 'warning');
+        return false;
+      }
+      this.selectionEngine.selectElementProgrammatically(selection);
+      this.hud.hudEl.querySelector('[role="tab"][aria-selected="true"]')?.focus();
+      return true;
+    }
+
     toggleLayersDrawer() {
       const isOpen = this.layersDrawer.toggle();
       this.topbar.setLayersOpen(isOpen);
     }
 
     handleUndo() {
-      const restoredEl = this.store.undoLastAction();
+      const restoredEl = this.store.undoLayoutEdit();
       if (restoredEl) {
+        if (this.selectionEngine.getSelectedElements().some((el) => !el.isConnected)) {
+          this.selectionEngine.selectElementProgrammatically(restoredEl.isConnected ? restoredEl : null);
+        }
         this.overlay.scheduleSync();
         this.gizmos.syncPositions();
         this.hud.refresh();
@@ -21320,8 +24308,11 @@
     }
 
     handleRedo() {
-      const restoredEl = this.store.redoLastAction();
+      const restoredEl = this.store.redoLayoutEdit();
       if (restoredEl) {
+        if (this.selectionEngine.getSelectedElements().some((el) => !el.isConnected)) {
+          this.selectionEngine.selectElementProgrammatically(restoredEl.isConnected ? restoredEl : null);
+        }
         this.overlay.scheduleSync();
         this.gizmos.syncPositions();
         this.hud.refresh();

@@ -21,8 +21,10 @@ export class SessionStoreRecords extends SessionStoreBase {
    */
   public getModificationCount(): number {
     let n = 0;
+    const anchors = new Set(this.structureDraft?.active.map((entry) => entry.anchor));
     for (const [el, rec] of this.records.entries()) {
       // Elemento que saiu do DOM (HMR/remount) não vai no payload: também não conta no botão.
+      if (anchors.has(el)) { n++; continue; }
       if (el.isConnected === false) continue;
       if (SessionStoreRecords.hasModifications(rec)) n++;
     }
@@ -74,6 +76,7 @@ export class SessionStoreRecords extends SessionStoreBase {
     return (
       Object.keys(rec.styleDiff).length > 0 ||
       Boolean(rec.textDiff?.changed) ||
+      Boolean(rec.componentPropsDiff?.length) ||
       Boolean(rec.geometryDiff && Object.keys(rec.geometryDiff).length > 0) ||
       Boolean(rec.layoutAction)
     );
@@ -81,6 +84,11 @@ export class SessionStoreRecords extends SessionStoreBase {
 
   public getRecordForElement(el: HTMLElement): ElementModificationRecord | undefined {
     return this.records.get(el);
+  }
+
+  protected getDuplicateBaselineStyle(el: HTMLElement): string | undefined {
+    const styles = this.records.get(el)?.styleDiff;
+    return styles && Object.keys(styles).length ? this.originalStyleAttrs.get(el) : undefined;
   }
 
   public getRecord(el: HTMLElement): ElementModificationRecord | undefined {
@@ -252,8 +260,8 @@ export class SessionStoreRecords extends SessionStoreBase {
     const hasStyles = Object.keys(rec.styleDiff).length > 0;
     const hasText = Boolean(rec.textDiff?.changed);
     const hasGeo = Boolean(rec.geometryDiff && Object.keys(rec.geometryDiff).length > 0);
-    const hasLayout = Boolean(rec.layoutAction);
-    if (!hasStyles && !hasText && !hasGeo && !hasLayout) {
+    const hasLayout = Boolean(rec.layoutAction) || this.structureDraft?.active.some((entry) => entry.anchor === el);
+    if (!hasStyles && !hasText && !hasGeo && !hasLayout && !rec.componentPropsDiff?.length) {
       this.restoreOriginalInlineStyles(el, rec);
       this.records.delete(el);
     }

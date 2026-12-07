@@ -11,6 +11,7 @@ const payload = () => ({
 });
 
 function environment(fetch, canPersist = true) {
+  let now = Date.now();
   const entries = new Map();
   const timers = new Set();
   const sessionStorage = {
@@ -27,6 +28,7 @@ function environment(fetch, canPersist = true) {
   };
   const deps = {
     fetch, sessionStorage, setTimeout: timeouts, clearTimeout: (timer) => timers.delete(timer),
+    Date: { now: () => now },
     crypto: { randomUUID: () => id },
   };
   const Tracker = new Function(...Object.keys(deps), source + '\nreturn ApplyAttempts;')(...Object.values(deps));
@@ -35,6 +37,7 @@ function environment(fetch, canPersist = true) {
   const create = () => new Tracker(store, 'http://localhost:4747', () => {});
   return {
     create, detached, entries, timers,
+    advance: (ms) => { now += ms; },
     blockStorage: () => { canPersist = false; },
   };
 }
@@ -91,6 +94,33 @@ describe('Tentativas de envio do canvas', () => {
     assert.equal(tracker.attempts[0].expiresAt, expiresAt);
     const [timer] = env.timers;
     assert.ok(timer.delay > 0 && timer.delay <= 700);
+  });
+
+  it('mantém uma entrega sem início recuperável e aceita confirmação tardia do mesmo lote', async () => {
+    const delivery = { phase: 'delivered', attemptId: id, at: Date.now() };
+    const env = environment(async () => ({
+      ok: true, json: async () => ({ status: delivery }),
+    }));
+    const tracker = env.create();
+    await tracker.submit(payload());
+    const [timer] = env.timers;
+    assert.ok(timer.delay <= 30_000);
+    env.advance(30_000);
+    timer.fn();
+    assert.equal(tracker.attempts[0].phase, 'uncertain');
+    assert.match(tracker.attempts[0].message, /não confirmou o início/);
+
+    const reloaded = env.create();
+    reloaded.restore();
+    await reloaded.refresh();
+    assert.equal(reloaded.attempts[0].phase, 'uncertain');
+    assert.equal(reloaded.attempts[0].payload.userNotes, 'nota original');
+
+    assert.equal(reloaded.handleStatus({ phase: 'working', attemptId: id }), true);
+    assert.equal(reloaded.attempts[0].phase, 'working');
+    assert.equal([...env.timers].at(-1).delay, 600_000);
+    assert.equal(reloaded.handleStatus({ phase: 'done', attemptId: id }), true);
+    assert.equal(reloaded.attempts[0].payload, null);
   });
 
   it('mantém o rascunho ativo quando o armazenamento impede o backup', async () => {

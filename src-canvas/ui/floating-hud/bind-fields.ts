@@ -7,6 +7,7 @@ import { isEditableTarget } from '../../core/edit-target';
 import type { HudBindContext } from './hud-helpers';
 import { classifyFontFamily, fontFamilyLabel, validateFontFamilyInput } from './font-family';
 import { buildFontFamilyMenuHtml } from './field-menu-presets';
+import { bindAdvancedFlexControls } from './flex-layout-controls';
 import type { FloatingHUD } from '../floating-hud';
 
 /** Opacidade digitada em % (0–100) -> opacity 0–1. */
@@ -111,6 +112,7 @@ export function bindFontFamilyField(this: FloatingHUD, b: HudBindContext): void 
 /** Direção do flex e centralização. */
 export function bindFlexControls(this: FloatingHUD, b: HudBindContext): void {
   const { isLive, edit } = b;
+  bindAdvancedFlexControls.call(this, b);
   // Direção do flex (segmented com estado ativo real, lido do estilo computado no render)
   this.hudEl.querySelectorAll<HTMLButtonElement>('[data-flex-dir]').forEach((btn) => {
     btn.addEventListener('click', () => {

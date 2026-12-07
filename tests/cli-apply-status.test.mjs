@@ -152,7 +152,7 @@ describe('servidor: apply-status em /apply, fila do /wait e relay de agent-statu
       const w = await req(srv.port, 'GET', '/wait?timeout=5');
       assert.deepEqual(JSON.parse(w.body), payload);
       const delivered = await sse.waitFor(isApplyStatus('delivered'));
-      assert.equal(delivered.data.message, 'Agente recebeu 2 ajuste(s)');
+      assert.equal(delivered.data.message, 'Pedido com 2 ajuste(s) entregue ao terminal. Aguardando início da aplicação.');
       assert.equal(delivered.data.sessionId, 's-fila');
     } finally {
       sse.close();
@@ -171,7 +171,7 @@ describe('servidor: apply-status em /apply, fila do /wait e relay de agent-statu
       const delivered = await sse.waitFor(isApplyStatus('delivered'));
       assert.deepEqual(
         { phase: delivered.data.phase, message: delivered.data.message, sessionId: delivered.data.sessionId },
-        { phase: 'delivered', message: 'Agente recebeu 1 ajuste(s)', sessionId: 's-direto' }
+        { phase: 'delivered', message: 'Pedido com 1 ajuste(s) entregue ao terminal. Aguardando início da aplicação.', sessionId: 's-direto' }
       );
       await sleep(100);
       assert.equal(sse.of('apply-status').length, 1, 'só um apply-status por /apply');

@@ -124,7 +124,7 @@ describe('ApplyLock: apresentação e correlação do overlay', () => {
   beforeEach(() => { env = makeEnv(); });
 
   it('abre um diálogo focado, apresenta o plano e bloqueia a interação', () => {
-    env.lock.open(sent, 1);
+    env.lock.open(sent);
     const card = env.container.querySelector('.ajeito-apply-lock-card');
     assert.equal(card.getAttribute('role'), 'dialog');
     assert.equal(card.getAttribute('aria-modal'), 'true');
@@ -134,7 +134,7 @@ describe('ApplyLock: apresentação e correlação do overlay', () => {
   });
 
   it('respeita o identificador e aplica somente o resultado correspondente', () => {
-    env.lock.open(sent, 1);
+    env.lock.open(sent);
     env.lock.handleApplyStatus({ phase: 'working', attemptId, message: 'Editando button.tsx' });
     env.lock.handleApplyStatus({ phase: 'delivered', attemptId });
     assert.equal(text(env, '.ajeito-apply-lock-status'), 'Editando button.tsx');
@@ -149,7 +149,7 @@ describe('ApplyLock: apresentação e correlação do overlay', () => {
   });
 
   it('Liberar tela destrava e esclarece que o agente pode continuar', () => {
-    env.lock.open(sent, 1);
+    env.lock.open(sent);
     env.clock.t += 65_000;
     env.live('interval')[0].fn();
     assert.equal(text(env, '.ajeito-apply-lock-timer'), '01:05');
@@ -238,7 +238,7 @@ describe('Plano de aplicação (apply-plan)', () => {
     assert.match(html, /&quot;&gt;&lt;img/);
 
     // E no overlay aberto
-    env.lock.open(payload([mod({ componentStack: [{ componentName: evil }] })]), 1);
+    env.lock.open(payload([mod({ componentStack: [{ componentName: evil }] })]));
     assert.doesNotMatch(env.container.querySelector('.ajeito-apply-plan-list').innerHTML, /<img/);
     env.lock.release('user', null, false);
   });

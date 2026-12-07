@@ -133,6 +133,14 @@ export const ACCORDIONS_PALETTE_STYLES = `
       .ajeito-prop--wide {
         grid-column: 1 / -1;
       }
+      #ajeito-dimension-limits > summary {
+        cursor: pointer;
+        color: var(--ajeito-text-secondary);
+        font-size: var(--ajeito-text-sm);
+      }
+      #ajeito-dimension-limits[open] > .ajeito-prop-grid {
+        margin-top: var(--ajeito-space-2);
+      }
       .ajeito-field--text {
         padding: 0 4px 0 6px;
       }
@@ -195,6 +203,15 @@ export const ACCORDIONS_PALETTE_STYLES = `
       }
       .ajeito-field--select[aria-expanded="true"] {
         border-color: var(--ajeito-border-focus);
+      }
+      .ajeito-field--native-select {
+        padding: 0 4px;
+        color: var(--ajeito-text-primary);
+        color-scheme: dark;
+        font-family: inherit;
+        font-size: var(--ajeito-text-sm);
+        text-overflow: ellipsis;
+        cursor: pointer;
       }
       .ajeito-field-value {
         flex: 1;

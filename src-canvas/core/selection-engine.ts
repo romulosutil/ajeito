@@ -57,6 +57,7 @@ const IGNORED_TAGS = new Set([
   'BR',
   'ASTRO-DEV-TOOLBAR',
 ]);
+const CONTROL_SELECTOR = 'button, a, [role="button"], [role="link"]';
 
 export class SelectionEngine {
   private enabled = false;
@@ -442,14 +443,14 @@ export class SelectionEngine {
     return defaultCtx;
   }
 
-  private resolveTargetElementAtPoint(clientX: number, clientY: number): HTMLElement | null {
+  private resolveTargetElementAtPoint(clientX: number, clientY: number, preferControl = true): HTMLElement | null {
     // Desce por shadow roots ABERTAS da app (equivale a composedPath()[0]); nunca na do #ajeito-root.
     const rawEl = deepElementFromPoint(document, clientX, clientY, SelectionEngine.isOpaqueShadowHost);
     if (!rawEl) return null;
 
     // Camada travada no painel de camadas (e UI interna) usa data-ajeito-ignore: nem hover nem seleção
     // pelo canvas, para o elemento e todos os seus descendentes (atravessando hosts de shadow root).
-    if (typeof rawEl.closest === 'function' && composedClosest(rawEl, '[data-ajeito-ignore]')) return null;
+    if (composedClosest(rawEl, '[data-ajeito-ignore], #ajeito-root, astro-dev-toolbar')) return null;
 
     // Iframe sem hit-testing (modo edição): o ponto caiu no que está atrás do frame. Seleciona o próprio
     // <iframe> como caixa opaca; o conteúdo interno nunca é tocado.
@@ -458,47 +459,39 @@ export class SelectionEngine {
       return composedClosest(frame, '[data-ajeito-ignore], #ajeito-root') ? null : frame;
     }
 
-    // Se for um elemento interno de um <svg> (<path>, <circle>, <rect>, <svg>), localiza o elemento clicável ou container HTML
+    if (rawEl.tagName.startsWith('ASTRO-') || IGNORED_TAGS.has(rawEl.tagName)) return null;
+
+    // Ícone, rótulo e padding do mesmo controle compartilham o alvo de seleção.
+    const control = preferControl || rawEl instanceof SVGElement ? composedClosest(rawEl, CONTROL_SELECTOR) : null;
+    if (control instanceof HTMLElement && !(rawEl instanceof HTMLElement && rawEl.isContentEditable) &&
+      !composedClosest(rawEl, '[contenteditable="true"]')) {
+      return this.resolveControlTarget(control);
+    }
+
     if (rawEl instanceof SVGElement) {
-      const closestClickable = rawEl.closest('button, a, [role="button"]');
-      if (closestClickable instanceof HTMLElement) {
-        return closestClickable;
-      }
       let curr: Element | null = rawEl;
       while (curr && !(curr instanceof HTMLElement)) {
-        curr = curr.parentElement;
+        curr = composedParentElement(curr);
       }
-      if (curr instanceof HTMLElement && curr !== document.body && curr.id !== 'ajeito-root') {
-        return curr;
-      }
+      return curr instanceof HTMLElement && curr !== document.body ? curr : null;
     }
 
-    if (!(rawEl instanceof HTMLElement)) return null;
-    if (rawEl.id === 'ajeito-root' || composedClosest(rawEl, '#ajeito-root')) return null;
-    if (rawEl.closest('astro-dev-toolbar')) return null;
-    if (rawEl.tagName.startsWith('ASTRO-')) return null;
-    if (IGNORED_TAGS.has(rawEl.tagName)) return null;
+    return rawEl instanceof HTMLElement ? rawEl : null;
+  }
 
-    // Tratamento de Stretched Link (Tailwind card pattern: <a class="absolute inset-0">)
-    // Se o elemento clicado for um link <a> cujo tamanho cobre quase 100% do pai, o usuário clicou no card!
-    if (rawEl.tagName === 'A' && rawEl.parentElement) {
-      const parent = rawEl.parentElement;
-      if (parent !== document.body && parent !== document.documentElement) {
-        const aRect = rawEl.getBoundingClientRect();
-        const pRect = parent.getBoundingClientRect();
-        const isStretchedOverlay =
-          pRect.width > 24 &&
-          pRect.height > 24 &&
-          Math.abs(aRect.width - pRect.width) <= 8 &&
-          Math.abs(aRect.height - pRect.height) <= 8;
+  /** Num card com link sobreposto, o primeiro clique seleciona o card. */
+  private resolveControlTarget(control: HTMLElement): HTMLElement {
+    const parent = control.parentElement;
+    if (control.tagName !== 'A' || !parent || parent === this.selectedElement ||
+      parent === document.body || parent === document.documentElement ||
+      getComputedStyle(control).position !== 'absolute') return control;
 
-        if (isStretchedOverlay && this.selectedElement !== parent) {
-          return parent.closest('[data-ajeito-ignore]') ? null : parent;
-        }
-      }
-    }
-
-    return rawEl;
+    const linkRect = control.getBoundingClientRect();
+    const parentRect = parent.getBoundingClientRect();
+    const isStretchedOverlay = parentRect.width > 24 && parentRect.height > 24 &&
+      Math.abs(linkRect.left - parentRect.left) <= 8 && Math.abs(linkRect.right - parentRect.right) <= 8 &&
+      Math.abs(linkRect.top - parentRect.top) <= 8 && Math.abs(linkRect.bottom - parentRect.bottom) <= 8;
+    return isStretchedOverlay ? parent : control;
   }
 
   /** Host cuja shadow root não pertence à app (UI do Ajeito / camada travada): não descer nele. */
@@ -585,7 +578,8 @@ export class SelectionEngine {
       return;
     }
 
-    if (!isDoubleClickSequence && this.selectedElement &&
+    // Um clique direto no controle pode entrar no contêiner selecionado e mantém o controle ativo.
+    if (!isDoubleClickSequence && this.selectedElement && !target.matches?.(CONTROL_SELECTOR) &&
       (target === this.selectedElement || this.selectedElement.contains(target))) {
       if (canDrag) this.beginPendingPromote(e, target, this.selectedElement);
       else if (!this.selectParentElement()) this.selectElementProgrammatically(target, false);
@@ -690,7 +684,15 @@ export class SelectionEngine {
     if (!this.enabled || this.isMultiSelectMode()) return;
     if (EventShield.isEventInsideAjeitoUI(e)) return;
 
-    const target = this.selectedElement || this.resolveTargetElementAtPoint(e.clientX, e.clientY);
+    let target = this.selectedElement || this.resolveTargetElementAtPoint(e.clientX, e.clientY);
+    if (target?.matches?.(CONTROL_SELECTOR)) {
+      const directTarget = this.resolveTargetElementAtPoint(e.clientX, e.clientY, false);
+      if (directTarget !== target && SelectionEngine.canEditText(directTarget) &&
+        composedClosest(directTarget, CONTROL_SELECTOR) === target) {
+        this.selectElementProgrammatically(directTarget);
+        target = directTarget;
+      }
+    }
     if (SelectionEngine.canEditText(target)) {
       e.preventDefault();
       e.stopPropagation();

@@ -78,7 +78,9 @@ O Ajeito organiza todas as modificações visuais respeitando a árvore de subor
 
 ## 2. Engenharia Reversa de Redimensionamento (`resized`)
 
-Quando o Canvas envia uma ação `resized`, o usuário manipulou as alças do Gizmo no navegador. O agente deve inspecionar `computedContext` antes de emitir qualquer classe.
+O Canvas registra `resized` para o arraste das alças e para alterações de largura ou altura no HUD. Consulte `computedContext` para identificar o fluxo do pai e o breakpoint editado. Uma dimensão com `responsiveGuard.guardType: "none"` e `exactValueRequested: true` vem do modo **Fixo** escolhido no HUD. Preserve esse `width` ou `height` exato, inclusive em containers, e confirme o resultado no breakpoint da edição.
+
+**Ajustar ao conteúdo** envia `fit-content`. **Preencher espaço** usa `stretch` ou `100%`, conforme o navegador. Preserve o valor da cascata e verifique como o fluxo CSS reparte o espaço entre os irmãos. Os limites são propriedades independentes de largura e altura e continuam valendo ao alternar o modo.
 
 ```json
 {
@@ -126,7 +128,7 @@ Se o usuário redimensionou um card, modal ou formulário para `640px` enquanto 
 <div className="w-full md:w-[640px] bg-card p-6">...</div>
 ```
 
-**Regra de Ouro:** Qualquer largura fixa superior a `340px` deve obrigatoriamente ser acompanhada de `max-w-full` / `w-full` ou prefixada por um modificador de breakpoint (`sm:`, `md:`, `lg:`).
+Em redimensionamentos com proteção responsiva, uma largura superior a `340px` usa `max-w-full` / `w-full` ou um modificador de breakpoint (`sm:`, `md:`, `lg:`).
 
 ### 2.3 Altura (`height`) e Proteção contra Corte de Conteúdo (Overflow)
 A manipulação da alça inferior de redimensionamento (`height`) exige análise estrita do papel atômico (`atomicRole`):
@@ -136,8 +138,7 @@ A manipulação da alça inferior de redimensionamento (`height`) exige análise
 * **Permitido:** Utilizar alturas fixas da escala Tailwind (`h-8`, `h-9`, `h-10`, `h-11`, `h-12`).
 
 #### 2. Moléculas, Organismos e Páginas (`molecule`, `organism`, `page` — `Card`, `Hero`, `Section`, `Modal`, `Sidebar`)
-* **PROIBIÇÃO ABSOLUTA de `h-[...px]` fixo!**
-* **Por que é proibido:** Se você aplicar `h-[420px]` em um Card, assim que o texto interno aumentar, a fonte carregar em outro SO ou o usuário visualizar em tela mobile, o texto irá vazar do card ou será cortado com `overflow: hidden`.
+* Em ajustes com proteção responsiva, textos longos precisam de espaço para crescer. Uma altura rígida pode deixar o texto vazar do card ou cortar o conteúdo quando houver `overflow: hidden`.
 * **Soluções Corretas para Aumento Vertical:**
   1. **Se a intenção for garantir uma altura mínima visual:** Use `min-h-[...px]` (ex: `min-h-[420px]`), permitindo que o card cresça organicamente se o conteúdo expandir.
   2. **Se a intenção for dar respiro interno ao conteúdo:** Converta o aumento de altura em padding vertical adicional (`py-8`, `py-12`) ou aumente o espaçamento interno entre os blocos (`gap-6`, `space-y-6`).

@@ -24,6 +24,106 @@ A cada novo lançamento, o assistente atualiza:
 
 ---
 
+## [1.28.2] - 2026-12-07
+
+### ✨ Adicionado
+
+- O README mostra onde abrir a edição direta do Grid, as guias do container, a Smart Selection e os controles de variáveis CSS.
+
+### 🔄 Modificado
+
+- O guia de uso descreve a revisão de mudanças estruturais e de props, e a recuperação de pedidos em **Envios** quando a aplicação fica sem confirmação de início.
+
+### 🐛 Corrigido
+
+- A tabela de layout esclarece quando o tamanho fixo escolhido no HUD prevalece sobre a proteção responsiva das alças.
+
+## [1.28.1] - 2026-12-07
+
+### ✨ Adicionado
+
+- Evals do Fluxo B para operações estruturais encadeadas e edição de props no ponto de uso de um componente.
+
+### 🔄 Modificado
+
+- O roadmap segue com edição da aplicação e design system. O README indica onde abrir Estrutura, Presets de tela e Variantes do componente.
+
+### 🐛 Corrigido
+
+- A edição estrutural recupera remoções submetidas, restaura a ordem dos irmãos e preserva nas cópias as edições pendentes de estilo, texto e variantes.
+- Os presets transferem o rascunho em rotas SPA e preservam a largura da edição no histórico.
+- As variantes restauram valores originais dos atributos e centralizam a edição de slots de texto declarados no controle da instância.
+- `inject`, `verify` e `clean` distinguem as declarações `data-ajeito-props` da tag do canvas.
+
+## [1.28.0] - 2026-12-07
+
+### ✨ Adicionado
+
+- O HUD edita variantes, estados, texto e visibilidade declarados pela instância. As mudanças entram na revisão e no histórico do rascunho.
+- O HUD vincula propriedades a variáveis CSS existentes, organiza tokens por coleção e pré-visualiza os modos do projeto.
+
+### 🔄 Modificado
+
+- O Fluxo B recebe diffs de props e mantém referências a variáveis ao gravar os vínculos.
+- O teto do bundle passa a 1083 KB, com cerca de 12% de folga sobre o bundle de 967 KB após as mudanças de layout, variantes e variáveis.
+
+### 🐛 Corrigido
+
+- Um vínculo a uma variável CSS feito durante a prévia escura conserva o mesmo alcance de tema quando é enviado ao código.
+
+## [1.27.0] - 2026-12-07
+
+### ✨ Adicionado
+
+- Divisões do CSS Grid ajustáveis com ponteiro e teclado e modo de arraste de itens entre células.
+- Grades de referência por container com colunas, linhas e intervalo, salvas por rota.
+- Smart Selection com alinhamento de bordas e centros e distribuição com intervalos iguais.
+- Inserção, duplicação, remoção, agrupamento e movimentação entre containers, com histórico, rascunho e revisão das operações.
+- Presets editáveis de celular (390 px), tablet (768 px) e desktop (1440 px), com media queries da aplicação e indicação do breakpoint.
+
+### 🔄 Modificado
+
+- Preencher no eixo principal do Flexbox usa `flex-grow` e uma base de zero para dividir o espaço restante entre os itens.
+
+### 🐛 Corrigido
+
+- O bundler preserva as importações durante a transformação TypeScript quando a saída recomposta coincide em tamanho com o original.
+
+## [1.26.2] - 2026-12-07
+
+### 🔄 Modificado
+
+- O fluxo de escuta explicita como consumir a saída de `wait` no mesmo turno e recuperar um envio entregue a um terminal sem acompanhamento.
+
+### 🐛 Corrigido
+
+- A entrega ao terminal fica na barra e só bloqueia o canvas quando o agente confirma o início. Após 30 segundos sem confirmação, o lote continua recuperável em Envios, inclusive após recarregar.
+- Elementos em slots do Vue apontam para o componente que declarou o nó quando o runtime disponibiliza o dono do VNode.
+
+## [1.26.1] - 2026-12-07
+
+### 🐛 Corrigido
+
+- Ícones e rótulos aninhados passam a selecionar o botão ou link inteiro, inclusive quando o contêiner já está selecionado. O duplo clique no rótulo continua abrindo a edição do texto.
+- Links sobrepostos continuam permitindo selecionar o card. Links no fluxo normal selecionam o próprio link mesmo quando preenchem o contêiner.
+
+## [1.26.0] - 2026-12-07
+
+### ✨ Adicionado
+
+- Modos de tamanho fixo, ajuste ao conteúdo e preenchimento por eixo, com campos de largura e altura mínimas e máximas.
+- Controles de quebra, alinhamento e distribuição de espaço para containers Flexbox.
+- Campos de Grid para editar as faixas do container e o posicionamento dos itens.
+- Guias horizontais e verticais arrastáveis e compatíveis com teclado, salvas por rota.
+
+### 🔄 Modificado
+
+- O README aponta para o roadmap de layout, componentes, prototipagem e edição vetorial.
+
+### 🐛 Corrigido
+
+- O código Tailwind sugerido para Grid preserva a linha ou coluna de início quando a posição combina início e extensão.
+
 ## [1.25.0] - 2026-11-28
 
 ### ✨ Adicionado

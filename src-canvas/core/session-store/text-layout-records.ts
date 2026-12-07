@@ -324,6 +324,11 @@ export class SessionStoreTextLayoutRecords extends SessionStoreStyleRecords {
     );
     const targetSibling = siblings[newIndex];
     if (!targetSibling) return;
+    if (this.structureDraft?.originalPreviewOrder(parent)) {
+      const before = newIndex > previousIndex ? targetSibling.nextElementSibling : targetSibling;
+      this.recordStructureEdit({ type: 'move', targets: [el], parent, before: before instanceof HTMLElement ? before : null });
+      return;
+    }
     // Posição serializável do irmão seguinte (entre os filhos, sem o próprio el); -1 = era o último
     const elPos = siblings.indexOf(el);
     const previousSiblingIndex = elPos >= 0 ? (elPos < siblings.length - 1 ? elPos : -1) : undefined;

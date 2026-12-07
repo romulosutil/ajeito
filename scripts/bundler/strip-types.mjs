@@ -67,11 +67,10 @@ export function stripTypes(code) {
       return collapseDeclarationSignatures(compactStrippedCode(code, stripped));
     } catch {
       // `enum`, `namespace` e propriedades de parâmetro de construtor (`private x: number`) não
-      // são suportados no modo "strip" (só apaga tipos). O modo "transform" os compila para JS;
-      // a saída muda de tamanho, então `compactStrippedCode` a devolve intacta.
+      // são suportados no modo "strip". O modo "transform" recompõe o JS sem preservar offsets.
       try {
         const transformed = nativeStripQuietly(code, { mode: 'transform' });
-        return collapseDeclarationSignatures(compactStrippedCode(code, transformed));
+        return collapseDeclarationSignatures(transformed);
       } catch {
         return collapseDeclarationSignatures(fallbackStripTypes(code));
       }

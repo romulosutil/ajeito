@@ -14,6 +14,7 @@ import { EventShield } from '../core/event-shield';
 import { SelectionEngine } from '../core/selection-engine';
 import { findReactFiberOnElement } from '../core/fiber-inspector';
 import { shouldStartDrag } from '../core/pointer-gesture';
+import { gridDrop, isGrid } from './grid-editor';
 
 export interface DistanceGuideMeasurement {
   distTop: number;
@@ -73,6 +74,7 @@ export class DragEngine {
   private opacityBackup: { el: HTMLElement; value: string; priority: string } | null = null;
   /** Consulta externa: o HUD está em edição inline de texto? */
   private isInlineEditingProbe: (() => boolean) | null = null;
+  public editsGridPlacement?: (parent: HTMLElement) => boolean;
   /**
    * Sessão de nudge (Alt+arraste / ajuste de margem) do gesto em andamento: ponto de partida do store
    * (profundidade da pilha undo) e dos estilos inline tocados. Permite REVERTER o gesto inteiro ao cancelar.
@@ -274,6 +276,9 @@ export class DragEngine {
     );
     const initialIndex = siblings.indexOf(el);
     let candidateTargetIndex = initialIndex;
+    const gridItem = this.editsGridPlacement?.(parent) && isGrid(getComputedStyle(parent).display)
+      && !['absolute', 'fixed'].includes(computed.position);
+    let gridCandidate: ReturnType<typeof gridDrop> = null;
     let hasMovedThreshold = false;
 
     const listCtx = SelectionEngine.detectListContext(el);
@@ -289,6 +294,26 @@ export class DragEngine {
       }
       hasMovedThreshold = true;
       this.isDragging = true;
+
+      gridCandidate = null;
+      if (gridItem && !moveEvt.altKey) {
+        this.hideGuides();
+        this.restoreDragOpacity();
+        candidateTargetIndex = initialIndex;
+        gridCandidate = gridDrop(el, startX, startY, moveEvt.clientX, moveEvt.clientY);
+        const indicator = this.dropIndicatorEl;
+        indicator.classList.toggle('ajeito-drop-line--cell', Boolean(gridCandidate));
+        this.dropBadgeEl.style.display = 'none';
+        if (gridCandidate) {
+          const { col, row } = gridCandidate;
+          Object.assign(indicator.style, {
+            display: 'block', left: `${col.start}px`, top: `${row.start}px`,
+            width: `${col.end - col.start}px`, height: `${row.end - row.start}px`,
+          });
+        } else indicator.style.display = 'none';
+        return;
+      }
+      this.dropIndicatorEl.classList.remove('ajeito-drop-line--cell');
 
       // Modo A: Se o usuário segurar Alt (ou não tiver irmãos para reordenar), faz Nudge de espaçamento com réguas vermelhas estilo Figma
       if (moveEvt.altKey || siblings.length < 2) {
@@ -520,6 +545,17 @@ export class DragEngine {
       const wasDragging = this.isDragging;
       // Soltar confirma o ajuste já gravado durante o gesto.
       this.finishDrag();
+
+      if (wasDragging && gridCandidate && el.parentElement === parent && !event.altKey) {
+        const { col, row } = gridCandidate;
+        const options = { stateTarget: 'default', exactValueRequested: true } as const;
+        this.store.batchLayoutEdit(() => {
+          this.store.recordStyleChange(el, 'gridColumn', col.value, options);
+          this.store.recordStyleChange(el, 'gridRow', row.value, options);
+        });
+        this.onUpdateUI();
+        return;
+      }
 
       if (wasDragging && candidateTargetIndex !== initialIndex && candidateTargetIndex >= 0) {
         this.store.recordReorderInParent(el, parent, initialIndex, candidateTargetIndex);

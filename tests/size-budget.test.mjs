@@ -21,11 +21,10 @@ const BUNDLE_PATH = path.join(ROOT, 'scripts', 'ajeito-canvas.js');
 // acima disso, divida o módulo por responsabilidade (padrão core/session-store/, ui/floating-hud/, ui/shadow-host/).
 const MAX_SRC_CANVAS_LINES = 900;
 
-// Orçamento atualizado em 2026-11-27:
-// - Tamanho medido com a sincronização das alças: 870_847 bytes (850,4 KB).
-// - O teto anterior tinha 34 bytes livres. A nova folga de cerca de 12% leva o teto a 955 KB.
-const MAX_BUNDLE_KB = 955;
-const MAX_BUNDLE_BYTES = MAX_BUNDLE_KB * 1024; // 977_920 bytes
+// Orçamento atualizado em 2026-12-07 após a edição de layout, variantes e variáveis.
+// O bundle ficou em cerca de 967 KB. O teto conserva aproximadamente 12% de folga.
+const MAX_BUNDLE_KB = 1083;
+const MAX_BUNDLE_BYTES = MAX_BUNDLE_KB * 1024; // 1_108_992 bytes
 
 function collectTsFiles(dir) {
   const files = [];

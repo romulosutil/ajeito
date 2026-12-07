@@ -11,6 +11,9 @@ export type TopBarToastVariant = 'info' | 'success' | 'warning' | 'warn' | 'erro
 export interface TopBarCallbacks {
   onToggleEditMode: (enabled: boolean) => void;
   onToggleLayers?: () => void;
+  onToggleReferenceGuides?: () => void;
+  areReferenceGuidesEnabled?: () => boolean;
+  onScreenPreview?: () => void;
   onSelectParent: () => void;
   onUndo: () => void;
   onRedo: () => void;
@@ -182,10 +185,11 @@ export class TopBarBridge {
     const attempt = this.tracker.attempts[0];
     const connection = !this.sseConnected
       ? 'Servidor desconectado'
-      : this.agentListeners === 0 ? 'Agente fora de escuta' : '';
+      : this.agentListeners === 0 && attempt?.phase !== 'delivered' && attempt?.phase !== 'working'
+        ? 'Agente fora de escuta' : '';
     const empty = this.store.getModificationCount() === 0;
     const hint = this.editModeEnabled && empty && !attempt
-      ? this.hasSelection ? 'Edite uma cor ou um texto para habilitar o envio.'
+      ? this.hasSelection ? 'Faça um ajuste para habilitar o envio.'
         : `${SELECT_ELEMENT_HINT} Faça um ajuste para enviar.`
       : '';
     const phase = attempt ? APPLY_PHASE_LABELS[attempt.phase] : '';
@@ -313,9 +317,20 @@ export class TopBarBridge {
           aria-label="Nota para o agente (opcional)" value="${escapeHtmlLabel(this.store.getUserNotes())}">
         ${this.secondaryButtons('more-')}
       </div>
+      ${this.editModeEnabled && this.callbacks.onToggleReferenceGuides ? `<button type="button" class="ajeito-btn" id="ajeito-btn-reference-guides"
+        aria-pressed="${Boolean(this.callbacks.areReferenceGuidesEnabled?.())}">Guias de régua</button>` : ''}
+      ${this.callbacks.onScreenPreview ? '<button type="button" class="ajeito-btn" id="ajeito-btn-screen-preview">Presets de tela</button>' : ''}
       <button type="button" class="ajeito-btn" id="ajeito-btn-shortcuts">Ações e atalhos</button>
       <button type="button" class="ajeito-btn" id="ajeito-btn-more-close">Fechar</button>`;
     this.bindSecondary(this.moreEl, 'more-');
+    this.onClick('reference-guides', () => {
+      this.callbacks.onToggleReferenceGuides?.();
+      this.toggleMore(false);
+    }, this.moreEl);
+    this.onClick('screen-preview', () => {
+      this.toggleMore(false);
+      this.callbacks.onScreenPreview?.();
+    }, this.moreEl);
     this.onClick('more-close', () => this.toggleMore(false), this.moreEl);
     this.onClick('shortcuts', () => {
       this.toggleMore(false);
@@ -325,10 +340,13 @@ export class TopBarBridge {
         <li>Duplo clique edita texto. Enter confirma e Esc cancela.</li>
         <li>No canvas, Shift+Enter seleciona o pai, Enter seleciona o filho e as setas ajustam a posição.</li>
         <li>Ctrl+Z ou Cmd+Z desfaz. Adicione Shift para refazer.</li>
+        <li>Em Mais → Guias de régua, arraste da borda superior ou esquerda para criar uma guia. Com a régua focada, Enter também cria. No marcador, use as setas para mover e Delete para remover.</li>
+        <li>No HUD → Grid, ative a edição de divisões e arraste ou use as setas. Para mover um item entre células, ative o modo no Grid do item.</li>
+        <li>No HUD → Estrutura, escolha Mover para container e selecione o destino no canvas ou em Camadas.</li>
       </ul>`, 'ajeito-btn-more');
     }, this.moreEl);
     const first = this.moreEl.querySelector<HTMLElement>('#ajeito-input-more-notes');
-    (first?.getClientRects().length ? first : this.moreEl.querySelector<HTMLElement>('#ajeito-btn-shortcuts'))?.focus();
+    (first?.getClientRects().length ? first : this.moreEl.querySelector<HTMLElement>('#ajeito-btn-reference-guides, #ajeito-btn-shortcuts'))?.focus();
   }
 
   private showDialog(title: string, body: string, trigger: string): void {
@@ -358,7 +376,7 @@ export class TopBarBridge {
     if (this.submitting || this.checkingQueue || this.applyLocked || !this.store.getModificationCount()) return;
     const payload = structuredClone(this.store.buildPayload());
     if (!payload.modifications.length) return;
-    if (explicit || payload.modifications.some((mod) => mod.targetScope !== 'instance-only')) {
+    if (explicit || payload.modifications.some((mod) => mod.targetScope !== 'instance-only' || mod.structureActions?.length || mod.componentPropsDiff?.length)) {
       const queue = this.tracker.queue;
       this.review(payload, explicit ? 'ajeito-btn-review' : 'ajeito-btn-apply',
         queue && queue.expiresAt > Date.now() ? queue : undefined);
