@@ -16,6 +16,7 @@ export interface ApplyAttempt {
   phase: ApplyStatusPhase | 'sending' | 'uncertain';
   message?: string;
   expiresAt?: number;
+  automatic?: boolean;
   released?: boolean;
 }
 
@@ -132,10 +133,11 @@ export class ApplyAttempts {
       this.markUncertain(item, confirmationExpiredMessage(phase));
       return true;
     }
-    if (item.phase === phase && item.message === event.message && item.expiresAt === event.expiresAt) return true;
+    if (item.phase === phase && item.message === event.message && item.expiresAt === event.expiresAt && item.automatic === event.automatic) return true;
     item.phase = phase;
     item.message = event.message;
     item.expiresAt = event.expiresAt;
+    item.automatic = event.automatic;
     if (phase === 'done') item.payload = null;
     if (phase !== 'queued' && this.queue?.attemptId === item.id) this.queue = null;
     this.changed(item);

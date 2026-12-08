@@ -84,6 +84,9 @@ test('fila sobrevive ao reload e só o done do próprio lote consome as pendênc
   await expect(status(page)).toContainText('Na fila');
   await page.reload();
   await expect(status(page)).toContainText('Na fila');
+  const history = await openHistory(page);
+  await expect(history.getByText('No chat do projeto, envie')).toContainText('aplica o ajeito');
+  await page.keyboard.press('Escape');
   const payload = await (await request.get(`${SERVER}/wait?timeout=5`)).json();
   await expect(status(page)).toContainText('Aguardando início da aplicação');
   await report(request, { attemptId: 'another-unrelated-attempt' }, 'done', 'Evento de outro lote');

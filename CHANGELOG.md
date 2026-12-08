@@ -24,6 +24,35 @@ A cada novo lançamento, o assistente atualiza:
 
 ---
 
+## [1.29.0] - 2026-12-07
+
+### ✨ Adicionado
+
+- **Ajeitar código** inicia um processo local do Codex quando a aplicação automática está ativada para o app, inclusive com o chat ocioso.
+- `ajeito codex --app-url <url>` vincula a aplicação automática ao app local e mostra o resultado em **Envios**.
+
+### 🔄 Modificado
+
+- No Codex, **“bora ajeitar”** ativa a aplicação automática antes de entregar o canvas. Os demais agentes continuam usando `wait`.
+
+### 🐛 Corrigido
+
+- Clicar em **Ajeitar código** com o Codex automático ativo já inicia a aplicação sem uma segunda mensagem no chat.
+
+## [1.28.3] - 2026-12-07
+
+### ✨ Adicionado
+
+- **Envios** orienta como retomar um lote quando ele está na fila.
+
+### 🔄 Modificado
+
+- O README descreve o que acontece quando o envio chega sem um agente em escuta.
+
+### 🐛 Corrigido
+
+- A atualização da skill durante uma edição ativa inclui a retomada da escuta no chat do app.
+
 ## [1.28.2] - 2026-12-07
 
 ### ✨ Adicionado

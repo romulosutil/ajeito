@@ -1,7 +1,7 @@
 # 🎨 Ajeito — Canvas Visual Interativo no Localhost ("Figma no Localhost")
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.28.2-blue.svg?style=flat-square" alt="Version 1.28.2" />
+  <img src="https://img.shields.io/badge/version-1.29.0-blue.svg?style=flat-square" alt="Version 1.29.0" />
   <img src="https://img.shields.io/badge/license-MIT-green.svg?style=flat-square" alt="License MIT" />
   <img src="https://img.shields.io/badge/node-%3E%3D18-brightgreen.svg?style=flat-square" alt="Node >= 18" />
   <img src="https://img.shields.io/badge/dependencies-0-success.svg?style=flat-square" alt="Zero Dependencies" />
@@ -65,7 +65,7 @@ O **Ajeito** elimina o ciclo cansativo de inspecionar elementos pelo DevTools, a
    - **Scrubber Inputs nos Labels com Pointer Lock API:** Arraste horizontal infinito nos rótulos de Padding (`P`), Raio (`R`), Gap (`G`) e Fonte (`S`) sem limite de borda de monitor, com aceleração por teclas modificadoras (`Shift` 10x turbo estilo Figma, `Alt` modo de precisão fina 0.25x pixel a pixel exato, `Ctrl` 5x e `Shift+Ctrl` 100x).
    - **Hierarquia com `Alt + Scroll`:** Suba e desça na árvore DOM e nos nós React Fiber / Vue sem esforço.
    - **HUD Contextual Flutuante:** Escolha o escopo da alteração (**📍 Só na Tela**, **🧩 Comp. Base** ou **🎨 DS + Docs**), ajuste cores com **validação matemática de contraste WCAG 2.1 ao vivo** e altere layout Flexbox/Grid em segundos.
-4. **Entrega Automática:** Ao clicar em **"✨ Ajeitar Código (Pronto)"**, o navegador envia o payload JSON via `POST /apply`. O agente recebe os dados instantaneamente e edita o código-fonte original (`.tsx`, `.vue`, `.html`, `.css`) com precisão cirúrgica via *Fast-Path*.
+4. **Entrega ao agente:** Ao clicar em **Ajeitar Código**, o navegador envia o lote ao servidor local. Com a aplicação automática do Codex ativa, o servidor inicia o agente mesmo com o chat ocioso. Em escuta manual, o lote é entregue a quem estiver em `wait`.
 
 ---
 
@@ -115,6 +115,8 @@ node .agents/skills/ajeito/scripts/ajeito-cli.mjs --version
 ```
 
 Abra uma nova conversa no agente a partir da raiz do aplicativo e diga **“bora ajeitar”**. Abra a URL que o agente informar, ajuste a interface e clique em **Ajeitar Código**. Use **“fechar o ajeito”** ao terminar.
+
+No Codex, **“bora ajeitar”** ativa o modo automático após confirmar a URL do app. Para ativar pelo terminal, rode `node scripts/ajeito-cli.mjs codex --app-url <URL local>` com a CLI da sua instalação, a partir da raiz do app e com o servidor Ajeito rodando. O Codex CLI precisa estar instalado e autenticado. A ativação vale para a origem indicada e dura até fechar o servidor Ajeito. O andamento e a conclusão aparecem em **Envios**.
 
 ### Atualizar
 
@@ -204,7 +206,7 @@ Para encerrar a sessão, diga **"fechar o ajeito"**.
 
 ---
 
-Mudanças de estrutura e de opções do componente abrem **Revisar alterações** antes do envio. Depois da entrega ao terminal, a barra aguarda o agente iniciar a aplicação. Se passarem 30 segundos sem confirmação de início, abra **Envios** para recuperar ou copiar o pedido.
+Mudanças de estrutura e de opções do componente abrem **Revisar alterações** antes do envio. No modo automático, o Codex processa um lote por vez. Em escuta manual, o servidor guarda o pedido por 15 minutos quando o agente estiver fora de escuta. Diga **“aplica o ajeito”** no chat do projeto para retomar esse envio. Se a aplicação falhar, a fila expirar ou a entrega ficar 30 segundos sem confirmação de início, abra **Envios** para recuperar ou copiar o pedido.
 
 ## 💻 Uso Direto via CLI (Modo Standalone)
 
@@ -225,6 +227,7 @@ $CLI = '.agents/skills/ajeito/scripts/ajeito-cli.mjs'
 | `node "$CLI" inject src/app/minha-pagina.tsx` | Injeta no arquivo de entrada indicado |
 | `node "$CLI" app [--json] [--wait <s>] [--route /caminho] [--port <n>]` | Imprime a URL do app. Sai com código `0` se estiver rodando ou `4` se estiver parado |
 | `node "$CLI" wait` | Aguarda o clique em **Ajeitar Código** e imprime o payload JSON |
+| `node "$CLI" codex --app-url <url>` | Inicia o Codex automaticamente a cada envio do app local vinculado |
 | `node "$CLI" clean` | Remove a tag `<script data-ajeito>` injetada e encerra o servidor |
 | `node "$CLI" emit <evento> [--data '<json>'] [--target browser\|cli\|agent\|all]` | Envia um evento pelo canal SSE |
 

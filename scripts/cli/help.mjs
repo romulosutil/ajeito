@@ -18,6 +18,7 @@ Comandos principais:
   start [--watch]     Inicia o servidor local na porta ${PORT} (--watch recompila o canvas ao salvar)
   inject [arquivo]    Injeta a tag do canvas no layout/HTML do projeto (--json para saída estruturada)
   app [--wait s]      Descobre a URL do dev server do APP e confere se está de pé (aliases: url, app-url)
+  codex --app-url URL Ativa a aplicação automática via Codex CLI no app local informado
   wait [--timeout s]  Aguarda o clique em "Ajeitar Código" (stdout = só o JSON do payload)
   status "<msg>"      Mostra o progresso no overlay do canvas (--done [msg] conclui, --fail <msg> falha)
   verify [--files ..] Confere servidor/tag, avisa o navegador (toast) e valida AST dos arquivos editados

@@ -83,6 +83,11 @@ export function createWaitChannel({ queueTtlMs = 900_000, onListenersChange = nu
     return null;
   }
 
+  function enqueue(payload) {
+    queued = payload;
+    queuedAt = Date.now();
+  }
+
   return {
     get size() {
       return waiters.size;
@@ -96,6 +101,8 @@ export function createWaitChannel({ queueTtlMs = 900_000, onListenersChange = nu
     get expiresAt() {
       return queuedAt + queueTtlMs;
     },
+    enqueue,
+    takeQueued,
 
     /** Entrega a todos os ouvintes vivos; se nenhum recebeu, enfileira. Retorna quantos receberam. */
     deliver(payload) {
@@ -105,8 +112,7 @@ export function createWaitChannel({ queueTtlMs = 900_000, onListenersChange = nu
         if (respond(w, serialized)) delivered++;
       }
       if (delivered === 0) {
-        queued = payload;
-        queuedAt = Date.now();
+        enqueue(payload);
       } else {
         queued = null;
       }
@@ -114,8 +120,8 @@ export function createWaitChannel({ queueTtlMs = 900_000, onListenersChange = nu
     },
 
     /** Trata uma requisição `GET /wait`. */
-    handle(req, res, { timeoutSec = 0, heartbeatSec = 0 } = {}) {
-      const pending = takeQueued();
+    handle(req, res, { timeoutSec = 0, heartbeatSec = 0, consumeQueued = true } = {}) {
+      const pending = consumeQueued ? takeQueued() : null;
       if (pending) {
         res.writeHead(200, JSON_HEADERS);
         res.end(JSON.stringify(pending));

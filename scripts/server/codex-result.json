@@ -1,0 +1,10 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "status": { "type": "string", "enum": ["applied", "unchanged", "failed"] },
+    "message": { "type": "string" },
+    "files": { "type": "array", "items": { "type": "string" } }
+  },
+  "required": ["status", "message", "files"]
+}

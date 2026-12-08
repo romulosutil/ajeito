@@ -35,6 +35,7 @@ export class TopBarBridge {
   private multiSelectEnabled = false;
   private sseConnected = false;
   private agentListeners: number | null = null;
+  private automatic = false;
   private agentMessage = '';
   private hasSelection = false;
   private submitting = false;
@@ -135,20 +136,24 @@ export class TopBarBridge {
 
   public setSSEStatus(connected: boolean): void {
     this.sseConnected = connected;
-    if (!connected) this.agentListeners = null;
+    if (!connected) {
+      this.agentListeners = null;
+      this.automatic = false;
+    }
     else void this.tracker.refresh();
     this.syncConnection();
   }
 
-  public setAgentListeners(count: number | null): void {
+  public setAgentListeners(count: number | null, automatic: boolean): void {
     this.agentListeners = count;
+    this.automatic = automatic;
     this.syncConnection();
   }
 
   private syncConnection(): void {
     const brand = this.barEl.querySelector('#ajeito-sse-status');
     brand?.classList.toggle('ajeito-sse-pill--connected', this.sseConnected);
-    brand?.classList.toggle('ajeito-sse-pill--idle', this.agentListeners === 0);
+    brand?.classList.toggle('ajeito-sse-pill--idle', this.agentListeners === 0 && !this.automatic);
     this.renderStatus();
   }
 
@@ -185,7 +190,7 @@ export class TopBarBridge {
     const attempt = this.tracker.attempts[0];
     const connection = !this.sseConnected
       ? 'Servidor desconectado'
-      : this.agentListeners === 0 && attempt?.phase !== 'delivered' && attempt?.phase !== 'working'
+      : !this.automatic && this.agentListeners === 0 && attempt?.phase !== 'delivered' && attempt?.phase !== 'working'
         ? 'Agente fora de escuta' : '';
     const empty = this.store.getModificationCount() === 0;
     const hint = this.editModeEnabled && empty && !attempt
@@ -451,6 +456,7 @@ export class TopBarBridge {
       <h3>${APPLY_PHASE_LABELS[item.phase]} · ${escapeHtmlLabel(new Date(item.startedAt).toLocaleTimeString('pt-BR'))}</h3>
       ${item.message ? `<p>${escapeHtmlLabel(item.message)}</p>` : ''}
       ${item.expiresAt ? `<p>Fila até ${escapeHtmlLabel(new Date(item.expiresAt).toLocaleTimeString('pt-BR'))}</p>` : ''}
+      ${item.phase === 'queued' && !item.automatic ? '<p>No chat do projeto, envie <strong>aplica o ajeito</strong> para retomar este envio.</p>' : ''}
       ${item.payload ? `<button type="button" class="ajeito-btn" data-copy="${i}">Copiar alterações</button>
         ${['uncertain', 'failed'].includes(item.phase) ? `<button type="button" class="ajeito-btn" data-recover="${i}">Recuperar alterações</button>` : ''}
         <details><summary>Ver alterações</summary><ul class="ajeito-apply-plan-list">${renderApplyPlanHtml(buildApplyPlan(item.payload, true))}</ul></details>` : ''}

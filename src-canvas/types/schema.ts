@@ -412,6 +412,7 @@ export interface ApplyStatusEvent {
   sessionId?: string | null;
   attemptId?: string;
   expiresAt?: number;
+  automatic?: boolean;
   at: number;
 }
 

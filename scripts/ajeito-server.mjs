@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { createWaitChannel, parseWaitParams } from './server/wait-channel.mjs';
+import { createCodexApply, findCodex } from './server/codex-apply.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -92,7 +93,7 @@ const TAILWIND_PALETTE = {
  */
 const waitChannel = createWaitChannel({
   queueTtlMs: (Number(process.env.AJEITO_QUEUE_TTL) > 0 ? Number(process.env.AJEITO_QUEUE_TTL) : 900) * 1000,
-  onListenersChange: (listeners) => broadcastSSE('agent-listening', { listeners }, { target: 'browser' }),
+  onListenersChange: notifyAgentAvailability,
   // Payload que estava na fila (sem agente na hora do clique) acabou de ser retirado por um `wait`
   onQueuedDelivered: (payload) =>
     emitApplyStatus('delivered', describeDelivery(payload), payload?.sessionId ?? null, payload?.attemptId),
@@ -103,6 +104,24 @@ let lastApplySessionId = null;
 const applyAttempts = new Map();
 const applyPhaseOrder = ['queued', 'delivered', 'working', 'done', 'failed'];
 const legacyQueueId = 'legacy';
+let automaticQueuedId = null;
+let shuttingDown = false;
+const codexApply = createCodexApply({
+  cwd: process.cwd(),
+  onStatus: (payload, phase, message) => emitApplyStatus(phase, message, payload.sessionId, payload.attemptId),
+  onIdle: dispatchQueuedApply,
+});
+
+function dispatchQueuedApply() {
+  if (shuttingDown || codexApply.busy) return;
+  const payload = waitChannel.queuedPayload;
+  if (payload?.attemptId && payload.attemptId === automaticQueuedId) {
+    automaticQueuedId = null;
+    codexApply.start(waitChannel.takeQueued());
+  } else if (payload && waitChannel.size && waitChannel.deliver(payload)) {
+    emitApplyStatus('delivered', describeDelivery(payload), payload.sessionId, payload.attemptId);
+  }
+}
 
 /**
  * Progresso do "Ajeitar Código" para o navegador (overlay do canvas).
@@ -118,6 +137,7 @@ function emitApplyStatus(phase, message, sessionId, attemptId, expiresAt) {
     if (['done', 'failed'].includes(previous.phase) || applyPhaseOrder.indexOf(phase) < applyPhaseOrder.indexOf(previous.phase)) return 0;
     data.attemptId = attemptId;
     data.sessionId = previous.sessionId;
+    if (previous.automatic) data.automatic = true;
     if (expiresAt) data.expiresAt = expiresAt;
     applyAttempts.set(attemptId, data);
   }
@@ -134,6 +154,21 @@ function describeDelivery(payload) {
  * @type {Map<string, { res: http.ServerResponse, role: string, connectedAt: number }>}
  */
 const sseClients = new Map();
+
+function agentAvailability(origin) {
+  return { listeners: waitChannel.size, ...(codexApply.origin && origin === codexApply.origin ? { automatic: true } : {}) };
+}
+
+function notifyAgentAvailability() {
+  for (const [id, client] of sseClients) {
+    if (client.role !== 'browser') continue;
+    try {
+      client.res.write(formatSSE('agent-listening', agentAvailability(client.origin)));
+    } catch {
+      sseClients.delete(id);
+    }
+  }
+}
 
 /**
  * Serializa um evento no formato SSE (`event:` + `data:` JSON + linha em branco).
@@ -351,6 +386,9 @@ async function startCanvasWatcher() {
 
 /** Encerramento gracioso: fecha watcher, streams SSE e o servidor HTTP. */
 function shutdown(exitCode = 0) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  const stopped = codexApply.stop();
   try {
     if (canvasWatcher) canvasWatcher.close();
   } catch {}
@@ -360,7 +398,14 @@ function shutdown(exitCode = 0) {
   try {
     server.close();
   } catch {}
-  setTimeout(() => process.exit(exitCode), 50);
+  const exit = () => process.exit(exitCode);
+  if (stopped) {
+    const expiry = setTimeout(exit, 3000);
+    void stopped.finally(() => {
+      clearTimeout(expiry);
+      exit();
+    });
+  } else setTimeout(exit, 50);
 }
 
 /**
@@ -376,6 +421,58 @@ function isLoopbackOrigin(origin) {
     return h === 'localhost' || h === '[::1]' || /^127(?:\.\d{1,3}){3}$/.test(h);
   } catch {
     return false;
+  }
+}
+
+function urlOrigin(value) {
+  try { return new URL(value).origin; } catch { return null; }
+}
+
+function isJsonRequest(req) {
+  return /^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '');
+}
+
+function isLocalCliRequest(req) {
+  const address = req.socket.remoteAddress?.replace(/^::ffff:/, '');
+  return req.headers.origin === undefined && req.headers['sec-fetch-site'] === undefined && isJsonRequest(req) &&
+    (address === '::1' || /^127(?:\.\d{1,3}){3}$/.test(address || ''));
+}
+
+async function configureCodex(req, res) {
+  if (!isLocalCliRequest(req)) {
+    sendJsonSafe(res, 403, { ok: false, error: 'Configure o Codex pelo terminal local na raiz do app.' });
+    return;
+  }
+  try {
+    const { body, tooLarge } = await readRequestBody(req, 16 * 1024);
+    if (tooLarge) {
+      sendJsonSafe(res, 413, { ok: false, error: 'Configuração do Codex maior que 16 KB.' });
+      return;
+    }
+    const { cwd, appUrl } = JSON.parse(body);
+    const origin = urlOrigin(appUrl);
+    if (!isLoopbackOrigin(origin) || path.relative(fs.realpathSync(process.cwd()), fs.realpathSync(cwd))) {
+      sendJsonSafe(res, 409, { ok: false, error: 'O app precisa ser local e o servidor Ajeito deve rodar na mesma raiz.' });
+      return;
+    }
+    if (codexApply.origin === origin) {
+      sendJsonSafe(res, 200, { ok: true, origin });
+      return;
+    }
+    const command = await findCodex(cwd);
+    if (!command) {
+      sendJsonSafe(res, 503, { ok: false, error: 'Instale o Codex CLI e autentique com codex login.' });
+      return;
+    }
+    if (codexApply.busy || waitChannel.hasQueued) {
+      sendJsonSafe(res, 409, { ok: false, error: 'Há um envio em andamento. Conclua o lote antes de ativar o Codex automático.' });
+      return;
+    }
+    codexApply.configure({ ...command, origin });
+    notifyAgentAvailability();
+    sendJsonSafe(res, 200, { ok: true, origin });
+  } catch {
+    sendJsonSafe(res, 400, { ok: false, error: 'Informe a URL local do app e execute o comando a partir da raiz dele.' });
   }
 }
 
@@ -752,6 +849,7 @@ function handleRequest(req, res) {
         port: PORT,
         pid: process.pid,
         waitingListeners: waitChannel.size,
+        codexAutomatic: Boolean(codexApply.origin),
         queuedPayload: waitChannel.hasQueued,
         hasCanvasBundle: fs.existsSync(CANVAS_BUNDLE_PATH),
         sseClients: sseStats.total,
@@ -760,6 +858,11 @@ function handleRequest(req, res) {
         lastBundleError,
       })
     );
+    return;
+  }
+
+  if (req.method === 'POST' && pathname === '/codex') {
+    void configureCodex(req, res);
     return;
   }
 
@@ -865,12 +968,12 @@ function handleRequest(req, res) {
       req.socket.setTimeout(0);
     }
 
-    sseClients.set(clientId, { res, role, connectedAt: Date.now() });
+    sseClients.set(clientId, { res, role, origin: req.headers.origin, connectedAt: Date.now() });
     // `retry:` orienta o EventSource a reconectar em 2s caso a conexão caia
     res.write('retry: 2000\n\n');
     res.write(formatSSE('handshake', { clientId, role, serverTime: Date.now() }));
     if (role === 'browser') {
-      res.write(formatSSE('agent-listening', { listeners: waitChannel.size }));
+      res.write(formatSSE('agent-listening', agentAvailability(req.headers.origin)));
     }
 
     const cleanup = () => {
@@ -922,6 +1025,10 @@ function handleRequest(req, res) {
 
       const eventName = message.event.trim();
       const d = message.data;
+      if (eventName === 'apply-status' && applyAttempts.get(d?.attemptId)?.automatic) {
+        sendJson(403, { ok: false, error: 'O servidor acompanha o status deste envio automático.' });
+        return;
+      }
       const delivered = eventName === 'apply-status' && d?.attemptId && (target === 'all' || target === 'browser')
         ? emitApplyStatus(d.phase, d.message, d.sessionId, d.attemptId)
         : broadcastSSE(eventName, d === undefined ? null : d, {
@@ -984,6 +1091,16 @@ function handleRequest(req, res) {
           sendJsonSafe(res, 400, { ok: false, error: 'Identificador de tentativa inválido.' });
           return;
         }
+        const origin = req.headers.origin;
+        if (origin && codexApply.origin && origin !== codexApply.origin) {
+          sendJsonSafe(res, 403, { ok: false, error: 'O Codex automático está vinculado a outro app.' });
+          return;
+        }
+        const automatic = Boolean(attemptId && payload.modifications?.length && origin && origin === codexApply.origin);
+        if (automatic && (!isJsonRequest(req) || urlOrigin(payload.url) !== origin)) {
+          sendJsonSafe(res, 400, { ok: false, error: 'A URL do lote deve corresponder ao app vinculado ao Codex.' });
+          return;
+        }
         const previous = attemptId && applyAttempts.get(attemptId);
         if (previous) {
           sendJsonSafe(res, 200, { ok: true, status: previous });
@@ -1000,7 +1117,7 @@ function handleRequest(req, res) {
         }
         if (attemptId) {
           if (applyAttempts.size >= 1024) applyAttempts.delete(applyAttempts.keys().next().value);
-          applyAttempts.set(attemptId, { sessionId: payload.sessionId || null });
+          applyAttempts.set(attemptId, { sessionId: payload.sessionId || null, automatic });
         }
 
         // Salva backup em disco para inspeção ou fallback da CLI
@@ -1012,7 +1129,10 @@ function handleRequest(req, res) {
 
         // Se houver agentes aguardando em /wait, entrega imediatamente para todos
         // Sem ouvintes vivos, o canal enfileira (o agente pode estar entre duas chamadas de `wait`)
-        const deliveredToListeners = waitChannel.deliver(payload);
+        automaticQueuedId = automatic ? attemptId : null;
+        const deferred = automatic || codexApply.busy;
+        if (deferred) waitChannel.enqueue(payload);
+        const deliveredToListeners = deferred ? 0 : waitChannel.deliver(payload);
 
         // Notifica o canal SSE: resumo para CLI/agente e confirmação para o navegador
         const summary = {
@@ -1026,7 +1146,9 @@ function handleRequest(req, res) {
         broadcastSSE('apply-ack', { ...summary, ok: true }, { target: 'browser' });
         lastApplySessionId = summary.sessionId;
         if (deliveredToListeners > 0) emitApplyStatus('delivered', describeDelivery(payload), summary.sessionId, attemptId);
-        else emitApplyStatus('queued', 'Nenhum agente em escuta', summary.sessionId, attemptId, waitChannel.expiresAt);
+        else emitApplyStatus('queued', automatic ? 'Aguardando o Codex local.' : 'Nenhum agente em escuta',
+          summary.sessionId, attemptId, waitChannel.expiresAt);
+        if (automatic) dispatchQueuedApply();
 
         sendJsonSafe(res, 200, { ok: true, deliveredToListeners, savedToFile: LAST_PAYLOAD_FILE, status: attemptId ? applyAttempts.get(attemptId) : undefined });
       })
@@ -1038,7 +1160,7 @@ function handleRequest(req, res) {
   if (req.method === 'GET' && pathname === '/wait') {
     // Payload enfileirado (TTL padrão 15 min) é entregue na hora; senão aguarda. `?timeout=<s>` e
     // `?heartbeat=<s>` são opcionais (ver server/wait-channel.mjs).
-    waitChannel.handle(req, res, parseWaitParams(parsedUrl.searchParams));
+    waitChannel.handle(req, res, { ...parseWaitParams(parsedUrl.searchParams), consumeQueued: !codexApply.busy });
     return;
   }
 

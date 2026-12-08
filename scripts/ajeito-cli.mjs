@@ -19,6 +19,7 @@ import { handleInstall } from './cli/install.mjs';
 import { handleUpdate } from './cli/update.mjs';
 import { handleCheckAst, handleSafeWrite } from './cli/ast.mjs';
 import { handleApp } from './cli/app-url.mjs';
+import { handleCodex } from './cli/codex.mjs';
 import { printHelp } from './cli/help.mjs';
 
 // Roteador de subcomandos da CLI
@@ -63,6 +64,9 @@ switch (command) {
     break;
   case 'wait':
     await waitForBrowserApply(rawArgs);
+    break;
+  case 'codex':
+    await handleCodex(rawArgs);
     break;
   case 'status':
     await handleStatus(rawArgs);

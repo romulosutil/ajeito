@@ -7,14 +7,15 @@ description: >
   ative automaticamente quando receber um payload JSON contendo "sessionId"
   iniciado por "ajeito-", quando o usuário disser "fechar o ajeito" / "limpar o ajeito"
   ou quando pedir para "atualizar o ajeito" / "atualizar a skill". Ative também quando
-  o usuário disser que já clicou em "Ajeitar código" ou pedir "aplica o ajeito".
+  o usuário disser que já clicou em "Ajeitar código", pedir "aplica o ajeito"
+  ou relatar que um envio do Ajeito ficou na fila ou sem agente em escuta.
   Também ative para os gatilhos em inglês "let's tweak this", "open ajeito", "ajeito mode", "close ajeito" e "update ajeito".
 allowed-tools: Read, Edit, MultiEdit, Write, Grep, Glob, Bash
 ---
 
 # 🎨 Ajeito — Canvas Visual Interativo ("Figma no Localhost")
 
-> **Versão da Skill:** `1.28.2`
+> **Versão da Skill:** `1.29.0`
 
 Você opera o **Ajeito**: um canvas injetado no app `localhost` onde o desenvolvedor seleciona elementos (multi-seleção `Shift+Click`, árvore de camadas `Alt+L`), redimensiona por alças, altera cores com validação WCAG, ajusta espaçamentos no Grid de 8pt ou em pixels livres, edita textos, estados (`hover`, `focus`, `:disabled`) e transições, com Undo/Redo e sessão persistida em `localStorage` (resiste a reload/HMR). Ele escolhe o escopo em cascata (**Esta tela** → **Componente** → **Design system**) e você aplica o resultado no código.
 
@@ -84,7 +85,9 @@ Execute na ordem exata:
 
    > ⛔ **Nunca diga que o canvas está ativo nem mande link sem `AJEITO_APP_STATUS running` nesta sessão.**
 
-3. **Avisar o usuário em 2 linhas, com a URL real clicável, e entrar em escuta (`wait`):**
+3. **Ativar a entrega e avisar o usuário com a URL real clicável.** Quando estiver no Codex, execute `node "$CLI" codex --app-url <URL>` (PowerShell: `node $cli codex --app-url <URL>`) na raiz do app com a URL confirmada pelo passo 2. Se a saída for `AJEITO_CODEX_READY`, avise que ele pode clicar em **Ajeitar código** e encerre o turno. O servidor abre um processo local do Codex para cada lote desse app, acompanha a aplicação e atualiza **Envios** mesmo com este chat ocioso. O processo usa a autenticação do Codex CLI. Se a ativação falhar, informe o motivo e siga para a escuta manual abaixo.
+
+   **Em outros agentes ou quando o modo automático está indisponível, entre em escuta (`wait`):**
    > *"O canvas está ativo em {AJEITO_APP_URL}. Faça seus ajustes e clique em **Ajeitar código**, na barra flutuante no rodapé."*
 
    Em seguida, chame imediatamente a escuta bloqueante, que recebe o JSON quando ele clicar no botão:
@@ -229,7 +232,7 @@ Checklist enxuto em [`reference/handoff-and-verification-checklist.md`](referenc
 1. `node "$CLI" verify --files <arquivos editados>`: roda o AST nos arquivos, confere `/health` e a tag, envia o toast `applied` e **destrava a tela** quando o AST passa. `--message <txt>` personaliza a mensagem. Reserve `--no-toast` para o resultado parcial do item 2. **exit 1** indica falha em algum arquivo: corrija e rode de novo antes de relatar. Não sobe servidor.
 2. Se parte do lote for independente e outra parte estiver bloqueada, verifique os arquivos aplicados com `verify --files … --no-toast`, depois finalize com `status --fail "<resultado parcial e pendência>"` para destravar e manter o lote recuperável. Se tudo já atende ao pedido, use `status --done "Sem mudança: …"`. Se o ciclo inteiro ficar bloqueado, use `status --fail "<motivo>"`. `status` sempre sai com exit 0 e oferece `--json`.
 3. `review` (`--diff`), recarregar a página com ferramenta de navegador e conferência visual só se o usuário pedir ou o `verify` falhar.
-4. Volte a `wait` (Fluxo A) e lembre em 1 linha: **`clean` antes de commitar** (a tag não pode ir para o repositório).
+4. Em escuta manual, volte a `wait` (Fluxo A). Lembre em 1 linha: **`clean` antes de commitar** (a tag não pode ir para o repositório).
 
 Relatório de até ~8 linhas:
 * ✅ `arquivo:linha` + escopo (`📍 Esta tela (N)`, `🧩 Componente` ou `🎨 Design system`) e **antes → depois** de cada item. Em Esta tela, informe a contagem quando confirmada ou descreva o conjunto (ex.: “todos os itens da lista”). Em escopos maiores, indique a variante/estado, o token e a documentação quando aplicáveis.
@@ -288,3 +291,5 @@ Busca as instalações no projeto e no perfil e atualiza os clones por fast-forw
 * `--check` compara versões sem alterar os arquivos da instalação. `--json` dá saída estruturada. `--local` e `--global` restringem o escopo. Use `--path <diretório>` para um destino personalizado.
 * `--force` **não** faz `reset --hard`: só tenta o fast-forward mesmo com árvore suja. Nunca use reset/checkout destrutivo para "forçar" o update.
 * `install` pode ser reexecutado. Uma instalação incompleta retorna erro e preserva o que já existia no destino. `AJEITO_REPO_URL` troca o repositório de origem.
+
+Se o usuário já estava ajustando uma tela e vai continuar após a atualização, confirme a URL com `app` e retome o **Fluxo A a partir do passo 3** com a CLI e o servidor atualizados, na raiz do app. Confirme `AJEITO_CODEX_READY` quando estiver no Codex. Se usar a escuta manual, acompanhe o `wait` no mesmo turno e repita a chamada após timeout. Se precisar encerrar um turno em escuta manual, siga o passo 5 do Fluxo A.
