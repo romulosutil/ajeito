@@ -408,6 +408,44 @@ function shutdown(exitCode = 0) {
   } else setTimeout(exit, 50);
 }
 
+function isLoopbackHostname(hostname) {
+  return hostname === 'localhost' || hostname === '[::1]' || /^127(?:\.\d{1,3}){3}$/.test(hostname);
+}
+
+function normalizeAllowedHostname(rawHost) {
+  if (typeof rawHost !== 'string') return null;
+  const trimmed = rawHost.trim();
+  if (!trimmed || /[\s\u0000-\u001f\u007f/?#@\\]/.test(trimmed)) return null;
+  const candidate = trimmed.includes(':') && !trimmed.startsWith('[') && trimmed.indexOf(':') !== trimmed.lastIndexOf(':')
+    ? `[${trimmed}]`
+    : trimmed;
+  try {
+    const u = new URL(`http://${candidate}`);
+    if (u.username || u.password || u.pathname !== '/' || u.search || u.hash) return null;
+    if (!u.hostname || u.hostname === '0.0.0.0' || u.hostname === '[::]') return null;
+    return u.hostname;
+  } catch {
+    return null;
+  }
+}
+
+function buildAllowedHosts(bindHost = process.env.AJEITO_HOST, rawAllowed = process.env.AJEITO_ALLOWED_HOSTS) {
+  const allowed = new Set();
+  const explicitBind = normalizeAllowedHostname(bindHost);
+  if (explicitBind && !isLoopbackHostname(explicitBind)) {
+    allowed.add(explicitBind);
+  }
+  if (typeof rawAllowed === 'string' && rawAllowed.trim()) {
+    for (const entry of rawAllowed.split(',')) {
+      const normalized = normalizeAllowedHostname(entry);
+      if (normalized) allowed.add(normalized);
+    }
+  }
+  return allowed;
+}
+
+const ALLOWED_HOSTS = buildAllowedHosts();
+
 /**
  * Origem de loopback (http(s)://localhost, 127.x.x.x ou [::1], qualquer porta). O canvas é injetado
  * em apps localhost de qualquer porta, então todas as origens de loopback são confiáveis.
@@ -417,8 +455,45 @@ function isLoopbackOrigin(origin) {
   try {
     const u = new URL(origin);
     if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
-    const h = u.hostname;
-    return h === 'localhost' || h === '[::1]' || /^127(?:\.\d{1,3}){3}$/.test(h);
+    return isLoopbackHostname(u.hostname);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Valida o cabeçalho HTTP `Host` contra loopback (`localhost`, `127.x.x.x`, `[::1]`) e eventuais
+ * hosts explicitamente configurados via `AJEITO_HOST` / `AJEITO_ALLOWED_HOSTS`, bloqueando DNS rebinding.
+ */
+function isAllowedHostHeader(hostHeader, expectedPort = PORT, allowedHosts = ALLOWED_HOSTS) {
+  if (typeof hostHeader !== 'string' || hostHeader.length === 0) return false;
+  if (/[\s\u0000-\u001f\u007f/?#@\\]/.test(hostHeader)) return false;
+
+  let rawPort = null;
+  if (hostHeader.startsWith('[')) {
+    const closeIdx = hostHeader.indexOf(']');
+    if (closeIdx === -1) return false;
+    const rest = hostHeader.slice(closeIdx + 1);
+    if (rest.length > 0) {
+      if (!rest.startsWith(':')) return false;
+      rawPort = rest.slice(1);
+    }
+  } else {
+    const colonIdx = hostHeader.indexOf(':');
+    if (colonIdx !== -1) {
+      if (hostHeader.indexOf(':', colonIdx + 1) !== -1) return false;
+      rawPort = hostHeader.slice(colonIdx + 1);
+    }
+  }
+
+  if (rawPort !== null) {
+    if (!/^[1-9]\d*$/.test(rawPort) || Number(rawPort) !== expectedPort) return false;
+  }
+
+  try {
+    const u = new URL(`http://${hostHeader}`);
+    if (u.username || u.password || u.pathname !== '/' || u.search || u.hash) return false;
+    return isLoopbackHostname(u.hostname) || allowedHosts.has(u.hostname);
   } catch {
     return false;
   }
@@ -804,6 +879,11 @@ function getFallbackBootstrapScript() {
 }
 
 function handleRequest(req, res) {
+  if (!isAllowedHostHeader(req.headers.host)) {
+    sendJsonSafe(res, 403, { ok: false, error: 'Cabeçalho Host não permitido: o Ajeito Server só aceita localhost.' });
+    return;
+  }
+
   setCorsHeaders(req, res);
 
   if (req.method === 'OPTIONS') {
