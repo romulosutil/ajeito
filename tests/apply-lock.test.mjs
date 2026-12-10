@@ -72,6 +72,7 @@ function makeEnv() {
       'buildApplyPlan',
       'renderApplyPlanHtml',
       'compactCssValue',
+      'scrollRegionAttrs',
     ]
   );
   const container = new FakeNode('div', dom.document);
@@ -131,6 +132,24 @@ describe('ApplyLock: apresentação e correlação do overlay', () => {
     assert.equal(env.dom.document.activeElement, card);
     assert.match(overlay(env).innerHTML, /Button/);
     assert.deepEqual(env.lockChanges, [true]);
+
+    const planList = env.container.querySelector('.ajeito-apply-plan-list');
+    assert.ok(planList.classList.contains('ajeito-scroll-region'));
+    assert.equal(planList.getAttribute('tabindex'), '0');
+    assert.equal(planList.getAttribute('role'), 'region');
+    assert.equal(planList.getAttribute('aria-labelledby'), 'ajeito-apply-plan-label');
+    assert.equal(planList.getAttribute('data-ajeito-scroll'), 'true');
+  });
+
+  it('scrollRegionAttrs gera atributos acessíveis com aria-label ou aria-labelledby escapados', () => {
+    assert.equal(
+      env.scrollRegionAttrs({ ariaLabel: 'Diff do <JSX>' }),
+      'tabindex="0" role="region" aria-label="Diff do &lt;JSX&gt;" data-ajeito-scroll="true"'
+    );
+    assert.equal(
+      env.scrollRegionAttrs({ ariaLabelledBy: 'ajeito-apply-plan-label' }),
+      'tabindex="0" role="region" aria-labelledby="ajeito-apply-plan-label" data-ajeito-scroll="true"'
+    );
   });
 
   it('respeita o identificador e aplica somente o resultado correspondente', () => {
@@ -308,6 +327,27 @@ describe('InteractionLock: bloqueio de ponteiro, roda e teclado', () => {
     assert.equal(enter.prevented, false, 'Enter ativa o botão focado');
     const f5 = fire(env, 'keydown', page, { key: 'F5' });
     assert.equal(f5.prevented, false, 'recarregar continua funcionando');
+  });
+
+  it('teclado: teclas de rolagem passam nativamente quando foco está em [data-ajeito-scroll] dentro do cartão', () => {
+    const { env, card, page, btn, list } = setup();
+    env.guard.lock(card);
+    const scrollKeys = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End'];
+    for (const key of scrollKeys) {
+      const onList = fire(env, 'keydown', list, { key });
+      assert.equal(onList.stoppedImmediate, true, `${key} na lista ainda isola a página`);
+      assert.equal(onList.prevented, false, `${key} na lista permite rolagem nativa`);
+
+      const onItem = fire(env, 'keydown', list.children[0], { key });
+      assert.equal(onItem.stoppedImmediate, true, `${key} em filho da lista ainda isola a página`);
+      assert.equal(onItem.prevented, false, `${key} em filho da lista permite rolagem nativa`);
+
+      const onBtn = fire(env, 'keydown', btn, { key });
+      assert.equal(onBtn.prevented, true, `${key} fora de [data-ajeito-scroll] continua bloqueado`);
+
+      const onPage = fire(env, 'keydown', page, { key });
+      assert.equal(onPage.prevented, true, `${key} na página continua bloqueado`);
+    }
   });
 
   it('Tab fica preso no cartão; foco que escapa volta para ele', () => {

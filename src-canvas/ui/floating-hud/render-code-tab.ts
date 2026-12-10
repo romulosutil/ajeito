@@ -4,7 +4,7 @@
  */
 
 import { AjeitoIcons } from '../icons';
-import { escapeHtml } from './hud-helpers';
+import { escapeHtml, scrollRegionAttrs } from './hud-helpers';
 import type { HudViewModel } from './view-model';
 import type { FloatingHUD } from '../floating-hud';
 
@@ -28,7 +28,7 @@ export function renderHudCodeTab(this: FloatingHUD, v: HudViewModel): string {
             <span class="ajeito-code-block-title">Diff do JSX <span class="ajeito-live-badge" title="Atualiza a cada alteração"><span class="ajeito-live-dot" aria-hidden="true"></span>ao vivo</span></span>
             <button type="button" class="ajeito-icon-btn ajeito-copy-btn" id="ajeito-copy-jsx" aria-label="Copiar JSX" title="Copiar JSX">${AjeitoIcons.copy(12)}</button>
           </div>
-          <div class="ajeito-code-snippet ajeito-diff-container" id="ajeito-jsx-diff-preview">
+          <div class="ajeito-code-snippet ajeito-diff-container ajeito-scroll-region" id="ajeito-jsx-diff-preview" ${scrollRegionAttrs({ ariaLabel: 'Diff do JSX' })}>
             ${jsxDiffResult.formattedHtml}
           </div>
         </div>
@@ -50,7 +50,7 @@ export function renderHudCodeTab(this: FloatingHUD, v: HudViewModel): string {
             <span class="ajeito-code-block-title">Regra CSS Module <code class="ajeito-code-block-sub" title="${escapeHtml(cssModFileName)}">${escapeHtml(cssModFileName)}</code></span>
             <button type="button" class="ajeito-icon-btn ajeito-copy-btn" id="ajeito-copy-cssmodule" aria-label="Copiar CSS" title="Copiar CSS">${AjeitoIcons.copy(12)}</button>
           </div>
-          <div class="ajeito-code-snippet ajeito-diff-container" id="ajeito-cssmodule-preview">
+          <div class="ajeito-code-snippet ajeito-diff-container ajeito-scroll-region" id="ajeito-cssmodule-preview" ${scrollRegionAttrs({ ariaLabel: 'Regra CSS Module' })}>
             ${cssModHtml}
           </div>
         </div>
@@ -95,7 +95,7 @@ export function renderHudCodeTab(this: FloatingHUD, v: HudViewModel): string {
             <span class="ajeito-code-block-title">Props do Componente <span class="ajeito-code-block-count">${propsCount}</span></span>
             ${propsCount > 0 ? `<button type="button" class="ajeito-icon-btn ajeito-copy-btn" id="ajeito-copy-props" aria-label="Copiar props" title="Copiar props (JSON)">${AjeitoIcons.copy(12)}</button>` : ''}
           </div>
-          <div class="ajeito-code-snippet ajeito-code-snippet--scroll${propsCount > 0 ? '' : ' ajeito-code-snippet--empty'}" id="ajeito-props-snippet">${propsCount > 0 ? escapeHtml(JSON.stringify(primaryFrame.props, null, 2)) : '/* Nenhuma prop capturada */'}</div>
+          <div class="ajeito-code-snippet ajeito-code-snippet--scroll ajeito-scroll-region${propsCount > 0 ? '' : ' ajeito-code-snippet--empty'}" id="ajeito-props-snippet" ${scrollRegionAttrs({ ariaLabel: 'Props do Componente' })}>${propsCount > 0 ? escapeHtml(JSON.stringify(primaryFrame.props, null, 2)) : '/* Nenhuma prop capturada */'}</div>
         </div>
 
         ${

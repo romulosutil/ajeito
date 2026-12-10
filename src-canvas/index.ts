@@ -642,9 +642,9 @@ export class AjeitoCanvasApp {
     this.shadowHost.showToast('Alterações descartadas.', 'info');
   }
 
-  private handleKeyboardNudge(dx: number, dy: number, isShiftHeld: boolean): void {
+  private handleKeyboardNudge(dx: number, dy: number, isShiftHeld: boolean): boolean {
     const selectedList = this.selectionEngine.getSelectedElements();
-    if (selectedList.length === 0) return;
+    if (selectedList.length === 0) return false;
 
     for (const el of selectedList) {
       const parent = el.parentElement;
@@ -720,6 +720,7 @@ export class AjeitoCanvasApp {
     this.overlay.scheduleSync();
     this.gizmos.syncPositions();
     this.hud.refresh();
+    return true;
   }
 
   public getStore(): SessionStore {

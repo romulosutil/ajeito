@@ -17,8 +17,9 @@ const EXITS = [
   ['desabilitar / limpar seleção', (h, el) => h.hud.showForElement(null)],
   ['finishCurrentInlineEdit', (h) => h.hud.finishCurrentInlineEdit()],
   ['cancelCurrentInlineEdit', (h) => h.hud.cancelCurrentInlineEdit()],
-  ['botão Confirmar da barra', (h) => h.fire(h.hud.inlineToolbarEl.querySelector('[data-action="confirm"]'), 'mousedown')],
-  ['botão Cancelar da barra', (h) => h.fire(h.hud.inlineToolbarEl.querySelector('[data-action="cancel"]'), 'mousedown')],
+  ['botão Confirmar da barra', (h) => h.fire(h.hud.inlineToolbarEl.querySelector('[data-action="confirm"]'), 'click')],
+  ['botão Cancelar da barra', (h) => h.fire(h.hud.inlineToolbarEl.querySelector('[data-action="cancel"]'), 'click')],
+  ['focusout da barra', (h) => h.fire(h.hud.inlineToolbarEl, 'focusout', { relatedTarget: null })],
 ];
 
 const ORIGINALS = [

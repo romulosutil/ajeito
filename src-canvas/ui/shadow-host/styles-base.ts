@@ -188,6 +188,10 @@ export const BASE_STYLES = `
         outline: 2px solid var(--ajeito-border-focus);
         outline-offset: 1px;
       }
+      .ajeito-scroll-region:focus-visible {
+        outline: 2px solid var(--ajeito-border-focus);
+        outline-offset: -2px;
+      }
       :focus:not(:focus-visible) {
         outline: none;
       }

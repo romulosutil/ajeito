@@ -10,7 +10,7 @@ export interface EventShieldCallbacks {
   onUndoShortcut?: () => void;
   onRedoShortcut?: () => void;
   onEscapePressed?: () => void;
-  onArrowNudge?: (dx: number, dy: number, isShiftHeld: boolean) => void;
+  onArrowNudge?: (dx: number, dy: number, isShiftHeld: boolean) => boolean;
   onSelectParentShortcut?: () => void;
   onSelectChildShortcut?: () => void;
   onToggleLayersShortcut?: () => void;
@@ -237,12 +237,13 @@ export class EventShield {
     // Atalho: Setas do teclado para Nudge de espaçamento (1px normal, 8px com Shift)
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
       if (this.callbacks.onArrowNudge) {
-        e.preventDefault();
-        e.stopPropagation();
         const step = e.shiftKey ? 8 : 1;
         const dx = e.key === 'ArrowRight' ? step : e.key === 'ArrowLeft' ? -step : 0;
         const dy = e.key === 'ArrowDown' ? step : e.key === 'ArrowUp' ? -step : 0;
-        this.callbacks.onArrowNudge(dx, dy, e.shiftKey);
+        if (this.callbacks.onArrowNudge(dx, dy, e.shiftKey) === true) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
       }
     }
   }

@@ -16,6 +16,19 @@ export function escapeHtml(str: string): string {
     .replace(/'/g, '&#39;');
 }
 
+/** Rótulo acessível para uma região rolável focável por teclado (WCAG 2.2 SC 2.1.1 / ARIA14 / ARIA16). */
+export type ScrollRegionLabel =
+  | { ariaLabel: string; ariaLabelledBy?: never }
+  | { ariaLabelledBy: string; ariaLabel?: never };
+
+/** Atributos compartilhados de região rolável acessível por teclado (`tabindex="0"`, `role="region"`, rótulo e `data-ajeito-scroll="true"`). */
+export function scrollRegionAttrs(label: ScrollRegionLabel): string {
+  const labelAttr = label.ariaLabelledBy
+    ? `aria-labelledby="${escapeHtml(label.ariaLabelledBy)}"`
+    : `aria-label="${escapeHtml(label.ariaLabel ?? '')}"`;
+  return `tabindex="0" role="region" ${labelAttr} data-ajeito-scroll="true"`;
+}
+
 /** Variantes de toast aceitas pelo HUD (espelha `AjeitoToastVariant` do shadow host). */
 export type HudToastVariant = 'info' | 'success' | 'warning' | 'error';
 

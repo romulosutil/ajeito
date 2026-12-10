@@ -28,6 +28,16 @@ const POINTER_EVENTS = [
   'submit',
 ];
 const KEY_EVENTS = ['keydown', 'keyup', 'keypress'];
+const SCROLL_KEYS = new Set([
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+  'PageUp',
+  'PageDown',
+  'Home',
+  'End',
+]);
 
 const FOCUSABLE_SELECTOR = 'button, [href], input, [tabindex]';
 
@@ -111,10 +121,25 @@ export class InteractionLock {
     );
   }
 
+  /** O evento/foco está dentro de uma região rolável (`[data-ajeito-scroll]`) contida em `allowRoot`? */
+  private isInsideScrollRegion(e: Event): boolean {
+    const root = this.allowRoot;
+    if (!root || !this.isInsideAllowed(e)) return false;
+    if (typeof e.composedPath === 'function') {
+      for (const node of e.composedPath()) {
+        if ((node as HTMLElement)?.hasAttribute?.('data-ajeito-scroll')) return true;
+        if (node === root) break;
+      }
+    }
+    const target = (e.target as HTMLElement | null) ?? this.activeInside();
+    const scroller = typeof target?.closest === 'function' ? target.closest('[data-ajeito-scroll]') : null;
+    return Boolean(scroller && typeof root.contains === 'function' && root.contains(scroller));
+  }
+
   /**
    * Teclado: ninguém além do overlay vê a tecla (stopImmediatePropagation sempre). O padrão do
-   * navegador só passa para ativar o botão focado (Enter/Espaço) e para atalhos do próprio navegador
-   * (F5, Ctrl+R, zoom, DevTools); rolagem por teclado e o resto ficam bloqueados. Tab circula no cartão.
+   * navegador só passa para ativar o botão focado (Enter/Espaço), rolar regiões `[data-ajeito-scroll]`
+   * focadas dentro do cartão e atalhos do próprio navegador (F5, Ctrl+R, zoom, DevTools). Tab circula no cartão.
    */
   private handleKey(e: KeyboardEvent): void {
     if (!this.locked) return;
@@ -131,9 +156,10 @@ export class InteractionLock {
       return;
     }
     const activation = inside && (key === 'Enter' || key === ' ' || key === 'Spacebar');
+    const scrollInAllowed = SCROLL_KEYS.has(key) && this.isInsideScrollRegion(e);
     const browserShortcut =
       /^F\d{1,2}$/.test(key) || ((e.ctrlKey || e.metaKey) && !['z', 'y', 'a'].includes(key.toLowerCase()));
-    this.block(e, !(activation || browserShortcut));
+    this.block(e, !(activation || scrollInAllowed || browserShortcut));
   }
 
   private cycleFocus(backwards: boolean): void {

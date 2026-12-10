@@ -1,6 +1,7 @@
 import type { AjeitoPayload, ApplyStatusEvent } from '../types/schema';
 import type { InteractionLock } from '../core/interaction-lock';
 import { buildApplyPlan, renderApplyPlanHtml } from './apply-plan';
+import { scrollRegionAttrs } from './floating-hud/hud-helpers';
 
 type ReleaseReason = 'user' | 'done' | 'failed' | 'timeout';
 
@@ -54,8 +55,8 @@ export class ApplyLock {
         </div>
         <p class="ajeito-apply-lock-status" id="ajeito-apply-lock-status" aria-live="polite"></p>
         <div class="ajeito-apply-lock-plan">
-          <div class="ajeito-apply-lock-plan-label">Alterações enviadas</div>
-          <ul class="ajeito-apply-plan-list" data-ajeito-scroll="true">${renderApplyPlanHtml(buildApplyPlan(payload))}</ul>
+          <div class="ajeito-apply-lock-plan-label" id="ajeito-apply-plan-label">Alterações enviadas</div>
+          <ul class="ajeito-apply-plan-list ajeito-scroll-region" ${scrollRegionAttrs({ ariaLabelledBy: 'ajeito-apply-plan-label' })}>${renderApplyPlanHtml(buildApplyPlan(payload))}</ul>
         </div>
         <p class="ajeito-apply-lock-help">Você pode liberar a tela enquanto o agente continua aplicando.</p>
         <div class="ajeito-apply-lock-actions">

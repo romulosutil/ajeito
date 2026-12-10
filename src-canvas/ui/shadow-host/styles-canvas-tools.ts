@@ -579,6 +579,7 @@ export const CANVAS_TOOLS_STYLES = `
         background: var(--ajeito-bg-hover);
         color: var(--ajeito-text-primary);
       }
+      .ajeito-inline-btn[aria-pressed="true"],
       .ajeito-inline-btn--active {
         background: var(--ajeito-bg-active) !important;
         color: var(--ajeito-text-primary) !important;

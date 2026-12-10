@@ -318,8 +318,25 @@ describe('Edição Inline de Texto Pro — Preservação de Nós Filhos JSX e Ri
       assert.match(shadowHostTs, /\.ajeito-inline-toolbar\s*\{/);
       assert.match(shadowHostTs, /\.ajeito-inline-badge--preserved\s*\{/);
       assert.match(shadowHostTs, /\.ajeito-inline-badge--interp\s*\{/);
-      assert.match(shadowHostTs, /\.ajeito-inline-btn--active\s*\{/);
+      assert.match(shadowHostTs, /\.ajeito-inline-btn\[aria-pressed="true"\],\s*\n\s*\.ajeito-inline-btn--active\s*\{/);
+      assert.match(shadowHostTs, /\.ajeito-scroll-region:focus-visible\s*\{[\s\S]*outline-offset:\s*-2px;/);
       assert.match(bundleContent, /\.ajeito-inline-toolbar/);
+    });
+
+    it('barra flutuante expõe aria-pressed nos 4 botões de formato, ativa via click e confirma no focusout', () => {
+      assert.match(floatingHudTs, /data-cmd="bold"\s+aria-pressed="false"/);
+      assert.match(floatingHudTs, /data-cmd="italic"\s+aria-pressed="false"/);
+      assert.match(floatingHudTs, /data-cmd="underline"\s+aria-pressed="false"/);
+      assert.match(floatingHudTs, /data-cmd="code"\s+aria-pressed="false"/);
+      assert.match(floatingHudTs, /toolbar\.addEventListener\('click'/);
+      assert.match(floatingHudTs, /toolbar\.addEventListener\('focusout'/);
+      assert.match(floatingHudTs, /setPressed\('code',/);
+    });
+
+    it('aba Código aplica primitivo .ajeito-scroll-region nas 3 prévias roláveis', () => {
+      assert.match(floatingHudTs, /id="ajeito-jsx-diff-preview"\s+\$\{scrollRegionAttrs\(/);
+      assert.match(floatingHudTs, /id="ajeito-cssmodule-preview"\s+\$\{scrollRegionAttrs\(/);
+      assert.match(floatingHudTs, /id="ajeito-props-snippet"\s+\$\{scrollRegionAttrs\(/);
     });
   });
 

@@ -181,4 +181,39 @@ describe('Event Shield: undo/redo com foco no HUD (módulo real)', async () => {
     assert.equal(c.prevented, false);
     shield.disable();
   });
+
+  it('setas na página só bloqueiam rolagem nativa quando onArrowNudge retorna true (elemento selecionado)', () => {
+    let selected = false;
+    const nudges = [];
+    const shield = new EventShield({
+      onArrowNudge: (dx, dy, shift) => {
+        if (!selected) return false;
+        nudges.push({ dx, dy, shift });
+        return true;
+      },
+    });
+    shield.enable();
+
+    const body = hudTarget('div');
+    for (const key of ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight']) {
+      const r = press(body, key, {}, { inside: false });
+      assert.equal(r.prevented, false, `${key} sem seleção deve liberar rolagem nativa`);
+      assert.equal(r.stopped, false, `${key} sem seleção não deve parar propagação`);
+    }
+    assert.equal(nudges.length, 0);
+
+    selected = true;
+    const r1 = press(body, 'ArrowDown', {}, { inside: false });
+    assert.equal(r1.prevented, true);
+    assert.equal(r1.stopped, true);
+    const r2 = press(body, 'ArrowRight', { shiftKey: true }, { inside: false });
+    assert.equal(r2.prevented, true);
+    assert.equal(r2.stopped, true);
+    assert.deepEqual(nudges, [
+      { dx: 0, dy: 1, shift: false },
+      { dx: 8, dy: 0, shift: true },
+    ]);
+
+    shield.disable();
+  });
 });

@@ -385,12 +385,13 @@
       // Atalho: Setas do teclado para Nudge de espaçamento (1px normal, 8px com Shift)
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
         if (this.callbacks.onArrowNudge) {
-          e.preventDefault();
-          e.stopPropagation();
           const step = e.shiftKey ? 8 : 1;
           const dx = e.key === 'ArrowRight' ? step : e.key === 'ArrowLeft' ? -step : 0;
           const dy = e.key === 'ArrowDown' ? step : e.key === 'ArrowUp' ? -step : 0;
-          this.callbacks.onArrowNudge(dx, dy, e.shiftKey);
+          if (this.callbacks.onArrowNudge(dx, dy, e.shiftKey) === true) {
+            e.preventDefault();
+            e.stopPropagation();
+          }
         }
       }
     }
@@ -9599,6 +9600,17 @@
       .replace(/'/g, '&#39;');
   }
 
+  /** Rótulo acessível para uma região rolável focável por teclado (WCAG 2.2 SC 2.1.1 / ARIA14 / ARIA16). */
+
+
+  /** Atributos compartilhados de região rolável acessível por teclado (`tabindex="0"`, `role="region"`, rótulo e `data-ajeito-scroll="true"`). */
+  function scrollRegionAttrs(label) {
+    const labelAttr = label.ariaLabelledBy
+      ? `aria-labelledby="${escapeHtml(label.ariaLabelledBy)}"`
+      : `aria-label="${escapeHtml(label.ariaLabel ?? '')}"`;
+    return `tabindex="0" role="region" ${labelAttr} data-ajeito-scroll="true"`;
+  }
+
   /** Variantes de toast aceitas pelo HUD (espelha `AjeitoToastVariant` do shadow host). */
 
 
@@ -10955,29 +10967,57 @@
     return null;
   }
 
+  function findInlineCodeAncestor(node, containerEl) {
+    let cur =
+      node && node.nodeType === 1 ? (node) : node?.parentElement ?? null;
+    while (cur && containerEl.contains(cur)) {
+      if (cur.tagName === 'CODE') return cur;
+      if (cur === containerEl) break;
+      cur = cur.parentElement;
+    }
+    return null;
+  }
+
+  function findCodeInRange(range, containerEl) {
+    if (!range) return null;
+    const ancestor = findInlineCodeAncestor(range.startContainer, containerEl);
+    if (ancestor) return ancestor;
+    if (
+      range.startContainer.nodeType === 1 &&
+      range.startContainer === range.endContainer &&
+      range.endOffset - range.startOffset === 1
+    ) {
+      const child = range.startContainer.childNodes[range.startOffset];
+      if (child && child.nodeType === 1 && (child).tagName === 'CODE') {
+        return child;
+      }
+    }
+    return null;
+  }
+
   function toggleInlineCodeFormat(containerEl) {
     if (typeof window === 'undefined') return;
     const sel = window.getSelection();
     if (!sel || sel.rangeCount === 0) return;
     const range = sel.getRangeAt(0);
-
-    let parent = sel.anchorNode?.parentElement;
-    let codeEl = null;
-    while (parent && containerEl.contains(parent)) {
-      if (parent.tagName === 'CODE') {
-        codeEl = parent;
-        break;
-      }
-      parent = parent.parentElement;
-    }
+    const codeEl = findInlineCodeAncestor(sel.anchorNode, containerEl) ?? findCodeInRange(range, containerEl);
 
     if (codeEl) {
       const parentNode = codeEl.parentNode;
       if (parentNode) {
+        const first = codeEl.firstChild;
+        const last = codeEl.lastChild;
         while (codeEl.firstChild) {
           parentNode.insertBefore(codeEl.firstChild, codeEl);
         }
         parentNode.removeChild(codeEl);
+        if (first && last && typeof document.createRange === 'function') {
+          const nextRange = document.createRange();
+          nextRange.setStartBefore(first);
+          nextRange.setEndAfter(last);
+          sel.removeAllRanges();
+          sel.addRange(nextRange);
+        }
       }
     } else if (!range.collapsed) {
       const content = range.extractContents();
@@ -10985,6 +11025,8 @@
       codeNode.appendChild(content);
       range.insertNode(codeNode);
       range.selectNodeContents(codeNode);
+      sel.removeAllRanges();
+      sel.addRange(range);
     }
   }
 
@@ -11057,6 +11099,28 @@
     if (typeof el.focus === 'function') el.focus();
 
     // 3. SELEÇÃO CIRÚRGICA: Seleciona apenas o nó de texto, NUNCA o elemento inteiro
+    let savedRange = null;
+    let restoringForCommand = false;
+
+    const saveSelection = () => {
+      if (typeof window === 'undefined' || typeof window.getSelection !== 'function') return;
+      const sel = window.getSelection();
+      if (!sel || sel.rangeCount === 0) return;
+      const range = sel.getRangeAt(0);
+      if (el.contains(range.commonAncestorContainer)) {
+        savedRange = range.cloneRange();
+      }
+    };
+
+    const restoreSelection = () => {
+      if (!savedRange || typeof window === 'undefined' || typeof window.getSelection !== 'function') return;
+      if (!el.contains(savedRange.commonAncestorContainer)) return;
+      const sel = window.getSelection();
+      if (!sel) return;
+      sel.removeAllRanges();
+      sel.addRange(savedRange.cloneRange());
+    };
+
     if (typeof window !== 'undefined' && typeof window.getSelection === 'function' && typeof document.createRange === 'function') {
       const selection = window.getSelection();
       if (selection) {
@@ -11069,6 +11133,7 @@
         }
         selection.removeAllRanges();
         selection.addRange(range);
+        savedRange = range.cloneRange();
       }
     }
 
@@ -11076,6 +11141,21 @@
     let toolbar = null;
     let positionToolbar = () => {};
     let updateButtonStates = () => {};
+
+    const restoreHudFocus = () => {
+      const edit = this.hudEl?.querySelector('#ajeito-hud-edit-text');
+      const target = edit?.getClientRects().length ? edit : this.hudEl?.querySelector('#ajeito-hud-close');
+      target?.focus({ preventScroll: true });
+    };
+
+    const getActiveToolbarElement = () => {
+      if (!toolbar) return null;
+      const rootNode = typeof toolbar.getRootNode === 'function' ? toolbar.getRootNode() : null;
+      const active =
+        (rootNode && 'activeElement' in rootNode ? (rootNode).activeElement : null) ||
+        (typeof document !== 'undefined' ? document.activeElement : null);
+      return active && toolbar.contains(active) ? (active) : null;
+    };
 
     if (typeof document !== 'undefined' && typeof document.createElement === 'function' && this.uiLayer) {
       toolbar = document.createElement('div');
@@ -11096,10 +11176,10 @@
       toolbar.innerHTML = `
           ${badgesHtml ? `${badgesHtml}<div class="ajeito-inline-divider" aria-hidden="true"></div>` : ''}
           <div class="ajeito-inline-group">
-            <button type="button" class="ajeito-inline-btn" data-cmd="bold" aria-label="Negrito (Ctrl+B)" title="Negrito (Ctrl+B)">${AjeitoIcons.bold(14)}</button>
-            <button type="button" class="ajeito-inline-btn" data-cmd="italic" aria-label="Itálico (Ctrl+I)" title="Itálico (Ctrl+I)">${AjeitoIcons.italic(14)}</button>
-            <button type="button" class="ajeito-inline-btn" data-cmd="underline" aria-label="Sublinhado (Ctrl+U)" title="Sublinhado (Ctrl+U)">${AjeitoIcons.underline(14)}</button>
-            <button type="button" class="ajeito-inline-btn" data-cmd="code" aria-label="Código (Ctrl+E)" title="Código (Ctrl+E)">${AjeitoIcons.code(14)}</button>
+            <button type="button" class="ajeito-inline-btn" data-cmd="bold" aria-pressed="false" aria-label="Negrito (Ctrl+B)" title="Negrito (Ctrl+B)">${AjeitoIcons.bold(14)}</button>
+            <button type="button" class="ajeito-inline-btn" data-cmd="italic" aria-pressed="false" aria-label="Itálico (Ctrl+I)" title="Itálico (Ctrl+I)">${AjeitoIcons.italic(14)}</button>
+            <button type="button" class="ajeito-inline-btn" data-cmd="underline" aria-pressed="false" aria-label="Sublinhado (Ctrl+U)" title="Sublinhado (Ctrl+U)">${AjeitoIcons.underline(14)}</button>
+            <button type="button" class="ajeito-inline-btn" data-cmd="code" aria-pressed="false" aria-label="Código (Ctrl+E)" title="Código (Ctrl+E)">${AjeitoIcons.code(14)}</button>
           </div>
           <div class="ajeito-inline-divider" aria-hidden="true"></div>
           <button type="button" class="ajeito-inline-action ajeito-inline-action--confirm" data-action="confirm" aria-label="Confirmar (Enter)" title="Confirmar (Enter)">${AjeitoIcons.check(14)}</button>
@@ -11126,22 +11206,33 @@
       positionToolbar();
 
       updateButtonStates = () => {
-        if (!toolbar || typeof document.queryCommandState !== 'function') return;
-        const isBold = document.queryCommandState('bold');
-        const isItalic = document.queryCommandState('italic');
-        const isUnderline = document.queryCommandState('underline');
+        if (!toolbar) return;
         const setPressed = (cmd, on) => {
           const btn = toolbar?.querySelector(`[data-cmd="${cmd}"]`);
           btn?.classList.toggle('ajeito-inline-btn--active', on);
           btn?.setAttribute('aria-pressed', on ? 'true' : 'false');
         };
-        setPressed('bold', Boolean(isBold));
-        setPressed('italic', Boolean(isItalic));
-        setPressed('underline', Boolean(isUnderline));
+        if (typeof document.queryCommandState === 'function') {
+          setPressed('bold', Boolean(document.queryCommandState('bold')));
+          setPressed('italic', Boolean(document.queryCommandState('italic')));
+          setPressed('underline', Boolean(document.queryCommandState('underline')));
+        }
+        const sel = typeof window !== 'undefined' && typeof window.getSelection === 'function' ? window.getSelection() : null;
+        const activeRange =
+          sel && sel.rangeCount > 0 && el.contains(sel.getRangeAt(0).commonAncestorContainer)
+            ? sel.getRangeAt(0)
+            : savedRange;
+        setPressed('code', Boolean(findCodeInRange(activeRange, el)));
       };
+      updateButtonStates();
 
+      // Preserva a seleção de texto em cliques com o mouse sem executar comandos no mousedown (WCAG F54 / G90).
       toolbar.addEventListener('mousedown', (e) => {
         e.preventDefault();
+        e.stopPropagation();
+      });
+
+      toolbar.addEventListener('click', (e) => {
         e.stopPropagation();
         const target = (e.target)?.closest('button');
         if (!target) return;
@@ -11149,18 +11240,64 @@
         const cmd = target.dataset.cmd;
         const action = target.dataset.action;
 
-        if (cmd === 'bold' || cmd === 'italic' || cmd === 'underline') {
-          if (typeof document.execCommand === 'function') {
-            document.execCommand(cmd, false);
-            updateButtonStates();
+        if (cmd === 'bold' || cmd === 'italic' || cmd === 'underline' || cmd === 'code') {
+          const focusedToolbarBtn = getActiveToolbarElement();
+          if (focusedToolbarBtn) {
+            restoringForCommand = true;
+            if (typeof el.focus === 'function') el.focus({ preventScroll: true });
+            restoreSelection();
+          } else {
+            const sel = typeof window !== 'undefined' && typeof window.getSelection === 'function' ? window.getSelection() : null;
+            if (!sel || sel.rangeCount === 0 || !el.contains(sel.getRangeAt(0).commonAncestorContainer)) {
+              restoreSelection();
+            }
           }
-        } else if (cmd === 'code') {
-          this.toggleInlineCodeFormat(el);
+
+          if (cmd === 'code') {
+            this.toggleInlineCodeFormat(el);
+          } else if (typeof document.execCommand === 'function') {
+            document.execCommand(cmd, false);
+          }
+          saveSelection();
+          updateButtonStates();
+
+          if (focusedToolbarBtn) {
+            target.focus({ preventScroll: true });
+            restoringForCommand = false;
+          }
         } else if (action === 'confirm') {
           finishEdit();
         } else if (action === 'cancel') {
           cancelEdit();
         }
+      });
+
+      toolbar.addEventListener('keydown', (e) => {
+        if (e.isComposing || e.keyCode === 229) return;
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          cancelEdit();
+          restoreHudFocus();
+          return;
+        }
+        if (e.key === 'Tab' && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          const firstBtn = toolbar?.querySelector('button');
+          if (firstBtn && getActiveToolbarElement() === firstBtn) {
+            e.preventDefault();
+            restoringForCommand = true;
+            if (typeof el.focus === 'function') el.focus({ preventScroll: true });
+            restoreSelection();
+            restoringForCommand = false;
+          }
+        }
+      });
+
+      toolbar.addEventListener('focusout', (e) => {
+        if (restoringForCommand || isDone) return;
+        const next = (e).relatedTarget;
+        if (next && (toolbar?.contains(next) || el.contains(next))) return;
+        finishEdit();
       });
     }
 
@@ -11183,10 +11320,16 @@
     const onWindowPointerDown = (e) => {
       const target = e.target;
       if (!target) return;
-      if (el.contains(target) || (toolbar && toolbar.contains(target))) {
+      const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
+      if (el.contains(target) || (toolbar && (toolbar.contains(target) || path.includes(toolbar)))) {
         return;
       }
       finishEdit();
+    };
+
+    const onSelectionChange = () => {
+      saveSelection();
+      updateButtonStates();
     };
 
     if (typeof window !== 'undefined') {
@@ -11203,7 +11346,7 @@
       el.removeEventListener('blur', onBlur);
       el.removeEventListener('keydown', onKey);
       if (typeof document !== 'undefined') {
-        document.removeEventListener('selectionchange', updateButtonStates);
+        document.removeEventListener('selectionchange', onSelectionChange);
       }
 
       el.innerHTML = originalHtml;
@@ -11224,7 +11367,7 @@
       el.removeEventListener('blur', onBlur);
       el.removeEventListener('keydown', onKey);
       if (typeof document !== 'undefined') {
-        document.removeEventListener('selectionchange', updateButtonStates);
+        document.removeEventListener('selectionchange', onSelectionChange);
       }
 
       cleanupProtectedElements();
@@ -11251,7 +11394,20 @@
     };
 
     const onBlur = (e) => {
-      if (toolbar && e.relatedTarget && toolbar.contains(e.relatedTarget)) {
+      if (restoringForCommand || isDone) return;
+      saveSelection();
+      const next = e.relatedTarget;
+      if (toolbar && next && toolbar.contains(next)) {
+        return;
+      }
+      const toolbarRoot = toolbar && typeof toolbar.getRootNode === 'function' ? toolbar.getRootNode() : null;
+      if (toolbar && next && toolbarRoot && 'host' in toolbarRoot && (toolbarRoot).host === next) {
+        queueMicrotask(() => {
+          if (isDone || restoringForCommand) return;
+          const active = (toolbarRoot).activeElement;
+          if (active && toolbar?.contains(active)) return;
+          finishEdit();
+        });
         return;
       }
       finishEdit();
@@ -11259,11 +11415,17 @@
 
     const onKey = (e) => {
       if (e.isComposing || e.keyCode === 229) return;
-      const restoreFocus = () => {
-        const edit = this.hudEl?.querySelector('#ajeito-hud-edit-text');
-        const target = edit?.getClientRects().length ? edit : this.hudEl?.querySelector('#ajeito-hud-close');
-        target?.focus({ preventScroll: true });
-      };
+      if (e.key === 'Tab' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && toolbar) {
+        const firstBtn = toolbar.querySelector('button');
+        if (firstBtn) {
+          e.preventDefault();
+          saveSelection();
+          restoringForCommand = true;
+          firstBtn.focus({ preventScroll: true });
+          restoringForCommand = false;
+          return;
+        }
+      }
       // Em um <button contenteditable>, o Chrome usa Espaço para ativar o botão.
       // Insira o espaço pelo editor para preservar a seleção e o undo nativos.
       if (el.tagName === 'BUTTON' && e.key === ' ' && !e.isComposing && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -11279,40 +11441,45 @@
         e.preventDefault();
         if (typeof document.execCommand === 'function') {
           document.execCommand('bold', false);
+          saveSelection();
           updateButtonStates();
         }
       } else if (mod && e.key.toLowerCase() === 'i') {
         e.preventDefault();
         if (typeof document.execCommand === 'function') {
           document.execCommand('italic', false);
+          saveSelection();
           updateButtonStates();
         }
       } else if (mod && e.key.toLowerCase() === 'u') {
         e.preventDefault();
         if (typeof document.execCommand === 'function') {
           document.execCommand('underline', false);
+          saveSelection();
           updateButtonStates();
         }
       } else if (mod && (e.key === '`' || e.key.toLowerCase() === 'e')) {
         e.preventDefault();
         this.toggleInlineCodeFormat(el);
+        saveSelection();
+        updateButtonStates();
       } else if (e.key === 'Enter') {
         if (!e.shiftKey) {
           e.preventDefault();
           finishEdit();
-          restoreFocus();
+          restoreHudFocus();
         }
       } else if (e.key === 'Escape') {
         e.preventDefault();
         cancelEdit();
-        restoreFocus();
+        restoreHudFocus();
       }
     };
 
     el.addEventListener('blur', onBlur);
     el.addEventListener('keydown', onKey);
     if (typeof document !== 'undefined') {
-      document.addEventListener('selectionchange', updateButtonStates);
+      document.addEventListener('selectionchange', onSelectionChange);
     }
 
     this.activeInlineEdit = {
@@ -12245,7 +12412,7 @@
               <span class="ajeito-code-block-title">Diff do JSX <span class="ajeito-live-badge" title="Atualiza a cada alteração"><span class="ajeito-live-dot" aria-hidden="true"></span>ao vivo</span></span>
               <button type="button" class="ajeito-icon-btn ajeito-copy-btn" id="ajeito-copy-jsx" aria-label="Copiar JSX" title="Copiar JSX">${AjeitoIcons.copy(12)}</button>
             </div>
-            <div class="ajeito-code-snippet ajeito-diff-container" id="ajeito-jsx-diff-preview">
+            <div class="ajeito-code-snippet ajeito-diff-container ajeito-scroll-region" id="ajeito-jsx-diff-preview" ${scrollRegionAttrs({ ariaLabel: 'Diff do JSX' })}>
               ${jsxDiffResult.formattedHtml}
             </div>
           </div>
@@ -12267,7 +12434,7 @@
               <span class="ajeito-code-block-title">Regra CSS Module <code class="ajeito-code-block-sub" title="${escapeHtml(cssModFileName)}">${escapeHtml(cssModFileName)}</code></span>
               <button type="button" class="ajeito-icon-btn ajeito-copy-btn" id="ajeito-copy-cssmodule" aria-label="Copiar CSS" title="Copiar CSS">${AjeitoIcons.copy(12)}</button>
             </div>
-            <div class="ajeito-code-snippet ajeito-diff-container" id="ajeito-cssmodule-preview">
+            <div class="ajeito-code-snippet ajeito-diff-container ajeito-scroll-region" id="ajeito-cssmodule-preview" ${scrollRegionAttrs({ ariaLabel: 'Regra CSS Module' })}>
               ${cssModHtml}
             </div>
           </div>
@@ -12312,7 +12479,7 @@
               <span class="ajeito-code-block-title">Props do Componente <span class="ajeito-code-block-count">${propsCount}</span></span>
               ${propsCount > 0 ? `<button type="button" class="ajeito-icon-btn ajeito-copy-btn" id="ajeito-copy-props" aria-label="Copiar props" title="Copiar props (JSON)">${AjeitoIcons.copy(12)}</button>` : ''}
             </div>
-            <div class="ajeito-code-snippet ajeito-code-snippet--scroll${propsCount > 0 ? '' : ' ajeito-code-snippet--empty'}" id="ajeito-props-snippet">${propsCount > 0 ? escapeHtml(JSON.stringify(primaryFrame.props, null, 2)) : '/* Nenhuma prop capturada */'}</div>
+            <div class="ajeito-code-snippet ajeito-code-snippet--scroll ajeito-scroll-region${propsCount > 0 ? '' : ' ajeito-code-snippet--empty'}" id="ajeito-props-snippet" ${scrollRegionAttrs({ ariaLabel: 'Props do Componente' })}>${propsCount > 0 ? escapeHtml(JSON.stringify(primaryFrame.props, null, 2)) : '/* Nenhuma prop capturada */'}</div>
           </div>
 
           ${
@@ -15968,6 +16135,10 @@
           outline: 2px solid var(--ajeito-border-focus);
           outline-offset: 1px;
         }
+        .ajeito-scroll-region:focus-visible {
+          outline: 2px solid var(--ajeito-border-focus);
+          outline-offset: -2px;
+        }
         :focus:not(:focus-visible) {
           outline: none;
         }
@@ -18898,6 +19069,7 @@
           background: var(--ajeito-bg-hover);
           color: var(--ajeito-text-primary);
         }
+        .ajeito-inline-btn[aria-pressed="true"],
         .ajeito-inline-btn--active {
           background: var(--ajeito-bg-active) !important;
           color: var(--ajeito-text-primary) !important;
@@ -22902,6 +23074,16 @@
     'submit',
   ];
   const KEY_EVENTS = ['keydown', 'keyup', 'keypress'];
+  const SCROLL_KEYS = new Set([
+    'ArrowUp',
+    'ArrowDown',
+    'ArrowLeft',
+    'ArrowRight',
+    'PageUp',
+    'PageDown',
+    'Home',
+    'End',
+  ]);
 
   const FOCUSABLE_SELECTOR = 'button, [href], input, [tabindex]';
 
@@ -22985,10 +23167,25 @@
       );
     }
 
+    /** O evento/foco está dentro de uma região rolável (`[data-ajeito-scroll]`) contida em `allowRoot`? */
+    isInsideScrollRegion(e) {
+      const root = this.allowRoot;
+      if (!root || !this.isInsideAllowed(e)) return false;
+      if (typeof e.composedPath === 'function') {
+        for (const node of e.composedPath()) {
+          if ((node)?.hasAttribute?.('data-ajeito-scroll')) return true;
+          if (node === root) break;
+        }
+      }
+      const target = (e.target) ?? this.activeInside();
+      const scroller = typeof target?.closest === 'function' ? target.closest('[data-ajeito-scroll]') : null;
+      return Boolean(scroller && typeof root.contains === 'function' && root.contains(scroller));
+    }
+
     /**
      * Teclado: ninguém além do overlay vê a tecla (stopImmediatePropagation sempre). O padrão do
-     * navegador só passa para ativar o botão focado (Enter/Espaço) e para atalhos do próprio navegador
-     * (F5, Ctrl+R, zoom, DevTools); rolagem por teclado e o resto ficam bloqueados. Tab circula no cartão.
+     * navegador só passa para ativar o botão focado (Enter/Espaço), rolar regiões `[data-ajeito-scroll]`
+     * focadas dentro do cartão e atalhos do próprio navegador (F5, Ctrl+R, zoom, DevTools). Tab circula no cartão.
      */
     handleKey(e) {
       if (!this.locked) return;
@@ -23005,9 +23202,10 @@
         return;
       }
       const activation = inside && (key === 'Enter' || key === ' ' || key === 'Spacebar');
+      const scrollInAllowed = SCROLL_KEYS.has(key) && this.isInsideScrollRegion(e);
       const browserShortcut =
         /^F\d{1,2}$/.test(key) || ((e.ctrlKey || e.metaKey) && !['z', 'y', 'a'].includes(key.toLowerCase()));
-      this.block(e, !(activation || browserShortcut));
+      this.block(e, !(activation || scrollInAllowed || browserShortcut));
     }
 
     cycleFocus(backwards) {
@@ -23251,8 +23449,10 @@
           </div>
           <p class="ajeito-apply-lock-status" id="ajeito-apply-lock-status" aria-live="polite"></p>
           <div class="ajeito-apply-lock-plan">
-            <div class="ajeito-apply-lock-plan-label">Alterações enviadas</div>
-            <ul class="ajeito-apply-plan-list" data-ajeito-scroll="true">${renderApplyPlanHtml(buildApplyPlan(payload))}</ul>
+            <div class="ajeito-apply-lock-plan-label" id="ajeito-apply-plan-label">Alterações enviadas</div>
+            <ul class="ajeito-apply-plan-list ajeito-scroll-region" ${scrollRegionAttrs({
+              ariaLabelledBy: 'ajeito-apply-plan-label'
+          })}>${renderApplyPlanHtml(buildApplyPlan(payload))}</ul>
           </div>
           <p class="ajeito-apply-lock-help">Você pode liberar a tela enquanto o agente continua aplicando.</p>
           <div class="ajeito-apply-lock-actions">
@@ -24337,7 +24537,7 @@
 
     handleKeyboardNudge(dx, dy, isShiftHeld) {
       const selectedList = this.selectionEngine.getSelectedElements();
-      if (selectedList.length === 0) return;
+      if (selectedList.length === 0) return false;
 
       for (const el of selectedList) {
         const parent = el.parentElement;
@@ -24413,6 +24613,7 @@
       this.overlay.scheduleSync();
       this.gizmos.syncPositions();
       this.hud.refresh();
+      return true;
     }
 
     getStore() {

@@ -35,29 +35,57 @@ export function findFirstEditableTextNode(this: FloatingHUD, node: Node): Node |
   return null;
 }
 
+function findInlineCodeAncestor(node: Node | null, containerEl: HTMLElement): HTMLElement | null {
+  let cur: HTMLElement | null =
+    node && node.nodeType === 1 ? (node as HTMLElement) : node?.parentElement ?? null;
+  while (cur && containerEl.contains(cur)) {
+    if (cur.tagName === 'CODE') return cur;
+    if (cur === containerEl) break;
+    cur = cur.parentElement;
+  }
+  return null;
+}
+
+function findCodeInRange(range: Range | null, containerEl: HTMLElement): HTMLElement | null {
+  if (!range) return null;
+  const ancestor = findInlineCodeAncestor(range.startContainer, containerEl);
+  if (ancestor) return ancestor;
+  if (
+    range.startContainer.nodeType === 1 &&
+    range.startContainer === range.endContainer &&
+    range.endOffset - range.startOffset === 1
+  ) {
+    const child = range.startContainer.childNodes[range.startOffset];
+    if (child && child.nodeType === 1 && (child as HTMLElement).tagName === 'CODE') {
+      return child as HTMLElement;
+    }
+  }
+  return null;
+}
+
 export function toggleInlineCodeFormat(this: FloatingHUD, containerEl: HTMLElement): void {
   if (typeof window === 'undefined') return;
   const sel = window.getSelection();
   if (!sel || sel.rangeCount === 0) return;
   const range = sel.getRangeAt(0);
-
-  let parent = sel.anchorNode?.parentElement;
-  let codeEl: HTMLElement | null = null;
-  while (parent && containerEl.contains(parent)) {
-    if (parent.tagName === 'CODE') {
-      codeEl = parent;
-      break;
-    }
-    parent = parent.parentElement;
-  }
+  const codeEl = findInlineCodeAncestor(sel.anchorNode, containerEl) ?? findCodeInRange(range, containerEl);
 
   if (codeEl) {
     const parentNode = codeEl.parentNode;
     if (parentNode) {
+      const first = codeEl.firstChild;
+      const last = codeEl.lastChild;
       while (codeEl.firstChild) {
         parentNode.insertBefore(codeEl.firstChild, codeEl);
       }
       parentNode.removeChild(codeEl);
+      if (first && last && typeof document.createRange === 'function') {
+        const nextRange = document.createRange();
+        nextRange.setStartBefore(first);
+        nextRange.setEndAfter(last);
+        sel.removeAllRanges();
+        sel.addRange(nextRange);
+      }
     }
   } else if (!range.collapsed) {
     const content = range.extractContents();
@@ -65,6 +93,8 @@ export function toggleInlineCodeFormat(this: FloatingHUD, containerEl: HTMLEleme
     codeNode.appendChild(content);
     range.insertNode(codeNode);
     range.selectNodeContents(codeNode);
+    sel.removeAllRanges();
+    sel.addRange(range);
   }
 }
 
@@ -143,6 +173,28 @@ export function enableInlineTextEdit(this: FloatingHUD, el: HTMLElement): void {
   if (typeof el.focus === 'function') el.focus();
 
   // 3. SELEÇÃO CIRÚRGICA: Seleciona apenas o nó de texto, NUNCA o elemento inteiro
+  let savedRange: Range | null = null;
+  let restoringForCommand = false;
+
+  const saveSelection = () => {
+    if (typeof window === 'undefined' || typeof window.getSelection !== 'function') return;
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0) return;
+    const range = sel.getRangeAt(0);
+    if (el.contains(range.commonAncestorContainer)) {
+      savedRange = range.cloneRange();
+    }
+  };
+
+  const restoreSelection = () => {
+    if (!savedRange || typeof window === 'undefined' || typeof window.getSelection !== 'function') return;
+    if (!el.contains(savedRange.commonAncestorContainer)) return;
+    const sel = window.getSelection();
+    if (!sel) return;
+    sel.removeAllRanges();
+    sel.addRange(savedRange.cloneRange());
+  };
+
   if (typeof window !== 'undefined' && typeof window.getSelection === 'function' && typeof document.createRange === 'function') {
     const selection = window.getSelection();
     if (selection) {
@@ -155,6 +207,7 @@ export function enableInlineTextEdit(this: FloatingHUD, el: HTMLElement): void {
       }
       selection.removeAllRanges();
       selection.addRange(range);
+      savedRange = range.cloneRange();
     }
   }
 
@@ -162,6 +215,21 @@ export function enableInlineTextEdit(this: FloatingHUD, el: HTMLElement): void {
   let toolbar: HTMLElement | null = null;
   let positionToolbar = () => {};
   let updateButtonStates = () => {};
+
+  const restoreHudFocus = () => {
+    const edit = this.hudEl?.querySelector<HTMLElement>('#ajeito-hud-edit-text');
+    const target = edit?.getClientRects().length ? edit : this.hudEl?.querySelector<HTMLElement>('#ajeito-hud-close');
+    target?.focus({ preventScroll: true });
+  };
+
+  const getActiveToolbarElement = (): HTMLElement | null => {
+    if (!toolbar) return null;
+    const rootNode = typeof toolbar.getRootNode === 'function' ? toolbar.getRootNode() : null;
+    const active =
+      (rootNode && 'activeElement' in rootNode ? (rootNode as ShadowRoot | Document).activeElement : null) ||
+      (typeof document !== 'undefined' ? document.activeElement : null);
+    return active && toolbar.contains(active) ? (active as HTMLElement) : null;
+  };
 
   if (typeof document !== 'undefined' && typeof document.createElement === 'function' && this.uiLayer) {
     toolbar = document.createElement('div');
@@ -182,10 +250,10 @@ export function enableInlineTextEdit(this: FloatingHUD, el: HTMLElement): void {
     toolbar.innerHTML = `
         ${badgesHtml ? `${badgesHtml}<div class="ajeito-inline-divider" aria-hidden="true"></div>` : ''}
         <div class="ajeito-inline-group">
-          <button type="button" class="ajeito-inline-btn" data-cmd="bold" aria-label="Negrito (Ctrl+B)" title="Negrito (Ctrl+B)">${AjeitoIcons.bold(14)}</button>
-          <button type="button" class="ajeito-inline-btn" data-cmd="italic" aria-label="Itálico (Ctrl+I)" title="Itálico (Ctrl+I)">${AjeitoIcons.italic(14)}</button>
-          <button type="button" class="ajeito-inline-btn" data-cmd="underline" aria-label="Sublinhado (Ctrl+U)" title="Sublinhado (Ctrl+U)">${AjeitoIcons.underline(14)}</button>
-          <button type="button" class="ajeito-inline-btn" data-cmd="code" aria-label="Código (Ctrl+E)" title="Código (Ctrl+E)">${AjeitoIcons.code(14)}</button>
+          <button type="button" class="ajeito-inline-btn" data-cmd="bold" aria-pressed="false" aria-label="Negrito (Ctrl+B)" title="Negrito (Ctrl+B)">${AjeitoIcons.bold(14)}</button>
+          <button type="button" class="ajeito-inline-btn" data-cmd="italic" aria-pressed="false" aria-label="Itálico (Ctrl+I)" title="Itálico (Ctrl+I)">${AjeitoIcons.italic(14)}</button>
+          <button type="button" class="ajeito-inline-btn" data-cmd="underline" aria-pressed="false" aria-label="Sublinhado (Ctrl+U)" title="Sublinhado (Ctrl+U)">${AjeitoIcons.underline(14)}</button>
+          <button type="button" class="ajeito-inline-btn" data-cmd="code" aria-pressed="false" aria-label="Código (Ctrl+E)" title="Código (Ctrl+E)">${AjeitoIcons.code(14)}</button>
         </div>
         <div class="ajeito-inline-divider" aria-hidden="true"></div>
         <button type="button" class="ajeito-inline-action ajeito-inline-action--confirm" data-action="confirm" aria-label="Confirmar (Enter)" title="Confirmar (Enter)">${AjeitoIcons.check(14)}</button>
@@ -212,22 +280,33 @@ export function enableInlineTextEdit(this: FloatingHUD, el: HTMLElement): void {
     positionToolbar();
 
     updateButtonStates = () => {
-      if (!toolbar || typeof document.queryCommandState !== 'function') return;
-      const isBold = document.queryCommandState('bold');
-      const isItalic = document.queryCommandState('italic');
-      const isUnderline = document.queryCommandState('underline');
+      if (!toolbar) return;
       const setPressed = (cmd: string, on: boolean) => {
         const btn = toolbar?.querySelector(`[data-cmd="${cmd}"]`);
         btn?.classList.toggle('ajeito-inline-btn--active', on);
         btn?.setAttribute('aria-pressed', on ? 'true' : 'false');
       };
-      setPressed('bold', Boolean(isBold));
-      setPressed('italic', Boolean(isItalic));
-      setPressed('underline', Boolean(isUnderline));
+      if (typeof document.queryCommandState === 'function') {
+        setPressed('bold', Boolean(document.queryCommandState('bold')));
+        setPressed('italic', Boolean(document.queryCommandState('italic')));
+        setPressed('underline', Boolean(document.queryCommandState('underline')));
+      }
+      const sel = typeof window !== 'undefined' && typeof window.getSelection === 'function' ? window.getSelection() : null;
+      const activeRange =
+        sel && sel.rangeCount > 0 && el.contains(sel.getRangeAt(0).commonAncestorContainer)
+          ? sel.getRangeAt(0)
+          : savedRange;
+      setPressed('code', Boolean(findCodeInRange(activeRange, el)));
     };
+    updateButtonStates();
 
+    // Preserva a seleção de texto em cliques com o mouse sem executar comandos no mousedown (WCAG F54 / G90).
     toolbar.addEventListener('mousedown', (e) => {
       e.preventDefault();
+      e.stopPropagation();
+    });
+
+    toolbar.addEventListener('click', (e) => {
       e.stopPropagation();
       const target = (e.target as HTMLElement)?.closest('button') as HTMLElement | null;
       if (!target) return;
@@ -235,18 +314,64 @@ export function enableInlineTextEdit(this: FloatingHUD, el: HTMLElement): void {
       const cmd = target.dataset.cmd;
       const action = target.dataset.action;
 
-      if (cmd === 'bold' || cmd === 'italic' || cmd === 'underline') {
-        if (typeof document.execCommand === 'function') {
-          document.execCommand(cmd, false);
-          updateButtonStates();
+      if (cmd === 'bold' || cmd === 'italic' || cmd === 'underline' || cmd === 'code') {
+        const focusedToolbarBtn = getActiveToolbarElement();
+        if (focusedToolbarBtn) {
+          restoringForCommand = true;
+          if (typeof el.focus === 'function') el.focus({ preventScroll: true });
+          restoreSelection();
+        } else {
+          const sel = typeof window !== 'undefined' && typeof window.getSelection === 'function' ? window.getSelection() : null;
+          if (!sel || sel.rangeCount === 0 || !el.contains(sel.getRangeAt(0).commonAncestorContainer)) {
+            restoreSelection();
+          }
         }
-      } else if (cmd === 'code') {
-        this.toggleInlineCodeFormat(el);
+
+        if (cmd === 'code') {
+          this.toggleInlineCodeFormat(el);
+        } else if (typeof document.execCommand === 'function') {
+          document.execCommand(cmd, false);
+        }
+        saveSelection();
+        updateButtonStates();
+
+        if (focusedToolbarBtn) {
+          target.focus({ preventScroll: true });
+          restoringForCommand = false;
+        }
       } else if (action === 'confirm') {
         finishEdit();
       } else if (action === 'cancel') {
         cancelEdit();
       }
+    });
+
+    toolbar.addEventListener('keydown', (e) => {
+      if (e.isComposing || e.keyCode === 229) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        cancelEdit();
+        restoreHudFocus();
+        return;
+      }
+      if (e.key === 'Tab' && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const firstBtn = toolbar?.querySelector<HTMLElement>('button');
+        if (firstBtn && getActiveToolbarElement() === firstBtn) {
+          e.preventDefault();
+          restoringForCommand = true;
+          if (typeof el.focus === 'function') el.focus({ preventScroll: true });
+          restoreSelection();
+          restoringForCommand = false;
+        }
+      }
+    });
+
+    toolbar.addEventListener('focusout', (e) => {
+      if (restoringForCommand || isDone) return;
+      const next = (e as FocusEvent).relatedTarget as Node | null;
+      if (next && (toolbar?.contains(next) || el.contains(next))) return;
+      finishEdit();
     });
   }
 
@@ -269,10 +394,16 @@ export function enableInlineTextEdit(this: FloatingHUD, el: HTMLElement): void {
   const onWindowPointerDown = (e: MouseEvent | PointerEvent) => {
     const target = e.target as Node | null;
     if (!target) return;
-    if (el.contains(target) || (toolbar && toolbar.contains(target))) {
+    const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
+    if (el.contains(target) || (toolbar && (toolbar.contains(target) || path.includes(toolbar)))) {
       return;
     }
     finishEdit();
+  };
+
+  const onSelectionChange = () => {
+    saveSelection();
+    updateButtonStates();
   };
 
   if (typeof window !== 'undefined') {
@@ -289,7 +420,7 @@ export function enableInlineTextEdit(this: FloatingHUD, el: HTMLElement): void {
     el.removeEventListener('blur', onBlur);
     el.removeEventListener('keydown', onKey);
     if (typeof document !== 'undefined') {
-      document.removeEventListener('selectionchange', updateButtonStates);
+      document.removeEventListener('selectionchange', onSelectionChange);
     }
 
     el.innerHTML = originalHtml;
@@ -310,7 +441,7 @@ export function enableInlineTextEdit(this: FloatingHUD, el: HTMLElement): void {
     el.removeEventListener('blur', onBlur);
     el.removeEventListener('keydown', onKey);
     if (typeof document !== 'undefined') {
-      document.removeEventListener('selectionchange', updateButtonStates);
+      document.removeEventListener('selectionchange', onSelectionChange);
     }
 
     cleanupProtectedElements();
@@ -337,7 +468,20 @@ export function enableInlineTextEdit(this: FloatingHUD, el: HTMLElement): void {
   };
 
   const onBlur = (e: FocusEvent) => {
-    if (toolbar && e.relatedTarget && toolbar.contains(e.relatedTarget as Node)) {
+    if (restoringForCommand || isDone) return;
+    saveSelection();
+    const next = e.relatedTarget as Node | null;
+    if (toolbar && next && toolbar.contains(next)) {
+      return;
+    }
+    const toolbarRoot = toolbar && typeof toolbar.getRootNode === 'function' ? toolbar.getRootNode() : null;
+    if (toolbar && next && toolbarRoot && 'host' in toolbarRoot && (toolbarRoot as ShadowRoot).host === next) {
+      queueMicrotask(() => {
+        if (isDone || restoringForCommand) return;
+        const active = (toolbarRoot as ShadowRoot).activeElement;
+        if (active && toolbar?.contains(active)) return;
+        finishEdit();
+      });
       return;
     }
     finishEdit();
@@ -345,11 +489,17 @@ export function enableInlineTextEdit(this: FloatingHUD, el: HTMLElement): void {
 
   const onKey = (e: KeyboardEvent) => {
     if (e.isComposing || e.keyCode === 229) return;
-    const restoreFocus = () => {
-      const edit = this.hudEl?.querySelector<HTMLElement>('#ajeito-hud-edit-text');
-      const target = edit?.getClientRects().length ? edit : this.hudEl?.querySelector<HTMLElement>('#ajeito-hud-close');
-      target?.focus({ preventScroll: true });
-    };
+    if (e.key === 'Tab' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && toolbar) {
+      const firstBtn = toolbar.querySelector<HTMLElement>('button');
+      if (firstBtn) {
+        e.preventDefault();
+        saveSelection();
+        restoringForCommand = true;
+        firstBtn.focus({ preventScroll: true });
+        restoringForCommand = false;
+        return;
+      }
+    }
     // Em um <button contenteditable>, o Chrome usa Espaço para ativar o botão.
     // Insira o espaço pelo editor para preservar a seleção e o undo nativos.
     if (el.tagName === 'BUTTON' && e.key === ' ' && !e.isComposing && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -365,40 +515,45 @@ export function enableInlineTextEdit(this: FloatingHUD, el: HTMLElement): void {
       e.preventDefault();
       if (typeof document.execCommand === 'function') {
         document.execCommand('bold', false);
+        saveSelection();
         updateButtonStates();
       }
     } else if (mod && e.key.toLowerCase() === 'i') {
       e.preventDefault();
       if (typeof document.execCommand === 'function') {
         document.execCommand('italic', false);
+        saveSelection();
         updateButtonStates();
       }
     } else if (mod && e.key.toLowerCase() === 'u') {
       e.preventDefault();
       if (typeof document.execCommand === 'function') {
         document.execCommand('underline', false);
+        saveSelection();
         updateButtonStates();
       }
     } else if (mod && (e.key === '`' || e.key.toLowerCase() === 'e')) {
       e.preventDefault();
       this.toggleInlineCodeFormat(el);
+      saveSelection();
+      updateButtonStates();
     } else if (e.key === 'Enter') {
       if (!e.shiftKey) {
         e.preventDefault();
         finishEdit();
-        restoreFocus();
+        restoreHudFocus();
       }
     } else if (e.key === 'Escape') {
       e.preventDefault();
       cancelEdit();
-      restoreFocus();
+      restoreHudFocus();
     }
   };
 
   el.addEventListener('blur', onBlur);
   el.addEventListener('keydown', onKey);
   if (typeof document !== 'undefined') {
-    document.addEventListener('selectionchange', updateButtonStates);
+    document.addEventListener('selectionchange', onSelectionChange);
   }
 
   this.activeInlineEdit = {
