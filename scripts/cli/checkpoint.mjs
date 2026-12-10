@@ -22,6 +22,7 @@ import { checkGitInstalled, git, getRepoRoot, getHead, getBranch, getStatusEntri
 export const CHECKPOINT_FILE = '.ajeito-checkpoint.json';
 const SCHEMA = 1;
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
+const COMMIT_SHA_RE = /^[0-9a-f]{40,64}$/i;
 const MAX_HASH_BYTES = 32 * 1024 * 1024;
 const PATH_CHUNK = 200;
 
@@ -207,7 +208,14 @@ export function formatCheckpointLines(r, maxFiles = 20) {
 function readCheckpoint(file) {
   try {
     const data = JSON.parse(fs.readFileSync(file, 'utf8'));
-    if (!data || data.schema !== SCHEMA || !Array.isArray(data.dirtyFiles)) return { error: 'formato inesperado' };
+    const validHead =
+      data &&
+      (data.head === null ||
+        data.head === undefined ||
+        (typeof data.head === 'string' && COMMIT_SHA_RE.test(data.head)));
+    if (!data || data.schema !== SCHEMA || !Array.isArray(data.dirtyFiles) || !validHead) {
+      return { error: 'formato inesperado' };
+    }
     return { data };
   } catch (err) {
     return { error: err.code === 'ENOENT' ? 'ausente' : err.message };
@@ -249,7 +257,7 @@ async function runReview({ cwd, repoRoot, opts, out }) {
   const preexistingNowClean = cp.dirtyFiles.filter((f) => !now.has(f.path)).map((f) => f.path);
 
   if (headMoved && cp.head) {
-    const committed = await git(['diff', '--name-only', '-z', cp.head, head || EMPTY_TREE], { cwd: repoRoot });
+    const committed = await git(['diff', '--name-only', '-z', '--end-of-options', cp.head, head || EMPTY_TREE], { cwd: repoRoot });
     if (committed.ok) {
       const known = new Set(changed.map((c) => c.path));
       for (const p of committed.stdout.split('\0').filter(Boolean)) {
@@ -261,7 +269,7 @@ async function runReview({ cwd, repoRoot, opts, out }) {
 
   // Base do diff: HEAD do checkpoint (se ainda existir), senão HEAD atual, senão árvore vazia.
   let base = head || EMPTY_TREE;
-  if (cp.head && (await git(['cat-file', '-e', `${cp.head}^{commit}`], { cwd: repoRoot })).ok) base = cp.head;
+  if (cp.head && (await git(['cat-file', '-e', '--end-of-options', `${cp.head}^{commit}`], { cwd: repoRoot })).ok) base = cp.head;
 
   const untrackedPaths = changed.filter((c) => c.status === '??').map((c) => c.path);
   const trackedPaths = changed.filter((c) => c.status !== '??').map((c) => c.path);
@@ -269,10 +277,10 @@ async function runReview({ cwd, repoRoot, opts, out }) {
   let diff = '';
   for (let i = 0; i < trackedPaths.length; i += PATH_CHUNK) {
     const chunk = trackedPaths.slice(i, i + PATH_CHUNK);
-    const s = await git(['diff', '--stat', '--no-color', base, '--', ...chunk], { cwd: repoRoot });
+    const s = await git(['diff', '--stat', '--no-color', '--end-of-options', base, '--', ...chunk], { cwd: repoRoot });
     if (s.ok) stat += s.stdout;
     if (opts.diff) {
-      const d = await git(['diff', '--no-color', base, '--', ...chunk], { cwd: repoRoot });
+      const d = await git(['diff', '--no-color', '--end-of-options', base, '--', ...chunk], { cwd: repoRoot });
       if (d.ok) diff += d.stdout;
     }
   }
