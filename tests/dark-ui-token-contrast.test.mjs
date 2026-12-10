@@ -217,6 +217,19 @@ describe('Contraste WCAG 2.2 dos tokens escuros do Shadow DOM (BASE_STYLES)', ()
         `${indicatorToken} contra ${surfaceToken} ficou abaixo de SC 1.4.11 (3.0:1): ${ratio.toFixed(2)}:1`
       );
     }
+
+    const insetFocusMatch = DEVMODE_TOOLBAR_SRC.match(
+      /\.ajeito-topbar\s+:focus-visible[^{]*\{[^}]*outline:\s*2px\s+solid\s+(#[0-9a-f]{3,6})\s*;/is
+    );
+    assert.ok(insetFocusMatch, 'regra de outline :focus-visible em .ajeito-topbar não encontrada');
+    const insetFocusRgb = parseColor(insetFocusMatch[1]);
+    for (const bgToken of ['--ajeito-accent', '--ajeito-accent-hover', '--ajeito-bg-surface']) {
+      const ratio = contrastRatio(insetFocusRgb, solidOf(bgToken));
+      assert.ok(
+        ratio >= 3.0,
+        `outline :focus-visible (${insetFocusMatch[1]}) contra ${bgToken} ficou abaixo de SC 1.4.11 (3.0:1): ${ratio.toFixed(2)}:1`
+      );
+    }
   });
 
   it('regras locais usam --ajeito-badge-scrim, itálico sem opacity: 0.5 em camadas ocultas e sem overrides ad-hoc', () => {

@@ -310,7 +310,7 @@ export const DEVMODE_TOOLBAR_TOASTS_STYLES = `
       .ajeito-send-dialog :focus-visible, .ajeito-send-more :focus-visible,
       .ajeito-send-status :focus-visible, .ajeito-topbar :focus-visible,
       .ajeito-hud summary:focus-visible, .ajeito-layer-item:focus-visible {
-        outline: 2px solid #93c5fd;
+        outline: 2px solid #bfdbfe;
         outline-offset: -2px;
       }
 
