@@ -13,9 +13,11 @@ import {
   EXTRA_ENTRYPOINT_CANDIDATES,
   COMMON_SUBDIRS,
   PORT,
-  STATE_FILE,
-  LAST_PAYLOAD_FILE,
 } from './config.mjs';
+import { resolveConfinedProjectPath } from './state-path.mjs';
+
+const STATE_FILENAME = '.ajeito-state.json';
+const LAST_PAYLOAD_FILENAME = '.ajeito-last-payload.json';
 
 const SCRIPT_START = String.raw`<script(?=[\s/>])((?:[^"'<>]|"[^"]*"|'[^']*')*?)`;
 
@@ -42,11 +44,13 @@ export function hasInjectedScript(text) {
 export function collectCleanTargets(rootDir) {
   const filesToCheck = new Set();
 
-  if (fs.existsSync(STATE_FILE)) {
+  const stateFile = path.join(rootDir, STATE_FILENAME);
+  if (fs.existsSync(stateFile)) {
     try {
-      const state = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'));
-      if (state.injectedFile) {
-        filesToCheck.add(path.resolve(rootDir, state.injectedFile));
+      const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+      const confined = resolveConfinedProjectPath(rootDir, state?.injectedFile);
+      if (confined) {
+        filesToCheck.add(confined);
       }
     } catch {
       // Ignora erro de parse
@@ -119,15 +123,17 @@ export function cleanInjectedScript(options = {}) {
     } catch {}
   }
 
-  if (fs.existsSync(STATE_FILE)) {
+  const stateFile = path.join(rootDir, STATE_FILENAME);
+  if (fs.existsSync(stateFile)) {
     try {
-      fs.unlinkSync(STATE_FILE);
+      fs.unlinkSync(stateFile);
     } catch {}
   }
 
-  if (fs.existsSync(LAST_PAYLOAD_FILE)) {
+  const lastPayloadFile = path.join(rootDir, LAST_PAYLOAD_FILENAME);
+  if (fs.existsSync(lastPayloadFile)) {
     try {
-      fs.unlinkSync(LAST_PAYLOAD_FILE);
+      fs.unlinkSync(lastPayloadFile);
     } catch {}
   }
 

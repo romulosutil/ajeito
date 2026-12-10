@@ -40,7 +40,7 @@ export function parseVerifyFiles(args = []) {
   return files;
 }
 
-function findInjectedFiles(rootDir) {
+export function findInjectedFiles(rootDir) {
   const found = [];
   for (const file of collectCleanTargets(rootDir)) {
     try {
