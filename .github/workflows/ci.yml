@@ -3,8 +3,7 @@ name: CI
 on:
   push:
     branches:
-      - main
-  pull_request:
+      - '**'
   workflow_dispatch:
 
 permissions:
@@ -15,8 +14,38 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  secrets:
+    name: Verificar segredos
+    if: github.actor == 'romulosutil' && github.event.deleted != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verificar a varredura, os arquivos atuais e os commits do push
+        shell: bash
+        env:
+          PUSH_BEFORE: ${{ github.event.before }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          tool_dir="$(mktemp -d)"
+          trap 'rm -rf -- "$tool_dir"' EXIT
+          archive="$tool_dir/gitleaks.tar.gz"
+          curl --fail --silent --show-error --location \
+            'https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz' \
+            --output "$archive"
+          printf '%s  %s\n' '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb' "$archive" | sha256sum --check
+          tar -xzf "$archive" -C "$tool_dir" gitleaks
+          bash .github/scripts/test-scan-secrets.sh "$tool_dir/gitleaks"
+          bash .github/scripts/scan-secrets.sh "$tool_dir/gitleaks" "$PUSH_BEFORE" "$DEFAULT_BRANCH"
+
   verify:
     name: Verify (${{ matrix.os }})
+    if: github.actor == 'romulosutil' && github.event.deleted != true
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
@@ -27,16 +56,22 @@ jobs:
           - windows-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
           cache: 'npm'
 
       - name: Instalar dependências
-        run: npm ci
+        run: npm ci --ignore-scripts
+
+      - name: Auditar dependências de desenvolvimento
+        if: matrix.os == 'ubuntu-latest'
+        run: npm audit --audit-level=high
 
       - name: Recompilar bundle do canvas
         run: node scripts/ajeito-cli.mjs build
@@ -59,26 +94,33 @@ jobs:
       - name: Instalar o pacote em um projeto limpo e validar a demo
         run: npm run test:package
 
+      - name: Executar regressões do Fluxo B
+        if: matrix.os == 'ubuntu-latest'
+        run: npm run evals
+
       - name: Verificar cobertura de testes e limiar mínimo (Linux)
         if: matrix.os == 'ubuntu-latest'
         run: npm run coverage
 
   e2e:
     name: E2E Playwright (ubuntu-latest)
+    if: github.actor == 'romulosutil' && github.event.deleted != true
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
           cache: 'npm'
 
       - name: Instalar dependências
-        run: npm ci
+        run: npm ci --ignore-scripts
 
       - name: Instalar navegador Chrome do Playwright
         run: npx playwright install --with-deps chrome
@@ -86,18 +128,18 @@ jobs:
       - name: Executar suíte E2E (portas 4798/4799)
         run: npm run test:e2e
 
-      - name: Publicar artefatos do Playwright em falha
+      - name: Publicar capturas do Playwright em falha
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: playwright-artifacts
-          path: |
-            playwright-report/
-            test-results/
+          name: playwright-capturas
+          path: test-results/**/test-failed-*.png
+          retention-days: 3
           if-no-files-found: ignore
 
   runtime-compat:
     name: Runtime Compatibility (Node ${{ matrix.node }})
+    if: github.actor == 'romulosutil' && github.event.deleted != true
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
@@ -108,10 +150,12 @@ jobs:
           - '20'
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js ${{ matrix.node }}
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: ${{ matrix.node }}
 

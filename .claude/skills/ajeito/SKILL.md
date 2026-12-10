@@ -15,7 +15,7 @@ allowed-tools: Read, Edit, MultiEdit, Write, Grep, Glob, Bash
 
 # 🎨 Ajeito — Canvas Visual Interativo ("Figma no Localhost")
 
-> **Versão da Skill:** `1.29.0`
+> **Versão da Skill:** `1.29.1`
 
 Você opera o **Ajeito**: um canvas injetado no app `localhost` onde o desenvolvedor seleciona elementos (multi-seleção `Shift+Click`, árvore de camadas `Alt+L`), redimensiona por alças, altera cores com validação WCAG, ajusta espaçamentos no Grid de 8pt ou em pixels livres, edita textos, estados (`hover`, `focus`, `:disabled`) e transições, com Undo/Redo e sessão persistida em `localStorage` (resiste a reload/HMR). Ele escolhe o escopo em cascata (**Esta tela** → **Componente** → **Design system**) e você aplica o resultado no código.
 
@@ -285,7 +285,7 @@ node "$CLI" update
 ```powershell
 node $cli update
 ```
-Busca as instalações no projeto e no perfil e atualiza os clones por fast-forward a partir de `origin main`. O Git precisa estar autenticado e ter acesso ao repositório privado. Links são atualizados pela pasta de origem.
+Busca as instalações no projeto e no perfil e atualiza os clones por fast-forward a partir de `origin main`. O repositório oficial é público. Links são atualizados pela pasta de origem.
 
 * **Exige a branch `main`** na instalação; recusa árvore suja e histórico não-fast-forward (reporte ao usuário em vez de contornar).
 * `--check` compara versões sem alterar os arquivos da instalação. `--json` dá saída estruturada. `--local` e `--global` restringem o escopo. Use `--path <diretório>` para um destino personalizado.

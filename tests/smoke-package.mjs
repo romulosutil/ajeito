@@ -10,6 +10,11 @@ import { fileURLToPath } from 'node:url';
 
 const repo = fileURLToPath(new URL('../', import.meta.url));
 const npm = process.env.npm_execpath;
+const rootFiles = new Set([
+  'package.json', 'README.md', 'LICENSE', 'SKILL.md', 'ROADMAP.md', 'CHANGELOG.md',
+  'CONTRIBUTING.md', 'SECURITY.md', 'demo.html', 'docs/demo.png',
+  'scripts/ajeito-canvas.js', 'scripts/server/codex-result.json',
+]);
 
 async function freePort() {
   const socket = net.createServer();
@@ -44,6 +49,20 @@ test('pacote instalado em projeto limpo inclui a licença, instala a skill e ser
     await fs.mkdir(project);
     await fs.writeFile(path.join(project, 'package.json'), '{"name":"app-teste","private":true}');
     const [pack] = JSON.parse(runNpm(['pack', '--json', '--ignore-scripts', '--pack-destination', temp], repo));
+    const packedPaths = pack.files.map((file) => file.path);
+    const unexpected = packedPaths.filter((file) => !rootFiles.has(file)
+      && !/^reference\/[\w-]+\.md$/.test(file)
+      && !/^scripts\/(?:[\w-]+\/)*[\w-]+\.mjs$/.test(file));
+    assert.deepEqual(unexpected, [], 'O pacote incluiu arquivos fora da lista pública');
+    for (const file of rootFiles) assert.ok(packedPaths.includes(file), `Arquivo ausente no pacote: ${file}`);
+
+    const trackedPaths = new Set(execFileSync('git', ['ls-files', '-z'], {
+      cwd: repo, env, encoding: 'utf8',
+    }).split('\0'));
+    for (const file of packedPaths) {
+      assert.ok(rootFiles.has(file) || trackedPaths.has(file), `Arquivo local entrou no pacote: ${file}`);
+    }
+
     runNpm(['install', '--offline', '--ignore-scripts', '--no-audit', '--no-fund', path.join(temp, pack.filename)]);
     const installed = path.join(project, 'node_modules', pack.name);
     assert.match(await fs.readFile(path.join(installed, 'LICENSE'), 'utf8'), /^MIT License/);

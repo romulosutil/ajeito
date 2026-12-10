@@ -101,7 +101,7 @@ Opções de instalação (ajeito install):
   --path <caminho>    Instala em um diretório personalizado
 
   Sem agente explícito: .agents/skills/ajeito no projeto. Com --global, Antigravity e Claude se ~/.claude existir.
-  Para instalar do GitHub, o Git precisa estar autenticado no repositório privado.
+  A instalação padrão usa o repositório público do Ajeito no GitHub.
 
 Opções de atualização (ajeito update [--check] [--json] [--local|--global|--path <caminho>] [--force]):
   --check             Verifica a versão sem alterar os arquivos da instalação

@@ -9,6 +9,17 @@ prototype/
 *.pdf
 Silmer*.json
 .env*
+.npmrc
+.netrc
+.pypirc
+.git-credentials
+.claude/settings.local.json
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa
+id_ed25519
 
 test-results/
 playwright-report/

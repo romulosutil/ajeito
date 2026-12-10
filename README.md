@@ -1,7 +1,7 @@
 # 🎨 Ajeito — Canvas Visual Interativo no Localhost ("Figma no Localhost")
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.29.0-blue.svg?style=flat-square" alt="Version 1.29.0" />
+  <img src="https://img.shields.io/badge/version-1.29.1-blue.svg?style=flat-square" alt="Version 1.29.1" />
   <img src="https://img.shields.io/badge/license-MIT-green.svg?style=flat-square" alt="License MIT" />
   <img src="https://img.shields.io/badge/node-%3E%3D18-brightgreen.svg?style=flat-square" alt="Node >= 18" />
   <img src="https://img.shields.io/badge/dependencies-0-success.svg?style=flat-square" alt="Zero Dependencies" />
@@ -17,7 +17,7 @@ Compatível com **Codex**, **Claude Code**, **Google Antigravity**, **Gemini CLI
 
 ![Canvas do Ajeito com um botão selecionado e o painel de cores aberto](docs/demo.png)
 
-Com [acesso ao repositório privado](#-instalação-e-atualização), Git e Node.js, rode estes comandos no terminal.
+Com Git e Node.js, rode estes comandos no terminal.
 
 ```bash
 git clone https://github.com/romulosutil/ajeito.git
@@ -71,7 +71,7 @@ O **Ajeito** elimina o ciclo cansativo de inspecionar elementos pelo DevTools, a
 
 ## ⚡ Instalação e atualização
 
-Você precisa de acesso ao repositório privado `romulosutil/ajeito` e de Git autenticado no GitHub. Use uma versão LTS mantida do Node.js, como a 24. O mínimo para executar o Ajeito é Node 18.
+O repositório `romulosutil/ajeito` é público. Tenha Git instalado e use uma versão LTS mantida do Node.js, como a 24. O mínimo para executar o Ajeito é Node 18.
 
 Confirme o acesso antes de instalar. O Git deve retornar o hash do `HEAD`.
 
@@ -137,7 +137,7 @@ Para instalar sem `npx`, clone o repositório direto no destino da tabela e rode
 git clone https://github.com/romulosutil/ajeito.git .agents/skills/ajeito
 ```
 
-Para compartilhar uma versão fixa com o time, use `git submodule add https://github.com/romulosutil/ajeito.git .agents/skills/ajeito`. Cada pessoa precisa ter acesso ao repositório privado para rodar `git submodule update --init`. Atualize o commit do submódulo pelo fluxo Git do projeto.
+Para compartilhar uma versão fixa com o time, use `git submodule add https://github.com/romulosutil/ajeito.git .agents/skills/ajeito`. Quem clonar o projeto pode rodar `git submodule update --init` para baixar a versão fixada. Atualize o commit do submódulo pelo fluxo Git do projeto.
 
 ### Encerrar e desinstalar
 
@@ -421,6 +421,8 @@ Diga <code>"fechar o ajeito"</code> ou rode <code>node "$CLI" clean</code> para 
 ## 🛡️ Licença
 
 Distribuído sob a [licença MIT](LICENSE).
+
+Rômulo Sutil mantém o repositório oficial. Consulte a [política de contribuições](CONTRIBUTING.md) e o [canal privado para vulnerabilidades](SECURITY.md).
 
 ---
 

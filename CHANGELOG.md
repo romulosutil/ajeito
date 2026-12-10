@@ -24,6 +24,22 @@ A cada novo lançamento, o assistente atualiza:
 
 ---
 
+## [1.29.1] - 2026-12-09
+
+### ✨ Adicionado
+
+- Políticas de manutenção individual e de relato privado de vulnerabilidades.
+- Varredura de segredos, auditoria de dependências e regressões do Fluxo B no GitHub Actions.
+
+### 🔄 Modificado
+
+- A CI roda em pushes e por acionamento manual, usa Actions fixadas por SHA e descarta as credenciais do checkout.
+- O pacote npm inclui somente os formatos e recursos usados pelo Ajeito. O teste do pacote verifica o conteúdo publicado.
+
+### 🐛 Corrigido
+
+- As instruções de instalação e atualização refletem o acesso público ao repositório.
+
 ## [1.29.0] - 2026-12-07
 
 ### ✨ Adicionado

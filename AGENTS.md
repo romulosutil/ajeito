@@ -2,6 +2,12 @@
 
 Agent Skill (Node ≥ 18, zero dependências de runtime; para desenvolver/rodar `npm test` use Node ≥ 22, e a leitura de `tailwind.config.ts` exige ≥ 22.6) que injeta um canvas visual estilo Figma em apps `localhost`. Idioma do projeto: **português (pt-BR)**.
 
+## Repositório público
+
+- Rômulo Sutil (`romulosutil`) é o único mantenedor e contribuidor do repositório oficial. A política está em [CONTRIBUTING.md](CONTRIBUTING.md).
+- Use dados sintéticos em testes, demos e artefatos da CI. Antes de publicar, revise o diff e o conteúdo do pacote com `npm run test:package`.
+- Execute a CI em branches do repositório oficial. Mantenha Actions externas fixadas por SHA completo, com token de leitura e sem persistir credenciais no checkout.
+
 ## Compatibilidade de Node.js
 | Uso | Node mínimo | Observações |
 |---|---|---|

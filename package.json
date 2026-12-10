@@ -1,6 +1,6 @@
 {
   "name": "ajeito",
-  "version": "1.29.0",
+  "version": "1.29.1",
   "description": "Canvas visual interativo estilo Figma direto no localhost para Agent Skills (Claude Code, Antigravity, Cursor)",
   "type": "module",
   "main": "scripts/ajeito-cli.mjs",
@@ -31,10 +31,14 @@
     "README.md",
     "ROADMAP.md",
     "CHANGELOG.md",
+    "CONTRIBUTING.md",
+    "SECURITY.md",
     "demo.html",
     "docs/demo.png",
-    "reference/",
-    "scripts/"
+    "reference/*.md",
+    "scripts/**/*.mjs",
+    "scripts/ajeito-canvas.js",
+    "scripts/server/codex-result.json"
   ],
   "keywords": [
     "agent-skill",
@@ -61,6 +65,7 @@
   "homepage": "https://github.com/romulosutil/ajeito#readme",
   "devDependencies": {
     "@playwright/test": "^1.65.0",
-    "typescript": "~5.6.3"
+    "typescript": "~5.6.3",
+    "yaml": "2.9.1"
   }
 }
