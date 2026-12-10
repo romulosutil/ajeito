@@ -16,6 +16,11 @@ const REGEX_AFTER_WORD = new Set([
   'return', 'typeof', 'instanceof', 'in', 'of', 'new', 'delete', 'void', 'throw', 'case', 'do', 'else', 'yield', 'await',
 ]);
 const REGEX_AFTER_CHAR = /[(,=:[!&|?{};+\-*%<>~^]/;
+const NEEDS_MASK_RE = /['"`/]/;
+
+function isIdentCode(c) {
+  return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95 || c === 36;
+}
 
 /**
  * Devolve uma cópia de `code` (mesmo comprimento) em que comentários e o conteúdo de
@@ -25,12 +30,23 @@ const REGEX_AFTER_CHAR = /[(,=:[!&|?{};+\-*%<>~^]/;
  */
 export function maskProtectedRegions(code) {
   const n = code.length;
-  const out = code.split('');
-  const fill = (from, to, ch) => {
+  const parts = [];
+  let copyFrom = 0;
+
+  const maskRange = (from, to, ch) => {
+    if (from >= to) return;
+    if (from > copyFrom) parts.push(code.slice(copyFrom, from));
+    let segStart = from;
     for (let k = from; k < to; k++) {
-      const c = code[k];
-      if (c !== '\n' && c !== '\r') out[k] = ch;
+      const cc = code.charCodeAt(k);
+      if (cc === 10 || cc === 13) {
+        if (k > segStart) parts.push(ch.repeat(k - segStart));
+        parts.push(cc === 10 ? '\n' : '\r');
+        segStart = k + 1;
+      }
     }
+    if (to > segStart) parts.push(ch.repeat(to - segStart));
+    copyFrom = to;
   };
 
   let braceDepth = 0;
@@ -45,23 +61,24 @@ export function maskProtectedRegions(code) {
     while (j < n) {
       const c = code[j];
       if (c === '\\') {
-        fill(j, Math.min(j + 2, n), MASK_STR);
         j += 2;
       } else if (c === '`') {
+        maskRange(start, j, MASK_STR);
         prevSig = '`';
         prevWord = '';
         return j + 1;
       } else if (c === '$' && code[j + 1] === '{') {
+        maskRange(start, j, MASK_STR);
         templateStack.push(braceDepth);
         braceDepth = 0;
         prevSig = '{';
         prevWord = '';
         return j + 2;
       } else {
-        fill(j, j + 1, MASK_STR);
         j++;
       }
     }
+    maskRange(start, n, MASK_STR);
     return n;
   };
 
@@ -74,12 +91,12 @@ export function maskProtectedRegions(code) {
     } else if (c === '/' && code[i + 1] === '/') {
       let j = i;
       while (j < n && code[j] !== '\n' && code[j] !== '\r') j++;
-      fill(i, j, MASK_CMT);
+      maskRange(i, j, MASK_CMT);
       i = j;
     } else if (c === '/' && code[i + 1] === '*') {
       const close = code.indexOf('*/', i + 2);
       const j = close === -1 ? n : close + 2;
-      fill(i, j, MASK_CMT);
+      maskRange(i, j, MASK_CMT);
       i = j;
     } else if (c === '"' || c === "'") {
       let j = i + 1;
@@ -87,7 +104,7 @@ export function maskProtectedRegions(code) {
         j += code[j] === '\\' ? 2 : 1;
       }
       if (j > n) j = n;
-      fill(i + 1, j, MASK_STR);
+      maskRange(i + 1, j, MASK_STR);
       prevSig = c;
       prevWord = '';
       i = code[j] === c ? j + 1 : j;
@@ -133,7 +150,7 @@ export function maskProtectedRegions(code) {
         }
       }
       if (end !== -1) {
-        fill(i + 1, end, MASK_STR);
+        maskRange(i + 1, end, MASK_STR);
         prevSig = ')';
         prevWord = '';
         i = end + 1;
@@ -142,9 +159,9 @@ export function maskProtectedRegions(code) {
         prevWord = '';
         i++;
       }
-    } else if (/[\w$]/.test(c)) {
+    } else if (isIdentCode(code.charCodeAt(i))) {
       let j = i + 1;
-      while (j < n && /[\w$]/.test(code[j])) j++;
+      while (j < n && isIdentCode(code.charCodeAt(j))) j++;
       prevWord = code.slice(i, j);
       prevSig = code[j - 1];
       i = j;
@@ -155,19 +172,23 @@ export function maskProtectedRegions(code) {
     }
   }
 
-  return out.join('');
+  if (copyFrom === 0) return code;
+  if (copyFrom < n) parts.push(code.slice(copyFrom));
+  return parts.join('');
 }
 
 /**
- * Como `String.prototype.replace` com regex global, mas a regex é executada sobre o texto
- * "mascarado" (sem comentários / strings / templates) e a substituição é aplicada ao original.
- * `replacer({ text, groups, maskedText, maskedGroups, maskedRest, index, end })`
- * devolve a string nova (ou `undefined` para manter o trecho).
+ * Como `replaceMasked`, mas devolve `{ code, masked }` mantendo a máscara sincronizada
+ * com as substituições para evitar reescanear o arquivo inteiro a cada passo.
+ * O `replacer` pode devolver `undefined` (mantém o trecho), uma `string`, ou
+ * `{ code, masked }` quando já possui a versão mascarada da substituição.
  */
-export function replaceMasked(code, regex, replacer, masked = maskProtectedRegions(code)) {
+export function replaceMaskedWithMask(code, regex, replacer, masked = maskProtectedRegions(code)) {
   const re = new RegExp(regex.source, regex.flags.replace(/[gd]/g, '') + 'gd');
-  let result = '';
+  const codeParts = [];
+  const maskedParts = [];
   let last = 0;
+  let changed = false;
   let m;
   while ((m = re.exec(masked)) !== null) {
     if (m[0].length === 0) {
@@ -187,8 +208,68 @@ export function replaceMasked(code, regex, replacer, masked = maskProtectedRegio
       index,
       end,
     });
-    result += code.slice(last, index) + (replacement === undefined ? text : replacement);
+    if (replacement === undefined) continue;
+    changed = true;
+    if (index > last) {
+      codeParts.push(code.slice(last, index));
+      maskedParts.push(masked.slice(last, index));
+    }
+    if (typeof replacement === 'string') {
+      if (replacement.length > 0) {
+        codeParts.push(replacement);
+        maskedParts.push(NEEDS_MASK_RE.test(replacement) ? maskProtectedRegions(replacement) : replacement);
+      }
+    } else {
+      if (replacement.code.length > 0) codeParts.push(replacement.code);
+      if (replacement.masked.length > 0) maskedParts.push(replacement.masked);
+    }
     last = end;
   }
-  return result + code.slice(last);
+  if (!changed) return { code, masked };
+  if (last < code.length) {
+    codeParts.push(code.slice(last));
+    maskedParts.push(masked.slice(last));
+  }
+  return { code: codeParts.join(''), masked: maskedParts.join('') };
+}
+
+/**
+ * Como `String.prototype.replace` com regex global, mas a regex é executada sobre o texto
+ * "mascarado" (sem comentários / strings / templates) e a substituição é aplicada ao original.
+ * `replacer({ text, groups, maskedText, maskedGroups, maskedRest, index, end })`
+ * devolve a string nova (ou `undefined` para manter o trecho).
+ */
+export function replaceMasked(code, regex, replacer, masked = maskProtectedRegions(code)) {
+  const re = new RegExp(regex.source, regex.flags.replace(/[gd]/g, '') + 'gd');
+  const parts = [];
+  let last = 0;
+  let changed = false;
+  let m;
+  while ((m = re.exec(masked)) !== null) {
+    if (m[0].length === 0) {
+      re.lastIndex++;
+      continue;
+    }
+    const index = m.index;
+    const end = index + m[0].length;
+    const text = code.slice(index, end);
+    const groups = m.indices.slice(1).map((ix) => (ix ? code.slice(ix[0], ix[1]) : undefined));
+    const replacement = replacer({
+      text,
+      groups,
+      maskedText: m[0],
+      maskedGroups: m.slice(1),
+      maskedRest: masked.slice(end, end + 200),
+      index,
+      end,
+    });
+    if (replacement === undefined) continue;
+    changed = true;
+    if (index > last) parts.push(code.slice(last, index));
+    if (replacement.length > 0) parts.push(replacement);
+    last = end;
+  }
+  if (!changed) return code;
+  if (last < code.length) parts.push(code.slice(last));
+  return parts.join('');
 }

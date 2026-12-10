@@ -60,21 +60,23 @@ function fallbackStripTypes(code) {
 /**
  * Remove tipos TS de um código-fonte
  */
-export function stripTypes(code) {
+export function stripTypes(code, { collapseSignatures = true } = {}) {
+  let result;
   if (nativeStripTypes) {
     try {
       const stripped = nativeStripQuietly(code);
-      return collapseDeclarationSignatures(compactStrippedCode(code, stripped));
+      result = compactStrippedCode(code, stripped);
     } catch {
       // `enum`, `namespace` e propriedades de parâmetro de construtor (`private x: number`) não
       // são suportados no modo "strip". O modo "transform" recompõe o JS sem preservar offsets.
       try {
-        const transformed = nativeStripQuietly(code, { mode: 'transform' });
-        return collapseDeclarationSignatures(transformed);
+        result = nativeStripQuietly(code, { mode: 'transform' });
       } catch {
-        return collapseDeclarationSignatures(fallbackStripTypes(code));
+        result = fallbackStripTypes(code);
       }
     }
+  } else {
+    result = fallbackStripTypes(code);
   }
-  return collapseDeclarationSignatures(fallbackStripTypes(code));
+  return collapseSignatures ? collapseDeclarationSignatures(result) : result;
 }

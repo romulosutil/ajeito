@@ -29,6 +29,7 @@ import {
   FRAMEWORK_DEFAULT_PORTS,
 } from './config.mjs';
 import { parseFlagValue } from './args.mjs';
+import { resolveConfinedProjectPath } from './state-path.mjs';
 
 const STATE_FILENAME = '.ajeito-state.json';
 const CANVAS_MARKER = 'ajeito-canvas.js';
@@ -112,10 +113,10 @@ export function detectFramework(command, pkg) {
 }
 
 /** Diretório (absoluto) do arquivo registrado pelo `inject` em `.ajeito-state.json`, se houver. */
-function injectedDir(rootDir) {
+export function injectedDir(rootDir) {
   const state = readJson(path.join(rootDir, STATE_FILENAME));
-  if (!state || typeof state.injectedFile !== 'string') return null;
-  return path.dirname(path.resolve(rootDir, state.injectedFile));
+  const resolved = resolveConfinedProjectPath(rootDir, state?.injectedFile);
+  return resolved ? path.dirname(resolved) : null;
 }
 
 /** Sobe do diretório do arquivo injetado até a raiz procurando o package.json mais próximo. */
