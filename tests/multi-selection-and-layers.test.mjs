@@ -275,6 +275,36 @@ describe('Gaveta de Árvore de Camadas (Layers Drawer) — Estrutura e Métodos'
     assert.match(bundleContent, /toggleElementLock\(el\)/);
   });
 
+  it('usa estrutura acessível role="treegrid" com rows, gridcells, aria-labelledby e sem wrappers órfãos', () => {
+    for (const source of [layersDrawerTs, bundleContent]) {
+      assert.match(source, /id="ajeito-layers-tree"[^>]*role="treegrid"/);
+      assert.match(source, /setAttribute\('aria-multiselectable',\s*'true'\)/);
+      assert.match(source, /setAttribute\('role',\s*'row'\)/);
+      assert.match(source, /setAttribute\('aria-labelledby',\s*labelId\)/);
+      assert.match(source, /setAttribute\('aria-description',\s*extraDescription\)/);
+      assert.match(source, /<div class="ajeito-layer-cell" role="gridcell">/);
+      assert.match(source, /<div class="ajeito-layer-label" id="\$\{labelId\}"/);
+      assert.match(source, /<div class="ajeito-layer-tools" role="gridcell">/);
+      assert.match(source, /class="ajeito-layer-caret"[^>]*aria-hidden="true"/);
+      assert.match(source, /class="ajeito-layer-icon" aria-hidden="true"/);
+      assert.match(source, /class="ajeito-icon-btn ajeito-layer-btn /);
+    }
+
+    assert.doesNotMatch(layersDrawerTs, /role="tree"/);
+    assert.doesNotMatch(layersDrawerTs, /setAttribute\('role',\s*'treeitem'\)/);
+    assert.doesNotMatch(layersDrawerTs, /ajeito-layer-caret"[^>]*role="button"/);
+    assert.doesNotMatch(layersDrawerTs, /ajeito-layer-node-wrapper/);
+    assert.doesNotMatch(layersDrawerTs, /setAttribute\('role',\s*'group'\)/);
+    assert.doesNotMatch(layersDrawerTs, /setAttribute\('aria-owns'/);
+  });
+
+  it('mantém botões de ocultar e travar acessíveis por teclado sem visibility: hidden', () => {
+    const lockedHiddenRule = /\.ajeito-layer-item--hidden:not\(:hover\):not\(\.ajeito-layer-item--selected\):not\(:focus-within\) \.ajeito-layer-btn:not\(\.ajeito-layer-btn--active\),\s*\.ajeito-layer-item--locked:not\(:hover\):not\(\.ajeito-layer-item--selected\):not\(:focus-within\) \.ajeito-layer-btn:not\(\.ajeito-layer-btn--active\)\s*\{\s*opacity:\s*0;\s*\}/;
+    assert.match(shadowHostTs, lockedHiddenRule);
+    assert.match(bundleContent, lockedHiddenRule);
+    assert.doesNotMatch(shadowHostTs, /\.ajeito-layer-item--(?:hidden|locked)[^}]*visibility:\s*hidden/);
+  });
+
   it('ignora tags de sistema e nós internos do Ajeito e Astro Dev Toolbar', () => {
     assert.match(layersDrawerTs, /'SCRIPT'/);
     assert.match(layersDrawerTs, /'STYLE'/);

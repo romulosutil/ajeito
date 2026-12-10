@@ -15,7 +15,7 @@ async function chooseLayer(page, search, id, multiple = false) {
   await page.keyboard.press('Control+a');
   await page.keyboard.type(search);
   await page.keyboard.press('ArrowDown');
-  const row = page.getByRole('treeitem', { name: new RegExp(` #${id}(?: |$)`) });
+  const row = page.getByRole('row', { name: new RegExp(` #${id}(?:\\.| |$)`) });
   await expect(row).toBeFocused();
   await page.keyboard.press(multiple ? 'Shift+Enter' : 'Enter');
   await expect(row).toHaveAttribute('aria-selected', 'true');
@@ -97,7 +97,7 @@ test('só teclado seleciona, edita cor e texto, revisa e envia', async ({ page, 
 test('busca direta, navegação em árvore, multisseleção e alcance da lista', async ({ page }) => {
   await openCanvas(page);
   await chooseLayer(page, 'Paleta Tailwind Oficial', 'card-2-title');
-  await expect(page.getByRole('treeitem')).toHaveCount(1);
+  await expect(page.getByRole('row')).toHaveCount(1);
   const search = page.getByRole('textbox', { name: 'Buscar camada' });
   await tabTo(page, search);
   await chooseLayer(page, 'card-2', 'card-2');
@@ -122,7 +122,7 @@ test('árvore abre e recolhe com setas e devolve foco a Camadas', async ({ page 
   await page.keyboard.press('Alt+l');
   await expect(page.getByRole('textbox', { name: 'Buscar camada' })).toBeFocused();
   await page.keyboard.press('ArrowDown');
-  const header = page.getByRole('treeitem', { name: 'header', exact: true });
+  const header = page.getByRole('row', { name: 'header M', exact: true });
   await expect(header).toBeFocused();
   await page.keyboard.press('ArrowLeft');
   await expect(header).toHaveAttribute('aria-expanded', 'false');
@@ -130,9 +130,62 @@ test('árvore abre e recolhe com setas e devolve foco a Camadas', async ({ page 
   await page.keyboard.press('ArrowRight');
   await expect(header).toHaveAttribute('aria-expanded', 'true');
   await page.keyboard.press('ArrowRight');
-  await expect(page.getByRole('treeitem', { name: /Ajeito Studio$/ })).toBeFocused();
+  const brand = page.getByRole('row', { name: 'span.brand M .brand', exact: true });
+  await expect(brand).toBeFocused();
+  await expect(brand).toHaveAttribute('aria-description', 'Ajeito Studio');
   await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: 'Camadas', exact: true })).toBeFocused();
+});
+
+test('gaveta de camadas usa treegrid acessível, busca plana e foco por teclado em linhas bloqueadas/ocultas', async ({ page }) => {
+  await openCanvas(page);
+  await page.keyboard.press('Alt+l');
+  const treegrid = page.getByRole('treegrid', { name: 'Árvore de camadas' });
+  await expect(treegrid).toHaveAttribute('aria-multiselectable', 'true');
+
+  // Busca achata linhas sem role="group" nem aria-expanded; limpar restaura aria-expanded
+  const search = page.getByRole('textbox', { name: 'Buscar camada' });
+  await search.fill('cta-btn');
+  const ctaRow = page.getByRole('row', { name: '#cta-btn A #cta-btn', exact: true });
+  await expect(ctaRow).toBeVisible();
+  await expect(treegrid.locator('[role="group"]')).toHaveCount(0);
+  await expect(ctaRow).not.toHaveAttribute('aria-expanded');
+  await expect(ctaRow.locator('[role="gridcell"]')).toHaveCount(2);
+
+  await search.fill('');
+  const headerRow = page.getByRole('row', { name: 'header M', exact: true });
+  await expect(headerRow).toHaveAttribute('aria-expanded', 'true');
+
+  // Bloqueia #cta-btn e valida que Tab alcança Ocultar e Desbloquear mesmo com a linha bloqueada
+  await page.keyboard.press('ArrowDown'); // header
+  await page.keyboard.press('ArrowDown'); // span.brand
+  await page.keyboard.press('ArrowDown'); // #cta-btn
+  await expect(ctaRow).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(ctaRow.getByRole('button', { name: 'Ocultar na prévia' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  const lockBtn = ctaRow.getByRole('button', { name: 'Bloquear seleção' });
+  await expect(lockBtn).toBeFocused();
+  await page.keyboard.press('Enter');
+
+  const unlockBtn = ctaRow.getByRole('button', { name: 'Desbloquear seleção' });
+  await expect(unlockBtn).toHaveAttribute('aria-pressed', 'true');
+  await expect(unlockBtn).toBeFocused();
+  await expect(ctaRow).toHaveClass(/ajeito-layer-item--locked/);
+
+  // Sai e volta para a linha bloqueada via teclado: botão Ocultar continua alcançável e visível
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Shift+Tab');
+  await expect(ctaRow).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await expect(page.getByRole('row', { name: 'span.brand M .brand', exact: true })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(ctaRow).toBeFocused();
+  const hideBtn = ctaRow.getByRole('button', { name: 'Ocultar na prévia' });
+  await expect(hideBtn).toHaveCSS('opacity', '1');
+  await expect(hideBtn).not.toHaveCSS('visibility', 'hidden');
+  await page.keyboard.press('Tab');
+  await expect(hideBtn).toBeFocused();
 });
 
 for (const width of [320, 390, 768, 1280]) {

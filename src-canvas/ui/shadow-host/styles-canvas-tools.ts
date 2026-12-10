@@ -390,6 +390,14 @@ export const CANVAS_TOOLS_STYLES = `
         opacity: 0.5;
       }
 
+      .ajeito-layer-cell {
+        display: flex;
+        align-items: center;
+        gap: var(--ajeito-space-1);
+        flex: 1;
+        min-width: 0;
+      }
+
       .ajeito-layer-caret {
         display: flex;
         align-items: center;
@@ -471,23 +479,16 @@ export const CANVAS_TOOLS_STYLES = `
       .ajeito-layer-item--locked .ajeito-layer-tools {
         opacity: 1;
       }
-      .ajeito-layer-item--hidden:not(:hover):not(.ajeito-layer-item--selected) .ajeito-layer-btn:not(.ajeito-layer-btn--active),
-      .ajeito-layer-item--locked:not(:hover):not(.ajeito-layer-item--selected) .ajeito-layer-btn:not(.ajeito-layer-btn--active) {
-        visibility: hidden;
+      .ajeito-layer-item--hidden:not(:hover):not(.ajeito-layer-item--selected):not(:focus-within) .ajeito-layer-btn:not(.ajeito-layer-btn--active),
+      .ajeito-layer-item--locked:not(:hover):not(.ajeito-layer-item--selected):not(:focus-within) .ajeito-layer-btn:not(.ajeito-layer-btn--active) {
+        opacity: 0;
       }
 
       .ajeito-layer-btn {
-        display: flex;
-        align-items: center;
-        justify-content: center;
         width: 20px;
         height: 20px;
-        padding: 0;
-        background: transparent;
-        border: none;
         border-radius: var(--ajeito-radius-xs);
         color: var(--ajeito-text-tertiary);
-        cursor: pointer;
       }
       .ajeito-layer-btn:hover {
         background: var(--ajeito-bg-pressed);
