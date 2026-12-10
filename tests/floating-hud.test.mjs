@@ -126,22 +126,22 @@ describe('Floating HUD Accordions (Figma UI3 Collapsible Sections)', () => {
     assert.match(bundleContent, /openSections/);
   });
 
-  it('5. Acessibilidade e Teclado: headers com role="button", tabindex="0", aria-expanded e teclas Enter/Espaço', () => {
-    assert.match(floatingHudTs, /role="button"/);
-    assert.match(floatingHudTs, /tabindex="0"/);
+  it('5. Acessibilidade e Teclado: triggers nativos <button type="button" class="ajeito-accordion-trigger"> com aria-expanded e aria-controls', () => {
+    assert.match(floatingHudTs, /<button type="button" class="ajeito-accordion-trigger"/);
     assert.match(floatingHudTs, /aria-expanded=/);
-    assert.match(floatingHudTs, /e\.key\s*===\s*'Enter'\s*\|\|\s*e\.key\s*===\s*'\s*'/);
+    assert.match(floatingHudTs, /aria-controls="ajeito-accordion-body-\$\{sectionId\}"/);
+    assert.match(floatingHudTs, /data-accordion-header="\$\{sectionId\}"/);
 
-    assert.match(bundleContent, /role="button"/);
-    assert.match(bundleContent, /tabindex="0"/);
+    assert.match(bundleContent, /<button type="button" class="ajeito-accordion-trigger"/);
     assert.match(bundleContent, /aria-expanded/);
+    assert.match(bundleContent, /aria-controls="ajeito-accordion-body-/);
   });
 
   it('6. Estilização no Shadow DOM com Figma UI3: hover sutil, divisórias sutis de 1px e rotação suave do chevron', () => {
-    // Header com pointer, padding 6px 8px e hover sutil rgba(255, 255, 255, 0.04)
-    assert.match(shadowHostTs, /\.ajeito-accordion-header\s*\{[^}]*cursor:\s*pointer/);
-    assert.match(shadowHostTs, /\.ajeito-accordion-header\s*\{[^}]*padding:\s*6px 8px/);
-    assert.match(shadowHostTs, /\.ajeito-accordion-header:hover\s*\{[^}]*background:\s*rgba\(255,\s*255,\s*255,\s*0\.04\)/);
+    // Trigger nativo com pointer, padding 6px 8px e hover sutil rgba(255, 255, 255, 0.04)
+    assert.match(shadowHostTs, /\.ajeito-accordion-trigger\s*\{[^}]*cursor:\s*pointer/);
+    assert.match(shadowHostTs, /\.ajeito-accordion-trigger\s*\{[^}]*padding:\s*6px 8px/);
+    assert.match(shadowHostTs, /\.ajeito-accordion-trigger:hover\s*\{[^}]*background:\s*rgba\(255,\s*255,\s*255,\s*0\.04\)/);
 
     // Divisórias sutis de 1px border-top
     assert.match(shadowHostTs, /\.ajeito-accordion-item\s*\{[^}]*border-top:\s*1px solid rgba\(255,\s*255,\s*255,\s*0\.06\)/);
@@ -152,6 +152,7 @@ describe('Floating HUD Accordions (Figma UI3 Collapsible Sections)', () => {
 
     // Também presente no bundle compilado
     assert.match(bundleContent, /\.ajeito-accordion-header\s*\{/);
+    assert.match(bundleContent, /\.ajeito-accordion-trigger\s*\{/);
     assert.match(bundleContent, /\.ajeito-accordion-item\s*\{/);
     assert.match(bundleContent, /\.ajeito-accordion-chevron\s*\{/);
     assert.match(bundleContent, /\.ajeito-accordion-item--open \.ajeito-accordion-chevron\s*\{/);

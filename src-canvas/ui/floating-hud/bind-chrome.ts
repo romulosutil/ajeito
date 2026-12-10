@@ -24,12 +24,12 @@ export function bindHeaderAndTabs(this: FloatingHUD, b: HudBindContext): void {
     this.enableInlineTextEdit(el);
   });
 
-  // Alternar Accordions (Clique e Acessibilidade por Teclado: Enter / Espaço)
-  this.hudEl.querySelectorAll<HTMLElement>('.ajeito-accordion-header').forEach((header) => {
-    const sectionId = header.dataset.accordionHeader;
+  // Alternar Accordions (<button type="button" class="ajeito-accordion-trigger"> nativo já responde a Enter/Espaço)
+  this.hudEl.querySelectorAll<HTMLButtonElement>('.ajeito-accordion-trigger').forEach((trigger) => {
+    const sectionId = trigger.dataset.accordionHeader;
     if (!sectionId) return;
 
-    const toggle = () => {
+    trigger.addEventListener('click', () => {
       const item = this.hudEl.querySelector(`.ajeito-accordion-item[data-accordion-id="${sectionId}"]`) as HTMLElement | null;
       const body = item?.querySelector('.ajeito-accordion-body') as HTMLElement | null;
       const willBeOpen = !this.openSections.has(sectionId);
@@ -37,12 +37,12 @@ export function bindHeaderAndTabs(this: FloatingHUD, b: HudBindContext): void {
       if (willBeOpen) {
         this.openSections.add(sectionId);
         item?.classList.add('ajeito-accordion-item--open');
-        header.setAttribute('aria-expanded', 'true');
+        trigger.setAttribute('aria-expanded', 'true');
         if (body) body.hidden = false;
       } else {
         this.openSections.delete(sectionId);
         item?.classList.remove('ajeito-accordion-item--open');
-        header.setAttribute('aria-expanded', 'false');
+        trigger.setAttribute('aria-expanded', 'false');
         if (body) body.hidden = true;
         if (this.openMenu && body && body.contains(this.openMenu.trigger)) {
           this.closeFieldMenu();
@@ -53,27 +53,6 @@ export function bindHeaderAndTabs(this: FloatingHUD, b: HudBindContext): void {
       if (willBeOpen && sectionId === 'variables') {
         this.renderContent();
         this.hudEl.querySelector<HTMLElement>('[data-accordion-header="variables"]')?.focus();
-      }
-    };
-
-    // Ações no header (reverter, corrigir contraste) não alternam a seção
-    const isHeaderAction = (target: EventTarget | null) =>
-      Boolean((target as HTMLElement | null)?.closest?.('.ajeito-revert-btn, button'));
-
-    header.addEventListener('click', (e) => {
-      if (isHeaderAction(e.target)) {
-        return;
-      }
-      toggle();
-    });
-
-    header.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        if (isHeaderAction(e.target)) {
-          return;
-        }
-        e.preventDefault();
-        toggle();
       }
     });
   });

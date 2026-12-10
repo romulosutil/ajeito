@@ -6,6 +6,7 @@
 import { isValidHexColor } from '../../core/edit-target';
 import { SessionStore } from '../../core/session-store';
 import { AjeitoIcons } from '../icons';
+import { formatColorChipLabel } from './field-controls';
 import { formatContrastBadgeText } from './hud-helpers';
 import type { HudBindContext } from './hud-helpers';
 import type { FloatingHUD } from '../floating-hud';
@@ -15,15 +16,36 @@ interface EyeDropperLike {
   open: () => Promise<{ sRGBHex: string }>;
 }
 
+/** Abre o color picker nativo preferindo showPicker() com fallback para click(). */
+function openColorPicker(input: HTMLInputElement | null): void {
+  if (!input) return;
+  if (typeof input.showPicker === 'function') {
+    try {
+      input.showPicker();
+      return;
+    } catch {
+      // Fallback para click() quando showPicker() falhar (ex.: ambiente sem gesto confiável ou teste)
+    }
+  }
+  input.click();
+}
+
 /** Cores: fundo/texto/borda (input nativo + chip), badge WCAG ao vivo, auto-correção, paleta Tailwind e EyeDropper. */
 export function bindColorControls(this: FloatingHUD, b: HudBindContext): void {
   const { el, isLive, edit, stateTargetNow } = b;
+  const bgInput = this.hudEl.querySelector('#ajeito-color-bg') as HTMLInputElement | null;
+  const bgChip = this.hudEl.querySelector('#ajeito-chip-bg');
+  const fgInput = this.hudEl.querySelector('#ajeito-color-fg') as HTMLInputElement | null;
+  const fgChip = this.hudEl.querySelector('#ajeito-chip-fg');
+  const borderInput = this.hudEl.querySelector('#ajeito-color-border') as HTMLInputElement | null;
+  const borderChip = this.hudEl.querySelector('#ajeito-chip-border');
+
   // Função de atualização em tempo real do badge de acessibilidade WCAG
   // Enquanto o fundo for herdado (transparente) e o usuário não escolher um novo,
   // o contraste é resolvido pelos ancestrais (inclui gradientes/imagens).
   let bgPicked = false;
   const getContrastBg = () =>
-    bgPicked || bgInput?.closest('[data-bg-inherited="false"]') ? bgInput?.value : undefined;
+    bgPicked || bgChip?.getAttribute('data-bg-inherited') === 'false' ? bgInput?.value : undefined;
   const updateWCAGBadge = () => {
     const bgVal = getContrastBg();
     const fgVal = fgInput?.value;
@@ -61,17 +83,22 @@ export function bindColorControls(this: FloatingHUD, b: HudBindContext): void {
     }
   };
 
-  // Atualiza swatch/hex de um chip de cor no lugar (sem re-render: o input nativo continua aberto)
+  // Atualiza swatch/hex e nome acessível de um chip de cor no lugar (sem re-render: o input nativo continua aberto)
   const updateColorChip = (chip: Element | null, hex: string) => {
     if (!chip) return;
+    const hexUpper = hex.toUpperCase();
     const preview = chip.querySelector('.ajeito-swatch-preview') as HTMLElement | null;
     const hexSpan = chip.querySelector('.ajeito-swatch-hex');
     if (preview) preview.style.setProperty('--swatch', hex);
-    if (hexSpan) hexSpan.textContent = hex.toUpperCase();
+    if (hexSpan) hexSpan.textContent = hexUpper;
     // Valor escolhido manualmente: deixa de ser token/herdado
     chip.querySelector('.ajeito-token-pill')?.remove();
     chip.querySelector('.ajeito-swatch-label')?.remove();
     chip.classList.remove('ajeito-color-chip--inherited', 'ajeito-color-chip--token');
+    const propertyLabel = chip.getAttribute('data-color-label') || 'Cor';
+    const shortLabel = chip.getAttribute('data-color-short-label') || propertyLabel;
+    chip.setAttribute('aria-label', formatColorChipLabel({ propertyLabel, hex }));
+    chip.setAttribute('title', `${shortLabel} · ${hexUpper}`);
   };
 
   // Handler do Botão de Auto-correção para 4.5:1 (WCAG AA)
@@ -86,7 +113,7 @@ export function bindColorControls(this: FloatingHUD, b: HudBindContext): void {
     });
 
     if (fgInput) fgInput.value = targetHex;
-    updateColorChip(this.hudEl.querySelector('#ajeito-chip-fg'), targetHex);
+    updateColorChip(fgChip, targetHex);
 
     updateWCAGBadge();
     this.onUpdateOverlay();
@@ -96,22 +123,10 @@ export function bindColorControls(this: FloatingHUD, b: HudBindContext): void {
   this.hudEl.querySelector('#ajeito-action-autofix-contrast')?.addEventListener('click', handleAutoFix);
   this.hudEl.querySelector('#ajeito-btn-autofix-color')?.addEventListener('click', handleAutoFix);
 
-  // Pickers de Cor com Swatches
-  const bgInput = this.hudEl.querySelector('#ajeito-color-bg') as HTMLInputElement | null;
-  const bgChip = this.hudEl.querySelector('#ajeito-chip-bg');
-  bgChip?.addEventListener('click', (e) => {
+  // Pickers de Cor com Swatches (<button type="button"> nativo dispara click em Enter/Espaço)
+  bgChip?.addEventListener('click', () => {
     this.activePaletteTarget = 'bg';
-    if (e.target !== bgInput) bgInput?.click();
-  });
-
-  // Chips de cor são role="button": Enter/Espaço abrem o seletor nativo
-  this.hudEl.querySelectorAll<HTMLElement>('.ajeito-color-chip[role="button"]').forEach((chip) => {
-    chip.addEventListener('keydown', (e: KeyboardEvent) => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        (chip.querySelector('.ajeito-color-input') as HTMLInputElement | null)?.click();
-      }
-    });
+    openColorPicker(bgInput);
   });
 
   const handleBgColorChange = () => {
@@ -131,11 +146,9 @@ export function bindColorControls(this: FloatingHUD, b: HudBindContext): void {
   bgInput?.addEventListener('input', handleBgColorChange);
   bgInput?.addEventListener('change', handleBgColorChange);
 
-  const fgInput = this.hudEl.querySelector('#ajeito-color-fg') as HTMLInputElement | null;
-  const fgChip = this.hudEl.querySelector('#ajeito-chip-fg');
-  fgChip?.addEventListener('click', (e) => {
+  fgChip?.addEventListener('click', () => {
     this.activePaletteTarget = 'fg';
-    if (e.target !== fgInput) fgInput?.click();
+    openColorPicker(fgInput);
   });
 
   const handleFgColorChange = () => {
@@ -150,11 +163,9 @@ export function bindColorControls(this: FloatingHUD, b: HudBindContext): void {
   fgInput?.addEventListener('change', handleFgColorChange);
 
   // Cor da Borda (borderColor)
-  const borderInput = this.hudEl.querySelector('#ajeito-color-border') as HTMLInputElement | null;
-  const borderChip = this.hudEl.querySelector('#ajeito-chip-border');
-  borderChip?.addEventListener('click', (e) => {
+  borderChip?.addEventListener('click', () => {
     this.activePaletteTarget = 'border';
-    if (e.target !== borderInput) borderInput?.click();
+    openColorPicker(borderInput);
   });
 
   const handleBorderColorChange = () => {

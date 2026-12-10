@@ -55,18 +55,20 @@ describe('Paleta de Cores Oficial do tailwind.config & Seletor de Escopo & Fidel
 
   describe('2. Datalist HTML5 para o Seletor Nativo do Navegador (Color Picker)', () => {
     it('vincula os inputs nativos de cor ao datalist oficial via list="ajeito-tailwind-palette"', () => {
-      assert.match(floatingHudTs, /id="ajeito-color-bg"[^>]*list="ajeito-tailwind-palette"/);
-      assert.match(floatingHudTs, /id="ajeito-color-fg"[^>]*list="ajeito-tailwind-palette"/);
-      assert.match(floatingHudTs, /id="ajeito-color-border"[^>]*list="ajeito-tailwind-palette"/);
+      assert.match(floatingHudTs, /class="ajeito-color-input" id="\$\{opts\.inputId\}"[^>]*list="ajeito-tailwind-palette"/);
+      assert.match(floatingHudTs, /inputId:\s*'ajeito-color-bg'/);
+      assert.match(floatingHudTs, /inputId:\s*'ajeito-color-fg'/);
+      assert.match(floatingHudTs, /inputId:\s*'ajeito-color-border'/);
 
-      assert.match(bundleContent, /id="ajeito-color-bg"[^>]*list="ajeito-tailwind-palette"/);
-      assert.match(bundleContent, /id="ajeito-color-fg"[^>]*list="ajeito-tailwind-palette"/);
-      assert.match(bundleContent, /id="ajeito-color-border"[^>]*list="ajeito-tailwind-palette"/);
+      assert.match(bundleContent, /class="ajeito-color-input" id="\$\{opts\.inputId\}"[^>]*list="ajeito-tailwind-palette"/);
+      assert.match(bundleContent, /inputId:\s*["']ajeito-color-bg["']/);
+      assert.match(bundleContent, /inputId:\s*["']ajeito-color-fg["']/);
+      assert.match(bundleContent, /inputId:\s*["']ajeito-color-border["']/);
     });
 
-    it('injeta o datalist com as cores do Tailwind no Shadow DOM', () => {
+    it('injeta um único datalist com as cores do Tailwind no Shadow DOM (sem duplicar no HUD)', () => {
       assert.match(shadowHostTs, /generateTailwindColorDatalistHtml\('ajeito-tailwind-palette'\)/);
-      assert.match(floatingHudTs, /generateTailwindColorDatalistHtml\('ajeito-tailwind-palette'\)/);
+      assert.doesNotMatch(floatingHudTs, /generateTailwindColorDatalistHtml\('ajeito-tailwind-palette'\)/);
       assert.match(bundleContent, /generateTailwindColorDatalistHtml\('ajeito-tailwind-palette'\)/);
     });
   });

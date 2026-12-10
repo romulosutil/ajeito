@@ -23,7 +23,8 @@ import { SessionStore } from '../core/session-store';
 import type { HudToastVariant } from './floating-hud/hud-helpers';
 import { detectCssModuleClass } from './floating-hud/code-generation';
 import { createFieldMenu, toggleFieldMenu, openFieldMenu, positionFieldMenu, handleMenuOutsidePointer, closeFieldMenu, applyPresetFromItem } from './floating-hud/field-menu';
-import { renderAccordionSection, renderNumberField, renderSelectField } from './floating-hud/field-controls';
+import { renderAccordionSection, renderColorChip, renderNumberField, renderSelectField } from './floating-hud/field-controls';
+import type { ColorChipOptions } from './floating-hud/field-controls';
 import { findFirstEditableTextNode, toggleInlineCodeFormat, removeInlineToolbar, enableInlineTextEdit } from './floating-hud/inline-edit';
 import { renderContent } from './floating-hud/render-content';
 import { bindHUDListeners } from './floating-hud/bind-listeners';
@@ -223,6 +224,10 @@ export class FloatingHUD {
     bodyHtml: string
   ): string {
     return renderAccordionSection.call(this, sectionId, title, statusHtml, bodyHtml);
+  }
+
+  renderColorChip(opts: ColorChipOptions): string {
+    return renderColorChip.call(this, opts);
   }
 
   /** Menu de presets dos fields (position: fixed no ui-layer, teclado ↑↓/Enter/Esc). */
