@@ -21865,6 +21865,10 @@
     'ASTRO-DEV-TOOLBAR',
   ]);
 
+  const SEARCH_DEBOUNCE_MS = 100;
+
+
+
   class LayersDrawer {
     uiLayer;
     selectionEngine;
@@ -21881,13 +21885,20 @@
     isOpen = false;
     focusLayer = null;
     searchQuery = '';
+    searchDebounceTimer = null;
     lastRevealedPrimary = null;
+    hoveredRow = null;
+    hoveredHost = null;
     collapsedNodes = new WeakSet();
     hiddenElements = new WeakMap();
     lockedElements = new WeakSet();
 
-    // Mapeamento bidirecional elemento DOM -> nó da árvore na gaveta
+    // Cache estrutural da árvore de camadas e mapeamento bidirecional O(1)
+    cachedRoots = [];
+    cachedTotalCount = 0;
+    nodeByElement = new WeakMap();
     elementToItemMap = new Map();
+    itemToElementMap = new WeakMap();
 
     constructor(uiLayer, selectionEngine, store, callbacks = {}) {
       this.uiLayer = uiLayer;
@@ -21975,6 +21986,8 @@
 
     close() {
       if (!this.isOpen) return;
+      this.cancelSearchDebounce();
+      this.clearHoverState();
       this.isOpen = false;
       this.drawerEl.inert = true;
       this.drawerEl.classList.remove('ajeito-layers-drawer--open');
@@ -21992,29 +22005,36 @@
     }
 
     /**
-     * Recarrega e renderiza a árvore de nós a partir de document.body
+     * Recarrega o índice de metadados e renderiza a árvore de nós a partir de document.body
      */
     refreshTree() {
-      const active = (this.drawerEl.getRootNode()).activeElement;
-      const restoreTreeFocus = this.treeContainerEl.contains(active);
-      const action = active?.dataset.action;
-      this.elementToItemMap.clear();
-      this.treeContainerEl.innerHTML = '';
+      this.cancelSearchDebounce();
+      if (!document.body) {
+        this.cachedRoots = [];
+        this.cachedTotalCount = 0;
+        this.nodeByElement = new WeakMap();
+        this.elementToItemMap.clear();
+        this.clearHoverState();
+        this.treeContainerEl.innerHTML = '';
+        return;
+      }
 
-      if (!document.body) return;
+      this.buildLayerIndex();
+      this.renderTree();
+    }
 
-      let totalCount = 0;
-      const query = this.searchQuery.trim().toLowerCase();
+    buildLayerIndex() {
+      this.cachedRoots = [];
+      this.cachedTotalCount = 0;
+      this.nodeByElement = new WeakMap();
 
-      const buildNode = (el, depth) => {
+      const indexNode = (el, depth) => {
         if (this.shouldIgnoreElement(el)) return null;
 
-        totalCount++;
-        const validChildren = Array.from(el.children).filter(
-          (c) => c instanceof HTMLElement && !this.shouldIgnoreElement(c)
-        );
+        this.cachedTotalCount++;
+        const indexId = this.cachedTotalCount;
 
-        // Metadados semânticos e React Fiber
+        // Metadados semânticos e React Fiber (calculados uma vez por refreshTree)
         const stack = extractComponentStack(el, 1);
         const componentName = stack[0]?.componentName || null;
         const atomicRole = stack[0]?.atomicRole || 'atom';
@@ -22022,46 +22042,29 @@
         const idStr = el.id ? `#${el.id}` : '';
         const classStr = Array.from(el.classList).slice(0, 2).map((c) => `.${c}`).join('');
 
-        const directText = Array.from(el.childNodes).filter((node) => node.nodeType === 3).map((node) => node.nodeValue).join(' ');
+        const directText = Array.from(el.childNodes)
+          .filter((node) => node.nodeType === 3)
+          .map((node) => node.nodeValue)
+          .join(' ');
         const accessibleName = (el.getAttribute('aria-labelledby') || '')
           .split(/\s+/).map((id) => document.getElementById(id)?.textContent || '').join(' ').trim()
           || el.getAttribute('aria-label') || el.getAttribute('alt')
           || Array.from((el).labels ?? [], (label) => label.textContent).join(' ');
-        const matchesSearch =
-          !query ||
-          tagName.includes(query) ||
-          (componentName && componentName.toLowerCase().includes(query)) ||
-          idStr.toLowerCase().includes(query) ||
-          classStr.toLowerCase().includes(query) ||
-          directText.toLowerCase().includes(query) ||
-          accessibleName.toLowerCase().includes(query);
 
-        // Container da Linha
-        const itemRow = document.createElement('div');
-        itemRow.className = 'ajeito-layer-item';
-        itemRow.style.paddingLeft = `${Math.min(depth * 12 + 4, 136)}px`;
-        itemRow.setAttribute('role', 'treeitem');
-        itemRow.setAttribute('aria-label', [componentName || tagName, idStr, (accessibleName || directText).trim().slice(0, 80)].filter(Boolean).join(' '));
-        itemRow.setAttribute('aria-level', String(depth + 1));
-        itemRow.tabIndex = -1;
-        itemRow.dataset.tag = tagName;
+        const ariaLabel = [
+          componentName || tagName,
+          idStr,
+          (accessibleName || directText).trim().slice(0, 80),
+        ].filter(Boolean).join(' ');
 
-        // Durante a busca o colapso é ignorado (a filtragem manda): senão descendentes de nós recolhidos nunca casam
-        const isCollapsed = !query && this.collapsedNodes.has(el);
-        const isSelected = this.selectionEngine.isElementSelected(el);
-        const isPrimary = this.selectionEngine.getSelectedElement() === el;
-
-        if (isSelected) itemRow.classList.add('ajeito-layer-item--selected');
-        if (isPrimary) itemRow.classList.add('ajeito-layer-item--primary');
-
-        // Caret de Expandir/Recolher
-        const hasChildren = validChildren.length > 0;
-        if (hasChildren && !query) itemRow.setAttribute('aria-expanded', String(!isCollapsed));
-        const caretHtml = hasChildren
-          ? `<span class="ajeito-layer-caret" data-action="toggle-collapse" role="button" aria-label="${isCollapsed ? 'Expandir' : 'Recolher'}" title="${isCollapsed ? 'Expandir' : 'Recolher'}">${
-              isCollapsed ? AjeitoIcons.chevronRight(10) : AjeitoIcons.chevronDown(10)
-            }</span>`
-          : `<span class="ajeito-layer-caret ajeito-layer-caret--empty"></span>`;
+        const searchText = [
+          tagName,
+          componentName || '',
+          idStr,
+          classStr,
+          directText,
+          accessibleName,
+        ].join('\0').toLowerCase();
 
         // Ícone Semântico
         let iconSvg = AjeitoIcons.box(12);
@@ -22080,132 +22083,66 @@
           ? `<span class="ajeito-layer-role" title="${LAYER_ROLE_LABELS[atomicRole] || 'Componente'}">${atomicRole[0].toUpperCase()}</span>`
           : '';
 
-        const isHidden = this.hiddenElements.has(el);
-        const isLocked = this.lockedElements.has(el);
-
-        const eyeIcon = isHidden ? AjeitoIcons.eyeOff(12) : AjeitoIcons.eye(12);
-        const lockIcon = isLocked ? AjeitoIcons.lock(12) : AjeitoIcons.unlock(12);
-        const eyeLabel = isHidden ? 'Mostrar na prévia' : 'Ocultar na prévia';
-        const lockLabel = isLocked ? 'Desbloquear seleção' : 'Bloquear seleção';
-        if (isHidden) itemRow.classList.add('ajeito-layer-item--hidden');
-        if (isLocked) itemRow.classList.add('ajeito-layer-item--locked');
-        itemRow.setAttribute('aria-selected', String(isSelected));
-
-        itemRow.innerHTML = `
-          ${caretHtml}
-          <span class="ajeito-layer-icon">${iconSvg}</span>
-          <div class="ajeito-layer-label" title="${escapeHtmlLabel(`${tagName}${idStr}${classStr}`)}">
-            <span class="ajeito-layer-name">${escapeHtmlLabel(componentName || tagName)}</span>
-            ${roleBadge}
-            <span class="ajeito-layer-classes">${escapeHtmlLabel(`${idStr}${classStr}`)}</span>
-          </div>
-          <div class="ajeito-layer-tools">
-            <button type="button" tabindex="-1" class="ajeito-layer-btn ${isHidden ? 'ajeito-layer-btn--active' : ''}" data-action="toggle-visibility" aria-label="${eyeLabel}" title="${eyeLabel}" aria-pressed="${isHidden}">
-              ${eyeIcon}
-            </button>
-            <button type="button" tabindex="-1" class="ajeito-layer-btn ${isLocked ? 'ajeito-layer-btn--active' : ''}" data-action="toggle-lock" aria-label="${lockLabel}" title="${lockLabel}" aria-pressed="${isLocked}">
-              ${lockIcon}
-            </button>
-          </div>
-        `;
-
-        itemRow.addEventListener('focusin', () => this.setFocusLayer(el));
-        itemRow.addEventListener('keydown', (event) => this.handleTreeKey(event, el));
-        // Eventos de clique, seleção e hover no item da árvore
-        itemRow.addEventListener('click', (e) => {
-          const target = e.target;
-          const actionBtn = target.closest('[data-action]');
-          if (actionBtn) {
-            const action = actionBtn.dataset.action;
-            if (action === 'toggle-collapse') {
-              e.stopPropagation();
-              if (this.collapsedNodes.has(el)) {
-                this.collapsedNodes.delete(el);
-              } else {
-                this.collapsedNodes.add(el);
-              }
-              this.refreshTree();
-              return;
-            }
-            if (action === 'toggle-visibility') {
-              e.stopPropagation();
-              this.toggleElementVisibility(el);
-              this.refreshTree();
-              return;
-            }
-            if (action === 'toggle-lock') {
-              e.stopPropagation();
-              this.toggleElementLock(el);
-              this.refreshTree();
-              return;
-            }
+        const children = [];
+        for (const child of Array.from(el.children)) {
+          if (child instanceof HTMLElement && !this.shouldIgnoreElement(child)) {
+            const childNode = indexNode(child, depth + 1);
+            if (childNode) children.push(childNode);
           }
-
-          e.stopPropagation();
-          this.setFocusLayer(el, true);
-          this.selectLayer(el, e.shiftKey);
-        });
-
-        itemRow.addEventListener('mouseenter', () => {
-          itemRow.classList.add('ajeito-layer-item--hovered');
-          this.callbacks.onHoverElement?.(el);
-        });
-
-        itemRow.addEventListener('mouseleave', () => {
-          itemRow.classList.remove('ajeito-layer-item--hovered');
-          this.callbacks.onHoverElement?.(null);
-        });
-
-        if (matchesSearch) this.elementToItemMap.set(el, itemRow);
-
-        const wrapper = document.createElement('div');
-        wrapper.className = 'ajeito-layer-node-wrapper';
-        wrapper.appendChild(itemRow);
-
-        // Renderiza filhos se não estiver recolhido
-        let childMatchedAny = false;
-        if (hasChildren && !isCollapsed) {
-          const childrenGroup = document.createElement('div');
-          childrenGroup.className = 'ajeito-layer-children';
-          childrenGroup.setAttribute('role', 'group');
-          if (!query) {
-            childrenGroup.id = `ajeito-layer-group-${totalCount}`;
-            itemRow.setAttribute('aria-owns', childrenGroup.id);
-          }
-          for (const child of validChildren) {
-            const childRow = buildNode(child, depth + 1);
-            if (childRow) {
-              childrenGroup.appendChild(childRow);
-              childMatchedAny = true;
-            }
-          }
-          wrapper.appendChild(childrenGroup);
         }
 
-        if (query && !matchesSearch && !childMatchedAny) {
-          return null;
-        }
-        if (query && !matchesSearch) itemRow.remove();
-
-        return wrapper;
+        const node = {
+          el,
+          depth,
+          indexId,
+          tagName,
+          componentName,
+          atomicRole,
+          idStr,
+          classStr,
+          ariaLabel,
+          searchText,
+          iconSvg,
+          roleBadge,
+          children,
+        };
+        this.nodeByElement.set(el, node);
+        return node;
       };
 
-      // Renderiza a partir de document.body
       for (const child of Array.from(document.body.children)) {
         if (child instanceof HTMLElement && !this.shouldIgnoreElement(child)) {
-          const nodeEl = buildNode(child, 0);
-          if (nodeEl) {
-            this.treeContainerEl.appendChild(nodeEl);
-          }
+          const rootNode = indexNode(child, 0);
+          if (rootNode) this.cachedRoots.push(rootNode);
         }
       }
 
-      this.countEl.textContent = `${totalCount}`;
-      this.countEl.title = `${totalCount} ${totalCount === 1 ? 'camada' : 'camadas'}`;
+      this.countEl.textContent = `${this.cachedTotalCount}`;
+      this.countEl.title = `${this.cachedTotalCount} ${this.cachedTotalCount === 1 ? 'camada' : 'camadas'}`;
+    }
+
+    renderTree() {
+      const active = (this.drawerEl.getRootNode()).activeElement;
+      const restoreTreeFocus = this.treeContainerEl.contains(active);
+      const action = active?.dataset.action;
+
+      this.elementToItemMap.clear();
+      this.clearHoverState();
+      this.treeContainerEl.innerHTML = '';
+
+      const query = this.searchQuery.trim().toLowerCase();
+      for (const rootNode of this.cachedRoots) {
+        const nodeEl = this.renderNode(rootNode, query);
+        if (nodeEl) {
+          this.treeContainerEl.appendChild(nodeEl);
+        }
+      }
+
       const isEmpty = this.treeContainerEl.childElementCount === 0;
       this.emptyStateEl.hidden = !isEmpty;
       this.treeContainerEl.hidden = isEmpty;
       this.syncSelection(this.selectionEngine.getSelectedElements(), this.selectionEngine.getSelectedElement());
+
       const old = this.focusLayer;
       const fallback = this.selectionEngine.getSelectedElement();
       const first = this.visibleLayers()[0];
@@ -22218,8 +22155,151 @@
       }
     }
 
+    renderNode(node, query) {
+      const matchesSearch = !query || node.searchText.includes(query);
+      const hasChildren = node.children.length > 0;
+      // Durante a busca o colapso é ignorado (a filtragem manda): senão descendentes de nós recolhidos nunca casam
+      const isCollapsed = !query && this.collapsedNodes.has(node.el);
+
+      if (!matchesSearch) {
+        if (!hasChildren) return null;
+        const matchingChildren = [];
+        for (const child of node.children) {
+          const childWrapper = this.renderNode(child, query);
+          if (childWrapper) matchingChildren.push(childWrapper);
+        }
+        if (matchingChildren.length === 0) return null;
+
+        const wrapper = document.createElement('div');
+        wrapper.className = 'ajeito-layer-node-wrapper';
+        const childrenGroup = document.createElement('div');
+        childrenGroup.className = 'ajeito-layer-children';
+        childrenGroup.setAttribute('role', 'group');
+        for (const childWrapper of matchingChildren) {
+          childrenGroup.appendChild(childWrapper);
+        }
+        wrapper.appendChild(childrenGroup);
+        return wrapper;
+      }
+
+      const itemRow = this.createLayerRow(node, query);
+      const wrapper = document.createElement('div');
+      wrapper.className = 'ajeito-layer-node-wrapper';
+      wrapper.appendChild(itemRow);
+
+      if (hasChildren && !isCollapsed) {
+        if (!query) {
+          const childrenGroup = this.createChildrenGroup(node);
+          itemRow.setAttribute('aria-owns', childrenGroup.id);
+          wrapper.appendChild(childrenGroup);
+        } else {
+          const matchingChildren = [];
+          for (const child of node.children) {
+            const childWrapper = this.renderNode(child, query);
+            if (childWrapper) matchingChildren.push(childWrapper);
+          }
+          if (matchingChildren.length > 0) {
+            const childrenGroup = document.createElement('div');
+            childrenGroup.className = 'ajeito-layer-children';
+            childrenGroup.setAttribute('role', 'group');
+            for (const childWrapper of matchingChildren) {
+              childrenGroup.appendChild(childWrapper);
+            }
+            wrapper.appendChild(childrenGroup);
+          }
+        }
+      }
+
+      return wrapper;
+    }
+
+    createChildrenGroup(node) {
+      const childrenGroup = document.createElement('div');
+      childrenGroup.className = 'ajeito-layer-children';
+      childrenGroup.setAttribute('role', 'group');
+      childrenGroup.id = `ajeito-layer-group-${node.indexId}`;
+      for (const child of node.children) {
+        const childWrapper = this.renderNode(child, '');
+        if (childWrapper) childrenGroup.appendChild(childWrapper);
+      }
+      return childrenGroup;
+    }
+
+    createLayerRow(node, query) {
+      const { el, depth, tagName, componentName, idStr, classStr, ariaLabel, iconSvg, roleBadge } = node;
+      const hasChildren = node.children.length > 0;
+      const isCollapsed = !query && this.collapsedNodes.has(el);
+      const isSelected = this.selectionEngine.isElementSelected(el);
+      const isPrimary = this.selectionEngine.getSelectedElement() === el;
+
+      const itemRow = document.createElement('div');
+      itemRow.className = 'ajeito-layer-item';
+      itemRow.style.paddingLeft = `${Math.min(depth * 12 + 4, 136)}px`;
+      itemRow.setAttribute('role', 'treeitem');
+      itemRow.setAttribute('aria-label', ariaLabel);
+      itemRow.setAttribute('aria-level', String(depth + 1));
+      itemRow.tabIndex = -1;
+      itemRow.dataset.tag = tagName;
+
+      if (isSelected) itemRow.classList.add('ajeito-layer-item--selected');
+      if (isPrimary) itemRow.classList.add('ajeito-layer-item--primary');
+      if (hasChildren && !query) itemRow.setAttribute('aria-expanded', String(!isCollapsed));
+
+      const caretHtml = hasChildren
+        ? `<span class="ajeito-layer-caret" data-action="toggle-collapse" role="button" aria-label="${isCollapsed ? 'Expandir' : 'Recolher'}" title="${isCollapsed ? 'Expandir' : 'Recolher'}">${
+            isCollapsed ? AjeitoIcons.chevronRight(10) : AjeitoIcons.chevronDown(10)
+          }</span>`
+        : `<span class="ajeito-layer-caret ajeito-layer-caret--empty"></span>`;
+
+      const isHidden = this.hiddenElements.has(el);
+      const isLocked = this.lockedElements.has(el);
+      const eyeIcon = isHidden ? AjeitoIcons.eyeOff(12) : AjeitoIcons.eye(12);
+      const lockIcon = isLocked ? AjeitoIcons.lock(12) : AjeitoIcons.unlock(12);
+      const eyeLabel = isHidden ? 'Mostrar na prévia' : 'Ocultar na prévia';
+      const lockLabel = isLocked ? 'Desbloquear seleção' : 'Bloquear seleção';
+
+      if (isHidden) itemRow.classList.add('ajeito-layer-item--hidden');
+      if (isLocked) itemRow.classList.add('ajeito-layer-item--locked');
+      itemRow.setAttribute('aria-selected', String(isSelected));
+
+      itemRow.innerHTML = `
+        ${caretHtml}
+        <span class="ajeito-layer-icon">${iconSvg}</span>
+        <div class="ajeito-layer-label" title="${escapeHtmlLabel(`${tagName}${idStr}${classStr}`)}">
+          <span class="ajeito-layer-name">${escapeHtmlLabel(componentName || tagName)}</span>
+          ${roleBadge}
+          <span class="ajeito-layer-classes">${escapeHtmlLabel(`${idStr}${classStr}`)}</span>
+        </div>
+        <div class="ajeito-layer-tools">
+          <button type="button" tabindex="-1" class="ajeito-layer-btn ${isHidden ? 'ajeito-layer-btn--active' : ''}" data-action="toggle-visibility" aria-label="${eyeLabel}" title="${eyeLabel}" aria-pressed="${isHidden}">
+            ${eyeIcon}
+          </button>
+          <button type="button" tabindex="-1" class="ajeito-layer-btn ${isLocked ? 'ajeito-layer-btn--active' : ''}" data-action="toggle-lock" aria-label="${lockLabel}" title="${lockLabel}" aria-pressed="${isLocked}">
+            ${lockIcon}
+          </button>
+        </div>
+      `;
+
+      this.elementToItemMap.set(el, itemRow);
+      this.itemToElementMap.set(itemRow, el);
+      return itemRow;
+    }
+
     visibleLayers() {
-      return Array.from(this.elementToItemMap.keys());
+      const visible = [];
+      const query = this.searchQuery.trim();
+      const walk = (nodes) => {
+        for (const node of nodes) {
+          if (this.elementToItemMap.has(node.el)) {
+            visible.push(node.el);
+          }
+          if (node.children.length > 0 && (query || !this.collapsedNodes.has(node.el))) {
+            walk(node.children);
+          }
+        }
+      };
+      walk(this.cachedRoots);
+      return visible;
     }
 
     setFocusLayer(el, focus = false) {
@@ -22257,15 +22337,13 @@
         case 'Home': next = list[0]; break;
         case 'End': next = list[list.length - 1]; break;
         case 'ArrowRight':
-          if (this.collapsedNodes.has(el) && !this.searchQuery) {
-            this.collapsedNodes.delete(el);
-            this.refreshTree();
+          if (this.collapsedNodes.has(el) && !this.searchQuery.trim()) {
+            this.setNodeCollapsed(el, false);
           } else if (list[i + 1] && el.contains(list[i + 1])) next = list[i + 1];
           break;
         case 'ArrowLeft':
-          if (!this.searchQuery && this.elementToItemMap.get(el)?.getAttribute('aria-expanded') === 'true') {
-            this.collapsedNodes.add(el);
-            this.refreshTree();
+          if (!this.searchQuery.trim() && this.elementToItemMap.get(el)?.getAttribute('aria-expanded') === 'true') {
+            this.setNodeCollapsed(el, true);
           } else {
             let parent = el.parentElement;
             while (parent && !this.elementToItemMap.has(parent)) parent = parent.parentElement;
@@ -22280,6 +22358,158 @@
       }
       e.preventDefault();
       if (next) this.setFocusLayer(next, true);
+    }
+
+    handleToggleVisibility(el, row) {
+      if (!el.isConnected) {
+        this.refreshTree();
+        return;
+      }
+      this.toggleElementVisibility(el);
+      const isHidden = this.hiddenElements.has(el);
+      row.classList.toggle('ajeito-layer-item--hidden', isHidden);
+      const btn = row.querySelector('button[data-action="toggle-visibility"]');
+      if (btn) {
+        const eyeLabel = isHidden ? 'Mostrar na prévia' : 'Ocultar na prévia';
+        btn.classList.toggle('ajeito-layer-btn--active', isHidden);
+        btn.setAttribute('aria-pressed', String(isHidden));
+        btn.setAttribute('aria-label', eyeLabel);
+        btn.title = eyeLabel;
+        btn.innerHTML = isHidden ? AjeitoIcons.eyeOff(12) : AjeitoIcons.eye(12);
+      }
+    }
+
+    handleToggleLock(el, row) {
+      if (!el.isConnected) {
+        this.refreshTree();
+        return;
+      }
+      this.toggleElementLock(el);
+      const isLocked = this.lockedElements.has(el);
+      row.classList.toggle('ajeito-layer-item--locked', isLocked);
+      const btn = row.querySelector('button[data-action="toggle-lock"]');
+      if (btn) {
+        const lockLabel = isLocked ? 'Desbloquear seleção' : 'Bloquear seleção';
+        btn.classList.toggle('ajeito-layer-btn--active', isLocked);
+        btn.setAttribute('aria-pressed', String(isLocked));
+        btn.setAttribute('aria-label', lockLabel);
+        btn.title = lockLabel;
+        btn.innerHTML = isLocked ? AjeitoIcons.lock(12) : AjeitoIcons.unlock(12);
+      }
+    }
+
+    toggleNodeCollapse(el) {
+      this.setNodeCollapsed(el, !this.collapsedNodes.has(el));
+    }
+
+    setNodeCollapsed(el, collapse) {
+      if (!el.isConnected) {
+        this.refreshTree();
+        return;
+      }
+      if (collapse) {
+        this.collapsedNodes.add(el);
+      } else {
+        this.collapsedNodes.delete(el);
+      }
+
+      if (this.searchQuery.trim()) return;
+
+      const node = this.nodeByElement.get(el);
+      const row = this.elementToItemMap.get(el);
+      const wrapper = row?.parentElement;
+      if (!node || !row || !wrapper) {
+        this.refreshTree();
+        return;
+      }
+      if (node.children.length === 0) return;
+
+      const existingGroup = Array.from(wrapper.children).find(
+        (child) => child instanceof HTMLElement && child.classList.contains('ajeito-layer-children')
+      );
+
+      if (collapse) {
+        const active = (this.drawerEl.getRootNode()).activeElement;
+        const focusWasInside = Boolean(existingGroup && active && existingGroup.contains(active));
+        const focusLayerInside = Boolean(this.focusLayer && this.focusLayer !== el && el.contains(this.focusLayer));
+        if (this.hoveredRow && existingGroup?.contains(this.hoveredRow)) {
+          this.clearHoverState();
+        }
+        this.removeSubtreeFromMap(node);
+        existingGroup?.remove();
+        row.removeAttribute('aria-owns');
+        row.setAttribute('aria-expanded', 'false');
+        this.updateCaret(row, true);
+        if (focusWasInside || focusLayerInside) {
+          this.focusLayer = null;
+          this.setFocusLayer(el, focusWasInside);
+        }
+        return;
+      }
+
+      for (const child of node.children) {
+        if (!child.el.isConnected) {
+          this.refreshTree();
+          return;
+        }
+      }
+      existingGroup?.remove();
+      const childrenGroup = this.createChildrenGroup(node);
+      wrapper.appendChild(childrenGroup);
+      row.setAttribute('aria-owns', childrenGroup.id);
+      row.setAttribute('aria-expanded', 'true');
+      this.updateCaret(row, false);
+    }
+
+    removeSubtreeFromMap(node) {
+      for (const child of node.children) {
+        this.elementToItemMap.delete(child.el);
+        if (child.children.length > 0) {
+          this.removeSubtreeFromMap(child);
+        }
+      }
+    }
+
+    updateCaret(row, isCollapsed) {
+      const caret = row.querySelector('[data-action="toggle-collapse"]');
+      if (!caret) return;
+      const label = isCollapsed ? 'Expandir' : 'Recolher';
+      caret.setAttribute('aria-label', label);
+      caret.title = label;
+      caret.innerHTML = isCollapsed ? AjeitoIcons.chevronRight(10) : AjeitoIcons.chevronDown(10);
+    }
+
+    clearHoverState() {
+      if (this.hoveredRow) {
+        this.hoveredRow.classList.remove('ajeito-layer-item--hovered');
+        this.hoveredRow = null;
+      }
+      if (this.hoveredHost !== null) {
+        this.hoveredHost = null;
+        this.callbacks.onHoverElement?.(null);
+      }
+    }
+
+    scheduleSearchRender() {
+      this.cancelSearchDebounce();
+      this.searchDebounceTimer = setTimeout(() => {
+        this.searchDebounceTimer = null;
+        this.renderTree();
+      }, SEARCH_DEBOUNCE_MS);
+    }
+
+    cancelSearchDebounce() {
+      if (this.searchDebounceTimer !== null) {
+        clearTimeout(this.searchDebounceTimer);
+        this.searchDebounceTimer = null;
+      }
+    }
+
+    flushSearchUpdate() {
+      if (this.searchDebounceTimer !== null) {
+        this.cancelSearchDebounce();
+        this.renderTree();
+      }
     }
 
     /**
@@ -22303,17 +22533,25 @@
         // reabrir o galho que o usuário acabou de recolher.
         if (primary !== this.lastRevealedPrimary) {
           this.lastRevealedPrimary = primary;
+          const collapsedAncestors = [];
           let curr = primary.parentElement;
-          let needsRefresh = false;
           while (curr && curr !== document.body) {
             if (this.collapsedNodes.has(curr)) {
-              this.collapsedNodes.delete(curr);
-              needsRefresh = true;
+              collapsedAncestors.push(curr);
             }
             curr = curr.parentElement;
           }
-          if (needsRefresh) {
-            this.refreshTree();
+          if (collapsedAncestors.length > 0) {
+            if (!primary.isConnected || collapsedAncestors.some((ancestor) => !ancestor.isConnected || !this.nodeByElement.has(ancestor))) {
+              for (const ancestor of collapsedAncestors) {
+                this.collapsedNodes.delete(ancestor);
+              }
+              this.refreshTree();
+            } else {
+              for (let idx = collapsedAncestors.length - 1; idx >= 0; idx--) {
+                this.setNodeCollapsed(collapsedAncestors[idx], false);
+              }
+            }
           }
         }
 
@@ -22376,12 +22614,86 @@
 
       this.searchInput.addEventListener('input', () => {
         this.searchQuery = this.searchInput.value;
-        this.refreshTree();
+        if (!this.searchQuery.trim()) {
+          this.cancelSearchDebounce();
+          this.renderTree();
+          return;
+        }
+        this.scheduleSearchRender();
       });
       this.searchInput.addEventListener('keydown', (e) => {
         if (e.key !== 'ArrowDown' || e.isComposing) return;
         e.preventDefault();
+        this.flushSearchUpdate();
         this.setFocusLayer(this.visibleLayers()[0], true);
+      });
+
+      // Listeners delegados da árvore (constantes independentemente do número de camadas)
+      this.treeContainerEl.addEventListener('focusin', (e) => {
+        const row = (e.target)?.closest('.ajeito-layer-item');
+        const el = row ? this.itemToElementMap.get(row) : undefined;
+        if (el) this.setFocusLayer(el);
+      });
+
+      this.treeContainerEl.addEventListener('keydown', (e) => {
+        const row = (e.target)?.closest('.ajeito-layer-item');
+        const el = row ? this.itemToElementMap.get(row) : undefined;
+        if (el) this.handleTreeKey(e, el);
+      });
+
+      this.treeContainerEl.addEventListener('click', (e) => {
+        const target = e.target;
+        const row = target?.closest('.ajeito-layer-item');
+        const el = row ? this.itemToElementMap.get(row) : undefined;
+        if (!row || !el) return;
+
+        const actionBtn = target?.closest('[data-action]');
+        if (actionBtn && row.contains(actionBtn)) {
+          const action = actionBtn.dataset.action;
+          if (action === 'toggle-collapse') {
+            e.stopPropagation();
+            this.toggleNodeCollapse(el);
+            return;
+          }
+          if (action === 'toggle-visibility') {
+            e.stopPropagation();
+            this.handleToggleVisibility(el, row);
+            return;
+          }
+          if (action === 'toggle-lock') {
+            e.stopPropagation();
+            this.handleToggleLock(el, row);
+            return;
+          }
+        }
+
+        e.stopPropagation();
+        this.setFocusLayer(el, true);
+        this.selectLayer(el, e.shiftKey);
+      });
+
+      this.treeContainerEl.addEventListener('mouseover', (e) => {
+        const row = (e.target)?.closest('.ajeito-layer-item');
+        if (row === this.hoveredRow) return;
+        if (this.hoveredRow) {
+          this.hoveredRow.classList.remove('ajeito-layer-item--hovered');
+        }
+        this.hoveredRow = row;
+        if (row) {
+          row.classList.add('ajeito-layer-item--hovered');
+          const el = this.itemToElementMap.get(row) ?? null;
+          if (el !== this.hoveredHost) {
+            this.hoveredHost = el;
+            this.callbacks.onHoverElement?.(el);
+          }
+        } else if (this.hoveredHost !== null) {
+          this.hoveredHost = null;
+          this.callbacks.onHoverElement?.(null);
+        }
+      });
+
+      this.treeContainerEl.addEventListener('mouseleave', () => {
+        this.clearHoverState();
       });
     }
   }
