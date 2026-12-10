@@ -7,8 +7,29 @@ import { validateJsxAst } from './jsx.mjs';
 import { validateCssAst } from './css.mjs';
 import { validateHtmlAst } from './html.mjs';
 import { validateVueAst } from './vue.mjs';
-import { validateJsWithNodeCheck } from './js-check.mjs';
+import { validateJsWithNodeCheck, validateJsWithNodeCheckAsync } from './js-check.mjs';
 import { validateJsonSyntax } from './json.mjs';
+
+function resolveFilePath(optionsOrPath) {
+  return typeof optionsOrPath === 'string'
+    ? optionsOrPath
+    : (optionsOrPath && optionsOrPath.filePath) || 'snippet.tsx';
+}
+
+function buildInvalidContentResult(code) {
+  return {
+    valid: false,
+    language: 'unknown',
+    errors: [
+      {
+        rule: 'input/invalid-content',
+        message: `Conteúdo inválido para validação: esperado string, recebido ${code === null ? 'null' : typeof code}.`,
+        line: 1,
+        column: 1,
+      },
+    ],
+  };
+}
 
 /**
  * Roteador Universal de Validação de Sintaxe.
@@ -19,23 +40,11 @@ import { validateJsonSyntax } from './json.mjs';
  * @returns {object}
  */
 export function validateSyntax(code, optionsOrPath = 'snippet.tsx') {
-  const filePath =
-    typeof optionsOrPath === 'string' ? optionsOrPath : (optionsOrPath && optionsOrPath.filePath) || 'snippet.tsx';
+  const filePath = resolveFilePath(optionsOrPath);
   const ext = path.extname(filePath).toLowerCase();
 
   if (typeof code !== 'string') {
-    return {
-      valid: false,
-      language: 'unknown',
-      errors: [
-        {
-          rule: 'input/invalid-content',
-          message: `Conteúdo inválido para validação: esperado string, recebido ${code === null ? 'null' : typeof code}.`,
-          line: 1,
-          column: 1,
-        },
-      ],
-    };
+    return buildInvalidContentResult(code);
   }
 
   switch (ext) {
@@ -75,5 +84,32 @@ export function validateSyntax(code, optionsOrPath = 'snippet.tsx') {
       // Extensão desconhecida (.md, .txt, .yaml, .env, sem extensão...): não é código que
       // possamos validar; aceita sem checagem de sintaxe em vez de tratar como JSX.
       return { valid: true, language: 'text', errors: [] };
+  }
+}
+
+/**
+ * Roteador Universal Assíncrono de Validação de Sintaxe.
+ * Usa validação assíncrona não-bloqueante para JavaScript (.js, .mjs, .cjs).
+ *
+ * @param {string} code - Código-fonte completo
+ * @param {string|object} [optionsOrPath='snippet.tsx']
+ * @returns {Promise<object>}
+ */
+export async function validateSyntaxAsync(code, optionsOrPath = 'snippet.tsx') {
+  const filePath = resolveFilePath(optionsOrPath);
+  const ext = path.extname(filePath).toLowerCase();
+
+  if (typeof code !== 'string') {
+    return buildInvalidContentResult(code);
+  }
+
+  switch (ext) {
+    case '.js':
+    case '.mjs':
+    case '.cjs':
+      return validateJsWithNodeCheckAsync(code, filePath);
+
+    default:
+      return validateSyntax(code, optionsOrPath);
   }
 }

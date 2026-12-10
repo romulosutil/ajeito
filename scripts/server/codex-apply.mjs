@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
 import { promisify } from 'node:util';
-import { validateFile } from '../ast-validator.mjs';
+import { validateFilesAsync } from '../ast-validator.mjs';
 import { autoCheckpoint } from '../cli/checkpoint.mjs';
 
 const skillPath = fileURLToPath(new URL('../../SKILL.md', import.meta.url));
@@ -102,11 +102,11 @@ function runCodex({ executable, prefix, cwd, snapshot, output, signal, checkpoin
   });
 }
 
-function readResult(root, output) {
+async function readResult(root, output) {
   const invalid = 'O Codex terminou sem confirmar o resultado. Recupere o lote em Envios.';
   let result;
   try {
-    result = JSON.parse(fs.readFileSync(output, 'utf8'));
+    result = JSON.parse(await fs.promises.readFile(output, 'utf8'));
   } catch {
     return ['failed', invalid];
   }
@@ -117,11 +117,17 @@ function readResult(root, output) {
   if (result.status === 'failed') return ['failed', message];
   if (result.status === 'unchanged' && !result.files.length) return ['done', message];
   if (result.status !== 'applied' || !result.files.length || result.files.length > 100) return ['failed', invalid];
+  const resolvedFiles = [];
   for (const file of result.files) {
     const resolved = relativeProjectPath(root, file);
-    if (!resolved || !validateFile(resolved).valid) {
+    if (!resolved) {
       return ['failed', 'A validação dos arquivos alterados falhou. Confira o código e recupere o lote em Envios.'];
     }
+    resolvedFiles.push(resolved);
+  }
+  const validations = await validateFilesAsync(resolvedFiles);
+  if (validations.some((validation) => !validation.valid)) {
+    return ['failed', 'A validação dos arquivos alterados falhou. Confira o código e recupere o lote em Envios.'];
   }
   return ['done', message];
 }
@@ -165,7 +171,7 @@ export function createCodexApply({ cwd, onStatus, onIdle }) {
             onStarted: () => notify('working', checkpoint?.dirtyFiles?.length
               ? 'Codex aplicando ajustes. O projeto já tinha alterações locais.' : 'Codex aplicando os ajustes…'),
           });
-          const result = code === 0 ? readResult(root, output)
+          const result = code === 0 ? await readResult(root, output)
             : ['failed', 'O Codex encerrou com erro. Confira a instalação e recupere o lote em Envios.'];
           notify(...result);
         } catch {

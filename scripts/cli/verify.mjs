@@ -18,7 +18,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { validateFile } from '../ast-validator.mjs';
+import { validateFileAsync, validateFilesAsync } from '../ast-validator.mjs';
 import { LAST_PAYLOAD_FILE } from './config.mjs';
 import { readApplyIdentity } from './status.mjs';
 import { parseFlagValue } from './args.mjs';
@@ -51,16 +51,29 @@ function findInjectedFiles(rootDir) {
   return found;
 }
 
-function checkAst(files) {
+async function checkAst(files) {
   const results = [];
   const failed = [];
-  for (const file of files) {
-    let res;
-    try {
-      res = validateFile(file);
-    } catch (err) {
-      res = { valid: false, language: 'unknown', errors: [{ message: String(err && err.message ? err.message : err) }] };
+  let validations;
+  try {
+    validations = await validateFilesAsync(files);
+  } catch {
+    validations = [];
+    for (const file of files) {
+      try {
+        validations.push(await validateFileAsync(file));
+      } catch (err) {
+        validations.push({
+          valid: false,
+          language: 'unknown',
+          errors: [{ message: String(err && err.message ? err.message : err) }],
+        });
+      }
     }
+  }
+  for (let i = 0; i < files.length; i++) {
+    const file = files[i];
+    const res = validations[i];
     results.push({ file, valid: Boolean(res.valid), language: res.language || null });
     if (!res.valid) {
       failed.push({
@@ -88,7 +101,7 @@ export async function handleVerify(rawArgs = []) {
   const injectedFiles = findInjectedFiles(rootDir);
   const tag = { injected: injectedFiles.length > 0, files: injectedFiles };
 
-  const ast = files.length > 0 ? checkAst(files) : null;
+  const ast = files.length > 0 ? await checkAst(files) : null;
   const astOk = !ast || ast.failed.length === 0;
 
   // Toast `applied` + `apply-status` (overlay do canvas) no navegador: nunca falham o comando

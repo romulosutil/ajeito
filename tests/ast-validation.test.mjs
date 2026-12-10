@@ -9,8 +9,13 @@ import {
   validateCssAst,
   validateHtmlAst,
   validateVueAst,
+  validateJsWithNodeCheck,
+  validateJsWithNodeCheckAsync,
   validateSyntax,
+  validateSyntaxAsync,
   validateFile,
+  validateFileAsync,
+  validateFilesAsync,
   safeWriteFile,
   formatCodeFrame,
   formatErrorReport,
@@ -496,6 +501,179 @@ export function SafeComponent() {
           return true;
         }
       );
+    });
+  });
+
+  describe('7. Validação Assíncrona de JavaScript (V8 CommonJS fast-path, ESM concorrente e cache)', () => {
+    let tmpDir;
+
+    before(() => {
+      tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ajeito-ast-async-'));
+    });
+
+    after(() => {
+      if (fs.existsSync(tmpDir)) {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
+    });
+
+    it('valida .cjs com return no topo, with (sloppy mode) e shebang via vm.Script em memória', async () => {
+      const cjsReturn = 'if (!process.argv[2]) return;\nmodule.exports = { ok: true };\n';
+      const cjsWith = 'with (Math) { var r = PI * 2; }\nmodule.exports = r;\n';
+      const cjsShebang = '#!/usr/bin/env node\nconst x = 1;\nmodule.exports = x;\n';
+
+      for (const code of [cjsReturn, cjsWith, cjsShebang]) {
+        const resAsync = await validateSyntaxAsync(code, path.join(tmpDir, 'mod.cjs'));
+        const resSync = validateSyntax(code, path.join(tmpDir, 'mod.cjs'));
+        assert.equal(resAsync.valid, true, JSON.stringify(resAsync.errors));
+        assert.equal(resAsync.language, 'javascript');
+        assert.equal(resSync.valid, true, JSON.stringify(resSync.errors));
+      }
+
+      // .cjs rejeita sintaxe ESM (import)
+      const badCjs = await validateJsWithNodeCheckAsync("import fs from 'node:fs';\n", path.join(tmpDir, 'bad.cjs'));
+      assert.equal(badCjs.valid, false);
+      assert.equal(badCjs.errors[0].rule, 'ast/v8-syntax-error');
+      assert.equal(badCjs.errors[0].line, 1);
+      assert.equal(badCjs.errors[0].column, 1);
+    });
+
+    it('reporta linha e coluna exatas em erros CommonJS (subtraindo Module.wrapper[0] na linha 1)', async () => {
+      const line1Err = 'const x = ;';
+      const res1 = await validateSyntaxAsync(line1Err, path.join(tmpDir, 'err1.cjs'));
+      assert.equal(res1.valid, false);
+      assert.equal(res1.errors[0].rule, 'ast/v8-syntax-error');
+      assert.equal(res1.errors[0].line, 1);
+      assert.equal(res1.errors[0].column, 11);
+      assert.ok(res1.errors[0].message.startsWith('SyntaxError:'));
+      assert.ok(res1.errors[0].snippet.includes('const x = ;'));
+
+      const line2Err = 'const ok = 1;\nconst y = ;';
+      const res2 = await validateSyntaxAsync(line2Err, path.join(tmpDir, 'err2.cjs'));
+      assert.equal(res2.valid, false);
+      assert.equal(res2.errors[0].rule, 'ast/v8-syntax-error');
+      assert.equal(res2.errors[0].line, 2);
+      assert.equal(res2.errors[0].column, 11);
+    });
+
+    it('valida .mjs com import/export e top-level await de forma assíncrona', async () => {
+      const esmCode = "import path from 'node:path';\nexport const val = await Promise.resolve(path.sep);\n";
+      const res = await validateSyntaxAsync(esmCode, path.join(tmpDir, 'mod.mjs'));
+      assert.equal(res.valid, true, JSON.stringify(res.errors));
+      assert.equal(res.language, 'javascript');
+
+      const badEsm = "export const a = 1;\nconst b = ;\n";
+      const badRes = await validateSyntaxAsync(badEsm, path.join(tmpDir, 'bad.mjs'));
+      assert.equal(badRes.valid, false);
+      assert.equal(badRes.errors[0].rule, 'ast/v8-syntax-error');
+      assert.equal(badRes.errors[0].line, 2);
+      assert.ok(badRes.errors[0].message.startsWith('SyntaxError:'));
+    });
+
+    it('respeita package.json explícito (module vs commonjs) e invalida cache ao editar package.json', async () => {
+      const pkgDir = path.join(tmpDir, 'pkg-cache-test');
+      fs.mkdirSync(pkgDir, { recursive: true });
+      const pkgFile = path.join(pkgDir, 'package.json');
+      const jsFile = path.join(pkgDir, 'entry.js');
+
+      const cjsOnlyCode = 'if (!process.argv[2]) return;\nmodule.exports = 42;\n';
+      const esmOnlyCode = "export const answer = await Promise.resolve(42);\n";
+
+      // 1. package.json com "type": "commonjs"
+      fs.writeFileSync(pkgFile, JSON.stringify({ name: 'test-cjs', type: 'commonjs' }), 'utf8');
+      fs.writeFileSync(jsFile, cjsOnlyCode, 'utf8');
+      assert.equal((await validateFileAsync(jsFile)).valid, true);
+      fs.writeFileSync(jsFile, esmOnlyCode, 'utf8');
+      assert.equal((await validateFileAsync(jsFile)).valid, false);
+
+      // 2. Edita package.json para "type": "module" -> deve invalidar cache imediatamente
+      fs.writeFileSync(pkgFile, JSON.stringify({ name: 'test-esm', type: 'module' }, null, 2), 'utf8');
+      assert.equal((await validateFileAsync(jsFile)).valid, true);
+      fs.writeFileSync(jsFile, cjsOnlyCode, 'utf8');
+      assert.equal((await validateFileAsync(jsFile)).valid, false);
+
+      // 3. Remove "type" (modo ambíguo) -> aceita tanto CommonJS quanto ESM
+      fs.writeFileSync(pkgFile, JSON.stringify({ name: 'test-ambiguous' }), 'utf8');
+      assert.equal((await validateFileAsync(jsFile)).valid, true);
+      fs.writeFileSync(jsFile, esmOnlyCode, 'utf8');
+      assert.equal((await validateFileAsync(jsFile)).valid, true);
+    });
+
+    it('valida arquivos .js ambíguos (CommonJS e ESM) e reporta erros reais', async () => {
+      const ambDir = path.join(tmpDir, 'ambiguous-dir');
+      fs.mkdirSync(ambDir, { recursive: true });
+      fs.writeFileSync(path.join(ambDir, 'package.json'), JSON.stringify({ name: 'amb' }), 'utf8');
+
+      const cjsFile = path.join(ambDir, 'cjs.js');
+      const esmFile = path.join(ambDir, 'esm.js');
+      const badFile = path.join(ambDir, 'bad.js');
+
+      fs.writeFileSync(cjsFile, 'const a = require("node:path");\nmodule.exports = a.sep;\n', 'utf8');
+      fs.writeFileSync(esmFile, 'import path from "node:path";\nexport default path.sep;\n', 'utf8');
+      fs.writeFileSync(badFile, 'const a = 1;\nconst b = ;\n', 'utf8');
+
+      const results = await validateFilesAsync([cjsFile, esmFile, badFile, path.join(ambDir, 'missing.js')]);
+      assert.equal(results.length, 4);
+      assert.equal(results[0].valid, true);
+      assert.equal(results[1].valid, true);
+      assert.equal(results[2].valid, false);
+      assert.equal(results[2].errors[0].rule, 'ast/v8-syntax-error');
+      assert.equal(results[2].errors[0].line, 2);
+      assert.equal(results[3].valid, false);
+      assert.equal(results[3].errors[0].rule, 'fs/file-not-found');
+    });
+
+    it('mantém atraso de setTimeout(1ms) abaixo de 50ms ao validar 20 arquivos JS com validateFilesAsync', async () => {
+      const batchDir = path.join(tmpDir, 'event-loop-batch');
+      fs.mkdirSync(batchDir, { recursive: true });
+      fs.writeFileSync(path.join(batchDir, 'package.json'), JSON.stringify({ name: 'batch' }), 'utf8');
+
+      const files = [];
+      for (let i = 0; i < 10; i++) {
+        const cjs = path.join(batchDir, `cjs-${i}.js`);
+        fs.writeFileSync(cjs, `const n = ${i};\nmodule.exports = () => n * 2;\n`, 'utf8');
+        files.push(cjs);
+
+        const mjs = path.join(batchDir, `esm-${i}.mjs`);
+        fs.writeFileSync(mjs, `export const n = ${i};\nexport const val = await Promise.resolve(n);\n`, 'utf8');
+        files.push(mjs);
+      }
+
+      let maxDelayMs = 0;
+      let running = true;
+      const scheduleTick = () => {
+        const scheduledAt = performance.now();
+        setTimeout(() => {
+          const delay = performance.now() - scheduledAt - 1;
+          if (delay > maxDelayMs) maxDelayMs = delay;
+          if (running) scheduleTick();
+        }, 1);
+      };
+      scheduleTick();
+
+      const results = await validateFilesAsync(files);
+      running = false;
+
+      assert.equal(results.length, 20);
+      assert.ok(results.every((r) => r.valid), 'Todos os 20 arquivos devem passar');
+      assert.ok(
+        maxDelayMs < 50,
+        `Event loop bloqueou por ${maxDelayMs.toFixed(2)}ms (limite esperado < 50ms)`
+      );
+    });
+
+    it('CLI check-ast preserva ordem determinística de saída para múltiplos arquivos', () => {
+      const cliDir = path.join(tmpDir, 'cli-order');
+      fs.mkdirSync(cliDir, { recursive: true });
+      const f1 = path.join(cliDir, 'first.cjs');
+      const f2 = path.join(cliDir, 'second.mjs');
+      fs.writeFileSync(f1, 'module.exports = 1;\n', 'utf8');
+      fs.writeFileSync(f2, 'export const x = 2;\n', 'utf8');
+
+      const out = execSync(`node scripts/ajeito-cli.mjs check-ast "${f1}" "${f2}"`, { encoding: 'utf8' });
+      const idx1 = out.indexOf(f1);
+      const idx2 = out.indexOf(f2);
+      assert.ok(idx1 !== -1 && idx2 !== -1 && idx1 < idx2, 'Saída deve preservar ordem dos arquivos');
     });
   });
 });

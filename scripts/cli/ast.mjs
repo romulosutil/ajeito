@@ -4,7 +4,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { validateSyntax, validateFile, safeWriteFile, formatErrorReport } from '../ast-validator.mjs';
+import { validateSyntaxAsync, validateFilesAsync, safeWriteFile, formatErrorReport } from '../ast-validator.mjs';
 import { readStdin } from './args.mjs';
 
 export async function handleCheckAst(args = []) {
@@ -25,7 +25,7 @@ export async function handleCheckAst(args = []) {
   let contentInvalid = false;
   if (explicitContent !== null) {
     const targetFile = explicitFile || 'snippet.tsx';
-    const res = validateSyntax(explicitContent, targetFile);
+    const res = await validateSyntaxAsync(explicitContent, targetFile);
     if (!res.valid) {
       console.error(formatErrorReport(res.errors[0], explicitContent, targetFile));
       contentInvalid = true;
@@ -40,7 +40,7 @@ export async function handleCheckAst(args = []) {
     const stdinContent = await readStdin();
     if (stdinContent.trim()) {
       const targetFile = explicitFile || 'snippet.tsx';
-      const res = validateSyntax(stdinContent, targetFile);
+      const res = await validateSyntaxAsync(stdinContent, targetFile);
       if (!res.valid) {
         console.error(formatErrorReport(res.errors[0], stdinContent, targetFile));
         process.exit(1);
@@ -58,14 +58,16 @@ export async function handleCheckAst(args = []) {
   }
 
   let errorCount = contentInvalid ? 1 : 0;
-  for (const f of files) {
-    const res = validateFile(f);
+  const validations = await validateFilesAsync(files);
+  for (let i = 0; i < files.length; i++) {
+    const f = files[i];
+    const res = validations[i];
     if (res.valid) {
       console.log(`✅ [Ajeito AST] ${f} (${res.language}): Sintaxe 100% válida.`);
     } else {
       errorCount++;
       const fullPath = path.resolve(process.cwd(), f);
-      const code = fs.existsSync(fullPath) ? fs.readFileSync(fullPath, 'utf8') : '';
+      const code = fs.existsSync(fullPath) ? await fs.promises.readFile(fullPath, 'utf8') : '';
       console.error(formatErrorReport(res.errors[0], code, f));
     }
   }
