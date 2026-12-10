@@ -242,7 +242,15 @@ export class GizmoHandles {
     this.radiusDots.se.classList.toggle('ajeito-radius-dot--decoupled', isDecoupled && rSE !== rSW);
     this.radiusDots.sw.classList.toggle('ajeito-radius-dot--decoupled', isDecoupled && rSW !== rNW);
 
-    // Posiciona as 4 barras internas de Padding
+    // Posiciona as 4 barras internas de Padding (oculta o eixo quando < 52px para evitar
+    // sobreposição entre as áreas de toque de 24px e o centro clicável do elemento)
+    const showVerticalPadding = rect.height >= 52;
+    const showHorizontalPadding = rect.width >= 52;
+    this.paddingBars.top.style.display = showVerticalPadding ? 'block' : 'none';
+    this.paddingBars.bottom.style.display = showVerticalPadding ? 'block' : 'none';
+    this.paddingBars.left.style.display = showHorizontalPadding ? 'block' : 'none';
+    this.paddingBars.right.style.display = showHorizontalPadding ? 'block' : 'none';
+
     const pt = Math.max(4, Math.min(rect.height / 2 - 4, parseFloat(computed.paddingTop || '0') || 6));
     const pr = Math.max(4, Math.min(rect.width / 2 - 4, parseFloat(computed.paddingRight || '0') || 6));
     const pb = Math.max(4, Math.min(rect.height / 2 - 4, parseFloat(computed.paddingBottom || '0') || 6));

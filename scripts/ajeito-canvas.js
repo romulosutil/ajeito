@@ -15886,6 +15886,7 @@
 
           /* Tamanhos de controle */
           --ajeito-control-h: 24px;
+          --ajeito-target-min: var(--ajeito-control-h);
           --ajeito-toolbar-btn: 32px;
 
           /* Scrollbar */
@@ -16008,6 +16009,8 @@
           align-items: center;
           justify-content: center;
           flex-shrink: 0;
+          min-width: var(--ajeito-target-min);
+          min-height: var(--ajeito-target-min);
           width: var(--ajeito-control-h);
           height: var(--ajeito-control-h);
           padding: 0;
@@ -16049,6 +16052,8 @@
           align-items: center;
           justify-content: center;
           gap: var(--ajeito-space-1);
+          min-width: var(--ajeito-target-min);
+          min-height: var(--ajeito-target-min);
           height: var(--ajeito-control-h);
           padding: 0 var(--ajeito-space-2);
           background: transparent;
@@ -16118,8 +16123,8 @@
           align-items: center;
           justify-content: center;
           gap: var(--ajeito-space-1);
-          min-width: 0;
-          height: 20px;
+          min-width: var(--ajeito-target-min);
+          min-height: var(--ajeito-target-min);
           padding: 0 6px;
           background: transparent;
           border: none;
@@ -16144,7 +16149,7 @@
           display: inline-flex;
           align-items: center;
           min-width: 0;
-          height: var(--ajeito-control-h);
+          min-height: calc(var(--ajeito-target-min) + 2px);
           padding: 0 2px 0 0;
           background: var(--ajeito-bg-control);
           border: 1px solid transparent;
@@ -16187,7 +16192,8 @@
         .ajeito-field-input {
           flex: 1;
           width: 100%;
-          min-width: 0;
+          min-width: var(--ajeito-target-min);
+          min-height: var(--ajeito-target-min);
           height: 100%;
           padding: 0 2px;
           background: transparent;
@@ -16211,8 +16217,10 @@
           align-items: center;
           justify-content: center;
           flex-shrink: 0;
-          width: 16px;
-          height: 18px;
+          min-width: var(--ajeito-target-min);
+          min-height: var(--ajeito-target-min);
+          width: var(--ajeito-target-min);
+          height: var(--ajeito-target-min);
           padding: 0;
           background: transparent;
           border: none;
@@ -16252,6 +16260,7 @@
           align-items: center;
           gap: var(--ajeito-space-2);
           width: 100%;
+          min-height: var(--ajeito-target-min);
           height: var(--ajeito-control-h);
           padding: 0 var(--ajeito-space-2);
           background: transparent;
@@ -16436,7 +16445,7 @@
           align-items: center;
           gap: var(--ajeito-space-1);
           max-width: 320px;
-          height: 20px;
+          min-height: var(--ajeito-target-min);
           padding: 0 2px 0 6px;
           background: var(--ajeito-select-badge-bg);
           color: var(--ajeito-text-on-accent);
@@ -16471,8 +16480,10 @@
           align-items: center;
           justify-content: center;
           flex-shrink: 0;
-          width: 16px;
-          height: 16px;
+          min-width: var(--ajeito-target-min);
+          min-height: var(--ajeito-target-min);
+          width: var(--ajeito-target-min);
+          height: var(--ajeito-target-min);
           padding: 0;
           background: transparent;
           border: none;
@@ -16622,7 +16633,7 @@
           display: inline-flex;
           align-items: center;
           gap: var(--ajeito-space-1);
-          height: 20px;
+          min-height: var(--ajeito-target-min);
           padding: 0 2px 0 6px;
           background: var(--ajeito-dim-bg);
           color: var(--ajeito-text-on-accent);
@@ -16636,8 +16647,11 @@
           display: inline-flex;
           align-items: center;
           justify-content: center;
-          width: 16px;
-          height: 16px;
+          flex-shrink: 0;
+          min-width: var(--ajeito-target-min);
+          min-height: var(--ajeito-target-min);
+          width: var(--ajeito-target-min);
+          height: var(--ajeito-target-min);
           padding: 0;
           background: transparent;
           border: none;
@@ -16859,7 +16873,8 @@
           justify-content: center;
           flex: 1;
           gap: var(--ajeito-space-1);
-          height: 20px;
+          min-width: var(--ajeito-target-min);
+          min-height: var(--ajeito-target-min);
           padding: 0 6px;
           background: transparent;
           border: none;
@@ -16910,9 +16925,11 @@
         .ajeito-crumb-pill {
           display: inline-flex;
           align-items: center;
+          justify-content: center;
           flex-shrink: 0;
           gap: var(--ajeito-space-1);
-          height: 20px;
+          min-width: var(--ajeito-target-min);
+          min-height: var(--ajeito-target-min);
           padding: 0 4px;
           background: transparent;
           border: none;
@@ -16975,7 +16992,8 @@
           display: inline-flex;
           align-items: center;
           gap: var(--ajeito-space-1);
-          height: 20px;
+          min-width: var(--ajeito-target-min);
+          min-height: var(--ajeito-target-min);
           padding: 0 6px;
           background: transparent;
           border: none;
@@ -17327,6 +17345,8 @@
         }
         #ajeito-dimension-limits > summary {
           cursor: pointer;
+          min-height: var(--ajeito-target-min);
+          line-height: var(--ajeito-target-min);
           color: var(--ajeito-text-secondary);
           font-size: var(--ajeito-text-sm);
         }
@@ -17591,7 +17611,7 @@
         /* Famílias: grade de pontos (tom 500), nome no tooltip */
         .ajeito-palette-families-bar {
           display: grid;
-          grid-template-columns: repeat(11, minmax(0, 1fr));
+          grid-template-columns: repeat(8, minmax(var(--ajeito-target-min), 1fr));
           gap: 2px;
           width: 100%;
         }
@@ -17599,7 +17619,9 @@
           display: inline-flex;
           align-items: center;
           justify-content: center;
-          height: 20px;
+          min-width: var(--ajeito-target-min);
+          min-height: var(--ajeito-target-min);
+          height: var(--ajeito-target-min);
           padding: 0;
           background: transparent;
           border: none;
@@ -17620,10 +17642,10 @@
           box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
         }
 
-        /* Tons: uma faixa de quadrados (50…950 + branco + preto) */
+        /* Tons: grade de quadrados (50…950 + branco + preto) */
         .ajeito-palette-shades-grid {
           display: grid;
-          grid-template-columns: repeat(13, minmax(0, 1fr));
+          grid-template-columns: repeat(7, minmax(var(--ajeito-target-min), 1fr));
           gap: 2px;
           width: 100%;
         }
@@ -17631,7 +17653,9 @@
           position: relative;
           display: block;
           width: 100%;
-          height: 18px;
+          min-width: var(--ajeito-target-min);
+          min-height: var(--ajeito-target-min);
+          height: var(--ajeito-target-min);
           padding: 0;
           background: var(--swatch, transparent);
           border: none;
@@ -17702,7 +17726,8 @@
           align-items: center;
           gap: 3px;
           flex-shrink: 0;
-          height: 20px;
+          min-width: var(--ajeito-target-min);
+          min-height: var(--ajeito-target-min);
           padding: 0 6px;
           background: var(--ajeito-bg-control);
           border: 1px solid transparent;
@@ -18373,11 +18398,22 @@
           height: 24px;
           cursor: ew-resize;
         }
+        .ajeito-radius-dot::before,
+        .ajeito-padding-bar::before {
+          content: '';
+          position: absolute;
+          top: 50%;
+          left: 50%;
+          min-width: var(--ajeito-target-min);
+          min-height: var(--ajeito-target-min);
+          width: 100%;
+          height: 100%;
+          transform: translate(-50%, -50%);
+        }
         @media (any-pointer: coarse) {
           .ajeito-radius-dot::before, .ajeito-padding-bar::before {
-            content: '';
-            position: absolute;
-            inset: -7px;
+            min-width: 44px;
+            min-height: 44px;
           }
           .ajeito-layer-item { min-height: 44px; }
           .ajeito-inline-toolbar .ajeito-inline-action { min-width: 44px; min-height: 44px; }
@@ -18547,7 +18583,7 @@
           position: fixed;
           top: 12px;
           left: 12px;
-          width: 260px;
+          width: 276px;
           max-width: calc(100vw - 24px);
           max-height: calc(100vh - 80px);
           display: flex;
@@ -18617,7 +18653,7 @@
           display: flex;
           align-items: center;
           gap: 6px;
-          height: var(--ajeito-control-h);
+          min-height: calc(var(--ajeito-target-min) + 2px);
           padding: 0 var(--ajeito-space-2);
           background: var(--ajeito-bg-control);
           border: 1px solid transparent;
@@ -18641,6 +18677,7 @@
           flex: 1;
           width: 100%;
           min-width: 0;
+          min-height: var(--ajeito-target-min);
           height: 100%;
           padding: 0;
           background: transparent;
@@ -18677,7 +18714,7 @@
           display: flex;
           align-items: center;
           gap: var(--ajeito-space-1);
-          height: var(--ajeito-control-h);
+          height: 28px;
           padding-right: var(--ajeito-space-1);
           border-radius: var(--ajeito-radius-xs);
           color: var(--ajeito-text-secondary);
@@ -18714,11 +18751,16 @@
           align-items: center;
           justify-content: center;
           flex-shrink: 0;
-          width: 16px;
-          height: 16px;
+          min-width: var(--ajeito-target-min);
+          min-height: var(--ajeito-target-min);
+          width: var(--ajeito-target-min);
+          height: var(--ajeito-target-min);
           border-radius: var(--ajeito-radius-xs);
           color: var(--ajeito-text-tertiary);
           cursor: pointer;
+        }
+        .ajeito-layer-caret:focus-visible {
+          outline-offset: -2px;
         }
         .ajeito-layer-caret:hover {
           background: var(--ajeito-bg-pressed);
@@ -18799,14 +18841,20 @@
           display: flex;
           align-items: center;
           justify-content: center;
-          width: 20px;
-          height: 20px;
+          flex-shrink: 0;
+          min-width: var(--ajeito-target-min);
+          min-height: var(--ajeito-target-min);
+          width: var(--ajeito-target-min);
+          height: var(--ajeito-target-min);
           padding: 0;
           background: transparent;
           border: none;
           border-radius: var(--ajeito-radius-xs);
           color: var(--ajeito-text-tertiary);
           cursor: pointer;
+        }
+        .ajeito-layer-btn:focus-visible {
+          outline-offset: -2px;
         }
         .ajeito-layer-btn:hover {
           background: var(--ajeito-bg-pressed);
@@ -20576,7 +20624,15 @@
       this.radiusDots.se.classList.toggle('ajeito-radius-dot--decoupled', isDecoupled && rSE !== rSW);
       this.radiusDots.sw.classList.toggle('ajeito-radius-dot--decoupled', isDecoupled && rSW !== rNW);
 
-      // Posiciona as 4 barras internas de Padding
+      // Posiciona as 4 barras internas de Padding (oculta o eixo quando < 52px para evitar
+      // sobreposição entre as áreas de toque de 24px e o centro clicável do elemento)
+      const showVerticalPadding = rect.height >= 52;
+      const showHorizontalPadding = rect.width >= 52;
+      this.paddingBars.top.style.display = showVerticalPadding ? 'block' : 'none';
+      this.paddingBars.bottom.style.display = showVerticalPadding ? 'block' : 'none';
+      this.paddingBars.left.style.display = showHorizontalPadding ? 'block' : 'none';
+      this.paddingBars.right.style.display = showHorizontalPadding ? 'block' : 'none';
+
       const pt = Math.max(4, Math.min(rect.height / 2 - 4, parseFloat(computed.paddingTop || '0') || 6));
       const pr = Math.max(4, Math.min(rect.width / 2 - 4, parseFloat(computed.paddingRight || '0') || 6));
       const pb = Math.max(4, Math.min(rect.height / 2 - 4, parseFloat(computed.paddingBottom || '0') || 6));

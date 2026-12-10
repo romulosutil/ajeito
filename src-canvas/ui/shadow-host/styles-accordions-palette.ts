@@ -135,6 +135,8 @@ export const ACCORDIONS_PALETTE_STYLES = `
       }
       #ajeito-dimension-limits > summary {
         cursor: pointer;
+        min-height: var(--ajeito-target-min);
+        line-height: var(--ajeito-target-min);
         color: var(--ajeito-text-secondary);
         font-size: var(--ajeito-text-sm);
       }
@@ -399,7 +401,7 @@ export const ACCORDIONS_PALETTE_STYLES = `
       /* Famílias: grade de pontos (tom 500), nome no tooltip */
       .ajeito-palette-families-bar {
         display: grid;
-        grid-template-columns: repeat(11, minmax(0, 1fr));
+        grid-template-columns: repeat(8, minmax(var(--ajeito-target-min), 1fr));
         gap: 2px;
         width: 100%;
       }
@@ -407,7 +409,9 @@ export const ACCORDIONS_PALETTE_STYLES = `
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        height: 20px;
+        min-width: var(--ajeito-target-min);
+        min-height: var(--ajeito-target-min);
+        height: var(--ajeito-target-min);
         padding: 0;
         background: transparent;
         border: none;
@@ -428,10 +432,10 @@ export const ACCORDIONS_PALETTE_STYLES = `
         box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
       }
 
-      /* Tons: uma faixa de quadrados (50…950 + branco + preto) */
+      /* Tons: grade de quadrados (50…950 + branco + preto) */
       .ajeito-palette-shades-grid {
         display: grid;
-        grid-template-columns: repeat(13, minmax(0, 1fr));
+        grid-template-columns: repeat(7, minmax(var(--ajeito-target-min), 1fr));
         gap: 2px;
         width: 100%;
       }
@@ -439,7 +443,9 @@ export const ACCORDIONS_PALETTE_STYLES = `
         position: relative;
         display: block;
         width: 100%;
-        height: 18px;
+        min-width: var(--ajeito-target-min);
+        min-height: var(--ajeito-target-min);
+        height: var(--ajeito-target-min);
         padding: 0;
         background: var(--swatch, transparent);
         border: none;
@@ -510,7 +516,8 @@ export const ACCORDIONS_PALETTE_STYLES = `
         align-items: center;
         gap: 3px;
         flex-shrink: 0;
-        height: 20px;
+        min-width: var(--ajeito-target-min);
+        min-height: var(--ajeito-target-min);
         padding: 0 6px;
         background: var(--ajeito-bg-control);
         border: 1px solid transparent;

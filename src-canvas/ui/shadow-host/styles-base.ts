@@ -106,6 +106,7 @@ export const BASE_STYLES = `
 
         /* Tamanhos de controle */
         --ajeito-control-h: 24px;
+        --ajeito-target-min: var(--ajeito-control-h);
         --ajeito-toolbar-btn: 32px;
 
         /* Scrollbar */
@@ -228,6 +229,8 @@ export const BASE_STYLES = `
         align-items: center;
         justify-content: center;
         flex-shrink: 0;
+        min-width: var(--ajeito-target-min);
+        min-height: var(--ajeito-target-min);
         width: var(--ajeito-control-h);
         height: var(--ajeito-control-h);
         padding: 0;
@@ -269,6 +272,8 @@ export const BASE_STYLES = `
         align-items: center;
         justify-content: center;
         gap: var(--ajeito-space-1);
+        min-width: var(--ajeito-target-min);
+        min-height: var(--ajeito-target-min);
         height: var(--ajeito-control-h);
         padding: 0 var(--ajeito-space-2);
         background: transparent;
@@ -338,8 +343,8 @@ export const BASE_STYLES = `
         align-items: center;
         justify-content: center;
         gap: var(--ajeito-space-1);
-        min-width: 0;
-        height: 20px;
+        min-width: var(--ajeito-target-min);
+        min-height: var(--ajeito-target-min);
         padding: 0 6px;
         background: transparent;
         border: none;
@@ -364,7 +369,7 @@ export const BASE_STYLES = `
         display: inline-flex;
         align-items: center;
         min-width: 0;
-        height: var(--ajeito-control-h);
+        min-height: calc(var(--ajeito-target-min) + 2px);
         padding: 0 2px 0 0;
         background: var(--ajeito-bg-control);
         border: 1px solid transparent;
@@ -407,7 +412,8 @@ export const BASE_STYLES = `
       .ajeito-field-input {
         flex: 1;
         width: 100%;
-        min-width: 0;
+        min-width: var(--ajeito-target-min);
+        min-height: var(--ajeito-target-min);
         height: 100%;
         padding: 0 2px;
         background: transparent;
@@ -431,8 +437,10 @@ export const BASE_STYLES = `
         align-items: center;
         justify-content: center;
         flex-shrink: 0;
-        width: 16px;
-        height: 18px;
+        min-width: var(--ajeito-target-min);
+        min-height: var(--ajeito-target-min);
+        width: var(--ajeito-target-min);
+        height: var(--ajeito-target-min);
         padding: 0;
         background: transparent;
         border: none;
@@ -472,6 +480,7 @@ export const BASE_STYLES = `
         align-items: center;
         gap: var(--ajeito-space-2);
         width: 100%;
+        min-height: var(--ajeito-target-min);
         height: var(--ajeito-control-h);
         padding: 0 var(--ajeito-space-2);
         background: transparent;

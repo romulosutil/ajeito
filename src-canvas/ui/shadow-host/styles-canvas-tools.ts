@@ -54,11 +54,22 @@ export const CANVAS_TOOLS_STYLES = `
         height: 24px;
         cursor: ew-resize;
       }
+      .ajeito-radius-dot::before,
+      .ajeito-padding-bar::before {
+        content: '';
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        min-width: var(--ajeito-target-min);
+        min-height: var(--ajeito-target-min);
+        width: 100%;
+        height: 100%;
+        transform: translate(-50%, -50%);
+      }
       @media (any-pointer: coarse) {
         .ajeito-radius-dot::before, .ajeito-padding-bar::before {
-          content: '';
-          position: absolute;
-          inset: -7px;
+          min-width: 44px;
+          min-height: 44px;
         }
         .ajeito-layer-item { min-height: 44px; }
         .ajeito-inline-toolbar .ajeito-inline-action { min-width: 44px; min-height: 44px; }
@@ -228,7 +239,7 @@ export const CANVAS_TOOLS_STYLES = `
         position: fixed;
         top: 12px;
         left: 12px;
-        width: 260px;
+        width: 276px;
         max-width: calc(100vw - 24px);
         max-height: calc(100vh - 80px);
         display: flex;
@@ -298,7 +309,7 @@ export const CANVAS_TOOLS_STYLES = `
         display: flex;
         align-items: center;
         gap: 6px;
-        height: var(--ajeito-control-h);
+        min-height: calc(var(--ajeito-target-min) + 2px);
         padding: 0 var(--ajeito-space-2);
         background: var(--ajeito-bg-control);
         border: 1px solid transparent;
@@ -322,6 +333,7 @@ export const CANVAS_TOOLS_STYLES = `
         flex: 1;
         width: 100%;
         min-width: 0;
+        min-height: var(--ajeito-target-min);
         height: 100%;
         padding: 0;
         background: transparent;
@@ -358,7 +370,7 @@ export const CANVAS_TOOLS_STYLES = `
         display: flex;
         align-items: center;
         gap: var(--ajeito-space-1);
-        height: var(--ajeito-control-h);
+        height: 28px;
         padding-right: var(--ajeito-space-1);
         border-radius: var(--ajeito-radius-xs);
         color: var(--ajeito-text-secondary);
@@ -395,11 +407,16 @@ export const CANVAS_TOOLS_STYLES = `
         align-items: center;
         justify-content: center;
         flex-shrink: 0;
-        width: 16px;
-        height: 16px;
+        min-width: var(--ajeito-target-min);
+        min-height: var(--ajeito-target-min);
+        width: var(--ajeito-target-min);
+        height: var(--ajeito-target-min);
         border-radius: var(--ajeito-radius-xs);
         color: var(--ajeito-text-tertiary);
         cursor: pointer;
+      }
+      .ajeito-layer-caret:focus-visible {
+        outline-offset: -2px;
       }
       .ajeito-layer-caret:hover {
         background: var(--ajeito-bg-pressed);
@@ -480,14 +497,20 @@ export const CANVAS_TOOLS_STYLES = `
         display: flex;
         align-items: center;
         justify-content: center;
-        width: 20px;
-        height: 20px;
+        flex-shrink: 0;
+        min-width: var(--ajeito-target-min);
+        min-height: var(--ajeito-target-min);
+        width: var(--ajeito-target-min);
+        height: var(--ajeito-target-min);
         padding: 0;
         background: transparent;
         border: none;
         border-radius: var(--ajeito-radius-xs);
         color: var(--ajeito-text-tertiary);
         cursor: pointer;
+      }
+      .ajeito-layer-btn:focus-visible {
+        outline-offset: -2px;
       }
       .ajeito-layer-btn:hover {
         background: var(--ajeito-bg-pressed);

@@ -68,7 +68,7 @@ export const OVERLAYS_HUD_STYLES = `
         align-items: center;
         gap: var(--ajeito-space-1);
         max-width: 320px;
-        height: 20px;
+        min-height: var(--ajeito-target-min);
         padding: 0 2px 0 6px;
         background: var(--ajeito-select-badge-bg);
         color: var(--ajeito-text-on-accent);
@@ -103,8 +103,10 @@ export const OVERLAYS_HUD_STYLES = `
         align-items: center;
         justify-content: center;
         flex-shrink: 0;
-        width: 16px;
-        height: 16px;
+        min-width: var(--ajeito-target-min);
+        min-height: var(--ajeito-target-min);
+        width: var(--ajeito-target-min);
+        height: var(--ajeito-target-min);
         padding: 0;
         background: transparent;
         border: none;
@@ -254,7 +256,7 @@ export const OVERLAYS_HUD_STYLES = `
         display: inline-flex;
         align-items: center;
         gap: var(--ajeito-space-1);
-        height: 20px;
+        min-height: var(--ajeito-target-min);
         padding: 0 2px 0 6px;
         background: var(--ajeito-dim-bg);
         color: var(--ajeito-text-on-accent);
@@ -268,8 +270,11 @@ export const OVERLAYS_HUD_STYLES = `
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        width: 16px;
-        height: 16px;
+        flex-shrink: 0;
+        min-width: var(--ajeito-target-min);
+        min-height: var(--ajeito-target-min);
+        width: var(--ajeito-target-min);
+        height: var(--ajeito-target-min);
         padding: 0;
         background: transparent;
         border: none;
@@ -491,7 +496,8 @@ export const OVERLAYS_HUD_STYLES = `
         justify-content: center;
         flex: 1;
         gap: var(--ajeito-space-1);
-        height: 20px;
+        min-width: var(--ajeito-target-min);
+        min-height: var(--ajeito-target-min);
         padding: 0 6px;
         background: transparent;
         border: none;
@@ -542,9 +548,11 @@ export const OVERLAYS_HUD_STYLES = `
       .ajeito-crumb-pill {
         display: inline-flex;
         align-items: center;
+        justify-content: center;
         flex-shrink: 0;
         gap: var(--ajeito-space-1);
-        height: 20px;
+        min-width: var(--ajeito-target-min);
+        min-height: var(--ajeito-target-min);
         padding: 0 4px;
         background: transparent;
         border: none;
@@ -607,7 +615,8 @@ export const OVERLAYS_HUD_STYLES = `
         display: inline-flex;
         align-items: center;
         gap: var(--ajeito-space-1);
-        height: 20px;
+        min-width: var(--ajeito-target-min);
+        min-height: var(--ajeito-target-min);
         padding: 0 6px;
         background: transparent;
         border: none;
