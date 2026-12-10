@@ -339,3 +339,82 @@ export function detectComponentBehaviors(
     componentProps,
   };
 }
+
+/**
+ * Predicado leve para o ícone de comportamento no hover: verifica sinais interativos
+ * sem extrair props completas, detectar RSC, montar notas de impacto CSS ou chamar getComputedStyle.
+ */
+export function hasQuickComponentBehaviors(el: HTMLElement): boolean {
+  const tagName = el.tagName ? el.tagName.toLowerCase() : '';
+  if (NATIVE_INTERACTIVE_TAGS.has(tagName)) return true;
+
+  const hasGetAttr = typeof el.getAttribute === 'function';
+  const role = hasGetAttr ? el.getAttribute('role')?.toLowerCase() || null : null;
+  if (role && INTERACTIVE_ARIA_ROLES.has(role)) return true;
+
+  if (typeof el.style?.cursor === 'string' && el.style.cursor === 'pointer') return true;
+  if (typeof el.tabIndex === 'number' && el.tabIndex >= 0) return true;
+
+  const rawClassString = typeof el.className === 'string' ? el.className : '';
+  if (rawClassString) {
+    const tokens = rawClassString.split(/\s+/);
+    for (const cls of tokens) {
+      if (
+        cls &&
+        (/^(hover|focus|focus-visible|focus-within|active|disabled|data-\[|group-hover|peer-hover|group-data|aria-expanded|aria-selected):/.test(
+          cls
+        ) ||
+          /^(cursor-pointer|cursor-not-allowed|transition|duration-|ease-|animate-)/.test(cls))
+      ) {
+        return true;
+      }
+    }
+  }
+
+  if (typeof el.hasAttribute === 'function' && el.hasAttribute('disabled')) return true;
+  if (hasGetAttr) {
+    const quickStateAttrs = [
+      'data-state',
+      'data-open',
+      'data-disabled',
+      'aria-expanded',
+      'aria-selected',
+      'aria-checked',
+      'aria-pressed',
+      'aria-disabled',
+    ];
+    for (const attr of quickStateAttrs) {
+      const val = el.getAttribute(attr);
+      if (val !== null && val !== '') {
+        if (attr === 'data-open' && val === 'false') continue;
+        if (attr === 'aria-disabled' && val !== 'true') continue;
+        return true;
+      }
+    }
+  }
+
+  const fiber = findReactFiberOnElement(el);
+  if (fiber) {
+    let curr: FrameworkInternal | null | undefined = fiber;
+    let depth = 0;
+    while (curr && depth < 3) {
+      const props = curr.memoizedProps || curr.pendingProps;
+      if (props && typeof props === 'object') {
+        for (const handlerName of KNOWN_EVENT_HANDLERS) {
+          if (typeof props[handlerName] === 'function') return true;
+        }
+        if (props.disabled) return true;
+        if (props.open !== undefined || props.isOpen !== undefined || props.defaultOpen !== undefined) {
+          return true;
+        }
+      }
+      if (typeof curr.type === 'function' && curr.memoizedState !== null) {
+        return true;
+      }
+      curr = curr.return;
+      depth++;
+    }
+  }
+
+  return false;
+}

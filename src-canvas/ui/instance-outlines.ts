@@ -27,17 +27,26 @@ export class InstanceOutlines {
     return this.elements;
   }
 
-  public sync(): void {
+  public measure(): DOMRect[] {
     const vw = typeof window !== 'undefined' ? window.innerWidth : 0;
     const vh = typeof window !== 'undefined' ? window.innerHeight : 0;
-    let used = 0;
+    const rects: DOMRect[] = [];
     for (const el of this.elements) {
-      if (used >= MAX_INSTANCE_OUTLINES) break;
+      if (rects.length >= MAX_INSTANCE_OUTLINES) break;
       if (!el || el.isConnected === false || typeof el.getBoundingClientRect !== 'function') continue;
       const r = el.getBoundingClientRect();
       if (r.width <= 0 && r.height <= 0) continue;
       if (vw && vh && (r.bottom < 0 || r.right < 0 || r.top > vh || r.left > vw)) continue;
-      const box = this.boxAt(used++);
+      rects.push(r);
+    }
+    return rects;
+  }
+
+  public apply(rects: DOMRect[]): void {
+    const used = rects.length;
+    for (let i = 0; i < used; i++) {
+      const r = rects[i];
+      const box = this.boxAt(i);
       box.style.display = 'block';
       box.style.top = `${r.top}px`;
       box.style.left = `${r.left}px`;
@@ -45,6 +54,10 @@ export class InstanceOutlines {
       box.style.height = `${r.height}px`;
     }
     for (let i = used; i < this.boxes.length; i++) this.boxes[i].style.display = 'none';
+  }
+
+  public sync(): void {
+    this.apply(this.measure());
   }
 
   private boxAt(i: number): HTMLElement {

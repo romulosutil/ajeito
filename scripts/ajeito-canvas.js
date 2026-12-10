@@ -2052,6 +2052,85 @@
     };
   }
 
+  /**
+   * Predicado leve para o ícone de comportamento no hover: verifica sinais interativos
+   * sem extrair props completas, detectar RSC, montar notas de impacto CSS ou chamar getComputedStyle.
+   */
+  function hasQuickComponentBehaviors(el) {
+    const tagName = el.tagName ? el.tagName.toLowerCase() : '';
+    if (NATIVE_INTERACTIVE_TAGS.has(tagName)) return true;
+
+    const hasGetAttr = typeof el.getAttribute === 'function';
+    const role = hasGetAttr ? el.getAttribute('role')?.toLowerCase() || null : null;
+    if (role && INTERACTIVE_ARIA_ROLES.has(role)) return true;
+
+    if (typeof el.style?.cursor === 'string' && el.style.cursor === 'pointer') return true;
+    if (typeof el.tabIndex === 'number' && el.tabIndex >= 0) return true;
+
+    const rawClassString = typeof el.className === 'string' ? el.className : '';
+    if (rawClassString) {
+      const tokens = rawClassString.split(/\s+/);
+      for (const cls of tokens) {
+        if (
+          cls &&
+          (/^(hover|focus|focus-visible|focus-within|active|disabled|data-\[|group-hover|peer-hover|group-data|aria-expanded|aria-selected):/.test(
+            cls
+          ) ||
+            /^(cursor-pointer|cursor-not-allowed|transition|duration-|ease-|animate-)/.test(cls))
+        ) {
+          return true;
+        }
+      }
+    }
+
+    if (typeof el.hasAttribute === 'function' && el.hasAttribute('disabled')) return true;
+    if (hasGetAttr) {
+      const quickStateAttrs = [
+        'data-state',
+        'data-open',
+        'data-disabled',
+        'aria-expanded',
+        'aria-selected',
+        'aria-checked',
+        'aria-pressed',
+        'aria-disabled',
+      ];
+      for (const attr of quickStateAttrs) {
+        const val = el.getAttribute(attr);
+        if (val !== null && val !== '') {
+          if (attr === 'data-open' && val === 'false') continue;
+          if (attr === 'aria-disabled' && val !== 'true') continue;
+          return true;
+        }
+      }
+    }
+
+    const fiber = findReactFiberOnElement(el);
+    if (fiber) {
+      let curr = fiber;
+      let depth = 0;
+      while (curr && depth < 3) {
+        const props = curr.memoizedProps || curr.pendingProps;
+        if (props && typeof props === 'object') {
+          for (const handlerName of KNOWN_EVENT_HANDLERS) {
+            if (typeof props[handlerName] === 'function') return true;
+          }
+          if (props.disabled) return true;
+          if (props.open !== undefined || props.isOpen !== undefined || props.defaultOpen !== undefined) {
+            return true;
+          }
+        }
+        if (typeof curr.type === 'function' && curr.memoizedState !== null) {
+          return true;
+        }
+        curr = curr.return;
+        depth++;
+      }
+    }
+
+    return false;
+  }
+
   // ============================================================================
   // MÓDULO: src-canvas/core/fiber-inspector/text-structure.ts
   // ============================================================================
@@ -14965,17 +15044,26 @@
       return this.elements;
     }
 
-    sync() {
+    measure() {
       const vw = typeof window !== 'undefined' ? window.innerWidth : 0;
       const vh = typeof window !== 'undefined' ? window.innerHeight : 0;
-      let used = 0;
+      const rects = [];
       for (const el of this.elements) {
-        if (used >= MAX_INSTANCE_OUTLINES) break;
+        if (rects.length >= MAX_INSTANCE_OUTLINES) break;
         if (!el || el.isConnected === false || typeof el.getBoundingClientRect !== 'function') continue;
         const r = el.getBoundingClientRect();
         if (r.width <= 0 && r.height <= 0) continue;
         if (vw && vh && (r.bottom < 0 || r.right < 0 || r.top > vh || r.left > vw)) continue;
-        const box = this.boxAt(used++);
+        rects.push(r);
+      }
+      return rects;
+    }
+
+    apply(rects) {
+      const used = rects.length;
+      for (let i = 0; i < used; i++) {
+        const r = rects[i];
+        const box = this.boxAt(i);
         box.style.display = 'block';
         box.style.top = `${r.top}px`;
         box.style.left = `${r.left}px`;
@@ -14983,6 +15071,10 @@
         box.style.height = `${r.height}px`;
       }
       for (let i = used; i < this.boxes.length; i++) this.boxes[i].style.display = 'none';
+    }
+
+    sync() {
+      this.apply(this.measure());
     }
 
     boxAt(i) {
@@ -15012,6 +15104,7 @@
 
 
 
+
   class SelectionOverlay {
     overlayLayer;
     store;
@@ -15028,6 +15121,8 @@
     dimPill;
     multiBadge;
     secondarySelectBoxes = [];
+    secondarySelectBadges = [];
+    lastSecondaryLabels = [];
     /** Contornos tracejados das outras instâncias iguais do selecionado (alcance de "Esta tela"). */
     instanceOutlines;
 
@@ -15035,6 +15130,17 @@
     currentSelected = null;
     currentSelectedList = [];
     rafId = null;
+
+    // Cache de HTML/metadados para evitar reescritas de innerHTML e varreduras de fiber por frame
+    lastHoverBadgeHtml = '';
+    lastSelectBadgeHtml = '';
+    lastDimPillHtml = '';
+    lastMultiBadgeHtml = '';
+    cachedHoverEl = null;
+    cachedHoverFrame = undefined;
+    cachedHoverHasBehaviors = false;
+    cachedSelectedEl = null;
+    cachedSelectedFrame = null;
 
     // Estado de arraste de redimensionamento
     isResizing = false;
@@ -15116,10 +15222,39 @@
         });
       }
       this.selectBadge.append(this.moveGrip, this.selectBadgeContent);
+      this.selectBadge.addEventListener('click', (e) => {
+        const target = e.target;
+        const btn =
+          target && typeof target.closest === 'function'
+            ? target.closest('#ajeito-badge-parent')
+            : target?.id === 'ajeito-badge-parent'
+              ? target
+              : null;
+        if (!btn) return;
+        e.stopPropagation();
+        e.preventDefault();
+        const parentEl = this.currentSelected?.parentElement;
+        if (parentEl && parentEl !== document.body && parentEl !== document.documentElement && this.onSelectAncestor) {
+          this.onSelectAncestor(parentEl);
+        }
+      });
       this.selectBox.appendChild(this.selectBadge);
 
       this.dimPill = document.createElement('div');
       this.dimPill.className = 'ajeito-dim-pill';
+      this.dimPill.addEventListener('click', (ev) => {
+        const target = ev.target;
+        const btn =
+          target && typeof target.closest === 'function'
+            ? target.closest('#ajeito-btn-ratio-lock')
+            : target?.id === 'ajeito-btn-ratio-lock'
+              ? target
+              : null;
+        if (!btn) return;
+        ev.stopPropagation();
+        ev.preventDefault();
+        this.toggleAspectRatioLock();
+      });
       this.selectBox.appendChild(this.dimPill);
 
       const directions = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
@@ -15141,7 +15276,7 @@
 
       // Sincroniza posição em scroll/resize da janela
       const syncBound = () => this.scheduleSync();
-      window.addEventListener('scroll', syncBound, true);
+      window.addEventListener('scroll', syncBound, { capture: true, passive: true });
       window.addEventListener('resize', syncBound, true);
     }
 
@@ -15204,32 +15339,58 @@
     }
 
     renderBoxes() {
-      this.instanceOutlines.sync();
+      // Fase 1 (Leitura): todas as medições de layout antes de qualquer escrita em style/DOM/innerHTML
+      const instanceRects = this.instanceOutlines.measure();
+
+      const hasHover = Boolean(this.currentHovered && document.body.contains(this.currentHovered));
+      const hoverRect = hasHover ? this.currentHovered.getBoundingClientRect() : null;
+
+      const hasSelected = Boolean(this.currentSelected && document.body.contains(this.currentSelected));
+      const selectedRect = hasSelected ? this.currentSelected.getBoundingClientRect() : null;
+
+      const isMulti = this.currentSelectedList.length > 1;
+      const validSecondary = isMulti
+        ? this.currentSelectedList.filter((el) => el !== this.currentSelected && document.body.contains(el))
+        : [];
+      const secondaryRects = validSecondary.map((el) => el.getBoundingClientRect());
+      const allValid = isMulti ? this.currentSelectedList.filter((el) => document.body.contains(el)) : [];
+
+      // Fase 2 (Escrita): aplica estilos e atualiza badges usando os retângulos já medidos
+      this.instanceOutlines.apply(instanceRects);
 
       // Atualiza Hover Box
-      if (this.currentHovered && document.body.contains(this.currentHovered)) {
-        const rect = this.currentHovered.getBoundingClientRect();
+      if (hoverRect && this.currentHovered) {
         this.hoverBox.style.display = 'block';
-        this.hoverBox.style.top = `${rect.top}px`;
-        this.hoverBox.style.left = `${rect.left}px`;
-        this.hoverBox.style.width = `${rect.width}px`;
-        this.hoverBox.style.height = `${rect.height}px`;
+        this.hoverBox.style.top = `${hoverRect.top}px`;
+        this.hoverBox.style.left = `${hoverRect.left}px`;
+        this.hoverBox.style.width = `${hoverRect.width}px`;
+        this.hoverBox.style.height = `${hoverRect.height}px`;
 
-        const stack = extractComponentStack(this.currentHovered, 1);
-        const topFrame = stack[0];
-        const hoverBehavior = detectComponentBehaviors(this.currentHovered);
-        const hoverBehaviorIcon = hoverBehavior.hasBehaviors ? ` ${AjeitoIcons.zap(11)}` : '';
+        if (this.currentHovered !== this.cachedHoverEl) {
+          this.cachedHoverEl = this.currentHovered;
+          const stack = extractComponentStack(this.currentHovered, 1);
+          this.cachedHoverFrame = stack[0];
+          this.cachedHoverHasBehaviors = hasQuickComponentBehaviors(this.currentHovered);
+        }
+        const topFrame = this.cachedHoverFrame;
+        const hoverBehaviorIcon = this.cachedHoverHasBehaviors ? ` ${AjeitoIcons.zap(11)}` : '';
         const label = topFrame
           ? `${escapeHtmlLabel(topFrame.componentName)} &lt;${this.currentHovered.tagName.toLowerCase()}&gt;${hoverBehaviorIcon}`
           : `&lt;${this.currentHovered.tagName.toLowerCase()}&gt;${hoverBehaviorIcon}`;
-        this.hoverBadge.innerHTML = label;
+        if (label !== this.lastHoverBadgeHtml) {
+          this.lastHoverBadgeHtml = label;
+          this.hoverBadge.innerHTML = label;
+        }
       } else {
         this.hoverBox.style.display = 'none';
+        this.cachedHoverEl = null;
+        this.cachedHoverFrame = undefined;
+        this.cachedHoverHasBehaviors = false;
       }
 
       // Atualiza Selection Box
-      if (this.currentSelected && document.body.contains(this.currentSelected)) {
-        const rect = this.currentSelected.getBoundingClientRect();
+      if (selectedRect && this.currentSelected) {
+        const rect = selectedRect;
         this.selectBox.style.display = 'block';
         this.selectBox.style.top = `${rect.top}px`;
         this.selectBox.style.left = `${rect.left}px`;
@@ -15238,11 +15399,17 @@
         this.selectBox.style.setProperty('--ajeito-handle-hit-x', `${Math.max(1, rect.width / 2 - 1)}px`);
         this.selectBox.style.setProperty('--ajeito-handle-hit-y', `${Math.max(1, rect.height / 2 - 1)}px`);
 
-        const stack = extractComponentStack(this.currentSelected, 2);
-        const primary = stack[0] || {
+        if (this.currentSelected !== this.cachedSelectedEl) {
+          this.cachedSelectedEl = this.currentSelected;
+          const stack = extractComponentStack(this.currentSelected, 2);
+          this.cachedSelectedFrame = stack[0] || null;
+        }
+        const primary = this.cachedSelectedFrame || {
           componentName: `<${this.currentSelected.tagName.toLowerCase()}>`,
           atomicRole: 'atom',
           fileName: null,
+          isServerComponent: false,
+          rscReason: undefined,
         };
 
         const roleLabels = {
@@ -15294,22 +15461,15 @@
           : '';
 
         this.moveGrip.hidden = this.currentSelectedList.length > 1 || !parentEl || parentEl === document.body;
-        this.selectBadgeContent.innerHTML = `
+        const selectBadgeHtml = `
           <span class="ajeito-select-badge-name">${escapeHtmlLabel(primary.componentName)}</span>
           ${rscPill}
           ${behaviorPill}
           ${parentBtnHtml}
         `;
-
-        // Listener para o botão de subir nível
-        if (parentBtnHtml) {
-          this.selectBadge.querySelector('#ajeito-badge-parent')?.addEventListener('click', (e) => {
-            e.stopPropagation();
-            e.preventDefault();
-            if (parentEl && this.onSelectAncestor) {
-              this.onSelectAncestor(parentEl);
-            }
-          });
+        if (selectBadgeHtml !== this.lastSelectBadgeHtml) {
+          this.lastSelectBadgeHtml = selectBadgeHtml;
+          this.selectBadgeContent.innerHTML = selectBadgeHtml;
         }
 
         // Ajusta badge se o elemento estiver colado no topo da viewport
@@ -15362,24 +15522,19 @@
         }`;
         const lockButtonHtml = `<button type="button" class="${lockBtnClass}" id="ajeito-btn-ratio-lock" aria-label="${lockTitle}" aria-pressed="${this.isAspectRatioLocked}" title="${lockTitle}">${lockIcon}</button>`;
 
-        this.dimPill.innerHTML = `<span class="ajeito-dim-value"><span>${widthPx} × ${heightPx}</span>${lockButtonHtml}</span>${gridBadge}${guardBadge}${anchorBadge}${nudgeBadge}`;
-
-        this.dimPill.querySelector('#ajeito-btn-ratio-lock')?.addEventListener('click', (ev) => {
-          ev.stopPropagation();
-          ev.preventDefault();
-          this.toggleAspectRatioLock();
-        });
+        const dimPillHtml = `<span class="ajeito-dim-value"><span>${widthPx} × ${heightPx}</span>${lockButtonHtml}</span>${gridBadge}${guardBadge}${anchorBadge}${nudgeBadge}`;
+        if (dimPillHtml !== this.lastDimPillHtml) {
+          this.lastDimPillHtml = dimPillHtml;
+          this.dimPill.innerHTML = dimPillHtml;
+        }
       } else {
         this.selectBox.style.display = 'none';
+        this.cachedSelectedEl = null;
+        this.cachedSelectedFrame = null;
       }
 
       // 3. Renderiza Caixas Secundárias e Badge de Multi-seleção
-      const isMulti = this.currentSelectedList.length > 1;
       if (isMulti) {
-        const validSecondary = this.currentSelectedList.filter(
-          (el) => el !== this.currentSelected && document.body.contains(el)
-        );
-
         // Garante que existam caixas secundárias suficientes
         while (this.secondarySelectBoxes.length < validSecondary.length) {
           const box = document.createElement('div');
@@ -15389,21 +15544,24 @@
           box.appendChild(badge);
           this.overlayLayer.appendChild(box);
           this.secondarySelectBoxes.push(box);
+          this.secondarySelectBadges.push(badge);
+          this.lastSecondaryLabels.push('');
         }
 
-        // Posiciona as caixas secundárias
+        // Posiciona as caixas secundárias com os retângulos já medidos
         validSecondary.forEach((secEl, idx) => {
           const secBox = this.secondarySelectBoxes[idx];
-          const secRect = secEl.getBoundingClientRect();
+          const secRect = secondaryRects[idx];
           secBox.style.display = 'block';
           secBox.style.top = `${secRect.top}px`;
           secBox.style.left = `${secRect.left}px`;
           secBox.style.width = `${secRect.width}px`;
           secBox.style.height = `${secRect.height}px`;
 
-          const badge = secBox.querySelector('.ajeito-select-badge');
-          if (badge) {
-            badge.textContent = `<${secEl.tagName.toLowerCase()}>`;
+          const secLabel = `<${secEl.tagName.toLowerCase()}>`;
+          if (this.lastSecondaryLabels[idx] !== secLabel) {
+            this.lastSecondaryLabels[idx] = secLabel;
+            this.secondarySelectBadges[idx].textContent = secLabel;
           }
         });
 
@@ -15412,13 +15570,15 @@
           this.secondarySelectBoxes[i].style.display = 'none';
         }
 
-        // Atualiza Badge Geral de Multi-seleção
-        const allValid = this.currentSelectedList.filter((el) => document.body.contains(el));
+        // Atualiza Badge Geral de Multi-seleção reaproveitando os retângulos medidos
         if (allValid.length > 1) {
           let minTop = Infinity;
           let minLeft = Infinity;
-          for (const el of allValid) {
-            const r = el.getBoundingClientRect();
+          if (selectedRect && this.currentSelected && allValid.includes(this.currentSelected)) {
+            if (selectedRect.top < minTop) minTop = selectedRect.top;
+            if (selectedRect.left < minLeft) minLeft = selectedRect.left;
+          }
+          for (const r of secondaryRects) {
             if (r.top < minTop) minTop = r.top;
             if (r.left < minLeft) minLeft = r.left;
           }
@@ -15426,7 +15586,11 @@
           this.multiBadge.style.display = 'inline-flex';
           this.multiBadge.style.top = `${Math.max(8, minTop - 28)}px`;
           this.multiBadge.style.left = `${Math.max(8, minLeft)}px`;
-          this.multiBadge.innerHTML = `${AjeitoIcons.layers(12)} Multi-seleção: ${allValid.length} elementos`;
+          const multiBadgeHtml = `${AjeitoIcons.layers(12)} Multi-seleção: ${allValid.length} elementos`;
+          if (multiBadgeHtml !== this.lastMultiBadgeHtml) {
+            this.lastMultiBadgeHtml = multiBadgeHtml;
+            this.multiBadge.innerHTML = multiBadgeHtml;
+          }
         } else {
           this.multiBadge.style.display = 'none';
         }

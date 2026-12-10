@@ -20,6 +20,6 @@ export {
   findChildReactComponent,
   buildDeterministicSelector,
 } from './fiber-inspector/hierarchy';
-export { detectComponentBehaviors } from './fiber-inspector/behaviors';
+export { detectComponentBehaviors, hasQuickComponentBehaviors } from './fiber-inspector/behaviors';
 export { detectPreservedChildren, detectInterpolations, extractRichTextTags } from './fiber-inspector/text-structure';
 export { inferOptimalOpenSections } from './fiber-inspector/hud-sections';

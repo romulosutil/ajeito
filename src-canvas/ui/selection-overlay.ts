@@ -5,7 +5,8 @@
  * cor dinâmica (Azul vs Violeta de Componente Base) e 8 alças interativas para redimensionar.
  */
 
-import { detectComponentBehaviors, extractComponentStack } from '../core/fiber-inspector';
+import { extractComponentStack, hasQuickComponentBehaviors } from '../core/fiber-inspector';
+import type { ComponentStackFrame } from '../types/schema';
 import { bindDragStart, listenForDrag, type DragStartEvent } from '../core/drag-input';
 import { SessionStore } from '../core/session-store';
 import { AjeitoIcons } from './icons';
@@ -30,6 +31,8 @@ export class SelectionOverlay {
   private dimPill: HTMLElement;
   private multiBadge: HTMLElement;
   private secondarySelectBoxes: HTMLElement[] = [];
+  private secondarySelectBadges: HTMLElement[] = [];
+  private lastSecondaryLabels: string[] = [];
   /** Contornos tracejados das outras instâncias iguais do selecionado (alcance de "Esta tela"). */
   private instanceOutlines: InstanceOutlines;
 
@@ -37,6 +40,17 @@ export class SelectionOverlay {
   private currentSelected: HTMLElement | null = null;
   private currentSelectedList: HTMLElement[] = [];
   private rafId: number | null = null;
+
+  // Cache de HTML/metadados para evitar reescritas de innerHTML e varreduras de fiber por frame
+  private lastHoverBadgeHtml = '';
+  private lastSelectBadgeHtml = '';
+  private lastDimPillHtml = '';
+  private lastMultiBadgeHtml = '';
+  private cachedHoverEl: HTMLElement | null = null;
+  private cachedHoverFrame: ComponentStackFrame | undefined = undefined;
+  private cachedHoverHasBehaviors = false;
+  private cachedSelectedEl: HTMLElement | null = null;
+  private cachedSelectedFrame: ComponentStackFrame | null = null;
 
   // Estado de arraste de redimensionamento
   private isResizing = false;
@@ -124,10 +138,39 @@ export class SelectionOverlay {
       });
     }
     this.selectBadge.append(this.moveGrip, this.selectBadgeContent);
+    this.selectBadge.addEventListener('click', (e) => {
+      const target = e.target as HTMLElement | null;
+      const btn =
+        target && typeof target.closest === 'function'
+          ? target.closest('#ajeito-badge-parent')
+          : target?.id === 'ajeito-badge-parent'
+            ? target
+            : null;
+      if (!btn) return;
+      e.stopPropagation();
+      e.preventDefault();
+      const parentEl = this.currentSelected?.parentElement;
+      if (parentEl && parentEl !== document.body && parentEl !== document.documentElement && this.onSelectAncestor) {
+        this.onSelectAncestor(parentEl);
+      }
+    });
     this.selectBox.appendChild(this.selectBadge);
 
     this.dimPill = document.createElement('div');
     this.dimPill.className = 'ajeito-dim-pill';
+    this.dimPill.addEventListener('click', (ev) => {
+      const target = ev.target as HTMLElement | null;
+      const btn =
+        target && typeof target.closest === 'function'
+          ? target.closest('#ajeito-btn-ratio-lock')
+          : target?.id === 'ajeito-btn-ratio-lock'
+            ? target
+            : null;
+      if (!btn) return;
+      ev.stopPropagation();
+      ev.preventDefault();
+      this.toggleAspectRatioLock();
+    });
     this.selectBox.appendChild(this.dimPill);
 
     const directions: ResizeDirection[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
@@ -149,7 +192,7 @@ export class SelectionOverlay {
 
     // Sincroniza posição em scroll/resize da janela
     const syncBound = () => this.scheduleSync();
-    window.addEventListener('scroll', syncBound, true);
+    window.addEventListener('scroll', syncBound, { capture: true, passive: true });
     window.addEventListener('resize', syncBound, true);
   }
 
@@ -212,32 +255,58 @@ export class SelectionOverlay {
   }
 
   private renderBoxes(): void {
-    this.instanceOutlines.sync();
+    // Fase 1 (Leitura): todas as medições de layout antes de qualquer escrita em style/DOM/innerHTML
+    const instanceRects = this.instanceOutlines.measure();
+
+    const hasHover = Boolean(this.currentHovered && document.body.contains(this.currentHovered));
+    const hoverRect = hasHover ? this.currentHovered!.getBoundingClientRect() : null;
+
+    const hasSelected = Boolean(this.currentSelected && document.body.contains(this.currentSelected));
+    const selectedRect = hasSelected ? this.currentSelected!.getBoundingClientRect() : null;
+
+    const isMulti = this.currentSelectedList.length > 1;
+    const validSecondary = isMulti
+      ? this.currentSelectedList.filter((el) => el !== this.currentSelected && document.body.contains(el))
+      : [];
+    const secondaryRects = validSecondary.map((el) => el.getBoundingClientRect());
+    const allValid = isMulti ? this.currentSelectedList.filter((el) => document.body.contains(el)) : [];
+
+    // Fase 2 (Escrita): aplica estilos e atualiza badges usando os retângulos já medidos
+    this.instanceOutlines.apply(instanceRects);
 
     // Atualiza Hover Box
-    if (this.currentHovered && document.body.contains(this.currentHovered)) {
-      const rect = this.currentHovered.getBoundingClientRect();
+    if (hoverRect && this.currentHovered) {
       this.hoverBox.style.display = 'block';
-      this.hoverBox.style.top = `${rect.top}px`;
-      this.hoverBox.style.left = `${rect.left}px`;
-      this.hoverBox.style.width = `${rect.width}px`;
-      this.hoverBox.style.height = `${rect.height}px`;
+      this.hoverBox.style.top = `${hoverRect.top}px`;
+      this.hoverBox.style.left = `${hoverRect.left}px`;
+      this.hoverBox.style.width = `${hoverRect.width}px`;
+      this.hoverBox.style.height = `${hoverRect.height}px`;
 
-      const stack = extractComponentStack(this.currentHovered, 1);
-      const topFrame = stack[0];
-      const hoverBehavior = detectComponentBehaviors(this.currentHovered);
-      const hoverBehaviorIcon = hoverBehavior.hasBehaviors ? ` ${AjeitoIcons.zap(11)}` : '';
+      if (this.currentHovered !== this.cachedHoverEl) {
+        this.cachedHoverEl = this.currentHovered;
+        const stack = extractComponentStack(this.currentHovered, 1);
+        this.cachedHoverFrame = stack[0];
+        this.cachedHoverHasBehaviors = hasQuickComponentBehaviors(this.currentHovered);
+      }
+      const topFrame = this.cachedHoverFrame;
+      const hoverBehaviorIcon = this.cachedHoverHasBehaviors ? ` ${AjeitoIcons.zap(11)}` : '';
       const label = topFrame
         ? `${escapeHtmlLabel(topFrame.componentName)} &lt;${this.currentHovered.tagName.toLowerCase()}&gt;${hoverBehaviorIcon}`
         : `&lt;${this.currentHovered.tagName.toLowerCase()}&gt;${hoverBehaviorIcon}`;
-      this.hoverBadge.innerHTML = label;
+      if (label !== this.lastHoverBadgeHtml) {
+        this.lastHoverBadgeHtml = label;
+        this.hoverBadge.innerHTML = label;
+      }
     } else {
       this.hoverBox.style.display = 'none';
+      this.cachedHoverEl = null;
+      this.cachedHoverFrame = undefined;
+      this.cachedHoverHasBehaviors = false;
     }
 
     // Atualiza Selection Box
-    if (this.currentSelected && document.body.contains(this.currentSelected)) {
-      const rect = this.currentSelected.getBoundingClientRect();
+    if (selectedRect && this.currentSelected) {
+      const rect = selectedRect;
       this.selectBox.style.display = 'block';
       this.selectBox.style.top = `${rect.top}px`;
       this.selectBox.style.left = `${rect.left}px`;
@@ -246,11 +315,17 @@ export class SelectionOverlay {
       this.selectBox.style.setProperty('--ajeito-handle-hit-x', `${Math.max(1, rect.width / 2 - 1)}px`);
       this.selectBox.style.setProperty('--ajeito-handle-hit-y', `${Math.max(1, rect.height / 2 - 1)}px`);
 
-      const stack = extractComponentStack(this.currentSelected, 2);
-      const primary = stack[0] || {
+      if (this.currentSelected !== this.cachedSelectedEl) {
+        this.cachedSelectedEl = this.currentSelected;
+        const stack = extractComponentStack(this.currentSelected, 2);
+        this.cachedSelectedFrame = stack[0] || null;
+      }
+      const primary = this.cachedSelectedFrame || {
         componentName: `<${this.currentSelected.tagName.toLowerCase()}>`,
-        atomicRole: 'atom',
+        atomicRole: 'atom' as const,
         fileName: null,
+        isServerComponent: false,
+        rscReason: undefined,
       };
 
       const roleLabels: Record<string, string> = {
@@ -302,22 +377,15 @@ export class SelectionOverlay {
         : '';
 
       this.moveGrip.hidden = this.currentSelectedList.length > 1 || !parentEl || parentEl === document.body;
-      this.selectBadgeContent.innerHTML = `
+      const selectBadgeHtml = `
         <span class="ajeito-select-badge-name">${escapeHtmlLabel(primary.componentName)}</span>
         ${rscPill}
         ${behaviorPill}
         ${parentBtnHtml}
       `;
-
-      // Listener para o botão de subir nível
-      if (parentBtnHtml) {
-        this.selectBadge.querySelector('#ajeito-badge-parent')?.addEventListener('click', (e) => {
-          e.stopPropagation();
-          e.preventDefault();
-          if (parentEl && this.onSelectAncestor) {
-            this.onSelectAncestor(parentEl);
-          }
-        });
+      if (selectBadgeHtml !== this.lastSelectBadgeHtml) {
+        this.lastSelectBadgeHtml = selectBadgeHtml;
+        this.selectBadgeContent.innerHTML = selectBadgeHtml;
       }
 
       // Ajusta badge se o elemento estiver colado no topo da viewport
@@ -370,24 +438,19 @@ export class SelectionOverlay {
       }`;
       const lockButtonHtml = `<button type="button" class="${lockBtnClass}" id="ajeito-btn-ratio-lock" aria-label="${lockTitle}" aria-pressed="${this.isAspectRatioLocked}" title="${lockTitle}">${lockIcon}</button>`;
 
-      this.dimPill.innerHTML = `<span class="ajeito-dim-value"><span>${widthPx} × ${heightPx}</span>${lockButtonHtml}</span>${gridBadge}${guardBadge}${anchorBadge}${nudgeBadge}`;
-
-      this.dimPill.querySelector('#ajeito-btn-ratio-lock')?.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        ev.preventDefault();
-        this.toggleAspectRatioLock();
-      });
+      const dimPillHtml = `<span class="ajeito-dim-value"><span>${widthPx} × ${heightPx}</span>${lockButtonHtml}</span>${gridBadge}${guardBadge}${anchorBadge}${nudgeBadge}`;
+      if (dimPillHtml !== this.lastDimPillHtml) {
+        this.lastDimPillHtml = dimPillHtml;
+        this.dimPill.innerHTML = dimPillHtml;
+      }
     } else {
       this.selectBox.style.display = 'none';
+      this.cachedSelectedEl = null;
+      this.cachedSelectedFrame = null;
     }
 
     // 3. Renderiza Caixas Secundárias e Badge de Multi-seleção
-    const isMulti = this.currentSelectedList.length > 1;
     if (isMulti) {
-      const validSecondary = this.currentSelectedList.filter(
-        (el) => el !== this.currentSelected && document.body.contains(el)
-      );
-
       // Garante que existam caixas secundárias suficientes
       while (this.secondarySelectBoxes.length < validSecondary.length) {
         const box = document.createElement('div');
@@ -397,21 +460,24 @@ export class SelectionOverlay {
         box.appendChild(badge);
         this.overlayLayer.appendChild(box);
         this.secondarySelectBoxes.push(box);
+        this.secondarySelectBadges.push(badge);
+        this.lastSecondaryLabels.push('');
       }
 
-      // Posiciona as caixas secundárias
+      // Posiciona as caixas secundárias com os retângulos já medidos
       validSecondary.forEach((secEl, idx) => {
         const secBox = this.secondarySelectBoxes[idx];
-        const secRect = secEl.getBoundingClientRect();
+        const secRect = secondaryRects[idx];
         secBox.style.display = 'block';
         secBox.style.top = `${secRect.top}px`;
         secBox.style.left = `${secRect.left}px`;
         secBox.style.width = `${secRect.width}px`;
         secBox.style.height = `${secRect.height}px`;
 
-        const badge = secBox.querySelector('.ajeito-select-badge') as HTMLElement | null;
-        if (badge) {
-          badge.textContent = `<${secEl.tagName.toLowerCase()}>`;
+        const secLabel = `<${secEl.tagName.toLowerCase()}>`;
+        if (this.lastSecondaryLabels[idx] !== secLabel) {
+          this.lastSecondaryLabels[idx] = secLabel;
+          this.secondarySelectBadges[idx].textContent = secLabel;
         }
       });
 
@@ -420,13 +486,15 @@ export class SelectionOverlay {
         this.secondarySelectBoxes[i].style.display = 'none';
       }
 
-      // Atualiza Badge Geral de Multi-seleção
-      const allValid = this.currentSelectedList.filter((el) => document.body.contains(el));
+      // Atualiza Badge Geral de Multi-seleção reaproveitando os retângulos medidos
       if (allValid.length > 1) {
         let minTop = Infinity;
         let minLeft = Infinity;
-        for (const el of allValid) {
-          const r = el.getBoundingClientRect();
+        if (selectedRect && this.currentSelected && allValid.includes(this.currentSelected)) {
+          if (selectedRect.top < minTop) minTop = selectedRect.top;
+          if (selectedRect.left < minLeft) minLeft = selectedRect.left;
+        }
+        for (const r of secondaryRects) {
           if (r.top < minTop) minTop = r.top;
           if (r.left < minLeft) minLeft = r.left;
         }
@@ -434,7 +502,11 @@ export class SelectionOverlay {
         this.multiBadge.style.display = 'inline-flex';
         this.multiBadge.style.top = `${Math.max(8, minTop - 28)}px`;
         this.multiBadge.style.left = `${Math.max(8, minLeft)}px`;
-        this.multiBadge.innerHTML = `${AjeitoIcons.layers(12)} Multi-seleção: ${allValid.length} elementos`;
+        const multiBadgeHtml = `${AjeitoIcons.layers(12)} Multi-seleção: ${allValid.length} elementos`;
+        if (multiBadgeHtml !== this.lastMultiBadgeHtml) {
+          this.lastMultiBadgeHtml = multiBadgeHtml;
+          this.multiBadge.innerHTML = multiBadgeHtml;
+        }
       } else {
         this.multiBadge.style.display = 'none';
       }
