@@ -13,6 +13,7 @@ import {
   collapseDeclarationSignatures,
   bundle,
   needsRebuild,
+  needsRebuildAsync,
   computeSourceHash,
 } from '../scripts/ajeito-bundler.mjs';
 
@@ -210,5 +211,55 @@ describe('Ajeito Bundler — needsRebuild()', () => {
     fs.utimesSync(out, old, old);
     fs.writeFileSync(path.join(src, 'README.md'), '# notas');
     assert.equal(needsRebuild(src, out), false);
+  });
+});
+
+describe('Ajeito Bundler — needsRebuildAsync()', () => {
+  it('true quando o bundle não existe', async () => {
+    const dir = makeTmpDir();
+    const src = path.join(dir, 'src');
+    fs.mkdirSync(src);
+    fs.writeFileSync(path.join(src, 'a.ts'), 'export const a = 1;');
+    assert.equal(await needsRebuildAsync(src, path.join(dir, 'out.js')), true);
+  });
+
+  it('false quando não há fontes mas o bundle existe (instalação sem src-canvas)', async () => {
+    const dir = makeTmpDir();
+    const out = path.join(dir, 'out.js');
+    fs.writeFileSync(out, '(function(){})();');
+    assert.equal(await needsRebuildAsync(path.join(dir, 'sem-src'), out), false);
+  });
+
+  it('compara mtime: fonte mais nova => true, bundle mais novo => false', async () => {
+    const dir = makeTmpDir();
+    const src = path.join(dir, 'src', 'core');
+    fs.mkdirSync(src, { recursive: true });
+    const srcFile = path.join(src, 'a.ts');
+    const out = path.join(dir, 'out.js');
+    fs.writeFileSync(srcFile, 'export const a = 1;');
+    fs.writeFileSync(out, '(function(){})();');
+
+    const old = new Date(Date.now() - 60_000);
+    const recent = new Date();
+
+    fs.utimesSync(srcFile, old, old);
+    fs.utimesSync(out, recent, recent);
+    assert.equal(await needsRebuildAsync(path.join(dir, 'src'), out), false);
+
+    fs.utimesSync(out, old, old);
+    fs.utimesSync(srcFile, recent, recent);
+    assert.equal(await needsRebuildAsync(path.join(dir, 'src'), out), true);
+  });
+
+  it('ignora arquivos que não são .ts/.js/.css', async () => {
+    const dir = makeTmpDir();
+    const src = path.join(dir, 'src');
+    fs.mkdirSync(src);
+    const out = path.join(dir, 'out.js');
+    fs.writeFileSync(out, '(function(){})();');
+    const old = new Date(Date.now() - 60_000);
+    fs.utimesSync(out, old, old);
+    fs.writeFileSync(path.join(src, 'README.md'), '# notas');
+    assert.equal(await needsRebuildAsync(src, out), false);
   });
 });

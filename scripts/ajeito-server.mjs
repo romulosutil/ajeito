@@ -12,12 +12,14 @@
 
 import http from 'node:http';
 import fs from 'node:fs';
+import fsPromises from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { createWaitChannel, parseWaitParams } from './server/wait-channel.mjs';
 import { createCodexApply, findCodex } from './server/codex-apply.mjs';
+import { createBundleCache, acceptsGzip, matchesEtag, appendVary } from './server/bundle-cache.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -285,6 +287,16 @@ let bundlerModulePromise = null;
 let rebuildInFlight = null;
 /** @type {string | null} */
 let lastBundleError = null;
+const bundleCache = createBundleCache(CANVAS_BUNDLE_PATH);
+
+async function pathExistsAsync(targetPath) {
+  try {
+    await fsPromises.access(targetPath);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 function loadBundler() {
   if (!bundlerModulePromise) {
@@ -300,17 +312,17 @@ function loadBundler() {
  * Grava o bundle de forma atômica (arquivo temporário + rename) para que leitores
  * concorrentes nunca vejam um arquivo pela metade.
  */
-function writeBundleAtomically(code) {
+async function writeBundleAtomically(code) {
   const tmpPath = `${CANVAS_BUNDLE_PATH}.${process.pid}.tmp`;
   try {
-    fs.writeFileSync(tmpPath, code, 'utf8');
-    fs.renameSync(tmpPath, CANVAS_BUNDLE_PATH);
+    await fsPromises.writeFile(tmpPath, code, 'utf8');
+    await fsPromises.rename(tmpPath, CANVAS_BUNDLE_PATH);
   } catch {
     // Windows pode recusar rename sobre arquivo aberto: grava direto
     try {
-      fs.unlinkSync(tmpPath);
+      await fsPromises.unlink(tmpPath);
     } catch {}
-    fs.writeFileSync(CANVAS_BUNDLE_PATH, code, 'utf8');
+    await fsPromises.writeFile(CANVAS_BUNDLE_PATH, code, 'utf8');
   }
 }
 
@@ -320,18 +332,19 @@ function writeBundleAtomically(code) {
  * retorna false e o servidor segue servindo o arquivo existente / fallback.
  */
 function ensureFreshBundle() {
-  if (!fs.existsSync(CANVAS_SRC_DIR)) return Promise.resolve(false);
   if (rebuildInFlight) return rebuildInFlight;
 
   rebuildInFlight = (async () => {
     try {
+      if (!(await pathExistsAsync(CANVAS_SRC_DIR))) return false;
       const bundler = await loadBundler();
-      const bundleMissing = !fs.existsSync(CANVAS_BUNDLE_PATH);
-      if (!bundleMissing && !bundler.needsRebuild(CANVAS_SRC_DIR, CANVAS_BUNDLE_PATH)) {
+      const bundleMissing = !(await pathExistsAsync(CANVAS_BUNDLE_PATH));
+      if (!bundleMissing && !(await bundler.needsRebuildAsync(CANVAS_SRC_DIR, CANVAS_BUNDLE_PATH))) {
         return false;
       }
       const result = await bundler.bundle({ write: false, output: CANVAS_BUNDLE_PATH });
-      writeBundleAtomically(result.code);
+      await writeBundleAtomically(result.code);
+      bundleCache.invalidate();
       lastBundleError = null;
       return true;
     } catch (err) {
@@ -367,6 +380,7 @@ async function startCanvasWatcher() {
           return;
         }
         lastBundleError = null;
+        bundleCache.invalidate();
         const ms = result && typeof result.durationMs === 'number' ? result.durationMs : 0;
         broadcastSSE('reload', { reason: 'canvas-rebuild', durationMs: ms }, { target: 'browser' });
         broadcastSSE(
@@ -921,17 +935,50 @@ function handleRequest(req, res) {
   if (req.method === 'GET' && pathname === '/ajeito-canvas.js') {
     ensureFreshBundle()
       .catch(() => false)
-      .then(() => {
-        let code = null;
-        try {
-          if (fs.existsSync(CANVAS_BUNDLE_PATH)) {
-            code = fs.readFileSync(CANVAS_BUNDLE_PATH, 'utf8');
-          }
-        } catch {
-          code = null;
+      .then(() => bundleCache.get())
+      .then((entry) => {
+        if (res.writableEnded || res.destroyed) return;
+        if (!entry) {
+          const fallback = getFallbackBootstrapScript();
+          res.writeHead(200, {
+            'Content-Type': 'application/javascript; charset=utf-8',
+            'Cache-Control': 'no-store',
+            'Content-Length': String(Buffer.byteLength(fallback, 'utf8')),
+          });
+          res.end(fallback);
+          return;
         }
-        res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8' });
-        res.end(code && code.length > 0 ? code : getFallbackBootstrapScript());
+
+        appendVary(res, 'Accept-Encoding');
+
+        if (matchesEtag(req.headers['if-none-match'], entry.etag)) {
+          res.writeHead(304, {
+            'Cache-Control': 'no-cache',
+            ETag: entry.etag,
+          });
+          res.end();
+          return;
+        }
+
+        if (acceptsGzip(req.headers['accept-encoding'])) {
+          res.writeHead(200, {
+            'Content-Type': 'application/javascript; charset=utf-8',
+            'Cache-Control': 'no-cache',
+            ETag: entry.etag,
+            'Content-Encoding': 'gzip',
+            'Content-Length': String(entry.gzip.length),
+          });
+          res.end(entry.gzip);
+          return;
+        }
+
+        res.writeHead(200, {
+          'Content-Type': 'application/javascript; charset=utf-8',
+          'Cache-Control': 'no-cache',
+          ETag: entry.etag,
+          'Content-Length': String(entry.raw.length),
+        });
+        res.end(entry.raw);
       })
       .catch((err) => sendJsonSafe(res, 500, { ok: false, error: String(err && err.message ? err.message : err) }));
     return;

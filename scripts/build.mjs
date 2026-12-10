@@ -58,6 +58,7 @@ const REQUIRED_FILES = [
   'scripts/cli/verify.mjs',
   'scripts/cli/checkpoint.mjs',
   'scripts/server/wait-channel.mjs',
+  'scripts/server/bundle-cache.mjs',
   'src-canvas/index.ts',
   'src-canvas/types/schema.ts',
   'src-canvas/core/fiber-inspector.ts',

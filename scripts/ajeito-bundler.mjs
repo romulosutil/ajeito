@@ -32,7 +32,7 @@ export { compactStrippedCode, collapseDeclarationSignatures } from './bundler/co
 export { stripTypes } from './bundler/strip-types.mjs';
 export { transformModuleCode } from './bundler/transform.mjs';
 export { buildDependencyGraph } from './bundler/graph.mjs';
-export { computeSourceHash, needsRebuild } from './bundler/sources.mjs';
+export { computeSourceHash, needsRebuild, needsRebuildAsync } from './bundler/sources.mjs';
 export { bundle, buildCanvasWatcher, getBundleCode } from './bundler/bundle.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
