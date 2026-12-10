@@ -29,13 +29,37 @@ export interface PageInstancesResult {
   elements: HTMLElement[];
 }
 
-interface InstanceSignature {
-  strategy: PageInstanceMatchStrategy;
-  key: string | null;
+interface ParsedDebugStack {
+  fileName: string | null;
+  lineNumber: number | null;
+  columnNumber: number | null;
 }
 
-/** Fiber do PRÓPRIO elemento (não sobe para ancestrais como `findReactFiberOnElement`). */
-function ownFiber(el: HTMLElement): FrameworkInternal | null {
+interface ScanCaches {
+  paths: Map<string, string>;
+  stacks: Map<string, ParsedDebugStack>;
+}
+
+interface ComponentTarget {
+  strategy: 'component';
+  tag: string;
+  fiberKey: string | null;
+  componentName: string;
+  componentFile: string;
+  source: string;
+}
+
+interface ClassesTarget {
+  strategy: 'classes';
+  tag: string;
+  fiberKey: string | null;
+  classes: string;
+}
+
+type InstanceTarget = ComponentTarget | ClassesTarget;
+
+/** Fiber do PRÓPRIO elemento (não sobe para ancestrais como `findReactFiberOnElement`) e sua chave. */
+function ownFiberWithKey(el: HTMLElement): { fiber: FrameworkInternal; key: string } | null {
   let keys: string[];
   try {
     keys = Object.keys(el);
@@ -44,30 +68,77 @@ function ownFiber(el: HTMLElement): FrameworkInternal | null {
   }
   for (const key of keys) {
     if (key.startsWith('__reactFiber$') || key.startsWith('__reactInternalInstance$')) {
-      return (el as unknown as Record<string, FrameworkInternal>)[key] || null;
+      const fiber = (el as unknown as Record<string, FrameworkInternal>)[key] || null;
+      return fiber ? { fiber, key } : null;
     }
   }
   return null;
 }
 
-function sourceOf(fiber: FrameworkInternal): string {
+/** Fiber do PRÓPRIO elemento (fallback para páginas multi-root com sufixo distinto). */
+function ownFiber(el: HTMLElement): FrameworkInternal | null {
+  return ownFiberWithKey(el)?.fiber ?? null;
+}
+
+/** Lê `el[cachedKey]` direto para evitar `Object.keys` por nó; cai em `ownFiber` se ausente. */
+function ownFiberFast(el: HTMLElement, cachedKey: string | null): FrameworkInternal | null {
+  if (cachedKey) {
+    const direct = (el as unknown as Record<string, FrameworkInternal | undefined>)[cachedKey];
+    if (direct) return direct;
+  }
+  return ownFiber(el);
+}
+
+/** Primeiro componente React de usuário acima do fiber host. */
+function findOwnerComponent(host: FrameworkInternal): { fiber: FrameworkInternal; name: string } | null {
+  let curr = host.return;
+  let guard = 0;
+  while (curr && guard++ < 200) {
+    const name = getFiberComponentName(curr);
+    if (name && !isFrameworkInternalComponent(name)) {
+      return { fiber: curr, name };
+    }
+    curr = curr.return;
+  }
+  return null;
+}
+
+function normalizePathCached(rawPath: string, caches: ScanCaches): string {
+  let cached = caches.paths.get(rawPath);
+  if (cached === undefined) {
+    cached = normalizeSourceFilePath(rawPath) || '';
+    caches.paths.set(rawPath, cached);
+  }
+  return cached;
+}
+
+function parseStackCached(stackString: string, caches: ScanCaches): ParsedDebugStack {
+  let cached = caches.stacks.get(stackString);
+  if (cached === undefined) {
+    cached = parseReact19DebugStack(stackString);
+    caches.stacks.set(stackString, cached);
+  }
+  return cached;
+}
+
+function sourceOf(fiber: FrameworkInternal, caches: ScanCaches): string {
   const src = fiber && fiber._debugSource;
   if (src && src.fileName) {
-    return `${normalizeSourceFilePath(src.fileName) || ''}:${typeof src.lineNumber === 'number' ? src.lineNumber : ''}`;
+    return `${normalizePathCached(src.fileName, caches)}:${typeof src.lineNumber === 'number' ? src.lineNumber : ''}`;
   }
   const stack = fiber && fiber._debugStack;
   if (stack && typeof stack.stack === 'string') {
-    const parsed = parseReact19DebugStack(stack.stack);
+    const parsed = parseStackCached(stack.stack, caches);
     if (parsed.fileName) return `${parsed.fileName}:${parsed.lineNumber ?? ''}`;
   }
   return '';
 }
 
-function componentFileOf(fiber: FrameworkInternal): string {
+function componentFileOf(fiber: FrameworkInternal, caches: ScanCaches): string {
   const src = fiber._debugSource || fiber._debugOwner?._debugSource;
-  if (src && src.fileName) return normalizeSourceFilePath(src.fileName) || '';
+  if (src && src.fileName) return normalizePathCached(src.fileName, caches);
   const stack = fiber._debugStack;
-  if (stack && typeof stack.stack === 'string') return parseReact19DebugStack(stack.stack).fileName || '';
+  if (stack && typeof stack.stack === 'string') return parseStackCached(stack.stack, caches).fileName || '';
   return '';
 }
 
@@ -87,22 +158,25 @@ function classAttrOf(el: HTMLElement): string {
   return typeof el.className === 'string' ? el.className : '';
 }
 
-function signatureOf(el: HTMLElement, originalClasses?: string): InstanceSignature {
+function extractTarget(el: HTMLElement, caches: ScanCaches, originalClasses?: string): InstanceTarget {
   const tag = String(el.tagName || '').toLowerCase();
-  const host = ownFiber(el);
-  if (host) {
-    let curr = host.return;
-    let guard = 0;
-    while (curr && guard++ < 200) {
-      const name = getFiberComponentName(curr);
-      if (name && !isFrameworkInternalComponent(name)) {
-        return { strategy: 'component', key: `${tag}|${name}|${componentFileOf(curr)}|${sourceOf(host)}` };
-      }
-      curr = curr.return;
+  const own = ownFiberWithKey(el);
+  const fiberKey = own ? own.key : null;
+  if (own) {
+    const owner = findOwnerComponent(own.fiber);
+    if (owner) {
+      return {
+        strategy: 'component',
+        tag,
+        fiberKey,
+        componentName: owner.name,
+        componentFile: componentFileOf(owner.fiber, caches),
+        source: sourceOf(own.fiber, caches),
+      };
     }
   }
   const classes = normalizeClassList(originalClasses ?? classAttrOf(el));
-  return { strategy: 'classes', key: classes ? `${tag}|${classes}` : null };
+  return { strategy: 'classes', tag, fiberKey, classes };
 }
 
 /** Nó do próprio canvas (shadow host `#ajeito-root` ou marcado `data-ajeito-ignore`)? */
@@ -124,16 +198,18 @@ export function findPageInstances(
 ): PageInstancesResult {
   const self: PageInstancesResult = { count: 1, matchStrategy: 'classes', elements: [el] };
   if (!el || !el.tagName) return self;
-  const sig = signatureOf(el, options.originalClasses);
-  self.matchStrategy = sig.strategy;
-  if (!sig.key) return self;
+
+  const caches: ScanCaches = { paths: new Map(), stacks: new Map() };
+  const target = extractTarget(el, caches, options.originalClasses);
+  self.matchStrategy = target.strategy;
+  if (target.strategy === 'classes' && !target.classes) return self;
 
   const doc = options.root ?? (typeof document !== 'undefined' ? document : null);
   if (!doc || typeof doc.querySelectorAll !== 'function') return self;
 
   let candidates: ArrayLike<Element>;
   try {
-    candidates = doc.querySelectorAll(String(el.tagName).toLowerCase());
+    candidates = doc.querySelectorAll(target.tag);
   } catch {
     return self;
   }
@@ -141,21 +217,55 @@ export function findPageInstances(
   const elements: HTMLElement[] = [];
   let sawSelf = false;
   const limit = Math.min(candidates.length, PAGE_INSTANCES_MAX_SCAN);
-  for (let i = 0; i < limit && elements.length < PAGE_INSTANCES_MAX_MATCHES; i++) {
-    const cand = candidates[i] as HTMLElement;
-    if (cand === el) {
-      sawSelf = true;
-      elements.push(el);
-      continue;
+  const targetTagName = el.tagName;
+
+  if (target.strategy === 'component') {
+    for (let i = 0; i < limit && elements.length < PAGE_INSTANCES_MAX_MATCHES; i++) {
+      const cand = candidates[i] as HTMLElement;
+      if (cand === el) {
+        sawSelf = true;
+        elements.push(el);
+        continue;
+      }
+      if (cand.tagName !== targetTagName && String(cand.tagName || '').toLowerCase() !== target.tag) continue;
+      const candHost = ownFiberFast(cand, target.fiberKey);
+      if (!candHost) continue;
+      const owner = findOwnerComponent(candHost);
+      if (!owner || owner.name !== target.componentName) continue;
+      if (componentFileOf(owner.fiber, caches) !== target.componentFile) continue;
+      if (sourceOf(candHost, caches) !== target.source) continue;
+      if (isCanvasNode(cand)) continue;
+      elements.push(cand);
     }
-    if (isCanvasNode(cand)) continue;
-    const other = signatureOf(cand);
-    if (other.strategy === sig.strategy && other.key === sig.key) elements.push(cand);
+  } else {
+    const classMatchCache = new Map<string, boolean>();
+    for (let i = 0; i < limit && elements.length < PAGE_INSTANCES_MAX_MATCHES; i++) {
+      const cand = candidates[i] as HTMLElement;
+      if (cand === el) {
+        sawSelf = true;
+        elements.push(el);
+        continue;
+      }
+      if (cand.tagName !== targetTagName && String(cand.tagName || '').toLowerCase() !== target.tag) continue;
+      const rawClass = classAttrOf(cand);
+      if (!rawClass) continue;
+      let matched = classMatchCache.get(rawClass);
+      if (matched === undefined) {
+        matched = normalizeClassList(rawClass) === target.classes;
+        classMatchCache.set(rawClass, matched);
+      }
+      if (!matched) continue;
+      const candHost = ownFiberFast(cand, target.fiberKey);
+      if (candHost && findOwnerComponent(candHost)) continue;
+      if (isCanvasNode(cand)) continue;
+      elements.push(cand);
+    }
   }
+
   // O próprio elemento sempre conta (pode estar fora da janela varrida ou num Shadow DOM).
   if (!sawSelf) {
     if (elements.length >= PAGE_INSTANCES_MAX_MATCHES) elements.pop();
     elements.unshift(el);
   }
-  return { count: elements.length, matchStrategy: sig.strategy, elements };
+  return { count: elements.length, matchStrategy: target.strategy, elements };
 }

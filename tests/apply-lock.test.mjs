@@ -403,4 +403,91 @@ describe('Instâncias iguais na página (page-instances)', () => {
     assert.equal(res.count, 500);
     assert.ok(res.elements.includes(first));
   });
+
+  it('React 19 _debugStack: casa por componente + arquivo + linha e evita parse em componentes diferentes', () => {
+    const dom = createFakeDom();
+    dom.document.querySelectorAll = (sel) => dom.body.querySelectorAll(sel);
+    const parsedStacks = [];
+    const code = [
+      bundleStyleCode('src-canvas/core/fiber-inspector/source-paths.ts'),
+      `const __origParse = parseReact19DebugStack;
+       parseReact19DebugStack = function(s) { __onParse(s); return __origParse(s); };`,
+      bundleStyleCode('src-canvas/core/fiber-inspector/fiber-nodes.ts'),
+      bundleStyleCode('src-canvas/core/page-instances.ts'),
+      'return { findPageInstances };',
+    ].join('\n');
+    const { findPageInstances } = new Function('window', 'document', 'HTMLElement', '__onParse', code)(
+      dom.window,
+      dom.document,
+      FakeNode,
+      (s) => parsedStacks.push(s)
+    );
+
+    const withReact19Fiber = (node, compName, file, line, fiberKey = '__reactFiber$r19') => {
+      function Comp() {}
+      Object.defineProperty(Comp, 'name', { value: compName });
+      const comp = {
+        type: Comp,
+        _debugStack: { stack: `Error\n    at ${compName} (http://localhost:5173/${file}:5:3)` },
+        return: null,
+      };
+      node[fiberKey] = {
+        type: node.tagName.toLowerCase(),
+        return: comp,
+        _debugStack: { stack: `Error\n    at ${node.tagName.toLowerCase()} (http://localhost:5173/${file}:${line}:7)` },
+      };
+      return node;
+    };
+
+    const a = withReact19Fiber(el(dom, 'div'), 'Card', 'src/Card.tsx', 18);
+    const b = withReact19Fiber(el(dom, 'div'), 'Card', 'src/Card.tsx', 18);
+    withReact19Fiber(el(dom, 'div'), 'Card', 'src/Card.tsx', 42); // outra linha no mesmo componente
+    for (let i = 0; i < 15; i++) {
+      withReact19Fiber(el(dom, 'div'), 'OtherComp', `src/Other${i}.tsx`, 10 + i);
+    }
+
+    const res = findPageInstances(a);
+    assert.equal(res.matchStrategy, 'component');
+    assert.deepEqual(res.elements, [a, b]);
+    assert.equal(res.count, 2);
+    assert.equal(
+      parsedStacks.some((s) => s.includes('OtherComp')),
+      false,
+      'parseReact19DebugStack não deve rodar em candidatos com componente dono diferente'
+    );
+    assert.equal(parsedStacks.length, 3, 'stacks repetidos devem ser parseados apenas uma vez por varredura');
+  });
+
+  it('multi-root React: candidatos com sufixo __reactFiber$ distinto ainda casam via fallback', () => {
+    const { dom, findPageInstances } = load();
+    const attach = (node, key, compName, file, line) => {
+      function Comp() {}
+      Object.defineProperty(Comp, 'name', { value: compName });
+      const comp = { type: Comp, _debugSource: { fileName: `/app/${file}`, lineNumber: 1 }, return: null };
+      node[key] = { type: node.tagName.toLowerCase(), return: comp, _debugSource: { fileName: `/app/${file}`, lineNumber: line } };
+      return node;
+    };
+    const root1 = attach(el(dom, 'button'), '__reactFiber$rootA', 'ActionBtn', 'src/ActionBtn.tsx', 9);
+    const root2 = attach(el(dom, 'button'), '__reactFiber$rootB', 'ActionBtn', 'src/ActionBtn.tsx', 9);
+    attach(el(dom, 'button'), '__reactFiber$rootC', 'OtherBtn', 'src/OtherBtn.tsx', 9);
+
+    const res = findPageInstances(root1);
+    assert.equal(res.matchStrategy, 'component');
+    assert.deepEqual(res.elements, [root1, root2]);
+  });
+
+  it('estratégia classes exclui candidato com mesmas classes que possui componente React', () => {
+    const { dom, findPageInstances } = load();
+    const plain1 = el(dom, 'div', 'pill active');
+    const plain2 = el(dom, 'div', 'active pill');
+    const reactOwned = withFiber(el(dom, 'div', 'pill active'), 'StatusBadge', 'src/Badge.tsx', 7);
+    // Elemento com fiber host sem componente de usuário continua na estratégia classes
+    const hostOnly = el(dom, 'div', 'pill active');
+    hostOnly['__reactFiber$x1'] = { type: 'div', return: null };
+
+    const res = findPageInstances(plain1);
+    assert.equal(res.matchStrategy, 'classes');
+    assert.deepEqual(res.elements, [plain1, plain2, hostOnly]);
+    assert.equal(res.elements.includes(reactOwned), false);
+  });
 });
