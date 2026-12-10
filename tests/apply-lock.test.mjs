@@ -61,6 +61,7 @@ function makeEnv() {
       'src-canvas/ui/html-escape.ts',
       'src-canvas/ui/floating-hud/hud-helpers.ts',
       'src-canvas/ui/apply-plan.ts',
+      'src-canvas/ui/overlay-a11y.ts',
       'src-canvas/core/interaction-lock.ts',
       'src-canvas/ui/apply-lock.ts',
     ],
@@ -123,14 +124,32 @@ describe('ApplyLock: apresentação e correlação do overlay', () => {
   const sent = { ...payload(), attemptId };
   beforeEach(() => { env = makeEnv(); });
 
-  it('abre um diálogo focado, apresenta o plano e bloqueia a interação', () => {
+  it('abre um <dialog> nativo focado, marca camadas irmãs como inert no fallback e bloqueia a interação', () => {
+    const siblingLayer = new FakeNode('div', env.dom.document);
+    siblingLayer.className = 'ajeito-ui-layer';
+    const triggerBtn = new FakeNode('button', env.dom.document);
+    siblingLayer.appendChild(triggerBtn);
+    env.container.appendChild(siblingLayer);
+    triggerBtn.focus();
+
     env.lock.open(sent);
-    const card = env.container.querySelector('.ajeito-apply-lock-card');
-    assert.equal(card.getAttribute('role'), 'dialog');
-    assert.equal(card.getAttribute('aria-modal'), 'true');
-    assert.equal(env.dom.document.activeElement, card);
-    assert.match(overlay(env).innerHTML, /Button/);
+    const dialog = overlay(env);
+    assert.equal(dialog.tagName, 'DIALOG');
+    assert.equal(dialog.getAttribute('aria-labelledby'), 'ajeito-apply-lock-title');
+    assert.equal(dialog.getAttribute('aria-describedby'), 'ajeito-apply-lock-status');
+    assert.equal(dialog.hasAttribute('open'), true);
+    assert.equal(dialog.querySelector('.ajeito-apply-lock-card').getAttribute('role'), null);
+    assert.equal(env.dom.document.activeElement, dialog);
+    assert.equal(siblingLayer.hasAttribute('inert'), true);
+    assert.match(dialog.innerHTML, /Button/);
     assert.deepEqual(env.lockChanges, [true]);
+
+    const cancelEvt = { type: 'cancel', bubbles: false, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+    dialog.dispatchEvent(cancelEvt);
+    assert.equal(cancelEvt.defaultPrevented, true);
+    assert.equal(env.lock.isLocked(), false);
+    assert.equal(siblingLayer.hasAttribute('inert'), false);
+    assert.equal(env.dom.document.activeElement, triggerBtn);
   });
 
   it('respeita o identificador e aplica somente o resultado correspondente', () => {

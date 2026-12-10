@@ -132,7 +132,7 @@ export function renderTypographySection(this: FloatingHUD, v: HudViewModel): str
           <div class="ajeito-prop-grid">
             <div class="ajeito-prop ajeito-prop--wide">
               <span class="ajeito-prop-caption">Família</span>
-              <button type="button" class="ajeito-field ajeito-field--select" data-field-menu="fontFamily" aria-haspopup="menu" aria-expanded="false" aria-label="Família: ${escapeHtml(familyLabel)}">
+              <button type="button" class="ajeito-field ajeito-field--select" data-field-menu="fontFamily" aria-haspopup="menu" aria-expanded="false" aria-controls="ajeito-hud-field-menu" aria-label="Família: ${escapeHtml(familyLabel)}">
                 <span class="ajeito-field-value">${escapeHtml(familyLabel)}</span>
                 <span class="ajeito-field-chevron" aria-hidden="true">${AjeitoIcons.chevronDown(12)}</span>
               </button>

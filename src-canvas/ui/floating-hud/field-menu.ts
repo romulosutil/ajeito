@@ -6,10 +6,14 @@
 
 import type { EditTargetSnapshot } from '../../core/edit-target';
 import type { FloatingHUD } from '../floating-hud';
+import { restoreFocus } from '../overlay-a11y';
+
+export const HUD_FIELD_MENU_ID = 'ajeito-hud-field-menu';
 
 export function createFieldMenu(this: FloatingHUD): void {
   if (typeof document === 'undefined' || typeof document.createElement !== 'function') return;
   const menu = document.createElement('div');
+  menu.id = HUD_FIELD_MENU_ID;
   menu.className = 'ajeito-menu ajeito-hud-menu';
   menu.setAttribute('role', 'menu');
   menu.hidden = true;
@@ -74,8 +78,10 @@ export function createFieldMenu(this: FloatingHUD): void {
       e.stopPropagation();
       const trigger = this.openMenu?.trigger;
       this.closeFieldMenu();
-      trigger?.focus?.();
+      restoreFocus(trigger);
     } else if (e.key === 'Tab') {
+      const trigger = this.openMenu?.trigger;
+      restoreFocus(trigger);
       this.closeFieldMenu();
     }
   });
@@ -112,6 +118,8 @@ export function openFieldMenu(
   }
 
   if (menu.innerHTML !== html) menu.innerHTML = html;
+  const menuLabel = trigger.getAttribute('aria-label')?.trim() || trigger.textContent?.trim() || key;
+  menu.setAttribute('aria-label', menuLabel);
   menu.hidden = false;
   trigger.setAttribute('aria-expanded', 'true');
   this.openMenu = { key, trigger, suppressedShield, editCtx };
@@ -175,6 +183,7 @@ export function closeFieldMenu(this: FloatingHUD): void {
   }
   if (this.menuEl) {
     this.menuEl.hidden = true;
+    this.menuEl.removeAttribute('aria-label');
     this.menuEl.innerHTML = '';
   }
   if (state) {

@@ -316,6 +316,8 @@ export const DEVMODE_TOOLBAR_TOASTS_STYLES = `
         user-select: text;
       }
       .ajeito-send-entry { padding: 8px 0; border-bottom: 1px solid #475569; }
+      .ajeito-send-dialog:focus { outline: none; }
+      .ajeito-send-dialog:focus-visible,
       .ajeito-send-dialog :focus-visible, .ajeito-send-more :focus-visible,
       .ajeito-send-status :focus-visible, .ajeito-topbar :focus-visible,
       .ajeito-hud summary:focus-visible, .ajeito-layer-item:focus-visible {

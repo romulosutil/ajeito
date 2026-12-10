@@ -127,6 +127,7 @@ export function loadFloatingHudClasses({ window, document, HTMLElement, extra = 
     bundleStyleCode('src-canvas/ui/grid-editor.ts'),
     bundleStyleCode('src-canvas/ui/smart-selection.ts'),
     bundleStyleCode('src-canvas/ui/screen-preview.ts'),
+    bundleStyleCode('src-canvas/ui/overlay-a11y.ts'),
     // Módulos do HUD (src-canvas/ui/floating-hud/*) em ordem topológica + a entrada floating-hud.ts.
     ...floatingHudFiles().map((rel) => bundleStyleCode(rel)),
     'return { SessionStore, FloatingHUD, setCustomTailwindColors, clearCustomTailwindColors };',
