@@ -19,8 +19,6 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import http from 'node:http';
-import https from 'node:https';
 import {
   PORT,
   APP_EXIT,
@@ -29,16 +27,15 @@ import {
   FRAMEWORK_DEFAULT_PORTS,
 } from './config.mjs';
 import { parseFlagValue } from './args.mjs';
+import { isWeakSource, probeAppUrl } from './app-url-probe.mjs';
+
+export { isWeakSource, probeAppUrl };
 
 const STATE_FILENAME = '.ajeito-state.json';
-const CANVAS_MARKER = 'ajeito-canvas.js';
 const SCRIPT_ORDER = ['dev', 'start', 'serve', 'preview'];
 const DEV_SCRIPT_ORDER = ['dev', 'start', 'serve'];
 const CONFIG_EXTS = ['ts', 'js', 'mjs', 'mts', 'cjs', 'cts'];
 const ENV_FILES = ['.env.development', '.env.local', '.env'];
-const DEFAULT_HOSTS = ['localhost', '127.0.0.1', '::1'];
-const DEFAULT_TIMEOUT_MS = 800;
-const DEFAULT_BODY_LIMIT = 256 * 1024;
 const AJEITO_DEFAULT_PORT = 4747;
 
 const toPosix = (p) => p.split(path.sep).join('/');
@@ -379,103 +376,6 @@ function pickDevCommand(rootDir, appDirs, winner) {
     if (cmd) return cmd;
   }
   return null;
-}
-
-/** Uma requisição GET `/`: `{ ok, canvas }` (canvas = true/false/null). */
-function probeOnce(host, port, { protocol = 'http:', timeoutMs = DEFAULT_TIMEOUT_MS, bodyLimit = DEFAULT_BODY_LIMIT } = {}) {
-  return new Promise((resolve) => {
-    let settled = false;
-    let responded = false;
-    let body = '';
-    let timer = null;
-    let req = null;
-    const finish = (value) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      try {
-        req?.destroy();
-      } catch {}
-      resolve(value);
-    };
-    const partial = () => (body.includes(CANVAS_MARKER) ? true : null);
-    const arm = (ms) => {
-      clearTimeout(timer);
-      timer = setTimeout(() => finish(responded ? { ok: true, canvas: partial() } : { ok: false }), ms);
-    };
-    const mod = protocol === 'https:' ? https : http;
-    try {
-      req = mod.request(
-        {
-          hostname: host,
-          port,
-          path: '/',
-          method: 'GET',
-          agent: false,
-          rejectUnauthorized: false,
-          headers: { Accept: 'text/html,*/*;q=0.8', 'User-Agent': 'ajeito-cli' },
-        },
-        (res) => {
-          responded = true;
-          arm(timeoutMs * 2);
-          res.setEncoding('utf8');
-          res.on('data', (chunk) => {
-            body += chunk;
-            if (body.includes(CANVAS_MARKER)) finish({ ok: true, canvas: true });
-            else if (body.length >= bodyLimit) finish({ ok: true, canvas: false });
-          });
-          res.on('end', () => finish({ ok: true, canvas: body.includes(CANVAS_MARKER) }));
-          res.on('error', () => finish({ ok: true, canvas: partial() }));
-        }
-      );
-    } catch {
-      resolve({ ok: false });
-      return;
-    }
-    arm(timeoutMs);
-    req.on('error', () => finish(responded ? { ok: true, canvas: partial() } : { ok: false }));
-    req.end();
-  });
-}
-
-/** Sonda uma candidata em todos os hosts (em paralelo) e escolhe o host da URL. */
-async function probeCandidate(candidate, opts) {
-  const hosts = candidate.host && !DEFAULT_HOSTS.includes(candidate.host) ? [candidate.host] : opts.hosts || DEFAULT_HOSTS;
-  const results = await Promise.all(hosts.map((h) => probeOnce(h, candidate.port, { ...opts, protocol: candidate.protocol || 'http:' })));
-  const byHost = Object.fromEntries(hosts.map((h, i) => [h, results[i]]));
-  const order = [
-    ['localhost', 'localhost'],
-    ['::1', 'localhost'],
-    ['127.0.0.1', '127.0.0.1'],
-    ...hosts.filter((h) => !DEFAULT_HOSTS.includes(h)).map((h) => [h, h]),
-  ];
-  for (const [probed, urlHost] of order) {
-    if (byHost[probed]?.ok) return { running: true, host: urlHost, canvasDetected: byHost[probed].canvas };
-  }
-  return { running: false };
-}
-
-/**
- * Origem sem evidência no projeto (padrão do framework ou porta comum): pode ser OUTRO app da máquina
- * escutando ali. Só é aceita se o HTML servido trouxer `ajeito-canvas.js`.
- */
-export function isWeakSource(source) {
-  return source === 'fallback' || String(source).startsWith('default:');
-}
-
-/**
- * Sonda as candidatas em paralelo; vence a 1ª (na ordem de prioridade) que respondeu HTTP.
- * Candidatas fracas (`isWeakSource`) só vencem com `canvasDetected === true`.
- * @param {Array<{port:number, source:string, host?:string, protocol?:string}>} candidates
- * @param {{ timeoutMs?: number, bodyLimit?: number, hosts?: string[] }} [opts]
- */
-export async function probeAppUrl(candidates, opts = {}) {
-  const results = await Promise.all(candidates.map((c) => probeCandidate(c, opts)));
-  const idx = results.findIndex(
-    (r, i) => r.running && (!isWeakSource(candidates[i].source) || r.canvasDetected === true)
-  );
-  if (idx === -1) return { running: false, candidate: null, host: null, canvasDetected: null };
-  return { running: true, candidate: candidates[idx], host: results[idx].host, canvasDetected: results[idx].canvasDetected };
 }
 
 /** Normaliza a rota (`inbox` → `/inbox`, `//a//b` → `/a/b`), preservando query/hash. */

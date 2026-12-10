@@ -261,6 +261,121 @@ describe('ajeito app: sondagem HTTP', () => {
     assert.equal(r2.candidate.port, portWith);
   });
 
+  it('curto-circuita fallback TCP travado e fallback com body HTTP travado sem esperar timeout', async () => {
+    const sockets = new Set();
+    const stalledTcp = net.createServer((socket) => {
+      sockets.add(socket);
+      socket.on('close', () => sockets.delete(socket));
+    });
+    const stalledBody = http.createServer((_req, res) => {
+      sockets.add(res.socket);
+      res.socket.on('close', () => sockets.delete(res.socket));
+      res.writeHead(200, { 'Content-Type': 'text/html' });
+      res.write('<html><body>carregando...');
+    });
+    await new Promise((r) => stalledTcp.listen(0, '127.0.0.1', r));
+    await new Promise((r) => stalledBody.listen(0, '127.0.0.1', r));
+    const tcpPort = stalledTcp.address().port;
+    const bodyPort = stalledBody.address().port;
+    try {
+      const t0 = performance.now();
+      const rTcp = await probeAppUrl(
+        [
+          { port: portWith, source: 'package.json:dev' },
+          { port: tcpPort, source: 'fallback' },
+        ],
+        { timeoutMs: 800, hosts: ['127.0.0.1'] }
+      );
+      const tcpElapsed = performance.now() - t0;
+      assert.equal(rTcp.running, true);
+      assert.equal(rTcp.candidate.port, portWith);
+      assert.equal(rTcp.canvasDetected, true);
+      assert.ok(tcpElapsed < 300, `esperava curto-circuito rápido com fallback TCP travado, levou ${tcpElapsed.toFixed(1)}ms`);
+
+      const t1 = performance.now();
+      const rBody = await probeAppUrl(
+        [
+          { port: portWith, source: 'package.json:dev' },
+          { port: bodyPort, source: 'fallback' },
+        ],
+        { timeoutMs: 800, hosts: ['127.0.0.1'] }
+      );
+      const bodyElapsed = performance.now() - t1;
+      assert.equal(rBody.running, true);
+      assert.equal(rBody.candidate.port, portWith);
+      assert.equal(rBody.canvasDetected, true);
+      assert.ok(bodyElapsed < 300, `esperava curto-circuito rápido com body HTTP travado, levou ${bodyElapsed.toFixed(1)}ms`);
+    } finally {
+      for (const s of sockets) s.destroy();
+      stalledTcp.close();
+      stalledBody.closeAllConnections?.();
+      stalledBody.close();
+    }
+  });
+
+  it('preserva prioridade (candidata mais lenta de maior prioridade vence) e fonte fraca sem canvas não aborta inferiores', async () => {
+    const sockets = new Set();
+    const slowPrimary = http.createServer((_req, res) => {
+      const timer = setTimeout(() => {
+        if (!res.writableEnded) {
+          res.setHeader('Content-Type', 'text/html');
+          res.end('<html><body><script src="http://localhost:4747/ajeito-canvas.js"></script></body></html>');
+        }
+      }, 120);
+      res.on('close', () => clearTimeout(timer));
+    });
+    const stalledTcp = net.createServer((socket) => {
+      sockets.add(socket);
+      socket.on('close', () => sockets.delete(socket));
+    });
+    await new Promise((r) => slowPrimary.listen(0, '127.0.0.1', r));
+    await new Promise((r) => stalledTcp.listen(0, '127.0.0.1', r));
+    const slowPort = slowPrimary.address().port;
+    const tcpPort = stalledTcp.address().port;
+    try {
+      // Candidata 0 (mais lenta) deve vencer candidata 1 (rápida); candidata 2 (travada) é abortada sem esperar 800ms
+      const t0 = performance.now();
+      const r1 = await probeAppUrl(
+        [
+          { port: slowPort, source: 'package.json:dev' },
+          { port: portWithout, source: 'config:vite.config.ts' },
+          { port: tcpPort, source: 'fallback' },
+        ],
+        { timeoutMs: 800, hosts: ['127.0.0.1'] }
+      );
+      const elapsed = performance.now() - t0;
+      assert.equal(r1.running, true);
+      assert.equal(r1.candidate.port, slowPort);
+      assert.equal(r1.canvasDetected, true);
+      assert.ok(elapsed < 500, `esperava abortar fallback travado sem esperar timeout, levou ${elapsed.toFixed(1)}ms`);
+
+      // Fonte fraca rápida sem ajeito-canvas.js NÃO pode abortar a candidata inferior mais lenta
+      const r2 = await probeAppUrl(
+        [
+          { port: portWithout, source: 'default:vite' },
+          { port: portWithout, source: 'fallback' },
+          { port: slowPort, source: 'fallback' },
+        ],
+        { timeoutMs: 800, hosts: ['127.0.0.1'] }
+      );
+      assert.equal(r2.running, true);
+      assert.equal(r2.candidate.port, slowPort);
+      assert.equal(r2.canvasDetected, true);
+
+      // Quando todas falham ou travam, retorna not-running limpo
+      const r3 = await probeAppUrl(
+        [{ port: tcpPort, source: 'fallback' }],
+        { timeoutMs: 120, hosts: ['127.0.0.1'] }
+      );
+      assert.deepEqual(r3, { running: false, candidate: null, host: null, canvasDetected: null });
+    } finally {
+      for (const s of sockets) s.destroy();
+      slowPrimary.closeAllConnections?.();
+      slowPrimary.close();
+      stalledTcp.close();
+    }
+  });
+
   it('resolveAppStatus monta URL com --route e o resultado do contrato', async () => {
     const root = mkProject({ 'package.json': { scripts: { dev: `vite --port ${portWith}` } } });
     const res = await resolveAppStatus(root, { ...FAST, route: 'inbox' });
