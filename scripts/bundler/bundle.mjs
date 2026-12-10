@@ -9,6 +9,7 @@ import vm from 'node:vm';
 import { DEFAULT_ENTRY, DEFAULT_OUTPUT, ROOT_DIR } from './paths.mjs';
 import { buildDependencyGraph } from './graph.mjs';
 import { transformModuleCode } from './transform.mjs';
+import { compactJs, minifyShadowHostStyles } from './minify.mjs';
 import { graphFingerprint } from './sources.mjs';
 
 /**
@@ -53,20 +54,13 @@ export async function bundle(options = {}) {
 
   for (const filePath of orderedFiles) {
     const raw = fs.readFileSync(filePath, 'utf8').replace(/\r\n/g, '\n');
-    const relPath = path.relative(ROOT_DIR, filePath).replace(/\\/g, '/');
 
     // Se o arquivo for puramente interfaces/tipos (schema.ts) e não tiver código JS em runtime, pode ser ignorado ou incluir constantes
     const transformed = transformModuleCode(raw, filePath);
+    const compacted = compactJs(minifyShadowHostStyles(transformed, filePath));
 
-    if (transformed.length > 0) {
-      moduleBlocks.push(`  // ============================================================================
-  // MÓDULO: ${relPath}
-  // ============================================================================
-
-${transformed
-  .split('\n')
-  .map((line) => (line.length > 0 ? `  ${line}` : ''))
-  .join('\n')}`);
+    if (compacted.length > 0) {
+      moduleBlocks.push(compacted);
     }
   }
 
@@ -78,25 +72,21 @@ ${transformed
  * Gerado automaticamente pelo Bundler Embutido Zero-Configuração do Ajeito.
  */
 (function () {
-  'use strict';
-
-  if (typeof window === 'undefined' || window.__AJEITO_INSTANCE__) {
-    return;
-  }
-
-${moduleBlocks.join('\n\n')}
-
-  function mount() {
-    if (!window.__AJEITO_INSTANCE__) {
-      window.__AJEITO_INSTANCE__ = new AjeitoCanvasApp();
-    }
-  }
-
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', mount, { once: true });
-  } else {
-    mount();
-  }
+'use strict';
+if (typeof window === 'undefined' || window.__AJEITO_INSTANCE__) {
+return;
+}
+${moduleBlocks.join('\n')}
+function mount() {
+if (!window.__AJEITO_INSTANCE__) {
+window.__AJEITO_INSTANCE__ = new AjeitoCanvasApp();
+}
+}
+if (document.readyState === 'loading') {
+document.addEventListener('DOMContentLoaded', mount, { once: true });
+} else {
+mount();
+}
 })();
 `;
 

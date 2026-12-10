@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { readFloatingHudSource } from './helpers/floating-hud-source.mjs';
+import { extractFunction } from './helpers/bundle-extract.mjs';
 
 const bundleContent = fs.readFileSync('scripts/ajeito-canvas.js', 'utf8');
 const shadowHostTs = readShadowHostSource();
@@ -162,11 +163,12 @@ describe('Exibição Contextual Inteligente & Memória do Usuário (Smart Contex
   // Extrai a função inferOptimalOpenSections e helpers diretamente do bundle
   const inferOptimalCode = (() => {
     const start = bundleContent.indexOf('const TEXT_PURE_TAGS');
-    const end = bundleContent.indexOf('return sections;\n  }');
-    if (start === -1 || end === -1) {
+    const fnStart = bundleContent.indexOf('function inferOptimalOpenSections', start);
+    if (start === -1 || fnStart === -1) {
       throw new Error('Não foi possível encontrar inferOptimalOpenSections e dependências no bundle');
     }
-    return bundleContent.slice(start, end + 20);
+    const fnCode = extractFunction(bundleContent, 'inferOptimalOpenSections', start);
+    return `${bundleContent.slice(start, fnStart)}\n${fnCode}`;
   })();
   const inferOptimalOpenSections = new Function(`${inferOptimalCode}; return inferOptimalOpenSections;`)();
 

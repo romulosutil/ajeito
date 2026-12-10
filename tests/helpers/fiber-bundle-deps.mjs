@@ -1,3 +1,5 @@
+import { extractFunction } from './bundle-extract.mjs';
+
 /**
  * Dependências de `detectComponentBehaviors` extraídas do bundle para os testes que
  * rodam a função isolada (sem o IIFE completo): props higienizadas, detecção RSC e
@@ -12,12 +14,12 @@ function grab(bundle, re, label) {
 export function fiberBundleDeps(bundle) {
   return [
     grab(bundle, /const KNOWN_EVENT_HANDLERS = \[[\s\S]*?\];/, 'KNOWN_EVENT_HANDLERS'),
-    grab(bundle, /function normalizeSourceFilePath\([\s\S]*?\n  \}/, 'normalizeSourceFilePath'),
-    grab(bundle, /function parseReact19DebugStack\([\s\S]*?\n  \}/, 'parseReact19DebugStack'),
-    grab(bundle, /function getFiberComponentName\([\s\S]*?\n  \}/, 'getFiberComponentName'),
-    grab(bundle, /function isServerComponentInfo\([\s\S]*?\n  \}/, 'isServerComponentInfo'),
-    grab(bundle, /function sanitizeComponentProps\([\s\S]*?\n  \}/, 'sanitizeComponentProps'),
-    grab(bundle, /function extractComponentProps\([\s\S]*?\n  \}/, 'extractComponentProps'),
-    grab(bundle, /function detectRSC\([\s\S]*?\n  \}/, 'detectRSC'),
+    extractFunction(bundle, 'normalizeSourceFilePath'),
+    extractFunction(bundle, 'parseReact19DebugStack'),
+    extractFunction(bundle, 'getFiberComponentName'),
+    extractFunction(bundle, 'isServerComponentInfo'),
+    extractFunction(bundle, 'sanitizeComponentProps'),
+    extractFunction(bundle, 'extractComponentProps'),
+    extractFunction(bundle, 'detectRSC'),
   ].join('\n');
 }

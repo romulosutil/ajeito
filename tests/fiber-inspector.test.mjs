@@ -5,63 +5,49 @@ import { readSessionStoreSource } from './helpers/session-store-source.mjs';
 import path from 'node:path';
 import { readFloatingHudSource } from './helpers/floating-hud-source.mjs';
 import { readFiberInspectorSource } from './helpers/fiber-inspector-source.mjs';
+import { extractFunction } from './helpers/bundle-extract.mjs';
 
 // Extrai e valida a função diretamente do bundle e do source
 const bundleContent = fs.readFileSync('scripts/ajeito-canvas.js', 'utf8');
 
 // Extrai a implementação de normalizeSourceFilePath do bundle
-const normalizeFnMatch = bundleContent.match(/function normalizeSourceFilePath\([\s\S]*?\n  \}/);
-if (!normalizeFnMatch) {
-  throw new Error('Não foi possível encontrar normalizeSourceFilePath em scripts/ajeito-canvas.js');
-}
-const normalizeSourceFilePath = new Function(`${normalizeFnMatch[0]}; return normalizeSourceFilePath;`)();
+const normalizeFnCode = extractFunction(bundleContent, 'normalizeSourceFilePath');
+const normalizeSourceFilePath = new Function(`${normalizeFnCode}; return normalizeSourceFilePath;`)();
 
 // Extrai parseReact19DebugStack do bundle
-const parseStackMatch = bundleContent.match(/function parseReact19DebugStack\([\s\S]*?\n  \}/);
-if (!parseStackMatch) {
-  throw new Error('Não foi possível encontrar parseReact19DebugStack em scripts/ajeito-canvas.js');
-}
+const parseStackCode = extractFunction(bundleContent, 'parseReact19DebugStack');
 const parseReact19DebugStack = new Function(
-  `const normalizeSourceFilePath = ${normalizeFnMatch[0]}; ${parseStackMatch[0]}; return parseReact19DebugStack;`
+  `const normalizeSourceFilePath = ${normalizeFnCode}; ${parseStackCode}; return parseReact19DebugStack;`
 )();
 
 // Extrai classifyAtomicRole do bundle
-const classifyRoleMatch = bundleContent.match(/function classifyAtomicRole\([\s\S]*?\n  \}/);
+const classifyRoleCode = extractFunction(bundleContent, 'classifyAtomicRole');
 const classifyAtomicRole = new Function(
   `const ATOM_NAME_PATTERNS = /^(Button|IconButton|Badge|Tag|Input|TextInput|Textarea|Select|Checkbox|Radio|Switch|Toggle|Avatar|Icon|Label|Tooltip|Spinner|Skeleton|Separator|Divider|Chip|Link|Text|Heading)$/i;
    const MOLECULE_NAME_PATTERNS = /(Card|Field|FormItem|InputGroup|SearchBar|MenuItem|NavItem|ListItem|Stat|Metric|Alert|Toast|Banner|Breadcrumb|Pagination|Tabs|Accordion|Dropdown|Popover|Dialog|Modal|EmptyState)/i;
    const ORGANISM_NAME_PATTERNS = /(Header|Navbar|Footer|Sidebar|Hero|Pricing|Section|Table|DataGrid|Form|Feed|Timeline|Kanban|Dashboard|Carousel|Gallery|Auth|Checkout)/i;
    const PAGE_NAME_PATTERNS = /(Page|View|Screen|Layout|Template|Route)$/i;
-   ${classifyRoleMatch[0]};
+   ${classifyRoleCode};
    return classifyAtomicRole;`
 )();
 
 // Extrai sanitizeComponentProps do bundle
-const sanitizePropsMatch = bundleContent.match(/function sanitizeComponentProps\([\s\S]*?\n  \}/);
-if (!sanitizePropsMatch) {
-  throw new Error('Não foi possível encontrar sanitizeComponentProps em scripts/ajeito-canvas.js');
-}
-const sanitizeComponentProps = new Function(`${sanitizePropsMatch[0]}; return sanitizeComponentProps;`)();
+const sanitizePropsCode = extractFunction(bundleContent, 'sanitizeComponentProps');
+const sanitizeComponentProps = new Function(`${sanitizePropsCode}; return sanitizeComponentProps;`)();
 
 // Extrai extractComponentProps do bundle
-const extractPropsMatch = bundleContent.match(/function extractComponentProps\([\s\S]*?\n  \}/);
-if (!extractPropsMatch) {
-  throw new Error('Não foi possível encontrar extractComponentProps em scripts/ajeito-canvas.js');
-}
+const extractPropsCode = extractFunction(bundleContent, 'extractComponentProps');
 const extractComponentProps = new Function(
-  `${sanitizePropsMatch[0]}; ${extractPropsMatch[0]}; return extractComponentProps;`
+  `${sanitizePropsCode}; ${extractPropsCode}; return extractComponentProps;`
 )();
 
 // Extrai detectRSC do bundle
-const detectRscMatch = bundleContent.match(/function detectRSC\([\s\S]*?\n  \}/);
-if (!detectRscMatch) {
-  throw new Error('Não foi possível encontrar detectRSC em scripts/ajeito-canvas.js');
-}
+const detectRscCode = extractFunction(bundleContent, 'detectRSC');
 const KNOWN_HANDLERS_MATCH = bundleContent.match(/const KNOWN_EVENT_HANDLERS = \[[\s\S]*?\];/);
-const getFiberNameMatch = bundleContent.match(/function getFiberComponentName\([\s\S]*?\n  \}/);
-const serverInfoMatch = bundleContent.match(/function isServerComponentInfo\([\s\S]*?\n  \}/);
+const getFiberNameCode = extractFunction(bundleContent, 'getFiberComponentName');
+const serverInfoCode = extractFunction(bundleContent, 'isServerComponentInfo');
 const detectRSC = new Function(
-  `${KNOWN_HANDLERS_MATCH[0]}; ${getFiberNameMatch[0]}; ${serverInfoMatch[0]}; ${detectRscMatch[0]}; return detectRSC;`
+  `${KNOWN_HANDLERS_MATCH[0]}; ${getFiberNameCode}; ${serverInfoCode}; ${detectRscCode}; return detectRSC;`
 )();
 
 describe('Fiber Inspector & Source Map Normalization', () => {
@@ -415,9 +401,9 @@ describe('Fiber Inspector & Source Map Normalization', () => {
   });
 
   describe('Cadeia de Server Components (_debugOwner do React 19)', () => {
-    const collectMatch = bundleContent.match(/function collectServerOwners\([\s\S]*?\n  \}/);
+    const collectCode = extractFunction(bundleContent, 'collectServerOwners');
     const collectServerOwners = new Function(
-      `${serverInfoMatch[0]}; ${collectMatch[0]}; return collectServerOwners;`
+      `${serverInfoCode}; ${collectCode}; return collectServerOwners;`
     )();
 
     it('coleta ServerCard e Page a partir de um elemento host dono de servidor', () => {

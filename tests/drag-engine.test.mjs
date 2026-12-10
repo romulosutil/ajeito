@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { readSessionStoreSource } from './helpers/session-store-source.mjs';
+import { extractMethod } from './helpers/bundle-extract.mjs';
 
 const bundleContent = fs.readFileSync('scripts/ajeito-canvas.js', 'utf8');
 const dragEngineTs = fs.readFileSync('src-canvas/ui/drag-engine.ts', 'utf8');
@@ -11,9 +12,8 @@ const shadowHostTs = readShadowHostSource();
 const selectionOverlayTs = fs.readFileSync('src-canvas/ui/selection-overlay.ts', 'utf8');
 const schemaTs = fs.readFileSync('src-canvas/types/schema.ts', 'utf8');
 
-const inferTailwindMatch = bundleContent.match(/static inferTailwindIntent\(cssProperty, value(?:,\s*stateTarget[^)]*)?\) \{[\s\S]*?\n    \}/);
 const inferTailwindIntent = new Function(
-  `${inferTailwindMatch[0].replace(/static inferTailwindIntent\([^)]*\)/, 'function inferTailwindIntent(cssProperty, value, stateTarget, options)')}; return inferTailwindIntent;`
+  `${extractMethod(bundleContent, 'inferTailwindIntent').replace(/static inferTailwindIntent\([^)]*\)/, 'function inferTailwindIntent(cssProperty, value, stateTarget, options)')}; return inferTailwindIntent;`
 )();
 
 describe('Drag Engine & Smart Layout (Demanda 6 — Pós-MVP: Figma Canvas Pro)', () => {

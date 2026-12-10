@@ -29,6 +29,7 @@ import { bundle, buildCanvasWatcher } from './bundler/bundle.mjs';
 
 export { maskProtectedRegions } from './bundler/mask.mjs';
 export { compactStrippedCode, collapseDeclarationSignatures } from './bundler/compact.mjs';
+export { compactJs, minifyCss } from './bundler/minify.mjs';
 export { stripTypes } from './bundler/strip-types.mjs';
 export { transformModuleCode } from './bundler/transform.mjs';
 export { buildDependencyGraph } from './bundler/graph.mjs';

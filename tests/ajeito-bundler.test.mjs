@@ -8,6 +8,8 @@ import { fileURLToPath } from 'node:url';
 import {
   buildDependencyGraph,
   compactStrippedCode,
+  compactJs,
+  minifyCss,
   stripTypes,
   transformModuleCode,
   collapseDeclarationSignatures,
@@ -160,6 +162,66 @@ describe('Ajeito Bundler — bundle()', () => {
     const src = path.join(ROOT, 'src-canvas');
     assert.equal(computeSourceHash(src), computeSourceHash(src));
     assert.equal(computeSourceHash(path.join(makeTmpDir(), 'nada')), null);
+  });
+
+  it('gera bundle compactado sem banners MÓDULO, abaixo de 700 KB e com CSS do shadow-host minificado', async () => {
+    const res = await bundle({ write: false });
+    const size = Buffer.byteLength(res.code, 'utf8');
+    assert.ok(size < 700 * 1024, `esperava bundle < 700 KB, obteve ${(size / 1024).toFixed(2)} KB`);
+    assert.doesNotMatch(res.code, /MÓDULO:/);
+    assert.match(res.code, /const BASE_STYLES = `\n:host\{/);
+    assert.match(res.code, /calc\(100vw - 16px\)/);
+  });
+});
+
+describe('Ajeito Bundler — compactação JS e minificação CSS', () => {
+  it('compactJs remove comentários, linhas em branco e indentação preservando strings, templates e regex', () => {
+    const src = [
+      '  // comentário de linha',
+      '  /* bloco',
+      '     multilinha */',
+      '  const url = "http://localhost:4747/*não-é-comentário*/";',
+      '  const re = /foo\\/\\/bar\\/*baz*/g;',
+      '  const tpl = `',
+      '    linha 1',
+      '',
+      '    linha 2 ${/* inline */ 1 + 2}',
+      '  `;',
+      '  function f() {',
+      '    return/*sep*/url;',
+      '  }',
+    ].join('\n');
+
+    const out = compactJs(src);
+    assert.doesNotMatch(out, /comentário de linha/);
+    assert.doesNotMatch(out, /multilinha/);
+    assert.ok(out.includes('"http://localhost:4747/*não-é-comentário*/"'));
+    assert.ok(out.includes('/foo\\/\\/bar\\/*baz*/g'));
+    assert.ok(out.includes('`\n    linha 1\n\n    linha 2 ${ 1 + 2}\n  `'));
+    assert.ok(out.includes('return url;'));
+    new vm.Script(out);
+  });
+
+  it('minifyCss remove comentários e whitespace preservando strings, calc(), custom properties e \\n inicial', () => {
+    const css = `
+      /* comentário de seção */
+      :host {
+        --ajeito-accent: #3b82f6;
+        content: "a  :  b /* mantido */";
+      }
+      .ajeito-box > .item,
+      .ajeito-box :hover {
+        max-width: calc(100vw - 16px);
+        margin: var(--ajeito-space-1) calc(-1 * var(--ajeito-space-1));
+      }
+    `;
+    const out = minifyCss(css);
+    assert.ok(out.startsWith('\n'), 'deve preservar o \\n inicial esperado por part.slice(1)');
+    assert.doesNotMatch(out, /comentário de seção/);
+    assert.ok(out.includes('content:"a  :  b /* mantido */";'));
+    assert.ok(out.includes('max-width:calc(100vw - 16px);'));
+    assert.ok(out.includes('calc(-1 * var(--ajeito-space-1))'));
+    assert.ok(out.includes('.ajeito-box>.item,.ajeito-box :hover{'));
   });
 });
 

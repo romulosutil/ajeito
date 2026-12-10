@@ -194,7 +194,8 @@ describe('QA 9 — Rótulos vindos da página são escapados antes de innerHTML'
 
   it('html-escape.ts exporta escapeHtmlLabel e o bundle inclui o módulo', () => {
     match(htmlEscapeTs, /export function escapeHtmlLabel\(value: unknown\): string/);
-    match(bundle, /MÓDULO: src-canvas\/ui\/html-escape\.ts/);
+    match(bundle, /\bfunction escapeHtmlLabel\(/);
+    assert.equal(escapeHtmlLabel('<a&"b">'), '&lt;a&amp;&quot;b&quot;&gt;');
   });
 
   it('selection-overlay escapa o nome nos badges de hover e de seleção (fonte e bundle)', () => {
@@ -244,9 +245,7 @@ describe('QA 11 — TopBar relê o modo de edição do store a cada render', () 
   it('bundle: render() da TopBarBridge faz o mesmo', () => {
     const classStart = bundle.indexOf('class TopBarBridge {');
     assert.ok(classStart > 0);
-    const header = bundle.slice(classStart).match(/^([ \t]+)render\(\) \{/m);
-    assert.ok(header);
-    const body = extractBlock(bundle, /^[ \t]+render\(\) \{/, header[1], classStart);
+    const body = extractBlock(bundle, /^[ \t]*render\(\) \{/, '', classStart);
     assertOrder(body);
   });
 });
@@ -270,7 +269,7 @@ describe('QA 12 — Handler SSE highlight usa métodos existentes do SelectionEn
 
   it('todo this.selectionEngine.X( do bundle existe na classe SelectionEngine do bundle', () => {
     const cls = extractBlock(bundle, /^  class SelectionEngine \{/, '  ');
-    const declared = new Set([...cls.matchAll(/^    (?:async\s+)?([A-Za-z_$][\w$]*)\([^)]*\)\s*\{/gm)].map((m) => m[1]));
+    const declared = new Set([...cls.matchAll(/^[ \t]*(?:async\s+)?([A-Za-z_$][\w$]*)\([^)]*\)\s*\{/gm)].map((m) => m[1]));
     const called = new Set([...bundle.matchAll(/this\.selectionEngine\.([A-Za-z_$][\w$]*)\(/g)].map((m) => m[1]));
     const missing = [...called].filter((n) => !declared.has(n));
     assert.deepEqual(missing, [], `métodos inexistentes no SelectionEngine (bundle): ${missing.join(', ')}`);
@@ -295,15 +294,15 @@ describe('QA 17 — TopBar cabe na viewport em telas estreitas', () => {
 
   it('.ajeito-topbar limita largura e rola horizontalmente (fonte e bundle)', () => {
     for (const text of [shadowHostTs, bundle]) {
-      const rule = text.match(/\.ajeito-topbar \{([\s\S]*?)\n\s*\}/);
+      const rule = text.match(/\.ajeito-topbar\s*\{([^}]*)\}/);
       assert.ok(rule, '.ajeito-topbar não encontrado');
       const css = rule[1];
       match(css, /max-width:\s*calc\(100vw - 16px\);/);
       match(css, /box-sizing:\s*border-box;/);
       match(css, /overflow-x:\s*auto;/);
       match(css, /scrollbar-width:\s*none;/);
-      match(text, /\.ajeito-topbar > \* \{\s*flex-shrink:\s*0;\s*\}/);
-      match(text, /\.ajeito-topbar::-webkit-scrollbar \{\s*display:\s*none;\s*\}/);
+      match(text, /\.ajeito-topbar\s*>\s*\*\s*\{\s*flex-shrink:\s*0;\s*\}/);
+      match(text, /\.ajeito-topbar::-webkit-scrollbar\s*\{\s*display:\s*none;\s*\}/);
     }
   });
 

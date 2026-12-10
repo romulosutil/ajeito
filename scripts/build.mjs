@@ -25,6 +25,7 @@ const REQUIRED_FILES = [
   'scripts/bundler/paths.mjs',
   'scripts/bundler/mask.mjs',
   'scripts/bundler/compact.mjs',
+  'scripts/bundler/minify.mjs',
   'scripts/bundler/strip-types.mjs',
   'scripts/bundler/transform.mjs',
   'scripts/bundler/graph.mjs',

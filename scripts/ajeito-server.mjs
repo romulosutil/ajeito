@@ -14,7 +14,8 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { brotliCompressSync, constants as zlibConstants, gzipSync } from 'node:zlib';
 import { execFile } from 'node:child_process';
 import { createWaitChannel, parseWaitParams } from './server/wait-channel.mjs';
 import { createCodexApply, findCodex } from './server/codex-apply.mjs';
@@ -296,6 +297,88 @@ function loadBundler() {
   return bundlerModulePromise;
 }
 
+/** @type {{ mtimeMs: number, size: number, raw: Buffer, etag: string, br: Buffer | null, gzip: Buffer | null } | null} */
+let canvasBundleCache = null;
+
+function invalidateCanvasBundleCache() {
+  canvasBundleCache = null;
+}
+
+function getCachedCanvasBundle() {
+  let stat;
+  try {
+    stat = fs.statSync(CANVAS_BUNDLE_PATH);
+  } catch {
+    canvasBundleCache = null;
+    return null;
+  }
+  if (!stat.isFile() || stat.size === 0) {
+    canvasBundleCache = null;
+    return null;
+  }
+  if (canvasBundleCache && canvasBundleCache.mtimeMs === stat.mtimeMs && canvasBundleCache.size === stat.size) {
+    return canvasBundleCache;
+  }
+  let raw;
+  try {
+    raw = fs.readFileSync(CANVAS_BUNDLE_PATH);
+  } catch {
+    canvasBundleCache = null;
+    return null;
+  }
+  if (raw.length === 0) {
+    canvasBundleCache = null;
+    return null;
+  }
+  const etag = `"${createHash('sha256').update(raw).digest('hex').slice(0, 32)}"`;
+  canvasBundleCache = {
+    mtimeMs: stat.mtimeMs,
+    size: stat.size,
+    raw,
+    etag,
+    br: null,
+    gzip: null,
+  };
+  return canvasBundleCache;
+}
+
+function ifNoneMatchMatches(headerValue, etag) {
+  if (typeof headerValue !== 'string' || !headerValue.trim()) return false;
+  const normalizedTarget = etag.replace(/^W\//, '');
+  for (const rawPart of headerValue.split(',')) {
+    const tag = rawPart.trim();
+    if (tag === '*') return true;
+    if (tag.replace(/^W\//, '') === normalizedTarget) return true;
+  }
+  return false;
+}
+
+function negotiateCanvasEncoding(acceptEncodingHeader) {
+  if (typeof acceptEncodingHeader !== 'string' || !acceptEncodingHeader.trim()) {
+    return null;
+  }
+  let brQ = 0;
+  let gzipQ = 0;
+  for (const rawPart of acceptEncodingHeader.split(',')) {
+    const [encPart, ...params] = rawPart.trim().toLowerCase().split(';');
+    const enc = encPart.trim();
+    if (enc !== 'br' && enc !== 'gzip') continue;
+    let q = 1;
+    for (const param of params) {
+      const [k, v] = param.trim().split('=');
+      if (k === 'q' && v !== undefined) {
+        const parsed = Number.parseFloat(v);
+        q = Number.isFinite(parsed) ? parsed : 0;
+      }
+    }
+    if (enc === 'br' && q > brQ) brQ = q;
+    if (enc === 'gzip' && q > gzipQ) gzipQ = q;
+  }
+  if (brQ > 0 && brQ >= gzipQ) return 'br';
+  if (gzipQ > 0) return 'gzip';
+  return null;
+}
+
 /**
  * Grava o bundle de forma atômica (arquivo temporário + rename) para que leitores
  * concorrentes nunca vejam um arquivo pela metade.
@@ -312,6 +395,7 @@ function writeBundleAtomically(code) {
     } catch {}
     fs.writeFileSync(CANVAS_BUNDLE_PATH, code, 'utf8');
   }
+  invalidateCanvasBundleCache();
 }
 
 /**
@@ -367,6 +451,7 @@ async function startCanvasWatcher() {
           return;
         }
         lastBundleError = null;
+        invalidateCanvasBundleCache();
         const ms = result && typeof result.durationMs === 'number' ? result.durationMs : 0;
         broadcastSSE('reload', { reason: 'canvas-rebuild', durationMs: ms }, { target: 'browser' });
         broadcastSSE(
@@ -922,16 +1007,59 @@ function handleRequest(req, res) {
     ensureFreshBundle()
       .catch(() => false)
       .then(() => {
-        let code = null;
-        try {
-          if (fs.existsSync(CANVAS_BUNDLE_PATH)) {
-            code = fs.readFileSync(CANVAS_BUNDLE_PATH, 'utf8');
-          }
-        } catch {
-          code = null;
+        const cached = getCachedCanvasBundle();
+        if (!cached) {
+          res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8' });
+          res.end(getFallbackBootstrapScript());
+          return;
         }
-        res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8' });
-        res.end(code && code.length > 0 ? code : getFallbackBootstrapScript());
+
+        const existingVary = String(res.getHeader('Vary') || '');
+        const varyHeader = existingVary
+          ? existingVary
+              .split(',')
+              .map((v) => v.trim())
+              .includes('Accept-Encoding')
+            ? existingVary
+            : `${existingVary}, Accept-Encoding`
+          : 'Accept-Encoding';
+
+        if (ifNoneMatchMatches(req.headers['if-none-match'], cached.etag)) {
+          res.writeHead(304, {
+            'Cache-Control': 'no-cache',
+            ETag: cached.etag,
+            Vary: varyHeader,
+          });
+          res.end();
+          return;
+        }
+
+        const encoding = negotiateCanvasEncoding(req.headers['accept-encoding']);
+        let payload = cached.raw;
+        const headers = {
+          'Content-Type': 'application/javascript; charset=utf-8',
+          'Cache-Control': 'no-cache',
+          ETag: cached.etag,
+          Vary: varyHeader,
+        };
+
+        if (encoding === 'br') {
+          if (!cached.br) {
+            cached.br = brotliCompressSync(cached.raw, {
+              params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 6 },
+            });
+          }
+          payload = cached.br;
+          headers['Content-Encoding'] = 'br';
+        } else if (encoding === 'gzip') {
+          if (!cached.gzip) cached.gzip = gzipSync(cached.raw);
+          payload = cached.gzip;
+          headers['Content-Encoding'] = 'gzip';
+        }
+
+        headers['Content-Length'] = String(payload.length);
+        res.writeHead(200, headers);
+        res.end(payload);
       })
       .catch((err) => sendJsonSafe(res, 500, { ok: false, error: String(err && err.message ? err.message : err) }));
     return;

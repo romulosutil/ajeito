@@ -4,53 +4,46 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { loadPureModule } from './helpers/ts-modules.mjs';
 import { readFloatingHudSource } from './helpers/floating-hud-source.mjs';
+import { extractMethod } from './helpers/bundle-extract.mjs';
 
 const bundleContent = fs.readFileSync('scripts/ajeito-canvas.js', 'utf8');
 
 // Extrai SessionStore e métodos de contraste do bundle
-const inferTailwindMatch = bundleContent.match(/static inferTailwindIntent\([\s\S]*?\)\s*\{[\s\S]*?\n    \}/);
 const inferTailwindIntent = new Function(
-  `${inferTailwindMatch[0].replace(/static inferTailwindIntent\([\s\S]*?\)/, 'function inferTailwindIntent(cssProperty, value, stateTarget, options = {})')}; return inferTailwindIntent;`
+  `${extractMethod(bundleContent, 'inferTailwindIntent').replace(/static inferTailwindIntent\([\s\S]*?\)/, 'function inferTailwindIntent(cssProperty, value, stateTarget, options = {})')}; return inferTailwindIntent;`
 )();
 
-const isNonGridMatch = bundleContent.match(/static isNonGridPixelValue\s*\([^)]*\)\s*\{[\s\S]*?\n\s*\}/);
 const isNonGridPixelValue = new Function(
-  `${isNonGridMatch[0].replace(/static isNonGridPixelValue\s*\([^)]*\)/, 'function isNonGridPixelValue(val)')}; return isNonGridPixelValue;`
+  `${extractMethod(bundleContent, 'isNonGridPixelValue').replace(/static isNonGridPixelValue\s*\([^)]*\)/, 'function isNonGridPixelValue(val)')}; return isNonGridPixelValue;`
 )();
 
 // parseCssColorToRgb vive no módulo puro tailwind-colors.ts (o método estático do SessionStore só delega)
 const { parseCssColorToRgb } = await loadPureModule('src-canvas/core/tailwind-colors.ts');
 
-const rgbToHexMatch = bundleContent.match(/static rgbToHex\([^)]*\)\s*\{[\s\S]*?\n    \}/);
 const rgbToHex = new Function(
-  `${rgbToHexMatch[0].replace(/static rgbToHex\([^)]*\)/, 'function rgbToHex(r, g, b)')}; return rgbToHex;`
+  `${extractMethod(bundleContent, 'rgbToHex').replace(/static rgbToHex\([^)]*\)/, 'function rgbToHex(r, g, b)')}; return rgbToHex;`
 )();
 
-const relativeLuminanceMatch = bundleContent.match(/static relativeLuminance\([^)]*\)\s*\{[\s\S]*?\n    \}/);
 const relativeLuminance = new Function(
-  `${relativeLuminanceMatch[0].replace(/static relativeLuminance\([^)]*\)/, 'function relativeLuminance(r, g, b)')}; return relativeLuminance;`
+  `${extractMethod(bundleContent, 'relativeLuminance').replace(/static relativeLuminance\([^)]*\)/, 'function relativeLuminance(r, g, b)')}; return relativeLuminance;`
 )();
 
-const rgbToHslMatch = bundleContent.match(/static rgbToHsl\([^)]*\)\s*\{[\s\S]*?\n    \}/);
 const rgbToHsl = new Function(
-  `${rgbToHslMatch[0].replace(/static rgbToHsl\([^)]*\)/, 'function rgbToHsl(r, g, b)')}; return rgbToHsl;`
+  `${extractMethod(bundleContent, 'rgbToHsl').replace(/static rgbToHsl\([^)]*\)/, 'function rgbToHsl(r, g, b)')}; return rgbToHsl;`
 )();
 
-const hslToRgbMatch = bundleContent.match(/static hslToRgb\([^)]*\)\s*\{[\s\S]*?\n    \}/);
 const hslToRgb = new Function(
-  `${hslToRgbMatch[0].replace(/static hslToRgb\([^)]*\)/, 'function hslToRgb(h, s, l)')}; return hslToRgb;`
+  `${extractMethod(bundleContent, 'hslToRgb').replace(/static hslToRgb\([^)]*\)/, 'function hslToRgb(h, s, l)')}; return hslToRgb;`
 )();
 
-const extractColorsMatch = bundleContent.match(/static extractColorsFromCssString\([^)]*\)\s*\{[\s\S]*?\n    \}/);
 const extractColorsFromCssString = new Function(
   'SessionStoreContrast',
-  `${extractColorsMatch[0].replace(/static extractColorsFromCssString\([^)]*\)/, 'function extractColorsFromCssString(cssStr, backdrop)')}; return extractColorsFromCssString;`
+  `${extractMethod(bundleContent, 'extractColorsFromCssString').replace(/static extractColorsFromCssString\([^)]*\)/, 'function extractColorsFromCssString(cssStr, backdrop)')}; return extractColorsFromCssString;`
 )({ parseCssColorToRgb });
 
-const calcAutoFixMatch = bundleContent.match(/static calculateAutoFixColor\([^)]*\) \{[\s\S]*?\n    \}/);
 const calculateAutoFixColor = new Function(
   'SessionStoreContrast',
-  `${calcAutoFixMatch[0].replace(/static calculateAutoFixColor\([^)]*\)/, 'function calculateAutoFixColor(fgHex, backgroundHexes, targetRatio = 4.5, isLargeText = false)')}; return calculateAutoFixColor;`
+  `${extractMethod(bundleContent, 'calculateAutoFixColor').replace(/static calculateAutoFixColor\([^)]*\)/, 'function calculateAutoFixColor(fgHex, backgroundHexes, targetRatio = 4.5, isLargeText = false)')}; return calculateAutoFixColor;`
 )({ parseCssColorToRgb, rgbToHex, relativeLuminance, rgbToHsl, hslToRgb });
 
 function computeContrast(fgRgb, bgRgb, isLargeText = false) {

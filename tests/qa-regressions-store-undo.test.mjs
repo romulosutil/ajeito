@@ -18,7 +18,7 @@ import {
 
 describe('QA 3 — recordStyleChange não empilha entrada duplicada (input + change)', () => {
   // Extrai a condição REAL do bundle e a avalia isoladamente.
-  const condMatch = bundle.match(/\/\/ No-op: mesmo valor[\s\S]*?if \(([\s\S]*?)\)\s*\{\s*return;\s*\}/);
+  const condMatch = bundle.match(/if \(\s*(!this\.isPerformingRedo &&[\s\S]*?)\)\s*\{\s*return;\s*\}/);
   const shouldSkip = new Function(
     'ctx',
     'existingDiff',

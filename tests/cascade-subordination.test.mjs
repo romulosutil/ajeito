@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { readSessionStoreSource } from './helpers/session-store-source.mjs';
 import { readFloatingHudSource } from './helpers/floating-hud-source.mjs';
+import { extractConstObject, extractFunction, extractMethod } from './helpers/bundle-extract.mjs';
 
 const bundleContent = fs.readFileSync('scripts/ajeito-canvas.js', 'utf8');
 const floatingHudTs = readFloatingHudSource();
@@ -13,32 +14,31 @@ const sessionStoreTs = readSessionStoreSource();
 const tailwindColorsTs = fs.readFileSync('src-canvas/core/tailwind-colors.ts', 'utf8');
 
 // Extrai inferTailwindIntent do bundle
-const inferTailwindMatch = bundleContent.match(/static inferTailwindIntent\(cssProperty, value(?:,\s*stateTarget[^)]*)?\) \{[\s\S]*?\n    \}/);
 const inferTailwindIntent = new Function(
-  `${inferTailwindMatch[0].replace(/static inferTailwindIntent\([^)]*\)/, 'function inferTailwindIntent(cssProperty, value, stateTarget)')}; return inferTailwindIntent;`
+  `${extractMethod(bundleContent, 'inferTailwindIntent').replace(/static inferTailwindIntent\([^)]*\)/, 'function inferTailwindIntent(cssProperty, value, stateTarget)')}; return inferTailwindIntent;`
 )();
 
 // Extrai helpers de pré-carregamento do bundle
-const tailwindPaletteMatch = bundleContent.match(/const TAILWIND_PALETTE\s*=\s*\{[\s\S]*?\n  \};/);
-const resolveTailwindColorMatch = bundleContent.match(/function resolveTailwindColor\(name\)\s*\{[\s\S]*?\n  \}/);
-const parseTailwindMatch = bundleContent.match(/static parseTailwindUtility\(utility[^\)]*\)\s*\{[\s\S]*?\n    \}/);
-const splitTokenMatch = bundleContent.match(/static splitTailwindToken\(token[^\)]*\)[^{]*\{[\s\S]*?\n    \}/);
-const preloadClassesMatch = bundleContent.match(/static preloadExistingClasses\(el[^\)]*\)\s*\{[\s\S]*?\n    \}/);
+const tailwindPaletteCode = extractConstObject(bundleContent, 'TAILWIND_PALETTE');
+const resolveTailwindColorCode = extractFunction(bundleContent, 'resolveTailwindColor');
+const parseTailwindCode = extractMethod(bundleContent, 'parseTailwindUtility');
+const splitTokenCode = extractMethod(bundleContent, 'splitTailwindToken');
+const preloadClassesCode = extractMethod(bundleContent, 'preloadExistingClasses');
 
 const parseTailwindUtility = new Function(
-  `${tailwindPaletteMatch ? tailwindPaletteMatch[0] : ''}
-   ${resolveTailwindColorMatch ? resolveTailwindColorMatch[0] : ''}
-   ${parseTailwindMatch ? parseTailwindMatch[0].replace(/static parseTailwindUtility\([^\)]*\)/, 'function parseTailwindUtility(utility)') : ''}
+  `${tailwindPaletteCode}
+   ${resolveTailwindColorCode}
+   ${parseTailwindCode.replace(/static parseTailwindUtility\([^\)]*\)/, 'function parseTailwindUtility(utility)')}
    return parseTailwindUtility;`
 )();
 
 const preloadExistingClasses = new Function(
-  `${tailwindPaletteMatch ? tailwindPaletteMatch[0] : ''}
-   ${resolveTailwindColorMatch ? resolveTailwindColorMatch[0] : ''}
-   ${parseTailwindMatch ? parseTailwindMatch[0].replace(/static parseTailwindUtility\([^\)]*\)/, 'function parseTailwindUtility(utility)') : ''}
-   ${splitTokenMatch ? splitTokenMatch[0].replace(/static splitTailwindToken\([^\)]*\)/, 'function splitTailwindToken(token)') : ''}
+  `${tailwindPaletteCode}
+   ${resolveTailwindColorCode}
+   ${parseTailwindCode.replace(/static parseTailwindUtility\([^\)]*\)/, 'function parseTailwindUtility(utility)')}
+   ${splitTokenCode.replace(/static splitTailwindToken\([^\)]*\)/, 'function splitTailwindToken(token)')}
    const SessionStoreTailwind = { parseTailwindUtility, splitTailwindToken };
-   ${preloadClassesMatch ? preloadClassesMatch[0].replace(/static preloadExistingClasses\([^\)]*\)/, 'function preloadExistingClasses(el, record)') : ''}
+   ${preloadClassesCode.replace(/static preloadExistingClasses\([^\)]*\)/, 'function preloadExistingClasses(el, record)')}
    return preloadExistingClasses;`
 )();
 

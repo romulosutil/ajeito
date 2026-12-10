@@ -4,6 +4,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import zlib from 'node:zlib';
 import { spawn } from 'node:child_process';
 
 const TEST_PORT = 4848;
@@ -63,14 +64,14 @@ describe('Ajeito Server & CLI Orchestration', () => {
   });
 
   it('serve o bundle executável em GET /ajeito-canvas.js', async () => {
-    const { status, contentType, body } = await new Promise((resolve, reject) => {
+    const { status, headers, body } = await new Promise((resolve, reject) => {
       http.get(`http://127.0.0.1:${TEST_PORT}/ajeito-canvas.js`, (res) => {
         let raw = '';
         res.on('data', (c) => (raw += c));
         res.on('end', () =>
           resolve({
             status: res.statusCode,
-            contentType: res.headers['content-type'],
+            headers: res.headers,
             body: raw,
           })
         );
@@ -78,9 +79,73 @@ describe('Ajeito Server & CLI Orchestration', () => {
     });
 
     assert.equal(status, 200);
-    assert.match(contentType, /javascript/);
+    assert.match(headers['content-type'], /javascript/);
+    assert.equal(headers['content-encoding'], undefined, 'sem Accept-Encoding deve servir UTF-8 bruto');
+    assert.equal(headers['cache-control'], 'no-cache');
+    assert.ok(headers.etag, 'deve expor ETag');
+    assert.equal(headers.vary, 'Accept-Encoding');
     assert.ok(body.includes('__AJEITO_INSTANCE__'));
     assert.ok(body.length > 50000);
+  });
+
+  it('negocia compressão br/gzip, responde 304 com If-None-Match e preserva Origin em Vary', async () => {
+    const fetchRaw = (reqHeaders = {}) =>
+      new Promise((resolve, reject) => {
+        const req = http.request(
+          { host: '127.0.0.1', port: TEST_PORT, path: '/ajeito-canvas.js', method: 'GET', headers: reqHeaders },
+          (res) => {
+            const chunks = [];
+            res.on('data', (c) => chunks.push(c));
+            res.on('end', () =>
+              resolve({
+                status: res.statusCode,
+                headers: res.headers,
+                body: Buffer.concat(chunks),
+              })
+            );
+          }
+        );
+        req.on('error', reject);
+        req.end();
+      });
+
+    const plain = await fetchRaw();
+    assert.equal(plain.status, 200);
+    assert.equal(plain.headers['content-encoding'], undefined);
+    const etag = plain.headers.etag;
+    assert.ok(etag);
+
+    // 304 Not Modified quando If-None-Match coincide com o ETag atual
+    const notModified = await fetchRaw({ 'If-None-Match': etag, 'Accept-Encoding': 'br, gzip' });
+    assert.equal(notModified.status, 304);
+    assert.equal(notModified.body.length, 0);
+    assert.equal(notModified.headers.etag, etag);
+    assert.equal(notModified.headers['cache-control'], 'no-cache');
+
+    // Brotli (preferido sobre gzip)
+    const brRes = await fetchRaw({ 'Accept-Encoding': 'gzip, br', Origin: 'http://localhost:3000' });
+    assert.equal(brRes.status, 200);
+    assert.equal(brRes.headers['content-encoding'], 'br');
+    assert.equal(brRes.headers['access-control-allow-origin'], 'http://localhost:3000');
+    assert.equal(brRes.headers.vary, 'Origin, Accept-Encoding');
+    assert.ok(brRes.body.length < plain.body.length / 3);
+    assert.deepEqual(zlib.brotliDecompressSync(brRes.body), plain.body);
+
+    // Gzip
+    const gzipRes = await fetchRaw({ 'Accept-Encoding': 'gzip' });
+    assert.equal(gzipRes.status, 200);
+    assert.equal(gzipRes.headers['content-encoding'], 'gzip');
+    assert.ok(gzipRes.body.length < plain.body.length / 3);
+    assert.deepEqual(zlib.gunzipSync(gzipRes.body), plain.body);
+
+    // Outras rotas JSON mantêm Cache-Control: no-store
+    const healthRes = await new Promise((resolve, reject) => {
+      http.get(`http://127.0.0.1:${TEST_PORT}/health`, (res) => {
+        res.resume();
+        res.on('end', () => resolve(res.headers));
+      }).on('error', reject);
+    });
+    assert.match(healthRes['cache-control'], /no-store/);
   });
 
   it('serve a paleta oficial do Tailwind CSS e tokens em GET /tailwind-config e GET /tokens', async () => {

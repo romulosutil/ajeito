@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { readSessionStoreSource } from './helpers/session-store-source.mjs';
+import { extractMethod } from './helpers/bundle-extract.mjs';
 
 const bundleContent = fs.readFileSync('scripts/ajeito-canvas.js', 'utf8');
 const selectionOverlayTs = fs.readFileSync('src-canvas/ui/selection-overlay.ts', 'utf8');
@@ -240,15 +241,10 @@ describe('Redimensionamento Horizontal e Vertical Pro (Âncora O/N, Trava Propor
  * Extrai a implementação estática de inferTailwindIntent do bundle para teste direto
  */
 function SessionStoreHelper() {
-  const inferTailwindMatch = bundleContent.match(
-    /static inferTailwindIntent\(cssProperty, value(?:,\s*stateTarget[^)]*)?\) \{[\s\S]*?\n    \}/
-  );
-  if (!inferTailwindMatch) {
-    throw new Error('Não foi possível extrair inferTailwindIntent do bundle');
-  }
+  const inferTailwindCode = extractMethod(bundleContent, 'inferTailwindIntent');
 
   const inferTailwindIntent = new Function(
-    `${inferTailwindMatch[0].replace(
+    `${inferTailwindCode.replace(
       /static inferTailwindIntent\([^)]*\)/,
       'function inferTailwindIntent(cssProperty, value, stateTarget = "default", options = {})'
     )}; return inferTailwindIntent;`

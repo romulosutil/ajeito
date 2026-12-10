@@ -6,6 +6,7 @@ import { readSessionStoreSource } from './helpers/session-store-source.mjs';
 import { fiberBundleDeps } from './helpers/fiber-bundle-deps.mjs';
 import { readFiberInspectorSource } from './helpers/fiber-inspector-source.mjs';
 import { readFloatingHudSource } from './helpers/floating-hud-source.mjs';
+import { extractFunction, extractMethod } from './helpers/bundle-extract.mjs';
 
 const bundleContent = fs.readFileSync('scripts/ajeito-canvas.js', 'utf8');
 const shadowHostTs = readShadowHostSource();
@@ -14,10 +15,7 @@ const fiberInspectorTs = readFiberInspectorSource();
 const sessionStoreTs = readSessionStoreSource();
 
 // Extrai detectComponentBehaviors do bundle
-const detectBehaviorsMatch = bundleContent.match(/function detectComponentBehaviors\(el, startFiber\) \{[\s\S]*?\n  \}/);
-if (!detectBehaviorsMatch) {
-  throw new Error('Não foi possível encontrar detectComponentBehaviors em scripts/ajeito-canvas.js');
-}
+const detectBehaviorsCode = extractFunction(bundleContent, 'detectComponentBehaviors');
 
 const NATIVE_TAGS_MATCH = bundleContent.match(/const NATIVE_INTERACTIVE_TAGS = new Set\(\[[\s\S]*?\]\);/);
 const ARIA_ROLES_MATCH = bundleContent.match(/const INTERACTIVE_ARIA_ROLES = new Set\(\[[\s\S]*?\]\);/);
@@ -28,14 +26,13 @@ const detectComponentBehaviors = new Function(
    ${ARIA_ROLES_MATCH[0]};
    ${fiberBundleDeps(bundleContent)};
    function findReactFiberOnElement() { return null; }
-   ${detectBehaviorsMatch[0]};
+   ${detectBehaviorsCode};
    return detectComponentBehaviors;`
 )();
 
 // Extrai inferTailwindIntent com suporte a stateTarget
-const inferTailwindMatch = bundleContent.match(/static inferTailwindIntent\(cssProperty, value(?:,\s*stateTarget[^)]*)?\) \{[\s\S]*?\n    \}/);
 const inferTailwindIntent = new Function(
-  `${inferTailwindMatch[0].replace(/static inferTailwindIntent\([^)]*\)/, 'function inferTailwindIntent(cssProperty, value, stateTarget)')}; return inferTailwindIntent;`
+  `${extractMethod(bundleContent, 'inferTailwindIntent').replace(/static inferTailwindIntent\([^)]*\)/, 'function inferTailwindIntent(cssProperty, value, stateTarget)')}; return inferTailwindIntent;`
 )();
 
 describe('Component Behavior Recognition & CSS Impact Engine', () => {

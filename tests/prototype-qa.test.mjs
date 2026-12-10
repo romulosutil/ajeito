@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { loadPureModule } from './helpers/ts-modules.mjs';
 import { fiberBundleDeps } from './helpers/fiber-bundle-deps.mjs';
+import { extractFunction, extractMethod } from './helpers/bundle-extract.mjs';
 import path from 'node:path';
 import os from 'node:os';
 import { execSync as rawExecSync } from 'node:child_process';
@@ -174,7 +175,7 @@ describe('QA Suite — Prototype (TaxShield) & Ajeito Skill Interoperability', (
     const bundleContent = fs.readFileSync('scripts/ajeito-canvas.js', 'utf8');
 
     // Extrai detectComponentBehaviors do bundle
-    const detectBehaviorsMatch = bundleContent.match(/function detectComponentBehaviors\(el, startFiber\) \{[\s\S]*?\n  \}/);
+    const detectBehaviorsCode = extractFunction(bundleContent, 'detectComponentBehaviors');
     const NATIVE_TAGS_MATCH = bundleContent.match(/const NATIVE_INTERACTIVE_TAGS = new Set\(\[[\s\S]*?\]\);/);
     const ARIA_ROLES_MATCH = bundleContent.match(/const INTERACTIVE_ARIA_ROLES = new Set\(\[[\s\S]*?\]\);/);
     const EVENT_HANDLERS_MATCH = bundleContent.match(/const KNOWN_EVENT_HANDLERS = \[[\s\S]*?\];/);
@@ -184,7 +185,7 @@ describe('QA Suite — Prototype (TaxShield) & Ajeito Skill Interoperability', (
        ${ARIA_ROLES_MATCH[0]};
        ${fiberBundleDeps(bundleContent)};
        function findReactFiberOnElement() { return null; }
-       ${detectBehaviorsMatch[0]};
+       ${detectBehaviorsCode};
        return detectComponentBehaviors;`
     )();
 
@@ -293,22 +294,22 @@ describe('QA Suite — Prototype (TaxShield) & Ajeito Skill Interoperability', (
     });
 
     it('auto-corrige --warn-mark (#e9a23b) para atingir WCAG AA (>= 4.5:1) mantendo a identidade visual', async () => {
-      const calcAutoFixMatch = bundleContent.match(/static calculateAutoFixColor\([^)]*\) \{[\s\S]*?\n    \}/);
-      const rgbToHexMatch = bundleContent.match(/static rgbToHex\(r, g, b\) \{[\s\S]*?\n    \}/);
-      const relativeLuminanceMatch = bundleContent.match(/static relativeLuminance\(r, g, b\) \{[\s\S]*?\n    \}/);
-      const rgbToHslMatch = bundleContent.match(/static rgbToHsl\(r, g, b\) \{[\s\S]*?\n    \}/);
-      const hslToRgbMatch = bundleContent.match(/static hslToRgb\(h, s, l\) \{[\s\S]*?\n    \}/);
+      const calcAutoFixCode = extractMethod(bundleContent, 'calculateAutoFixColor');
+      const rgbToHexCode = extractMethod(bundleContent, 'rgbToHex');
+      const relativeLuminanceCode = extractMethod(bundleContent, 'relativeLuminance');
+      const rgbToHslCode = extractMethod(bundleContent, 'rgbToHsl');
+      const hslToRgbCode = extractMethod(bundleContent, 'hslToRgb');
 
       // parseCssColorToRgb vive no módulo puro tailwind-colors.ts (o método estático só delega)
       const { parseCssColorToRgb } = await loadPureModule('src-canvas/core/tailwind-colors.ts');
-      const rgbToHex = new Function(`${rgbToHexMatch[0].replace('static rgbToHex', 'function rgbToHex')}; return rgbToHex;`)();
-      const relativeLuminance = new Function(`${relativeLuminanceMatch[0].replace('static relativeLuminance', 'function relativeLuminance')}; return relativeLuminance;`)();
-      const rgbToHsl = new Function(`${rgbToHslMatch[0].replace('static rgbToHsl', 'function rgbToHsl')}; return rgbToHsl;`)();
-      const hslToRgb = new Function(`${hslToRgbMatch[0].replace('static hslToRgb', 'function hslToRgb')}; return hslToRgb;`)();
+      const rgbToHex = new Function(`${rgbToHexCode.replace('static rgbToHex', 'function rgbToHex')}; return rgbToHex;`)();
+      const relativeLuminance = new Function(`${relativeLuminanceCode.replace('static relativeLuminance', 'function relativeLuminance')}; return relativeLuminance;`)();
+      const rgbToHsl = new Function(`${rgbToHslCode.replace('static rgbToHsl', 'function rgbToHsl')}; return rgbToHsl;`)();
+      const hslToRgb = new Function(`${hslToRgbCode.replace('static hslToRgb', 'function hslToRgb')}; return hslToRgb;`)();
 
       const calculateAutoFixColor = new Function(
         'SessionStoreContrast',
-        `${calcAutoFixMatch[0].replace(/static calculateAutoFixColor\([^)]*\)/, 'function calculateAutoFixColor(fgHex, backgroundHexes, targetRatio = 4.5, isLargeText = false)')}; return calculateAutoFixColor;`
+        `${calcAutoFixCode.replace(/static calculateAutoFixColor\([^)]*\)/, 'function calculateAutoFixColor(fgHex, backgroundHexes, targetRatio = 4.5, isLargeText = false)')}; return calculateAutoFixColor;`
       )({ parseCssColorToRgb, rgbToHex, relativeLuminance, rgbToHsl, hslToRgb });
 
       const autoFix = calculateAutoFixColor('#e9a23b', '#fafcfa', 4.5);

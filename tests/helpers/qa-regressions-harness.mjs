@@ -7,6 +7,11 @@ import { readSessionStoreSource } from './session-store-source.mjs';
 import { loadPureModule } from './ts-modules.mjs';
 import { readFloatingHudSource } from './floating-hud-source.mjs';
 import { readShadowHostSource } from './shadow-host-source.mjs';
+import {
+  extractBlock as extractBalancedBlock,
+  extractFunction as extractBalancedFunction,
+  extractMethod as extractBalancedMethod,
+} from './bundle-extract.mjs';
 
 export const bundle = fs.readFileSync('scripts/ajeito-canvas.js', 'utf8');
 export const src = (p) => fs.readFileSync(p, 'utf8');
@@ -35,31 +40,24 @@ export function noMatch(text, re, msg) {
 // Helpers de extração
 // ---------------------------------------------------------------------------
 
-/** Recorta um bloco do texto a partir do cabeçalho até a primeira `}` na indentação dada. */
-export function extractBlock(text, headerRegex, indent, fromIndex = 0) {
-  const re = new RegExp(headerRegex.source, headerRegex.flags.includes('m') ? headerRegex.flags : headerRegex.flags + 'm');
-  re.lastIndex = 0;
-  const sliceFrom = text.slice(fromIndex);
-  const m = re.exec(sliceFrom);
-  assert.ok(m, `cabeçalho não encontrado: ${headerRegex}`);
-  const start = fromIndex + m.index;
-  const endMarker = `\n${indent}}`;
-  const end = text.indexOf(endMarker, start);
-  assert.ok(end > start, `fim do bloco não encontrado: ${headerRegex}`);
-  return text.slice(start, end + endMarker.length).trim();
+/** Recorta um bloco `{ ... }` balanceado a partir do cabeçalho (independente de indentação). */
+export function extractBlock(text, headerRegex, _indent, fromIndex = 0) {
+  const normalizedSource = headerRegex.source.replace(/^\^(?: \{\d+,\d+\}|\[ \\t\]\+|[ \t]+)/, '^[ \\t]*');
+  const normalized = new RegExp(normalizedSource, headerRegex.flags);
+  return extractBalancedBlock(text, normalized, fromIndex);
 }
 
-/** Transforma um método de classe do bundle (4 espaços) em função executável. */
+/** Transforma um método de classe do bundle em função executável. */
 export function methodFromBundle(name, deps = {}, fromIndex = 0) {
-  const block = extractBlock(bundle, new RegExp(`^    (?:static )?${name}\\([^)]*\\) \\{`), '    ', fromIndex);
+  const block = extractBalancedMethod(bundle, name, fromIndex);
   const code = block.replace(/^static\s+/, '');
   const names = Object.keys(deps);
   return new Function(...names, `return function ${code};`)(...names.map((n) => deps[n]));
 }
 
-/** Transforma uma função top-level do bundle (2 espaços) em função executável. */
+/** Transforma uma função top-level do bundle em função executável. */
 export function functionFromBundle(name) {
-  const block = extractBlock(bundle, new RegExp(`^  function ${name}\\([^)]*\\) \\{`), '  ');
+  const block = extractBalancedFunction(bundle, name);
   return new Function(`return ${block};`)();
 }
 

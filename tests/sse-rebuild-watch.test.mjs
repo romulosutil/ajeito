@@ -157,6 +157,37 @@ describe('Servidor — rebuild sob demanda do bundle (zero-config)', () => {
     assert.match(onDisk, /AjeitoCanvasApp/);
   });
 
+  it('invalida ETag e buffers em cache ao editar um arquivo em src-canvas/', async () => {
+    const firstRes = await fetch(`${server.baseUrl}/ajeito-canvas.js`);
+    assert.equal(firstRes.status, 200);
+    const firstEtag = firstRes.headers.get('etag');
+    assert.ok(firstEtag, 'deveria retornar ETag');
+
+    const cachedRes = await fetch(`${server.baseUrl}/ajeito-canvas.js`, {
+      headers: { 'If-None-Match': firstEtag },
+    });
+    assert.equal(cachedRes.status, 304);
+
+    const target = path.join(root, 'src-canvas', 'ui', 'icons.ts');
+    const original = fs.readFileSync(target, 'utf8');
+    try {
+      fs.writeFileSync(target, `${original}\nexport const __ETAG_INVALIDATE_MARKER = 'etag-fresh-v2';\n`);
+      const future = new Date(Date.now() + 5000);
+      fs.utimesSync(target, future, future);
+
+      const updatedRes = await fetch(`${server.baseUrl}/ajeito-canvas.js`, {
+        headers: { 'If-None-Match': firstEtag },
+      });
+      assert.equal(updatedRes.status, 200);
+      const updatedEtag = updatedRes.headers.get('etag');
+      assert.ok(updatedEtag && updatedEtag !== firstEtag, 'ETag deveria mudar após recompilação');
+      const updatedBody = await updatedRes.text();
+      assert.match(updatedBody, /etag-fresh-v2/);
+    } finally {
+      fs.writeFileSync(target, original);
+    }
+  });
+
   it('gera o bundle do zero quando o arquivo compilado não existe', async () => {
     const bundlePath = path.join(root, 'scripts', 'ajeito-canvas.js');
     fs.rmSync(bundlePath, { force: true });
@@ -219,7 +250,7 @@ describe('Servidor — modo watch (AJEITO_WATCH=1) publica reload via SSE', () =
   it('recompila ao alterar uma fonte e envia reload + toast de sucesso', async () => {
     const target = path.join(root, 'src-canvas', 'core', 'event-shield.ts');
     const from = browser.events.length;
-    fs.appendFileSync(target, '\n// watch-sentinel-ok\n');
+    fs.appendFileSync(target, "\nexport const __WATCH_SENTINEL_OK = 'watch-sentinel-ok';\n");
 
     await browser.waitFor((e) => e.event === 'reload', 20000, from);
     const { event: toast } = await browser.waitFor((e) => e.event === 'toast' && e.data?.type === 'success', 5000, from);

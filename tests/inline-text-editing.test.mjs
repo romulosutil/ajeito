@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import { readSessionStoreSource } from './helpers/session-store-source.mjs';
 import { readFiberInspectorSource } from './helpers/fiber-inspector-source.mjs';
 import { readFloatingHudSource } from './helpers/floating-hud-source.mjs';
+import { extractFunction } from './helpers/bundle-extract.mjs';
 
 const bundleContent = fs.readFileSync('scripts/ajeito-canvas.js', 'utf8');
 const schemaTs = fs.readFileSync('src-canvas/types/schema.ts', 'utf8');
@@ -15,39 +16,30 @@ const shadowHostTs = readShadowHostSource();
 const selectionEngineTs = fs.readFileSync('src-canvas/core/selection-engine.ts', 'utf8');
 
 // Extrai detectPreservedChildren do bundle
-const detectPreservedMatch = bundleContent.match(/function detectPreservedChildren\(el(?:,\s*startFiber)?\) \{[\s\S]*?\n  \}/);
-if (!detectPreservedMatch) {
-  throw new Error('detectPreservedChildren não encontrado em scripts/ajeito-canvas.js');
-}
+const detectPreservedCode = extractFunction(bundleContent, 'detectPreservedChildren');
 
 const detectPreservedChildren = new Function(
   `function findReactFiberOnElement(el) { return el?.__reactFiber || null; }
    function getFiberComponentName(f) { return f?.type?.name || f?.type?.displayName || (typeof f?.type === 'string' ? f.type : null); }
    function isFrameworkInternalComponent() { return false; }
-   ${detectPreservedMatch[0]};
+   ${detectPreservedCode};
    return detectPreservedChildren;`
 )();
 
 // Extrai detectInterpolations do bundle
-const detectInterpMatch = bundleContent.match(/function detectInterpolations\(el(?:,\s*startFiber)?\) \{[\s\S]*?\n  \}/);
-if (!detectInterpMatch) {
-  throw new Error('detectInterpolations não encontrado em scripts/ajeito-canvas.js');
-}
+const detectInterpCode = extractFunction(bundleContent, 'detectInterpolations');
 
 const detectInterpolations = new Function(
   `function findReactFiberOnElement(el) { return el?.__reactFiber || null; }
-   ${detectInterpMatch[0]};
+   ${detectInterpCode};
    return detectInterpolations;`
 )();
 
 // Extrai extractRichTextTags do bundle
-const extractRichMatch = bundleContent.match(/function extractRichTextTags\(el\) \{[\s\S]*?\n  \}/);
-if (!extractRichMatch) {
-  throw new Error('extractRichTextTags não encontrado em scripts/ajeito-canvas.js');
-}
+const extractRichCode = extractFunction(bundleContent, 'extractRichTextTags');
 
 const extractRichTextTags = new Function(
-  `${extractRichMatch[0]};
+  `${extractRichCode};
    return extractRichTextTags;`
 )();
 
