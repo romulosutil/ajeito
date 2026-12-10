@@ -5,9 +5,11 @@ import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
+import { performance } from 'node:perf_hooks';
 import {
   buildDependencyGraph,
   compactStrippedCode,
+  maskProtectedRegions,
   stripTypes,
   transformModuleCode,
   collapseDeclarationSignatures,
@@ -15,6 +17,8 @@ import {
   needsRebuild,
   computeSourceHash,
 } from '../scripts/ajeito-bundler.mjs';
+import { MASK_CMT, MASK_STR, replaceMaskedWithMask } from '../scripts/bundler/mask.mjs';
+import { collapseDeclarationSignaturesWithMask } from '../scripts/bundler/compact.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -84,6 +88,65 @@ describe('Ajeito Bundler — remoção de tipos', () => {
     assert.equal(compactStrippedCode('abc', 'ab'), 'ab');
   });
 
+  it('compactStrippedCode remove espaços/tabs em múltiplos chunks e preserva indentação de início de linha', () => {
+    // Múltiplos trechos apagados em sequência criam chunks separados de espaços/tabs antes de pontuação de fechamento
+    const original = '  \treadonly private x: string   /*t*/, y: number\t\n  const z: Foo = 1;';
+    const stripped = '  \t                 x           /*t*/, y        \t\n  const z      = 1;';
+    assert.equal(original.length, stripped.length);
+    const out = compactStrippedCode(original, stripped);
+    assert.equal(out, '  \tx /*t*/, y\n  const z = 1;');
+
+    // Espaço à esquerda em chunk anterior seguido por chunk só de espaços antes de ')'
+    const origMulti = 'fn(a  : A  : B)';
+    const stripMulti = 'fn(a       : B)';
+    const origMulti2 = 'fn(a : A, b : B)';
+    const stripMulti2 = 'fn(a    , b    )';
+    assert.equal(compactStrippedCode(origMulti, stripMulti), 'fn(a: B)');
+    assert.equal(compactStrippedCode(origMulti2, stripMulti2), 'fn(a, b)');
+  });
+
+  it('compactStrippedCode escala linearmente em entradas grandes com muitas anotações', () => {
+    const buildPair = (lines) => {
+      const origLines = [];
+      const stripLines = [];
+      for (let i = 0; i < lines; i++) {
+        origLines.push(`  const v${i}: Record<string, number> = fn${i}(a: string, b: number);`);
+        stripLines.push(`  const v${i}                         = fn${i}(a        , b        );`);
+      }
+      return [origLines.join('\n'), stripLines.join('\n')];
+    };
+
+    const [origSmall, stripSmall] = buildPair(1000);
+    const [origLarge, stripLarge] = buildPair(4000);
+
+    // Warmup JIT
+    compactStrippedCode(origSmall, stripSmall);
+
+    const t0 = performance.now();
+    const outSmall = compactStrippedCode(origSmall, stripSmall);
+    const smallMs = Math.max(performance.now() - t0, 0.05);
+
+    const t1 = performance.now();
+    const outLarge = compactStrippedCode(origLarge, stripLarge);
+    const largeMs = performance.now() - t1;
+
+    assert.ok(outSmall.includes('const v0 = fn0(a, b);'));
+    assert.ok(outLarge.includes('const v3999 = fn3999(a, b);'));
+    // Em O(N^2), 4x linhas levaria ~16x tempo (e centenas de ms); em O(N), permanece rápido e sub-quadrático.
+    assert.ok(
+      largeMs < Math.max(smallMs * 10, 50),
+      `esperado comportamento linear em 4000 linhas (small=${smallMs.toFixed(2)}ms, large=${largeMs.toFixed(2)}ms)`
+    );
+  });
+
+  it('stripTypes respeita { collapseSignatures: false } e mantém true como padrão', () => {
+    const src = 'function soma(\n  a: number,\n  b: number\n): number {\n  return a + b;\n}\n';
+    const collapsed = stripTypes(src);
+    const uncollapsed = stripTypes(src, { collapseSignatures: false });
+    assert.ok(collapsed.includes('function soma(a, b) {'), collapsed);
+    assert.ok(uncollapsed.includes('function soma(\n  a,\n  b\n) {'), uncollapsed);
+  });
+
   it('remove modificadores de acesso de classes', () => {
     const src = 'class A {\n  private nome: string = "x";\n  public get(): string { return this.nome; }\n}\n';
     const out = stripTypes(src);
@@ -125,6 +188,68 @@ describe('Ajeito Bundler — transformModuleCode', () => {
     assert.ok(out.startsWith('if (\n  a\n) {'), out);
     assert.ok(out.includes('function g(x, y) {'), out);
   });
+
+  it('maskProtectedRegions preserva \\n e \\r em comentários multilinha e template literals', () => {
+    const src = '/* linha1\r\nlinha2 */\nconst s = `a\r\n${x + 1}\nb`;\n';
+    const masked = maskProtectedRegions(src);
+    assert.equal(masked.length, src.length);
+    for (let i = 0; i < src.length; i++) {
+      if (src[i] === '\n' || src[i] === '\r') {
+        assert.equal(masked[i], src[i], `quebra de linha alterada no índice ${i}`);
+      }
+    }
+    assert.ok(masked.startsWith(`${MASK_CMT.repeat(9)}\r\n${MASK_CMT.repeat(9)}`));
+    assert.ok(masked.includes(`\`${MASK_STR}\r\n\${x + 1}\n${MASK_STR}\``));
+  });
+
+  it('replaceMaskedWithMask e collapseDeclarationSignaturesWithMask mantêm a máscara sincronizada', () => {
+    const src = [
+      "import { A } from './a';",
+      "export function join(\n  items,\n  sep = ', ',\n) {",
+      "  return `${items.join(sep)} // keep`;",
+      '}',
+    ].join('\n');
+    let masked = maskProtectedRegions(src);
+    let code = src;
+
+    ({ code, masked } = replaceMaskedWithMask(code, /^import[^\n]*\n/gm, () => '', masked));
+    assert.equal(masked, maskProtectedRegions(code));
+
+    ({ code, masked } = replaceMaskedWithMask(code, /^export\s+/gm, () => '', masked));
+    assert.equal(masked, maskProtectedRegions(code));
+
+    ({ code, masked } = collapseDeclarationSignaturesWithMask(code, masked));
+    assert.equal(masked, maskProtectedRegions(code));
+    assert.ok(code.includes("function join(items, sep = ', ') {"), code);
+  });
+
+  it('transformModuleCode reutiliza a máscara em todos os passos inclusive auto-mount em index.ts', () => {
+    const src = [
+      "import { Foo } from './foo';",
+      'export class Bar {',
+      "  static inferTailwindIntent(cssProperty: string, value: string, stateTarget = 'default', options = {}) {",
+      '    return (el.style);',
+      '  }',
+      '}',
+      "export const TPL = `\nimport { Fake } from './fake';\nexport const inside = 1;\n`;",
+      '// Inicialização automática no navegador',
+      "if (typeof window !== 'undefined') {",
+      '  console.log(Foo, Bar);',
+      '}',
+      '',
+    ].join('\n');
+    const out = transformModuleCode(src, '/tmp/src-canvas/index.ts');
+    assert.ok(!out.includes("from './foo'"), out);
+    assert.ok(!out.includes('export class Bar'), out);
+    assert.ok(!out.includes('export const TPL'), out);
+    assert.ok(out.includes("static inferTailwindIntent(cssProperty, value, stateTarget = 'default', options = {}) {"));
+    assert.ok(out.includes('return el.style;'));
+    assert.ok(out.includes("import { Fake } from './fake';"));
+    assert.ok(out.includes('export const inside = 1;'));
+    assert.doesNotMatch(out, /typeof window !== 'undefined'/);
+    assert.doesNotMatch(out, /Inicialização automática/);
+    new vm.Script(out);
+  });
 });
 
 describe('Ajeito Bundler — bundle()', () => {
@@ -154,6 +279,12 @@ describe('Ajeito Bundler — bundle()', () => {
     const second = await bundle({ write: false, output: outPath });
     assert.equal(second.cached, true);
     assert.equal(second.code, first.code);
+  });
+
+  it('produz saída idêntica byte a byte ao scripts/ajeito-canvas.js versionado', async () => {
+    const committed = fs.readFileSync(path.join(ROOT, 'scripts', 'ajeito-canvas.js'), 'utf8');
+    const built = await bundle({ write: false, dev: true });
+    assert.equal(built.code, committed);
   });
 
   it('computeSourceHash é estável e retorna null para diretório inexistente', () => {

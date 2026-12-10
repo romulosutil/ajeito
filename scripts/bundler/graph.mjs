@@ -4,7 +4,10 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { replaceMasked } from './mask.mjs';
+import { maskProtectedRegions } from './mask.mjs';
+
+const IMPORT_STATEMENT_RE =
+  /(?<![\w$.])(?:(import)\s+(type\s+)?(?:[^'";(]*?\bfrom\s*)?|(export)\s+(type\s+)?(?:\*(?:\s*as\s+[\w$]+)?|\{[^}]*\})\s*from\s*)(['"])([^'"\n]*)\5/gd;
 
 /**
  * Localiza arquivos importados a partir de um caminho relativo
@@ -39,14 +42,14 @@ function extractImports(sourceCode, fromFile) {
   // Roda sobre o código mascarado: imports "citados" em comentários, strings ou templates
   // não entram no grafo. Cobre `import ... from`, `import 'side-effect'` e re-exports
   // (`export { x } from`, `export * [as ns] from`).
-  const statementRegex =
-    /(?<![\w$.])(?:(import)\s+(type\s+)?(?:[^'";(]*?\bfrom\s*)?|(export)\s+(type\s+)?(?:\*(?:\s*as\s+[\w$]+)?|\{[^}]*\})\s*from\s*)(['"])([^'"\n]*)\5/g;
+  const masked = maskProtectedRegions(sourceCode);
   const results = [];
-  replaceMasked(sourceCode, statementRegex, ({ groups }) => {
-    const specifier = groups[5];
-    const isTypeOnly = Boolean(groups[1] || groups[3]);
+  for (const m of masked.matchAll(IMPORT_STATEMENT_RE)) {
+    const [specStart, specEnd] = m.indices[6];
+    const specifier = sourceCode.slice(specStart, specEnd);
+    const isTypeOnly = Boolean(m[2] || m[4]);
     // Ignora pacotes de terceiros (não iniciados com ./ ou ../)
-    if (!specifier.startsWith('.')) return undefined;
+    if (!specifier.startsWith('.')) continue;
 
     const resolved = resolveImportPath(specifier, fromFile);
     if (!resolved) {
@@ -56,8 +59,7 @@ function extractImports(sourceCode, fromFile) {
       );
     }
     results.push({ specifier, resolved, isTypeOnly });
-    return undefined;
-  });
+  }
   return results;
 }
 
