@@ -273,6 +273,30 @@ describe('buildPreviewCss: bordas', () => {
     const css = TW.buildPreviewCss(rec({ active: { color: { after: 'red; } body { display: none' } } }), 'a', 'default', false);
     assert.doesNotMatch(css, /body\s*\{/);
   });
+  it('id inseguro (aspas, colchetes, chaves, vazio ou não-string) retorna vazio e bloqueia injeção no seletor', () => {
+    const branch = rec({ hover: { color: { after: '#ffffff' } } });
+    const badIds = [
+      '',
+      null,
+      undefined,
+      'x"] {} .ajeito-css-marker { color: red; } [x="',
+      'a"b',
+      "a'b",
+      'a[b]',
+      'a{b}',
+      'a;b',
+      'a b',
+      'a\\b',
+      'a\nb',
+    ];
+    for (const badId of badIds) {
+      assert.equal(TW.buildPreviewCss(branch, badId, 'hover', true), '', `esperava vazio para id=${String(badId)}`);
+    }
+    for (const okId of ['ajeito-1', 'aj-1', 'A_1-b']) {
+      const css = TW.buildPreviewCss(branch, okId, 'hover', true);
+      assert.match(css, new RegExp(`\\[data-ajeito-id="${okId}"\\]`));
+    }
+  });
   it('focus/active/disabled com backgroundColor também cobrem o gradiente da classe base (como o hover)', () => {
     for (const st of ['focus', 'active', 'disabled']) {
       const css = TW.buildPreviewCss(rec({ [st]: { backgroundColor: { after: 'red' } } }), 'a', 'default', false);

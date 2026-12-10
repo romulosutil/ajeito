@@ -298,7 +298,8 @@ export class SessionStoreRecords extends SessionStoreBase {
 
     el.removeAttribute?.('data-ajeito-state-target');
     el.removeAttribute?.('data-ajeito-editing-base');
-    const id = (el.getAttribute?.('data-ajeito-id')) || rec.id;
+    const attrId = el.getAttribute?.('data-ajeito-id');
+    const id = typeof attrId === 'string' && /^[A-Za-z0-9_-]+$/.test(attrId) ? attrId : rec.id;
     const map: Map<string, string> | undefined = this._previewCssMap;
     if (map?.delete(id)) {
       const sheet = document.getElementById('ajeito-preview-sheet');
