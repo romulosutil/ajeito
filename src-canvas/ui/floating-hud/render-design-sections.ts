@@ -5,7 +5,7 @@
 
 import { AjeitoIcons } from '../icons';
 import { SelectionEngine } from '../../core/selection-engine';
-import { escapeHtml, SCOPE_LABELS, formatContrastBadgeText } from './hud-helpers';
+import { escapeHtml, SCOPE_LABELS, formatContrastBadgeText, formatContrastDetailsHtml } from './hud-helpers';
 import { renderDimensionControls } from './dimension-controls';
 import { renderAdvancedFlexControls } from './flex-layout-controls';
 import type { HudViewModel } from './view-model';
@@ -74,8 +74,11 @@ export function renderColorsSection(this: FloatingHUD, v: HudViewModel): string 
               ${fgToken ? `<span class="ajeito-token-pill">${fgToken.token}</span>` : ''}
               <input type="color" class="ajeito-color-input" id="ajeito-color-fg" value="${fgHex}" list="ajeito-tailwind-palette" tabindex="-1" aria-hidden="true" />
             </div>
-            <span class="ajeito-wcag-badge ${wcagClass}" title="${escapeHtml(contrastTooltip)}">${contrastTypeIcon}${formatContrastBadgeText(contrast)}</span>
+            <button type="button" class="ajeito-wcag-badge ${wcagClass}" id="ajeito-btn-wcag-details" aria-expanded="${this.isContrastDetailsOpen ? 'true' : 'false'}" aria-controls="ajeito-wcag-details" title="${escapeHtml(contrastTooltip)}">${contrastTypeIcon}${formatContrastBadgeText(contrast)}</button>
             <button type="button" class="ajeito-btn ajeito-btn--ghost ajeito-autofix-btn" id="ajeito-btn-autofix-color" title="Corrigir contraste para 4.5:1 (${contrast.autoFixHex || ''})"${canAutoFix ? '' : ' hidden'}>${AjeitoIcons.wand2(12)}Corrigir</button>
+          </div>
+          <div class="ajeito-wcag-details" id="ajeito-wcag-details"${this.isContrastDetailsOpen ? '' : ' hidden'}>
+            ${formatContrastDetailsHtml(contrast)}
           </div>
 
           <!-- Painel da paleta oficial Tailwind -->

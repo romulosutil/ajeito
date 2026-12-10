@@ -263,7 +263,8 @@ export const DEVMODE_TOOLBAR_TOASTS_STYLES = `
         font-size: var(--ajeito-text-sm);
         z-index: var(--ajeito-z-toolbar);
       }
-      .ajeito-send-status:has(span:empty):not(:has(button)) { display: none; }
+      .ajeito-send-status:has(span:empty):not(:has(button:not([hidden]))) { display: none; }
+      .ajeito-send-status [hidden] { display: none; }
       .ajeito-send-status button { pointer-events: auto; }
       .ajeito-send-more {
         position: fixed;
@@ -452,11 +453,11 @@ export const DEVMODE_TOOLBAR_TOASTS_STYLES = `
       }
 
       /* =========================================================================
-         TOASTS (info | success | warning | error) — rodapé central, acima da toolbar
+         TOASTS (info | success | warning | error) — rodapé central, acima do status
          ========================================================================= */
       .ajeito-toast-container {
         position: fixed;
-        bottom: 68px;
+        bottom: var(--ajeito-toast-bottom, 68px);
         left: 50%;
         transform: translateX(-50%);
         display: flex;
@@ -468,24 +469,28 @@ export const DEVMODE_TOOLBAR_TOASTS_STYLES = `
         pointer-events: none;
         z-index: var(--ajeito-z-toast);
       }
-      /* Com o status do agente visível, os toasts sobem para não cobri-lo */
+      /* Fallback quando ResizeObserver não definiu --ajeito-toast-bottom */
       .ajeito-ui-layer:has(.ajeito-send-status:not(:has(span:empty))) ~ .ajeito-toast-container {
-        bottom: 94px;
+        bottom: var(--ajeito-toast-bottom, 98px);
       }
       .ajeito-toast {
+        position: relative;
+        overflow: hidden;
         display: flex;
-        align-items: flex-start;
-        gap: var(--ajeito-space-2);
-        max-width: 360px;
-        padding: var(--ajeito-space-2) var(--ajeito-space-3);
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--ajeito-space-3);
+        max-width: min(560px, calc(100vw - 32px));
+        padding: 8px 10px 8px 12px;
         background: var(--ajeito-bg-elevated);
         color: var(--ajeito-text-primary);
-        border: none;
-        border-radius: var(--ajeito-radius-md);
-        box-shadow: var(--ajeito-shadow-menu);
-        font-size: var(--ajeito-text-sm);
-        font-weight: var(--ajeito-weight-regular);
+        border: 1px solid var(--ajeito-border-default);
+        border-radius: var(--ajeito-radius-lg);
+        box-shadow: var(--ajeito-shadow-elevation);
+        font-size: var(--ajeito-text-md);
+        font-weight: var(--ajeito-weight-medium);
         line-height: 1.4;
+        pointer-events: auto;
         opacity: 0;
         transform: translateY(4px);
         transition: opacity var(--ajeito-duration) var(--ajeito-ease), transform var(--ajeito-duration) var(--ajeito-ease);
@@ -494,21 +499,88 @@ export const DEVMODE_TOOLBAR_TOASTS_STYLES = `
         opacity: 1;
         transform: translateY(0);
       }
+      .ajeito-toast-body {
+        display: flex;
+        align-items: center;
+        gap: var(--ajeito-space-2);
+        min-width: 0;
+      }
       .ajeito-toast-icon {
         display: inline-flex;
         flex-shrink: 0;
-        width: 14px;
-        height: 15px;
+        width: 20px;
+        height: 20px;
         align-items: center;
+        justify-content: center;
+        border-radius: var(--ajeito-radius-pill);
+        background: rgba(255, 255, 255, 0.06);
         color: var(--ajeito-text-secondary);
       }
       .ajeito-toast-message {
         min-width: 0;
         overflow-wrap: anywhere;
+        user-select: text;
       }
-      .ajeito-toast--info .ajeito-toast-icon { color: var(--ajeito-accent-glow); }
-      .ajeito-toast--success .ajeito-toast-icon { color: var(--ajeito-success); }
-      .ajeito-toast--warning .ajeito-toast-icon { color: var(--ajeito-warning); }
-      .ajeito-toast--error .ajeito-toast-icon { color: var(--ajeito-danger-text); }
+      .ajeito-toast-actions {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--ajeito-space-1);
+        flex-shrink: 0;
+      }
+      .ajeito-toast-pin,
+      .ajeito-toast-close {
+        min-width: 24px;
+        min-height: 24px;
+      }
+      .ajeito-toast-pin[aria-pressed="true"] {
+        background: var(--ajeito-accent-soft);
+        color: var(--ajeito-accent-glow);
+      }
+      .ajeito-toast-progress {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        height: 2px;
+        background: rgba(255, 255, 255, 0.06);
+        pointer-events: none;
+      }
+      .ajeito-toast-progress-bar {
+        width: 100%;
+        height: 100%;
+        background: var(--ajeito-accent-glow);
+        transform-origin: left center;
+        animation: ajeito-toast-countdown var(--ajeito-toast-duration, 3200ms) linear forwards;
+      }
+      .ajeito-toast--success .ajeito-toast-progress-bar {
+        background: var(--ajeito-success);
+      }
+      .ajeito-toast--paused .ajeito-toast-progress-bar,
+      .ajeito-toast--pinned .ajeito-toast-progress-bar {
+        animation-play-state: paused;
+      }
+      .ajeito-toast--pinned .ajeito-toast-progress {
+        opacity: 0.35;
+      }
+      @keyframes ajeito-toast-countdown {
+        from { transform: scaleX(1); }
+        to { transform: scaleX(0); }
+      }
+      .ajeito-toast--info .ajeito-toast-icon {
+        background: var(--ajeito-accent-soft);
+        color: var(--ajeito-accent-glow);
+      }
+      .ajeito-toast--success .ajeito-toast-icon {
+        background: var(--ajeito-success-soft);
+        color: var(--ajeito-success);
+      }
+      .ajeito-toast--warning .ajeito-toast-icon {
+        background: var(--ajeito-warning-soft);
+        color: var(--ajeito-warning);
+      }
+      .ajeito-toast--error .ajeito-toast-icon {
+        background: var(--ajeito-danger-soft);
+        color: var(--ajeito-danger-text);
+      }
 
 `;

@@ -28,6 +28,7 @@ import { findFirstEditableTextNode, toggleInlineCodeFormat, removeInlineToolbar,
 import { renderContent } from './floating-hud/render-content';
 import { bindHUDListeners } from './floating-hud/bind-listeners';
 import { DesignSystemControls } from './floating-hud/design-system-controls';
+import type { LiveAnnounceOptions } from './live-announcer';
 
 export {
   detectCssModuleClass,
@@ -49,6 +50,7 @@ export class FloatingHUD {
   onJumpParent?: () => void;
   onJumpChild?: () => void;
   onToast?: (msg: string, variant?: HudToastVariant) => void;
+  onAnnounce?: (msg: string, options?: LiveAnnounceOptions) => void;
   onClose?: () => void;
   onResizeDimension?: (el: HTMLElement, dimension: 'width' | 'height', value: number) => void;
   gridTrackEditor?: import('./grid-editor').GridTrackEditor;
@@ -94,6 +96,8 @@ export class FloatingHUD {
 
   // Paleta Oficial Tailwind CSS & Seleção de Tokens
   isPaletteOpen = false;
+  isContrastDetailsOpen = false;
+  lastContrastStatus: { el: HTMLElement; pass: boolean; level: string } | null = null;
   selectedPaletteFamily = 'blue';
   activePaletteTarget: 'bg' | 'fg' | 'border' = 'bg';
 
@@ -351,6 +355,7 @@ export class FloatingHUD {
     // de presets aberto fecha e um scrub em andamento termina sem aplicar mais nada.
     if (selectionChanged(previousPrimary, previousSelection, el, this.allSelectedElements)) {
       this.renderEpoch += 1;
+      this.lastContrastStatus = null;
       this.activeScrub?.cancel();
       this.closeFieldMenu();
     }

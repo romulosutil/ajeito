@@ -456,14 +456,15 @@ export const ACCORDIONS_PALETTE_STYLES = `
         box-shadow: 0 0 0 1px var(--ajeito-bg-control), 0 0 0 2px var(--ajeito-accent);
       }
 
-      /* Contraste: "AA 4.8" / "Falha 3.1" */
+      /* Contraste: "AA 4.8" / "Falha 3.1" (botão que abre o diagnóstico inline) */
       .ajeito-wcag-badge {
         display: inline-flex;
         align-items: center;
         gap: 3px;
         flex-shrink: 0;
-        height: 16px;
-        padding: 0 5px;
+        height: 18px;
+        padding: 0 6px;
+        border: 1px solid transparent;
         border-radius: var(--ajeito-radius-xs);
         font-family: var(--ajeito-font-mono);
         font-size: var(--ajeito-text-xs);
@@ -471,6 +472,14 @@ export const ACCORDIONS_PALETTE_STYLES = `
         font-variant-numeric: tabular-nums;
         line-height: 1;
         white-space: nowrap;
+        cursor: pointer;
+        transition: border-color var(--ajeito-duration-fast) var(--ajeito-ease), filter var(--ajeito-duration-fast) var(--ajeito-ease);
+      }
+      .ajeito-wcag-badge:hover {
+        filter: brightness(1.12);
+      }
+      .ajeito-wcag-badge[aria-expanded="true"] {
+        border-color: currentColor;
       }
       .ajeito-wcag-badge--pass {
         background: var(--ajeito-success-soft);
@@ -479,6 +488,33 @@ export const ACCORDIONS_PALETTE_STYLES = `
       .ajeito-wcag-badge--fail {
         background: var(--ajeito-danger-soft);
         color: var(--ajeito-danger-text);
+      }
+      .ajeito-wcag-details {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        width: 100%;
+        padding: 6px 8px;
+        background: var(--ajeito-bg-control);
+        border: 1px solid var(--ajeito-border-subtle);
+        border-radius: var(--ajeito-radius-sm);
+        color: var(--ajeito-text-secondary);
+        font-size: var(--ajeito-text-xs);
+        line-height: 1.4;
+        user-select: text;
+      }
+      .ajeito-wcag-details[hidden] {
+        display: none;
+      }
+      .ajeito-wcag-details-ratio {
+        color: var(--ajeito-text-primary);
+        font-weight: var(--ajeito-weight-medium);
+      }
+      .ajeito-wcag-details-colors,
+      .ajeito-wcag-details-samples {
+        font-family: var(--ajeito-font-mono);
+        font-variant-numeric: tabular-nums;
+        overflow-wrap: anywhere;
       }
       .ajeito-autofix-btn {
         flex-shrink: 0;

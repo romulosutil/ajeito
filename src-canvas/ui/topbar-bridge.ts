@@ -19,6 +19,9 @@ export interface TopBarCallbacks {
   onRedo: () => void;
   onClearSession?: () => void;
   onToast: (msg: string, variant?: TopBarToastVariant, durationMs?: number) => void;
+  onAnnounce?: (msg: string, politeness?: 'polite' | 'assertive') => void;
+  getKeepToastsOpen?: () => boolean;
+  onToggleKeepToastsOpen?: () => boolean;
   onApplyChange?: (attempt: ApplyAttempt) => void;
 }
 
@@ -27,9 +30,13 @@ export const SELECT_ELEMENT_HINT = 'Clique em um elemento ou abra Camadas (Alt+L
 export class TopBarBridge {
   private barEl: HTMLElement;
   private statusEl: HTMLElement;
+  private statusTextEl: HTMLSpanElement;
+  private historyBtn: HTMLButtonElement;
   private moreEl: HTMLElement;
   private dialog: HTMLDialogElement;
   private dialogTrigger = '';
+  private statusReady = false;
+  private lastAnnouncedStatus = '';
   private editModeEnabled = true;
   private layersOpen = false;
   private multiSelectEnabled = false;
@@ -51,6 +58,17 @@ export class TopBarBridge {
   ) {
     this.statusEl = document.createElement('div');
     this.statusEl.className = 'ajeito-send-status';
+    this.statusTextEl = document.createElement('span');
+    this.statusTextEl.setAttribute('role', 'status');
+    this.statusTextEl.setAttribute('aria-live', 'off');
+    this.historyBtn = document.createElement('button');
+    this.historyBtn.type = 'button';
+    this.historyBtn.className = 'ajeito-btn';
+    this.historyBtn.id = 'ajeito-apply-history';
+    this.historyBtn.textContent = 'Envios';
+    this.historyBtn.hidden = true;
+    this.historyBtn.addEventListener('click', () => this.showHistory());
+    this.statusEl.append(this.statusTextEl, this.historyBtn);
     this.barEl = document.createElement('div');
     this.barEl.className = 'ajeito-topbar';
     this.barEl.setAttribute('role', 'toolbar');
@@ -77,6 +95,11 @@ export class TopBarBridge {
     window.visualViewport?.addEventListener('scroll', () => this.positionToolbar());
     this.positionToolbar();
     this.render();
+    this.statusReady = true;
+  }
+
+  public getStatusElement(): HTMLElement {
+    return this.statusEl;
   }
 
   private positionToolbar(): void {
@@ -198,14 +221,22 @@ export class TopBarBridge {
         : `${SELECT_ELEMENT_HINT} Faça um ajuste para enviar.`
       : '';
     const phase = attempt ? APPLY_PHASE_LABELS[attempt.phase] : '';
-    const next = `<span role="status">${[phase, connection, this.agentMessage && !attempt ? this.agentMessage : '', hint].filter(Boolean).map(escapeHtmlLabel).join(' · ')}</span>
-      ${this.tracker.attempts.length ? '<button type="button" class="ajeito-btn" id="ajeito-apply-history">Envios</button>' : ''}`;
-    if (this.statusEl.dataset.content === next) return;
-    const hadFocus = this.getActive()?.id === 'ajeito-apply-history';
-    this.statusEl.dataset.content = next;
-    this.statusEl.innerHTML = next;
-    this.statusEl.querySelector('#ajeito-apply-history')?.addEventListener('click', () => this.showHistory());
-    if (hadFocus) this.focusControl('ajeito-apply-history');
+    const agentMsg = this.agentMessage && !attempt ? this.agentMessage : '';
+    const nextText = [phase, connection, agentMsg, hint].filter(Boolean).join(' · ');
+    const hasHistory = this.tracker.attempts.length > 0;
+
+    if (this.statusTextEl.textContent !== nextText) {
+      this.statusTextEl.textContent = nextText;
+    }
+    this.historyBtn.hidden = !hasHistory;
+
+    const announceText = [phase, connection, agentMsg].filter(Boolean).join(' · ');
+    if (this.statusReady && announceText && announceText !== this.lastAnnouncedStatus) {
+      this.lastAnnouncedStatus = announceText;
+      this.callbacks.onAnnounce?.(announceText, attempt?.phase === 'failed' ? 'assertive' : 'polite');
+    } else if (!this.statusReady) {
+      this.lastAnnouncedStatus = announceText;
+    }
   }
 
   public render(): void {
@@ -325,6 +356,8 @@ export class TopBarBridge {
       ${this.editModeEnabled && this.callbacks.onToggleReferenceGuides ? `<button type="button" class="ajeito-btn" id="ajeito-btn-reference-guides"
         aria-pressed="${Boolean(this.callbacks.areReferenceGuidesEnabled?.())}">Guias de régua</button>` : ''}
       ${this.callbacks.onScreenPreview ? '<button type="button" class="ajeito-btn" id="ajeito-btn-screen-preview">Presets de tela</button>' : ''}
+      ${this.callbacks.onToggleKeepToastsOpen ? `<button type="button" class="ajeito-btn" id="ajeito-btn-keep-toasts"
+        aria-pressed="${Boolean(this.callbacks.getKeepToastsOpen?.())}">Manter notificações abertas</button>` : ''}
       <button type="button" class="ajeito-btn" id="ajeito-btn-shortcuts">Ações e atalhos</button>
       <button type="button" class="ajeito-btn" id="ajeito-btn-more-close">Fechar</button>`;
     this.bindSecondary(this.moreEl, 'more-');
@@ -335,6 +368,14 @@ export class TopBarBridge {
     this.onClick('screen-preview', () => {
       this.toggleMore(false);
       this.callbacks.onScreenPreview?.();
+    }, this.moreEl);
+    this.onClick('keep-toasts', () => {
+      const keep = Boolean(this.callbacks.onToggleKeepToastsOpen?.());
+      this.moreEl.querySelector('#ajeito-btn-keep-toasts')?.setAttribute('aria-pressed', String(keep));
+      this.callbacks.onAnnounce?.(
+        keep ? 'Notificações mantidas abertas.' : 'Fechamento automático de notificações reativado.',
+        'polite'
+      );
     }, this.moreEl);
     this.onClick('more-close', () => this.toggleMore(false), this.moreEl);
     this.onClick('shortcuts', () => {
@@ -398,13 +439,16 @@ export class TopBarBridge {
   private review(payload: AjeitoPayload, trigger: string, queue?: ApplyQueue, updated = false): void {
     const plan = buildApplyPlan(payload, true);
     this.showDialog('Revisar alterações', `
-      ${updated ? '<p role="status">O rascunho mudou. Confira a versão atual.</p>' : ''}
+      ${updated ? '<p>O rascunho mudou. Confira a versão atual.</p>' : ''}
       ${queue ? '<p>Já existe um pedido na fila. Enviar este lote substitui o pedido que aguarda o agente.</p>' : ''}
       <p>${plan.items.length} ${plan.items.length === 1 ? 'elemento com alterações' : 'elementos com alterações'}</p>
       ${payload.userNotes ? `<p>Nota para o agente · ${escapeHtmlLabel(payload.userNotes)}</p>` : ''}
       ${plan.items.length > 1 ? '<button type="button" class="ajeito-btn" data-expand>Mostrar todos os detalhes</button>' : ''}
       <ul class="ajeito-apply-plan-list">${renderApplyPlanHtml(plan)}</ul>
       <button type="button" class="ajeito-btn ajeito-btn--primary" data-confirm>${queue ? 'Substituir e enviar' : 'Confirmar envio'}</button>`, trigger);
+    if (updated) {
+      this.callbacks.onAnnounce?.('O rascunho mudou. Confira a versão atual.', 'polite');
+    }
     this.dialog.querySelector('[data-confirm]')?.addEventListener('click', () => void this.confirmSend(payload, trigger, queue));
     this.dialog.querySelector('[data-expand]')?.addEventListener('click', () => {
       for (const details of this.dialog.querySelectorAll('details')) details.open = true;

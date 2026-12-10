@@ -13,10 +13,12 @@ import { SelectionEngine } from '../core/selection-engine';
 import { SessionStore } from '../core/session-store';
 import { AjeitoIcons } from './icons';
 import { escapeHtmlLabel } from './html-escape';
+import type { LiveAnnounceOptions } from './live-announcer';
 
 export interface LayersDrawerCallbacks {
   onHoverElement?: (el: HTMLElement | null) => void;
   onToast?: (msg: string, variant?: 'info' | 'success' | 'warning' | 'warn' | 'error') => void;
+  onAnnounce?: (msg: string, options?: LiveAnnounceOptions) => void;
   onStateChange?: (isOpen: boolean) => void;
   onEditSelection?: () => void;
 }
@@ -56,6 +58,8 @@ export class LayersDrawer {
   private focusLayer: HTMLElement | null = null;
   private searchQuery = '';
   private lastRevealedPrimary: HTMLElement | null = null;
+  private lastAnnouncedSelectionCount = 0;
+  private lastAnnouncedEmptyQuery = '';
   private collapsedNodes = new WeakSet<HTMLElement>();
   private hiddenElements = new WeakMap<HTMLElement, string>();
   private lockedElements = new WeakSet<HTMLElement>();
@@ -384,6 +388,18 @@ export class LayersDrawer {
     const isEmpty = this.treeContainerEl.childElementCount === 0;
     this.emptyStateEl.hidden = !isEmpty;
     this.treeContainerEl.hidden = isEmpty;
+    if (isEmpty && query) {
+      if (this.lastAnnouncedEmptyQuery !== query) {
+        this.lastAnnouncedEmptyQuery = query;
+        this.callbacks.onAnnounce?.('Nenhuma camada encontrada.', {
+          politeness: 'polite',
+          debounceMs: 300,
+          key: 'layers-search',
+        });
+      }
+    } else {
+      this.lastAnnouncedEmptyQuery = '';
+    }
     this.syncSelection(this.selectionEngine.getSelectedElements(), this.selectionEngine.getSelectedElement());
     const old = this.focusLayer;
     const fallback = this.selectionEngine.getSelectedElement();
@@ -503,12 +519,19 @@ export class LayersDrawer {
     }
 
     // Atualiza status no rodapé da gaveta
-    if (selectedElements.length === 0) {
-      this.footerStatusEl.textContent = 'Nenhum selecionado';
-    } else if (selectedElements.length === 1) {
-      this.footerStatusEl.textContent = '1 selecionado';
-    } else {
-      this.footerStatusEl.textContent = `${selectedElements.length} selecionados`;
+    const count = selectedElements.length;
+    const statusText = count === 0
+      ? 'Nenhum selecionado'
+      : count === 1
+        ? '1 selecionado'
+        : `${count} selecionados`;
+    this.footerStatusEl.textContent = statusText;
+    if (count !== this.lastAnnouncedSelectionCount) {
+      this.lastAnnouncedSelectionCount = count;
+      this.callbacks.onAnnounce?.(statusText, {
+        politeness: 'polite',
+        key: 'layers-selection',
+      });
     }
   }
 

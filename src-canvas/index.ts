@@ -125,6 +125,7 @@ export class AjeitoCanvasApp {
           return;
         }
         if (focused && this.hud.hudEl.contains(focused)) { this.hud.onClose?.(); return; }
+        if (this.shadowHost.dismissLatestToast()) return;
         this.clearSelection();
       },
       onArrowNudge: (dx, dy, isShiftHeld) => this.handleKeyboardNudge(dx, dy, isShiftHeld),
@@ -255,6 +256,7 @@ export class AjeitoCanvasApp {
       {
         onHoverElement: (el) => this.overlay.setHoveredElement(el),
         onToast: (msg, variant) => this.shadowHost.showToast(msg, variant),
+        onAnnounce: (msg, opts) => this.shadowHost.announce(msg, opts),
         onEditSelection: () => this.hud.hudEl.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus(),
         onStateChange: (isOpen) => {
           this.topbar.setLayersOpen(isOpen);
@@ -263,6 +265,7 @@ export class AjeitoCanvasApp {
       }
     );
 
+    this.hud.onAnnounce = (msg, opts) => this.shadowHost.announce(msg, opts);
     this.hud.onClose = () => {
       this.clearSelection();
       this.topbar.focusControl('ajeito-btn-layers');
@@ -328,6 +331,9 @@ export class AjeitoCanvasApp {
         onRedo: () => this.handleRedo(),
         onClearSession: () => this.handleClearSession(),
         onToast: (msg, variant, durationMs) => this.shadowHost.showToast(msg, variant, durationMs),
+        onAnnounce: (msg, politeness) => this.shadowHost.announce(msg, { politeness }),
+        getKeepToastsOpen: () => this.shadowHost.getKeepToastsOpen(),
+        onToggleKeepToastsOpen: () => this.shadowHost.toggleKeepToastsOpen(),
         onApplyChange: (attempt) => {
           if (!attempt.released && this.topbar.canShowApplyOverlay() && !this.applyLock.isLocked() && attempt.payload &&
             this.store.getModificationCount() === 0 && !this.hud.isInlineEditing() &&
@@ -343,6 +349,7 @@ export class AjeitoCanvasApp {
       },
       serverUrl
     );
+    this.shadowHost.observeStatusBar(this.topbar.getStatusElement());
 
     // O overlay abre quando o agente confirma o início e fecha quando o acompanhamento termina.
     this.applyLock = new ApplyLock(this.shadowHost.getShadowRoot(), {

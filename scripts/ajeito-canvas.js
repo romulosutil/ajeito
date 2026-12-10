@@ -9265,6 +9265,13 @@
       );
     },
 
+    pin(size = 14) {
+      return AjeitoIcons.svg(
+        '<path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>',
+        size
+      );
+    },
+
     component(size = 14) {
       return AjeitoIcons.svg(
         '<path d="M5.5 8.5 9 12l-3.5 3.5L2 12l3.5-3.5Z"/><path d="m12 2 3.5 3.5L12 9 8.5 5.5 12 2Z"/><path d="M18.5 8.5 22 12l-3.5 3.5L15 12l3.5-3.5Z"/><path d="m12 15 3.5 3.5L12 22l-3.5-3.5L12 15Z"/>',
@@ -9703,6 +9710,36 @@
     const ratio = Number(contrast.contrastRatio);
     // Trunca (não arredonda): 4.47 reprovado não pode aparecer como "Falha 4.5"
     return `${level} ${Number.isFinite(ratio) ? (Math.floor(ratio * 10) / 10).toFixed(1) : '—'}`;
+  }
+
+  /** Diagnóstico inline persistente do contraste WCAG (razão, hexes e amostras de gradiente/imagem). */
+  function formatContrastDetailsHtml(contrast) {
+    const levelLabel =
+      contrast.wcagLevel === 'FAIL'
+        ? 'Reprovado (< 4.5:1)'
+        : contrast.wcagLevel === 'AA-Large'
+          ? 'AA (texto grande)'
+          : contrast.wcagLevel;
+    const fg = escapeHtml(String(contrast.foregroundHex || '').toUpperCase());
+    const bg = escapeHtml(String(contrast.backgroundHex || '').toUpperCase());
+    const ratio = Number.isFinite(Number(contrast.contrastRatio)) ? `${contrast.contrastRatio}:1` : '—';
+    let samplesHtml = '';
+    if (contrast.backgroundType && contrast.backgroundType !== 'solid') {
+      const bgKind = contrast.backgroundType === 'gradient' ? 'Gradiente' : 'Imagem';
+      const worstHex = escapeHtml(String(contrast.worstBackgroundHex || contrast.backgroundHex || '').toUpperCase());
+      const sampleCount = contrast.sampledBackgrounds?.length || 0;
+      samplesHtml = `<div class="ajeito-wcag-details-samples">${bgKind}: mín. ${contrast.minContrastRatio}:1 (${worstHex}) · máx. ${contrast.maxContrastRatio}:1${sampleCount ? ` (${sampleCount} amostras)` : ''}</div>`;
+    }
+    return `<div class="ajeito-wcag-details-ratio">Contraste ${ratio} · ${escapeHtml(levelLabel)}</div><div class="ajeito-wcag-details-colors">Texto ${fg} · Fundo ${bg}</div>${samplesHtml}`;
+  }
+
+  /** Mensagem curta anunciada no LiveAnnouncer quando o estado de contraste muda. */
+  function formatContrastAnnouncement(contrast) {
+    const ratio = Number.isFinite(Number(contrast.contrastRatio)) ? `${contrast.contrastRatio}:1` : '—';
+    if (contrast.wcagLevel === 'FAIL') {
+      return `Contraste reprovado: ${ratio}.`;
+    }
+    return `Contraste aprovado (${contrast.wcagLevel}): ${ratio}.`;
   }
 
   /** Resume uma nota de impacto (fiber-inspector) numa linha curta; a nota completa vai para o tooltip. */
@@ -13127,8 +13164,11 @@
                 ${fgToken ? `<span class="ajeito-token-pill">${fgToken.token}</span>` : ''}
                 <input type="color" class="ajeito-color-input" id="ajeito-color-fg" value="${fgHex}" list="ajeito-tailwind-palette" tabindex="-1" aria-hidden="true" />
               </div>
-              <span class="ajeito-wcag-badge ${wcagClass}" title="${escapeHtml(contrastTooltip)}">${contrastTypeIcon}${formatContrastBadgeText(contrast)}</span>
+              <button type="button" class="ajeito-wcag-badge ${wcagClass}" id="ajeito-btn-wcag-details" aria-expanded="${this.isContrastDetailsOpen ? 'true' : 'false'}" aria-controls="ajeito-wcag-details" title="${escapeHtml(contrastTooltip)}">${contrastTypeIcon}${formatContrastBadgeText(contrast)}</button>
               <button type="button" class="ajeito-btn ajeito-btn--ghost ajeito-autofix-btn" id="ajeito-btn-autofix-color" title="Corrigir contraste para 4.5:1 (${contrast.autoFixHex || ''})"${canAutoFix ? '' : ' hidden'}>${AjeitoIcons.wand2(12)}Corrigir</button>
+            </div>
+            <div class="ajeito-wcag-details" id="ajeito-wcag-details"${this.isContrastDetailsOpen ? '' : ' hidden'}>
+              ${formatContrastDetailsHtml(contrast)}
             </div>
 
             <!-- Painel da paleta oficial Tailwind -->
@@ -13720,6 +13760,32 @@
     let bgPicked = false;
     const getContrastBg = () =>
       bgPicked || bgInput?.closest('[data-bg-inherited="false"]') ? bgInput?.value : undefined;
+    const announceContrastChange = (contrast) => {
+      const pass = contrast.wcagLevel !== 'FAIL';
+      const prev = this.lastContrastStatus;
+      this.lastContrastStatus = { el, pass, level: contrast.wcagLevel };
+      if (prev && prev.el === el && (prev.pass !== pass || prev.level !== contrast.wcagLevel)) {
+        this.onAnnounce?.(formatContrastAnnouncement(contrast), {
+          politeness: 'polite',
+          debounceMs: 300,
+          key: 'hud-contrast',
+        });
+      }
+    };
+
+    const wcagBadgeEl = this.hudEl.querySelector('.ajeito-wcag-badge');
+    const wcagDetailsEl = this.hudEl.querySelector('#ajeito-wcag-details');
+    if (wcagBadgeEl && !this.lastContrastStatus) {
+      const initialPass = wcagBadgeEl.classList.contains('ajeito-wcag-badge--pass');
+      const initialLevel = initialPass ? (wcagBadgeEl.textContent?.includes('AAA') ? 'AAA' : 'AA') : 'FAIL';
+      this.lastContrastStatus = { el, pass: initialPass, level: initialLevel };
+    }
+    wcagBadgeEl?.addEventListener('click', () => {
+      this.isContrastDetailsOpen = !this.isContrastDetailsOpen;
+      wcagBadgeEl.setAttribute('aria-expanded', String(this.isContrastDetailsOpen));
+      if (wcagDetailsEl) wcagDetailsEl.hidden = !this.isContrastDetailsOpen;
+    });
+
     const updateWCAGBadge = () => {
       const bgVal = getContrastBg();
       const fgVal = fgInput?.value;
@@ -13740,8 +13806,15 @@
           tooltip += ` · fundo ${contrast.backgroundType === 'gradient' ? 'gradiente' : 'imagem'}: mín. ${contrast.minContrastRatio}:1 (${contrast.worstBackgroundHex}), máx. ${contrast.maxContrastRatio}:1 em ${contrast.sampledBackgrounds?.length || 0} pontos`;
         }
         badge.title = tooltip;
+        badge.setAttribute('aria-expanded', String(this.isContrastDetailsOpen));
         badge.innerHTML = `${typeIcon}${formatContrastBadgeText(contrast)}`;
       }
+      const details = this.hudEl.querySelector('#ajeito-wcag-details');
+      if (details) {
+        details.innerHTML = formatContrastDetailsHtml(contrast);
+        details.hidden = !this.isContrastDetailsOpen;
+      }
+      announceContrastChange(contrast);
 
       // Atualiza botões de auto-correção (o do header só aparece com a seção recolhida, via CSS)
       const autofixBtn1 = this.hudEl.querySelector('#ajeito-action-autofix-contrast');
@@ -13920,7 +13993,16 @@
         if (target === 'border' && borderInput) borderInput.value = hex;
 
         // Sem toast: o swatch e o token atualizados no HUD já mostram o resultado
-        if (isLive()) this.renderContent();
+        if (isLive()) {
+          if (target === 'bg' || target === 'fg') {
+            announceContrastChange(SessionStore.computeElementContrast(
+              el,
+              target === 'fg' ? hex : fgInput?.value,
+              target === 'bg' ? hex : getContrastBg()
+            ));
+          }
+          this.renderContent();
+        }
         this.onUpdateOverlay();
       });
     });
@@ -14533,6 +14615,7 @@
 
 
 
+
   class FloatingHUD {
     uiLayer;
     store;
@@ -14542,6 +14625,7 @@
     onJumpParent;
     onJumpChild;
     onToast;
+    onAnnounce;
     onClose;
     onResizeDimension;
     gridTrackEditor;
@@ -14577,6 +14661,8 @@
 
     // Paleta Oficial Tailwind CSS & Seleção de Tokens
     isPaletteOpen = false;
+    isContrastDetailsOpen = false;
+    lastContrastStatus = null;
     selectedPaletteFamily = 'blue';
     activePaletteTarget = 'bg';
 
@@ -14791,6 +14877,7 @@
       // de presets aberto fecha e um scrub em andamento termina sem aplicar mais nada.
       if (selectionChanged(previousPrimary, previousSelection, el, this.allSelectedElements)) {
         this.renderEpoch += 1;
+        this.lastContrastStatus = null;
         this.activeScrub?.cancel();
         this.closeFieldMenu();
       }
@@ -15775,6 +15862,137 @@
   }
 
   // ============================================================================
+  // MÓDULO: src-canvas/ui/live-announcer.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — LiveAnnouncer compartilhado dentro do Shadow DOM
+   * Mantém duas regiões vivas persistentes e visualmente ocultas (`polite` e `assertive`)
+   * montadas uma única vez no ShadowHost, usando troca via `textContent` em `requestAnimationFrame`
+   * com debounce opcional para garantir anúncios confiáveis sem duplicação nem recriação de nós.
+   */
+
+
+
+  class LiveAnnouncer {
+    politeEl;
+    assertiveEl;
+    debounceTimers = new Map();
+    frameIds = {};
+    fallbackTimers = {};
+
+    constructor(container) {
+      this.politeEl = document.createElement('div');
+      this.politeEl.className = 'ajeito-sr-only ajeito-live-polite';
+      this.politeEl.setAttribute('role', 'status');
+      this.politeEl.setAttribute('aria-live', 'polite');
+      this.politeEl.setAttribute('aria-atomic', 'true');
+
+      this.assertiveEl = document.createElement('div');
+      this.assertiveEl.className = 'ajeito-sr-only ajeito-live-assertive';
+      this.assertiveEl.setAttribute('role', 'alert');
+      this.assertiveEl.setAttribute('aria-live', 'assertive');
+      this.assertiveEl.setAttribute('aria-atomic', 'true');
+
+      container.appendChild(this.politeEl);
+      container.appendChild(this.assertiveEl);
+    }
+
+    getPoliteNode() {
+      return this.politeEl;
+    }
+
+    getAssertiveNode() {
+      return this.assertiveEl;
+    }
+
+    polite(message, debounceMs = 0, key) {
+      this.announce(message, { politeness: 'polite', debounceMs, key });
+    }
+
+    assertive(message, debounceMs = 0, key) {
+      this.announce(message, { politeness: 'assertive', debounceMs, key });
+    }
+
+    announce(message, options = {}) {
+      const text = String(message || '').trim();
+      if (!text) return;
+      const politeness = options.politeness === 'assertive' ? 'assertive' : 'polite';
+      const debounceMs = options.debounceMs && options.debounceMs > 0 ? options.debounceMs : 0;
+      const channelKey = options.key || politeness;
+
+      const existingTimer = this.debounceTimers.get(channelKey);
+      if (existingTimer !== undefined) {
+        clearTimeout(existingTimer);
+        this.debounceTimers.delete(channelKey);
+      }
+
+      if (debounceMs > 0) {
+        const timer = setTimeout(() => {
+          this.debounceTimers.delete(channelKey);
+          this.flush(text, politeness);
+        }, debounceMs);
+        this.debounceTimers.set(channelKey, timer);
+        return;
+      }
+
+      this.flush(text, politeness);
+    }
+
+    clearChannel(key) {
+      const timer = this.debounceTimers.get(key);
+      if (timer !== undefined) {
+        clearTimeout(timer);
+        this.debounceTimers.delete(key);
+      }
+    }
+
+    flush(text, politeness) {
+      const target = politeness === 'assertive' ? this.assertiveEl : this.politeEl;
+      const prevFrame = this.frameIds[politeness];
+      if (prevFrame !== undefined && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(prevFrame);
+        delete this.frameIds[politeness];
+      }
+      const prevFallback = this.fallbackTimers[politeness];
+      if (prevFallback !== undefined) {
+        clearTimeout(prevFallback);
+        delete this.fallbackTimers[politeness];
+      }
+
+      // Limpa antes de escrever no próximo frame para leitores de tela reanunciarem mensagens repetidas.
+      target.textContent = '';
+
+      if (typeof requestAnimationFrame === 'function') {
+        this.frameIds[politeness] = requestAnimationFrame(() => {
+          delete this.frameIds[politeness];
+          target.textContent = text;
+        });
+      } else {
+        this.fallbackTimers[politeness] = setTimeout(() => {
+          delete this.fallbackTimers[politeness];
+          target.textContent = text;
+        }, 0);
+      }
+    }
+
+    destroy() {
+      for (const timer of this.debounceTimers.values()) clearTimeout(timer);
+      this.debounceTimers.clear();
+      for (const politeness of ['polite', 'assertive']) {
+        const frame = this.frameIds[politeness];
+        if (frame !== undefined && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame);
+        const fb = this.fallbackTimers[politeness];
+        if (fb !== undefined) clearTimeout(fb);
+      }
+      this.frameIds = {};
+      this.fallbackTimers = {};
+      this.politeEl.remove();
+      this.assertiveEl.remove();
+    }
+  }
+
+  // ============================================================================
   // MÓDULO: src-canvas/ui/shadow-host/styles-base.ts
   // ============================================================================
 
@@ -15996,6 +16214,19 @@
           position: fixed;
           inset: 0;
           pointer-events: none;
+        }
+
+        .ajeito-sr-only {
+          position: absolute;
+          width: 1px;
+          height: 1px;
+          padding: 0;
+          margin: -1px;
+          overflow: hidden;
+          clip: rect(0, 0, 0, 0);
+          clip-path: inset(50%);
+          white-space: nowrap;
+          border: 0;
         }
 
         /* =========================================================================
@@ -17648,14 +17879,15 @@
           box-shadow: 0 0 0 1px var(--ajeito-bg-control), 0 0 0 2px var(--ajeito-accent);
         }
 
-        /* Contraste: "AA 4.8" / "Falha 3.1" */
+        /* Contraste: "AA 4.8" / "Falha 3.1" (botão que abre o diagnóstico inline) */
         .ajeito-wcag-badge {
           display: inline-flex;
           align-items: center;
           gap: 3px;
           flex-shrink: 0;
-          height: 16px;
-          padding: 0 5px;
+          height: 18px;
+          padding: 0 6px;
+          border: 1px solid transparent;
           border-radius: var(--ajeito-radius-xs);
           font-family: var(--ajeito-font-mono);
           font-size: var(--ajeito-text-xs);
@@ -17663,6 +17895,14 @@
           font-variant-numeric: tabular-nums;
           line-height: 1;
           white-space: nowrap;
+          cursor: pointer;
+          transition: border-color var(--ajeito-duration-fast) var(--ajeito-ease), filter var(--ajeito-duration-fast) var(--ajeito-ease);
+        }
+        .ajeito-wcag-badge:hover {
+          filter: brightness(1.12);
+        }
+        .ajeito-wcag-badge[aria-expanded="true"] {
+          border-color: currentColor;
         }
         .ajeito-wcag-badge--pass {
           background: var(--ajeito-success-soft);
@@ -17671,6 +17911,33 @@
         .ajeito-wcag-badge--fail {
           background: var(--ajeito-danger-soft);
           color: var(--ajeito-danger-text);
+        }
+        .ajeito-wcag-details {
+          display: flex;
+          flex-direction: column;
+          gap: 3px;
+          width: 100%;
+          padding: 6px 8px;
+          background: var(--ajeito-bg-control);
+          border: 1px solid var(--ajeito-border-subtle);
+          border-radius: var(--ajeito-radius-sm);
+          color: var(--ajeito-text-secondary);
+          font-size: var(--ajeito-text-xs);
+          line-height: 1.4;
+          user-select: text;
+        }
+        .ajeito-wcag-details[hidden] {
+          display: none;
+        }
+        .ajeito-wcag-details-ratio {
+          color: var(--ajeito-text-primary);
+          font-weight: var(--ajeito-weight-medium);
+        }
+        .ajeito-wcag-details-colors,
+        .ajeito-wcag-details-samples {
+          font-family: var(--ajeito-font-mono);
+          font-variant-numeric: tabular-nums;
+          overflow-wrap: anywhere;
         }
         .ajeito-autofix-btn {
           flex-shrink: 0;
@@ -18063,7 +18330,8 @@
           font-size: var(--ajeito-text-sm);
           z-index: var(--ajeito-z-toolbar);
         }
-        .ajeito-send-status:has(span:empty):not(:has(button)) { display: none; }
+        .ajeito-send-status:has(span:empty):not(:has(button:not([hidden]))) { display: none; }
+        .ajeito-send-status [hidden] { display: none; }
         .ajeito-send-status button { pointer-events: auto; }
         .ajeito-send-more {
           position: fixed;
@@ -18252,11 +18520,11 @@
         }
 
         /* =========================================================================
-           TOASTS (info | success | warning | error) — rodapé central, acima da toolbar
+           TOASTS (info | success | warning | error) — rodapé central, acima do status
            ========================================================================= */
         .ajeito-toast-container {
           position: fixed;
-          bottom: 68px;
+          bottom: var(--ajeito-toast-bottom, 68px);
           left: 50%;
           transform: translateX(-50%);
           display: flex;
@@ -18268,24 +18536,28 @@
           pointer-events: none;
           z-index: var(--ajeito-z-toast);
         }
-        /* Com o status do agente visível, os toasts sobem para não cobri-lo */
+        /* Fallback quando ResizeObserver não definiu --ajeito-toast-bottom */
         .ajeito-ui-layer:has(.ajeito-send-status:not(:has(span:empty))) ~ .ajeito-toast-container {
-          bottom: 94px;
+          bottom: var(--ajeito-toast-bottom, 98px);
         }
         .ajeito-toast {
+          position: relative;
+          overflow: hidden;
           display: flex;
-          align-items: flex-start;
-          gap: var(--ajeito-space-2);
-          max-width: 360px;
-          padding: var(--ajeito-space-2) var(--ajeito-space-3);
+          align-items: center;
+          justify-content: space-between;
+          gap: var(--ajeito-space-3);
+          max-width: min(560px, calc(100vw - 32px));
+          padding: 8px 10px 8px 12px;
           background: var(--ajeito-bg-elevated);
           color: var(--ajeito-text-primary);
-          border: none;
-          border-radius: var(--ajeito-radius-md);
-          box-shadow: var(--ajeito-shadow-menu);
-          font-size: var(--ajeito-text-sm);
-          font-weight: var(--ajeito-weight-regular);
+          border: 1px solid var(--ajeito-border-default);
+          border-radius: var(--ajeito-radius-lg);
+          box-shadow: var(--ajeito-shadow-elevation);
+          font-size: var(--ajeito-text-md);
+          font-weight: var(--ajeito-weight-medium);
           line-height: 1.4;
+          pointer-events: auto;
           opacity: 0;
           transform: translateY(4px);
           transition: opacity var(--ajeito-duration) var(--ajeito-ease), transform var(--ajeito-duration) var(--ajeito-ease);
@@ -18294,22 +18566,89 @@
           opacity: 1;
           transform: translateY(0);
         }
+        .ajeito-toast-body {
+          display: flex;
+          align-items: center;
+          gap: var(--ajeito-space-2);
+          min-width: 0;
+        }
         .ajeito-toast-icon {
           display: inline-flex;
           flex-shrink: 0;
-          width: 14px;
-          height: 15px;
+          width: 20px;
+          height: 20px;
           align-items: center;
+          justify-content: center;
+          border-radius: var(--ajeito-radius-pill);
+          background: rgba(255, 255, 255, 0.06);
           color: var(--ajeito-text-secondary);
         }
         .ajeito-toast-message {
           min-width: 0;
           overflow-wrap: anywhere;
+          user-select: text;
         }
-        .ajeito-toast--info .ajeito-toast-icon { color: var(--ajeito-accent-glow); }
-        .ajeito-toast--success .ajeito-toast-icon { color: var(--ajeito-success); }
-        .ajeito-toast--warning .ajeito-toast-icon { color: var(--ajeito-warning); }
-        .ajeito-toast--error .ajeito-toast-icon { color: var(--ajeito-danger-text); }
+        .ajeito-toast-actions {
+          display: inline-flex;
+          align-items: center;
+          gap: var(--ajeito-space-1);
+          flex-shrink: 0;
+        }
+        .ajeito-toast-pin,
+        .ajeito-toast-close {
+          min-width: 24px;
+          min-height: 24px;
+        }
+        .ajeito-toast-pin[aria-pressed="true"] {
+          background: var(--ajeito-accent-soft);
+          color: var(--ajeito-accent-glow);
+        }
+        .ajeito-toast-progress {
+          position: absolute;
+          left: 0;
+          right: 0;
+          bottom: 0;
+          height: 2px;
+          background: rgba(255, 255, 255, 0.06);
+          pointer-events: none;
+        }
+        .ajeito-toast-progress-bar {
+          width: 100%;
+          height: 100%;
+          background: var(--ajeito-accent-glow);
+          transform-origin: left center;
+          animation: ajeito-toast-countdown var(--ajeito-toast-duration, 3200ms) linear forwards;
+        }
+        .ajeito-toast--success .ajeito-toast-progress-bar {
+          background: var(--ajeito-success);
+        }
+        .ajeito-toast--paused .ajeito-toast-progress-bar,
+        .ajeito-toast--pinned .ajeito-toast-progress-bar {
+          animation-play-state: paused;
+        }
+        .ajeito-toast--pinned .ajeito-toast-progress {
+          opacity: 0.35;
+        }
+        @keyframes ajeito-toast-countdown {
+          from { transform: scaleX(1); }
+          to { transform: scaleX(0); }
+        }
+        .ajeito-toast--info .ajeito-toast-icon {
+          background: var(--ajeito-accent-soft);
+          color: var(--ajeito-accent-glow);
+        }
+        .ajeito-toast--success .ajeito-toast-icon {
+          background: var(--ajeito-success-soft);
+          color: var(--ajeito-success);
+        }
+        .ajeito-toast--warning .ajeito-toast-icon {
+          background: var(--ajeito-warning-soft);
+          color: var(--ajeito-warning);
+        }
+        .ajeito-toast--error .ajeito-toast-icon {
+          background: var(--ajeito-danger-soft);
+          color: var(--ajeito-danger-text);
+        }
 
   `;
 
@@ -19314,12 +19653,19 @@
 
 
 
+
   class ShadowHost {
     hostElement;
     shadowRoot;
     overlayLayer;
     uiLayer;
     toastContainer;
+    liveAnnouncer;
+    activeToasts = [];
+    keepToastsOpen = false;
+    statusBarEl = null;
+    statusBarObserver = null;
+    boundUpdateToastOffset = null;
 
     constructor() {
       const existing = document.getElementById('ajeito-root');
@@ -19366,11 +19712,12 @@
 
       this.toastContainer = document.createElement('div');
       this.toastContainer.className = 'ajeito-toast-container';
-      this.toastContainer.setAttribute('aria-live', 'polite');
 
       this.shadowRoot.appendChild(this.overlayLayer);
       this.shadowRoot.appendChild(this.uiLayer);
       this.shadowRoot.appendChild(this.toastContainer);
+
+      this.liveAnnouncer = new LiveAnnouncer(this.shadowRoot);
 
       document.documentElement.appendChild(this.hostElement);
     }
@@ -19387,16 +19734,105 @@
       return this.uiLayer;
     }
 
+    getLiveAnnouncer() {
+      return this.liveAnnouncer;
+    }
+
+    announce(message, options) {
+      this.liveAnnouncer.announce(message, options);
+    }
+
+    getKeepToastsOpen() {
+      return this.keepToastsOpen;
+    }
+
+    setKeepToastsOpen(keep) {
+      this.keepToastsOpen = Boolean(keep);
+      for (const handle of this.activeToasts) {
+        handle.setGlobalKeepOpen(this.keepToastsOpen);
+      }
+    }
+
+    toggleKeepToastsOpen() {
+      this.setKeepToastsOpen(!this.keepToastsOpen);
+      return this.keepToastsOpen;
+    }
+
+    hasVisibleToast() {
+      return this.activeToasts.length > 0;
+    }
+
+    /** Descarta o toast visível mais recente (ordem LIFO); retorna true se fechou algum. */
+    dismissLatestToast() {
+      const latest = this.activeToasts[this.activeToasts.length - 1];
+      if (!latest) return false;
+      latest.dismiss();
+      return true;
+    }
+
+    /** Observa `.ajeito-send-status` para manter os toasts sempre 12 px acima da barra de status. */
+    observeStatusBar(statusEl) {
+      this.disconnectStatusBarObserver();
+      this.statusBarEl = statusEl;
+      const updateOffset = () => this.updateToastOffset();
+      this.boundUpdateToastOffset = updateOffset;
+      if (typeof ResizeObserver === 'function') {
+        this.statusBarObserver = new ResizeObserver(updateOffset);
+        this.statusBarObserver.observe(statusEl);
+      }
+      if (typeof window !== 'undefined') {
+        window.addEventListener('resize', updateOffset);
+        window.visualViewport?.addEventListener('resize', updateOffset);
+        window.visualViewport?.addEventListener('scroll', updateOffset);
+      }
+      this.updateToastOffset();
+    }
+
+    updateToastOffset() {
+      const statusEl = this.statusBarEl;
+      if (!statusEl || typeof window === 'undefined' || !window.innerHeight) return;
+      const rect = statusEl.getBoundingClientRect();
+      if (rect.height > 0) {
+        const bottom = Math.max(68, Math.ceil(window.innerHeight - rect.top + 12));
+        this.toastContainer.style.setProperty('--ajeito-toast-bottom', `${bottom}px`);
+      } else {
+        this.toastContainer.style.setProperty('--ajeito-toast-bottom', '68px');
+      }
+    }
+
+    disconnectStatusBarObserver() {
+      this.statusBarObserver?.disconnect();
+      this.statusBarObserver = null;
+      if (this.boundUpdateToastOffset && typeof window !== 'undefined') {
+        window.removeEventListener('resize', this.boundUpdateToastOffset);
+        window.visualViewport?.removeEventListener('resize', this.boundUpdateToastOffset);
+        window.visualViewport?.removeEventListener('scroll', this.boundUpdateToastOffset);
+      }
+      this.boundUpdateToastOffset = null;
+      this.statusBarEl = null;
+    }
+
     /**
      * Exibe uma notificação Toast flutuante não-bloqueante dentro do Shadow DOM.
      * Variantes: info | success | warning (alias legado: warn) | error.
+     * `warning` e `error` permanecem abertos até o usuário fechar; `info` e `success` pausam
+     * ao passar o ponteiro ou focar, oferecem botão de fixar e respeitam `keepToastsOpen`.
      */
     showToast(message, variant = 'info', durationMs = 3200) {
       const kind = variant === 'warn' ? 'warning' : variant;
+      const isPersistentVariant = kind === 'warning' || kind === 'error';
+
+      this.liveAnnouncer.announce(message, {
+        politeness: isPersistentVariant ? 'assertive' : 'polite',
+      });
+
+      this.updateToastOffset();
 
       const toast = document.createElement('div');
       toast.className = `ajeito-toast ajeito-toast--${kind}`;
-      toast.setAttribute('role', kind === 'error' || kind === 'warning' ? 'alert' : 'status');
+
+      const body = document.createElement('div');
+      body.className = 'ajeito-toast-body';
 
       const icon = document.createElement('span');
       icon.className = 'ajeito-toast-icon';
@@ -19407,18 +19843,150 @@
       text.className = 'ajeito-toast-message';
       text.textContent = message;
 
-      toast.appendChild(icon);
-      toast.appendChild(text);
-      this.toastContainer.appendChild(toast);
+      body.appendChild(icon);
+      body.appendChild(text);
 
-      requestAnimationFrame(() => {
-        toast.classList.add('ajeito-toast--visible');
-      });
+      const actions = document.createElement('div');
+      actions.className = 'ajeito-toast-actions';
 
-      setTimeout(() => {
+      let dismissed = false;
+      let hovered = false;
+      let focused = false;
+      let pinned = !isPersistentVariant && this.keepToastsOpen;
+      let remainingMs = Math.max(0, durationMs);
+      let timerId = null;
+      let startedAt = 0;
+      let pinBtn = null;
+
+      const clearCountdown = () => {
+        if (timerId !== null) {
+          clearTimeout(timerId);
+          timerId = null;
+        }
+      };
+
+      const dismiss = () => {
+        if (dismissed) return;
+        dismissed = true;
+        clearCountdown();
+        this.activeToasts = this.activeToasts.filter((item) => item.el !== toast);
         toast.classList.remove('ajeito-toast--visible');
         setTimeout(() => toast.remove(), 220);
-      }, durationMs);
+      };
+
+      const pauseCountdown = () => {
+        if (isPersistentVariant || dismissed) return;
+        if (timerId !== null) {
+          remainingMs = Math.max(0, remainingMs - (Date.now() - startedAt));
+          clearCountdown();
+        }
+        toast.classList.add('ajeito-toast--paused');
+      };
+
+      const resumeCountdown = () => {
+        if (isPersistentVariant || dismissed || hovered || focused || pinned || this.keepToastsOpen) return;
+        if (timerId !== null) return;
+        toast.classList.remove('ajeito-toast--paused');
+        startedAt = Date.now();
+        timerId = setTimeout(dismiss, Math.max(50, remainingMs));
+      };
+
+      const syncPinVisual = () => {
+        if (!pinBtn) return;
+        const effectivePinned = pinned || this.keepToastsOpen;
+        pinBtn.setAttribute('aria-pressed', String(effectivePinned));
+        toast.classList.toggle('ajeito-toast--pinned', effectivePinned);
+      };
+
+      if (!isPersistentVariant) {
+        toast.style.setProperty('--ajeito-toast-duration', `${Math.max(100, durationMs)}ms`);
+        pinBtn = document.createElement('button');
+        pinBtn.type = 'button';
+        pinBtn.className = 'ajeito-icon-btn ajeito-toast-pin';
+        pinBtn.setAttribute('aria-label', 'Manter notificação aberta');
+        pinBtn.setAttribute('title', 'Manter notificação aberta');
+        pinBtn.setAttribute('aria-pressed', String(pinned));
+        pinBtn.innerHTML = AjeitoIcons.pin(13);
+        pinBtn.addEventListener('click', () => {
+          pinned = !pinned;
+          syncPinVisual();
+          if (pinned || this.keepToastsOpen) pauseCountdown();
+          else resumeCountdown();
+        });
+        actions.appendChild(pinBtn);
+      }
+
+      const closeBtn = document.createElement('button');
+      closeBtn.type = 'button';
+      closeBtn.className = 'ajeito-icon-btn ajeito-toast-close';
+      closeBtn.setAttribute('aria-label', 'Fechar notificação');
+      closeBtn.setAttribute('title', 'Fechar notificação');
+      closeBtn.innerHTML = AjeitoIcons.x(14);
+      closeBtn.addEventListener('click', dismiss);
+      actions.appendChild(closeBtn);
+
+      toast.appendChild(body);
+      toast.appendChild(actions);
+
+      if (!isPersistentVariant) {
+        const progress = document.createElement('div');
+        progress.className = 'ajeito-toast-progress';
+        progress.setAttribute('aria-hidden', 'true');
+        const bar = document.createElement('div');
+        bar.className = 'ajeito-toast-progress-bar';
+        progress.appendChild(bar);
+        toast.appendChild(progress);
+
+        const handlePointerEnter = () => {
+          hovered = true;
+          pauseCountdown();
+        };
+        const handlePointerLeave = () => {
+          hovered = false;
+          resumeCountdown();
+        };
+        toast.addEventListener('pointerenter', handlePointerEnter);
+        toast.addEventListener('mouseenter', handlePointerEnter);
+        toast.addEventListener('pointerleave', handlePointerLeave);
+        toast.addEventListener('mouseleave', handlePointerLeave);
+        toast.addEventListener('focusin', () => {
+          focused = true;
+          pauseCountdown();
+        });
+        toast.addEventListener('focusout', (e) => {
+          const next = e.relatedTarget;
+          if (next && toast.contains(next)) return;
+          focused = false;
+          resumeCountdown();
+        });
+      }
+
+      this.activeToasts.push({
+        el: toast,
+        dismiss,
+        setGlobalKeepOpen: (keep) => {
+          if (isPersistentVariant) return;
+          syncPinVisual();
+          if (keep) pauseCountdown();
+          else resumeCountdown();
+        },
+      });
+
+      this.toastContainer.appendChild(toast);
+      syncPinVisual();
+
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => {
+          toast.classList.add('ajeito-toast--visible');
+        });
+      } else {
+        toast.classList.add('ajeito-toast--visible');
+      }
+
+      if (!isPersistentVariant) {
+        if (pinned || this.keepToastsOpen) pauseCountdown();
+        else resumeCountdown();
+      }
     }
 
     static getToastIcon(kind) {
@@ -19435,6 +20003,12 @@
     }
 
     destroy() {
+      for (const handle of [...this.activeToasts]) {
+        handle.dismiss();
+      }
+      this.activeToasts = [];
+      this.disconnectStatusBarObserver();
+      this.liveAnnouncer.destroy();
       this.hostElement.remove();
     }
 
@@ -19860,9 +20434,13 @@
       callbacks;
       barEl;
       statusEl;
+      statusTextEl;
+      historyBtn;
       moreEl;
       dialog;
       dialogTrigger = '';
+      statusReady = false;
+      lastAnnouncedStatus = '';
       editModeEnabled = true;
       layersOpen = false;
       multiSelectEnabled = false;
@@ -19881,6 +20459,17 @@
           this.callbacks = callbacks;
           this.statusEl = document.createElement('div');
           this.statusEl.className = 'ajeito-send-status';
+          this.statusTextEl = document.createElement('span');
+          this.statusTextEl.setAttribute('role', 'status');
+          this.statusTextEl.setAttribute('aria-live', 'off');
+          this.historyBtn = document.createElement('button');
+          this.historyBtn.type = 'button';
+          this.historyBtn.className = 'ajeito-btn';
+          this.historyBtn.id = 'ajeito-apply-history';
+          this.historyBtn.textContent = 'Envios';
+          this.historyBtn.hidden = true;
+          this.historyBtn.addEventListener('click', ()=>this.showHistory());
+          this.statusEl.append(this.statusTextEl, this.historyBtn);
           this.barEl = document.createElement('div');
           this.barEl.className = 'ajeito-topbar';
           this.barEl.setAttribute('role', 'toolbar');
@@ -19906,6 +20495,10 @@
           window.visualViewport?.addEventListener('scroll', ()=>this.positionToolbar());
           this.positionToolbar();
           this.render();
+          this.statusReady = true;
+      }
+      getStatusElement() {
+          return this.statusEl;
       }
       positionToolbar() {
           const viewport = window.visualViewport;
@@ -20015,19 +20608,29 @@
           const empty = this.store.getModificationCount() === 0;
           const hint = this.editModeEnabled && empty && !attempt ? this.hasSelection ? 'Faça um ajuste para habilitar o envio.' : `${SELECT_ELEMENT_HINT} Faça um ajuste para enviar.` : '';
           const phase = attempt ? APPLY_PHASE_LABELS[attempt.phase] : '';
-          const next = `<span role="status">${[
+          const agentMsg = this.agentMessage && !attempt ? this.agentMessage : '';
+          const nextText = [
               phase,
               connection,
-              this.agentMessage && !attempt ? this.agentMessage : '',
+              agentMsg,
               hint
-          ].filter(Boolean).map(escapeHtmlLabel).join(' · ')}</span>
-        ${this.tracker.attempts.length ? '<button type="button" class="ajeito-btn" id="ajeito-apply-history">Envios</button>' : ''}`;
-          if (this.statusEl.dataset.content === next) return;
-          const hadFocus = this.getActive()?.id === 'ajeito-apply-history';
-          this.statusEl.dataset.content = next;
-          this.statusEl.innerHTML = next;
-          this.statusEl.querySelector('#ajeito-apply-history')?.addEventListener('click', ()=>this.showHistory());
-          if (hadFocus) this.focusControl('ajeito-apply-history');
+          ].filter(Boolean).join(' · ');
+          const hasHistory = this.tracker.attempts.length > 0;
+          if (this.statusTextEl.textContent !== nextText) {
+              this.statusTextEl.textContent = nextText;
+          }
+          this.historyBtn.hidden = !hasHistory;
+          const announceText = [
+              phase,
+              connection,
+              agentMsg
+          ].filter(Boolean).join(' · ');
+          if (this.statusReady && announceText && announceText !== this.lastAnnouncedStatus) {
+              this.lastAnnouncedStatus = announceText;
+              this.callbacks.onAnnounce?.(announceText, attempt?.phase === 'failed' ? 'assertive' : 'polite');
+          } else if (!this.statusReady) {
+              this.lastAnnouncedStatus = announceText;
+          }
       }
       render() {
           this.editModeEnabled = this.store.isEditMode();
@@ -20171,6 +20774,8 @@
         ${this.editModeEnabled && this.callbacks.onToggleReferenceGuides ? `<button type="button" class="ajeito-btn" id="ajeito-btn-reference-guides"
           aria-pressed="${Boolean(this.callbacks.areReferenceGuidesEnabled?.())}">Guias de régua</button>` : ''}
         ${this.callbacks.onScreenPreview ? '<button type="button" class="ajeito-btn" id="ajeito-btn-screen-preview">Presets de tela</button>' : ''}
+        ${this.callbacks.onToggleKeepToastsOpen ? `<button type="button" class="ajeito-btn" id="ajeito-btn-keep-toasts"
+          aria-pressed="${Boolean(this.callbacks.getKeepToastsOpen?.())}">Manter notificações abertas</button>` : ''}
         <button type="button" class="ajeito-btn" id="ajeito-btn-shortcuts">Ações e atalhos</button>
         <button type="button" class="ajeito-btn" id="ajeito-btn-more-close">Fechar</button>`;
           this.bindSecondary(this.moreEl, 'more-');
@@ -20181,6 +20786,11 @@
           this.onClick('screen-preview', ()=>{
               this.toggleMore(false);
               this.callbacks.onScreenPreview?.();
+          }, this.moreEl);
+          this.onClick('keep-toasts', ()=>{
+              const keep = Boolean(this.callbacks.onToggleKeepToastsOpen?.());
+              this.moreEl.querySelector('#ajeito-btn-keep-toasts')?.setAttribute('aria-pressed', String(keep));
+              this.callbacks.onAnnounce?.(keep ? 'Notificações mantidas abertas.' : 'Fechamento automático de notificações reativado.', 'polite');
           }, this.moreEl);
           this.onClick('more-close', ()=>this.toggleMore(false), this.moreEl);
           this.onClick('shortcuts', ()=>{
@@ -20238,13 +20848,16 @@
       review(payload, trigger, queue, updated = false) {
           const plan = buildApplyPlan(payload, true);
           this.showDialog('Revisar alterações', `
-        ${updated ? '<p role="status">O rascunho mudou. Confira a versão atual.</p>' : ''}
+        ${updated ? '<p>O rascunho mudou. Confira a versão atual.</p>' : ''}
         ${queue ? '<p>Já existe um pedido na fila. Enviar este lote substitui o pedido que aguarda o agente.</p>' : ''}
         <p>${plan.items.length} ${plan.items.length === 1 ? 'elemento com alterações' : 'elementos com alterações'}</p>
         ${payload.userNotes ? `<p>Nota para o agente · ${escapeHtmlLabel(payload.userNotes)}</p>` : ''}
         ${plan.items.length > 1 ? '<button type="button" class="ajeito-btn" data-expand>Mostrar todos os detalhes</button>' : ''}
         <ul class="ajeito-apply-plan-list">${renderApplyPlanHtml(plan)}</ul>
         <button type="button" class="ajeito-btn ajeito-btn--primary" data-confirm>${queue ? 'Substituir e enviar' : 'Confirmar envio'}</button>`, trigger);
+          if (updated) {
+              this.callbacks.onAnnounce?.('O rascunho mudou. Confira a versão atual.', 'polite');
+          }
           this.dialog.querySelector('[data-confirm]')?.addEventListener('click', ()=>void this.confirmSend(payload, trigger, queue));
           this.dialog.querySelector('[data-expand]')?.addEventListener('click', ()=>{
               for (const details of this.dialog.querySelectorAll('details'))details.open = true;
@@ -21846,7 +22459,6 @@
 
 
 
-
   const LAYER_ROLE_LABELS = {
     atom: 'Átomo',
     molecule: 'Molécula',
@@ -21882,6 +22494,8 @@
     focusLayer = null;
     searchQuery = '';
     lastRevealedPrimary = null;
+    lastAnnouncedSelectionCount = 0;
+    lastAnnouncedEmptyQuery = '';
     collapsedNodes = new WeakSet();
     hiddenElements = new WeakMap();
     lockedElements = new WeakSet();
@@ -22205,6 +22819,18 @@
       const isEmpty = this.treeContainerEl.childElementCount === 0;
       this.emptyStateEl.hidden = !isEmpty;
       this.treeContainerEl.hidden = isEmpty;
+      if (isEmpty && query) {
+        if (this.lastAnnouncedEmptyQuery !== query) {
+          this.lastAnnouncedEmptyQuery = query;
+          this.callbacks.onAnnounce?.('Nenhuma camada encontrada.', {
+            politeness: 'polite',
+            debounceMs: 300,
+            key: 'layers-search',
+          });
+        }
+      } else {
+        this.lastAnnouncedEmptyQuery = '';
+      }
       this.syncSelection(this.selectionEngine.getSelectedElements(), this.selectionEngine.getSelectedElement());
       const old = this.focusLayer;
       const fallback = this.selectionEngine.getSelectedElement();
@@ -22324,12 +22950,19 @@
       }
 
       // Atualiza status no rodapé da gaveta
-      if (selectedElements.length === 0) {
-        this.footerStatusEl.textContent = 'Nenhum selecionado';
-      } else if (selectedElements.length === 1) {
-        this.footerStatusEl.textContent = '1 selecionado';
-      } else {
-        this.footerStatusEl.textContent = `${selectedElements.length} selecionados`;
+      const count = selectedElements.length;
+      const statusText = count === 0
+        ? 'Nenhum selecionado'
+        : count === 1
+          ? '1 selecionado'
+          : `${count} selecionados`;
+      this.footerStatusEl.textContent = statusText;
+      if (count !== this.lastAnnouncedSelectionCount) {
+        this.lastAnnouncedSelectionCount = count;
+        this.callbacks.onAnnounce?.(statusText, {
+          politeness: 'polite',
+          key: 'layers-selection',
+        });
       }
     }
 
@@ -23818,6 +24451,7 @@
             return;
           }
           if (focused && this.hud.hudEl.contains(focused)) { this.hud.onClose?.(); return; }
+          if (this.shadowHost.dismissLatestToast()) return;
           this.clearSelection();
         },
         onArrowNudge: (dx, dy, isShiftHeld) => this.handleKeyboardNudge(dx, dy, isShiftHeld),
@@ -23948,6 +24582,7 @@
         {
           onHoverElement: (el) => this.overlay.setHoveredElement(el),
           onToast: (msg, variant) => this.shadowHost.showToast(msg, variant),
+          onAnnounce: (msg, opts) => this.shadowHost.announce(msg, opts),
           onEditSelection: () => this.hud.hudEl.querySelector('[role="tab"][aria-selected="true"]')?.focus(),
           onStateChange: (isOpen) => {
             this.topbar.setLayersOpen(isOpen);
@@ -23956,6 +24591,7 @@
         }
       );
 
+      this.hud.onAnnounce = (msg, opts) => this.shadowHost.announce(msg, opts);
       this.hud.onClose = () => {
         this.clearSelection();
         this.topbar.focusControl('ajeito-btn-layers');
@@ -24021,6 +24657,9 @@
           onRedo: () => this.handleRedo(),
           onClearSession: () => this.handleClearSession(),
           onToast: (msg, variant, durationMs) => this.shadowHost.showToast(msg, variant, durationMs),
+          onAnnounce: (msg, politeness) => this.shadowHost.announce(msg, { politeness }),
+          getKeepToastsOpen: () => this.shadowHost.getKeepToastsOpen(),
+          onToggleKeepToastsOpen: () => this.shadowHost.toggleKeepToastsOpen(),
           onApplyChange: (attempt) => {
             if (!attempt.released && this.topbar.canShowApplyOverlay() && !this.applyLock.isLocked() && attempt.payload &&
               this.store.getModificationCount() === 0 && !this.hud.isInlineEditing() &&
@@ -24036,6 +24675,7 @@
         },
         serverUrl
       );
+      this.shadowHost.observeStatusBar(this.topbar.getStatusElement());
 
       // O overlay abre quando o agente confirma o início e fecha quando o acompanhamento termina.
       this.applyLock = new ApplyLock(this.shadowHost.getShadowRoot(), {

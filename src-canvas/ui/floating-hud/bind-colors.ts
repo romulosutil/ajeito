@@ -6,7 +6,7 @@
 import { isValidHexColor } from '../../core/edit-target';
 import { SessionStore } from '../../core/session-store';
 import { AjeitoIcons } from '../icons';
-import { formatContrastBadgeText } from './hud-helpers';
+import { formatContrastBadgeText, formatContrastDetailsHtml, formatContrastAnnouncement } from './hud-helpers';
 import type { HudBindContext } from './hud-helpers';
 import type { FloatingHUD } from '../floating-hud';
 
@@ -24,6 +24,32 @@ export function bindColorControls(this: FloatingHUD, b: HudBindContext): void {
   let bgPicked = false;
   const getContrastBg = () =>
     bgPicked || bgInput?.closest('[data-bg-inherited="false"]') ? bgInput?.value : undefined;
+  const announceContrastChange = (contrast: ReturnType<typeof SessionStore.computeElementContrast>) => {
+    const pass = contrast.wcagLevel !== 'FAIL';
+    const prev = this.lastContrastStatus;
+    this.lastContrastStatus = { el, pass, level: contrast.wcagLevel };
+    if (prev && prev.el === el && (prev.pass !== pass || prev.level !== contrast.wcagLevel)) {
+      this.onAnnounce?.(formatContrastAnnouncement(contrast), {
+        politeness: 'polite',
+        debounceMs: 300,
+        key: 'hud-contrast',
+      });
+    }
+  };
+
+  const wcagBadgeEl = this.hudEl.querySelector('.ajeito-wcag-badge') as HTMLButtonElement | null;
+  const wcagDetailsEl = this.hudEl.querySelector('#ajeito-wcag-details') as HTMLElement | null;
+  if (wcagBadgeEl && !this.lastContrastStatus) {
+    const initialPass = wcagBadgeEl.classList.contains('ajeito-wcag-badge--pass');
+    const initialLevel = initialPass ? (wcagBadgeEl.textContent?.includes('AAA') ? 'AAA' : 'AA') : 'FAIL';
+    this.lastContrastStatus = { el, pass: initialPass, level: initialLevel };
+  }
+  wcagBadgeEl?.addEventListener('click', () => {
+    this.isContrastDetailsOpen = !this.isContrastDetailsOpen;
+    wcagBadgeEl.setAttribute('aria-expanded', String(this.isContrastDetailsOpen));
+    if (wcagDetailsEl) wcagDetailsEl.hidden = !this.isContrastDetailsOpen;
+  });
+
   const updateWCAGBadge = () => {
     const bgVal = getContrastBg();
     const fgVal = fgInput?.value;
@@ -44,8 +70,15 @@ export function bindColorControls(this: FloatingHUD, b: HudBindContext): void {
         tooltip += ` · fundo ${contrast.backgroundType === 'gradient' ? 'gradiente' : 'imagem'}: mín. ${contrast.minContrastRatio}:1 (${contrast.worstBackgroundHex}), máx. ${contrast.maxContrastRatio}:1 em ${contrast.sampledBackgrounds?.length || 0} pontos`;
       }
       badge.title = tooltip;
+      badge.setAttribute('aria-expanded', String(this.isContrastDetailsOpen));
       badge.innerHTML = `${typeIcon}${formatContrastBadgeText(contrast)}`;
     }
+    const details = this.hudEl.querySelector('#ajeito-wcag-details') as HTMLElement | null;
+    if (details) {
+      details.innerHTML = formatContrastDetailsHtml(contrast);
+      details.hidden = !this.isContrastDetailsOpen;
+    }
+    announceContrastChange(contrast);
 
     // Atualiza botões de auto-correção (o do header só aparece com a seção recolhida, via CSS)
     const autofixBtn1 = this.hudEl.querySelector('#ajeito-action-autofix-contrast') as HTMLButtonElement | null;
@@ -224,7 +257,16 @@ export function bindColorControls(this: FloatingHUD, b: HudBindContext): void {
       if (target === 'border' && borderInput) borderInput.value = hex;
 
       // Sem toast: o swatch e o token atualizados no HUD já mostram o resultado
-      if (isLive()) this.renderContent();
+      if (isLive()) {
+        if (target === 'bg' || target === 'fg') {
+          announceContrastChange(SessionStore.computeElementContrast(
+            el,
+            target === 'fg' ? hex : fgInput?.value,
+            target === 'bg' ? hex : getContrastBg()
+          ));
+        }
+        this.renderContent();
+      }
       this.onUpdateOverlay();
     });
   });

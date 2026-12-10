@@ -4,7 +4,7 @@
  */
 
 import { AjeitoIcons } from '../icons';
-import type { ElementModificationRecord, InteractiveStateTarget, StyleChangeOptions } from '../../types/schema';
+import type { AccessibilityContrastCheck, ElementModificationRecord, InteractiveStateTarget, StyleChangeOptions } from '../../types/schema';
 import type { EditTargetSnapshot } from '../../core/edit-target';
 
 export function escapeHtml(str: string): string {
@@ -123,6 +123,36 @@ export function formatContrastBadgeText(contrast: { wcagLevel: string; contrastR
   const ratio = Number(contrast.contrastRatio);
   // Trunca (não arredonda): 4.47 reprovado não pode aparecer como "Falha 4.5"
   return `${level} ${Number.isFinite(ratio) ? (Math.floor(ratio * 10) / 10).toFixed(1) : '—'}`;
+}
+
+/** Diagnóstico inline persistente do contraste WCAG (razão, hexes e amostras de gradiente/imagem). */
+export function formatContrastDetailsHtml(contrast: AccessibilityContrastCheck): string {
+  const levelLabel =
+    contrast.wcagLevel === 'FAIL'
+      ? 'Reprovado (< 4.5:1)'
+      : contrast.wcagLevel === 'AA-Large'
+        ? 'AA (texto grande)'
+        : contrast.wcagLevel;
+  const fg = escapeHtml(String(contrast.foregroundHex || '').toUpperCase());
+  const bg = escapeHtml(String(contrast.backgroundHex || '').toUpperCase());
+  const ratio = Number.isFinite(Number(contrast.contrastRatio)) ? `${contrast.contrastRatio}:1` : '—';
+  let samplesHtml = '';
+  if (contrast.backgroundType && contrast.backgroundType !== 'solid') {
+    const bgKind = contrast.backgroundType === 'gradient' ? 'Gradiente' : 'Imagem';
+    const worstHex = escapeHtml(String(contrast.worstBackgroundHex || contrast.backgroundHex || '').toUpperCase());
+    const sampleCount = contrast.sampledBackgrounds?.length || 0;
+    samplesHtml = `<div class="ajeito-wcag-details-samples">${bgKind}: mín. ${contrast.minContrastRatio}:1 (${worstHex}) · máx. ${contrast.maxContrastRatio}:1${sampleCount ? ` (${sampleCount} amostras)` : ''}</div>`;
+  }
+  return `<div class="ajeito-wcag-details-ratio">Contraste ${ratio} · ${escapeHtml(levelLabel)}</div><div class="ajeito-wcag-details-colors">Texto ${fg} · Fundo ${bg}</div>${samplesHtml}`;
+}
+
+/** Mensagem curta anunciada no LiveAnnouncer quando o estado de contraste muda. */
+export function formatContrastAnnouncement(contrast: AccessibilityContrastCheck): string {
+  const ratio = Number.isFinite(Number(contrast.contrastRatio)) ? `${contrast.contrastRatio}:1` : '—';
+  if (contrast.wcagLevel === 'FAIL') {
+    return `Contraste reprovado: ${ratio}.`;
+  }
+  return `Contraste aprovado (${contrast.wcagLevel}): ${ratio}.`;
 }
 
 /** Resume uma nota de impacto (fiber-inspector) numa linha curta; a nota completa vai para o tooltip. */
