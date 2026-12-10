@@ -423,6 +423,11 @@ export class AjeitoCanvasApp {
     // redesenha e o pré-carregamento das classes dos elementos já selecionados é recalculado.
     this.loadProjectTheme();
     window.addEventListener('load', () => this.loadProjectTheme(false), { once: true });
+    window.addEventListener('pagehide', () => {
+      while (this.store.isStyleTransactionActive()) {
+        this.store.commitStyleTransaction();
+      }
+    });
 
     const restored = this.store.restoreFromLocalStorage();
     this.topbar.restoreAttempts();

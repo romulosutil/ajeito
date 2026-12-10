@@ -6057,6 +6057,12 @@
     preloadKeys = new WeakMap();
     /** Regras CSS de preview por id de elemento (criado sob demanda em `syncDynamicPreviewStylesheet`). */
     _previewCssMap;
+    /** Profundidade de transação de arraste de estilo (> 0 coalesca undo, adia persistência e contraste). */
+    styleTransactionDepth = 0;
+    styleTransactionStartUndoDepth = 0;
+    styleTransactionEntries = new Map();
+    styleTransactionContrastElements = new Set();
+    styleTransactionDirty = false;
 
     constructor() {
       super();
@@ -6162,6 +6168,71 @@
       this.redoStack = [];
       this.persistToLocalStorage();
       this.emitChange();
+    }
+
+    isStyleTransactionActive() {
+      return this.styleTransactionDepth > 0;
+    }
+
+    resetStyleTransactionState() {
+      this.styleTransactionDepth = 0;
+      this.styleTransactionStartUndoDepth = 0;
+      this.styleTransactionEntries.clear();
+      this.styleTransactionContrastElements.clear();
+      this.styleTransactionDirty = false;
+    }
+
+    /** Inicia uma transação de edição contínua (arraste), coalescendo undo e adiando persistência/contraste. */
+    beginStyleTransaction() {
+      if (this.styleTransactionDepth === 0) {
+        this.styleTransactionStartUndoDepth = this.undoStack.length;
+        this.styleTransactionEntries.clear();
+        this.styleTransactionContrastElements.clear();
+        this.styleTransactionDirty = false;
+      }
+      this.styleTransactionDepth++;
+    }
+
+    /** Finaliza a transação mais externa, recalculando contraste pendente e persistindo uma única vez. */
+    commitStyleTransaction() {
+      if (this.styleTransactionDepth === 0) return;
+      this.styleTransactionDepth--;
+      if (this.styleTransactionDepth > 0) return;
+
+      const startDepth = this.styleTransactionStartUndoDepth;
+      const contrastElements = Array.from(this.styleTransactionContrastElements);
+      const wasDirty = this.styleTransactionDirty;
+      this.resetStyleTransactionState();
+
+      for (const el of contrastElements) {
+        const record = this.records.get(el);
+        if (record && el.isConnected !== false) {
+          record.accessibilityCheck = this.computeContrast(el);
+        }
+      }
+
+      const addedEntries = this.undoStack.slice(startDepth);
+      if (addedEntries.length > 1) {
+        const group = `style-tx-${Date.now()}-${Math.random()}`;
+        for (const entry of addedEntries) entry.group = group;
+      }
+
+      if (wasDirty && !this.isPerformingRedo) {
+        this.redoStack = [];
+      }
+
+      if (wasDirty) {
+        this.persistToLocalStorage();
+        this.emitChange();
+      }
+    }
+
+    /** Cancela a transação ativa, limpando o estado e revertendo o undoStack sem poluir o redoStack. */
+    cancelStyleTransaction() {
+      if (this.styleTransactionDepth === 0) return;
+      const startDepth = this.styleTransactionStartUndoDepth;
+      this.resetStyleTransactionState();
+      this.rollbackToUndoDepth(startDepth);
     }
 
     enableAutoPersistence(enabled = true) {
@@ -7156,6 +7227,15 @@
 
 
 
+  const CONTRAST_AFFECTING_PROPERTIES = new Set([
+    'color',
+    'backgroundColor',
+    'backgroundImage',
+    'opacity',
+    'fontSize',
+    'fontWeight',
+  ]);
+
   class SessionStoreStyleRecords extends SessionStoreStatePreview {
     /** Tema ativo da página (document/window reais); fora do navegador, claro. */
     static detectPageColorScheme() {
@@ -7497,12 +7577,60 @@
         this.addActionFlag(record, 'resized');
       }
 
-      // Sempre recalcula o contraste WCAG para manter o badge de acessibilidade atualizado
-      record.accessibilityCheck = this.computeContrast(el);
+      // Recalcula contraste WCAG apenas quando relevante (ou na primeira edição do elemento);
+      // durante transações de arraste, propriedades de cor/tipografia ficam marcadas para o commit.
+      const affectsContrast = CONTRAST_AFFECTING_PROPERTIES.has(cssProperty);
+      if (this.styleTransactionDepth > 0) {
+        if (affectsContrast) {
+          this.styleTransactionContrastElements.add(el);
+        } else if (!record.accessibilityCheck && !this.styleTransactionContrastElements.has(el)) {
+          record.accessibilityCheck = this.computeContrast(el);
+        }
+      } else if (!record.accessibilityCheck || affectsContrast) {
+        record.accessibilityCheck = this.computeContrast(el);
+      }
 
       const previousBreakpointWidth = record.computedContext?.activeBreakpointWidth;
       const breakpointWidth = replayedBreakpointWidth ?? window.innerWidth;
       if (record.computedContext) record.computedContext.activeBreakpointWidth = breakpointWidth;
+
+      const styleOptions = { ...options, stateTarget };
+      if (this.styleTransactionDepth > 0) {
+        const txKey = `${stateTarget}:${cssProperty}`;
+        let elementEntries = this.styleTransactionEntries.get(el);
+        if (!elementEntries) {
+          elementEntries = new Map();
+          this.styleTransactionEntries.set(el, elementEntries);
+        }
+        const coalesced = elementEntries.get(txKey);
+        if (coalesced) {
+          coalesced.newValue = newValue;
+          coalesced.styleOptions = styleOptions;
+          coalesced.breakpointWidth = breakpointWidth;
+        } else {
+          const entry = {
+            element: el,
+            selectorPath: buildDeterministicSelector(el),
+            type: 'style',
+            cssProperty,
+            previousInlineValue: previousInline,
+            newValue,
+            previousDiffEntry: existingDiff ? { ...existingDiff } : undefined,
+            breakpointWidth,
+            previousBreakpointWidth,
+            styleOptions,
+            ...SessionStoreRecords.flagDelta(flagsBefore, record.canvasActions),
+            geometryKey,
+            previousGeometryEntry,
+            autoInline: Object.keys(autoInline).length > 0 ? autoInline : undefined,
+            autoStyleDiffKeys: autoStyleDiffKeys.length > 0 ? autoStyleDiffKeys : undefined,
+          };
+          this.undoStack.push(entry);
+          elementEntries.set(txKey, entry);
+        }
+        this.styleTransactionDirty = true;
+        return;
+      }
 
       this.undoStack.push({
         element: el,
@@ -7514,7 +7642,7 @@
         previousDiffEntry: existingDiff ? { ...existingDiff } : undefined,
         breakpointWidth,
         previousBreakpointWidth,
-        styleOptions: { ...options, stateTarget },
+        styleOptions,
         ...SessionStoreRecords.flagDelta(flagsBefore, record.canvasActions),
         geometryKey,
         previousGeometryEntry,
@@ -8711,6 +8839,7 @@
       }
       this.records.clear();
       this.originalChildOrders.clear();
+      this.resetStyleTransactionState?.();
       this.undoStack = [];
       this.redoStack = [];
       // A nota foi junto no payload: mantê-la a reenviaria no próximo "Ajeitar código"
@@ -8742,6 +8871,7 @@
       this.records.clear();
       this.originalChildOrders.clear();
       this.structureDraft?.clear();
+      this.resetStyleTransactionState?.();
       this.undoStack = [];
       this.redoStack = [];
       this.userNotes = '';
@@ -13810,6 +13940,25 @@
       });
     });
 
+    const createColorPickerTx = () => {
+      let active = false;
+      const commit = () => {
+        if (!active) return;
+        active = false;
+        if (this.activeColorTransaction === commit) this.activeColorTransaction = null;
+        this.store.commitStyleTransaction();
+      };
+      const begin = () => {
+        if (active) return;
+        this.activeColorTransaction?.();
+        active = true;
+        this.activeColorTransaction = commit;
+        this.store.beginStyleTransaction();
+      };
+      return { begin, commit };
+    };
+
+    const bgColorTx = createColorPickerTx();
     const handleBgColorChange = () => {
       if (!bgInput) return;
       // O seletor nativo entrega sempre #rrggbb; qualquer outra coisa (vazio, "transparent", "#GGG") é ruído.
@@ -13824,8 +13973,13 @@
       if (isLive()) updateWCAGBadge();
       this.onUpdateOverlay();
     };
+    bgInput?.addEventListener('input', () => {
+      if (isValidHexColor(bgInput.value)) bgColorTx.begin();
+    });
     bgInput?.addEventListener('input', handleBgColorChange);
     bgInput?.addEventListener('change', handleBgColorChange);
+    bgInput?.addEventListener('change', bgColorTx.commit);
+    bgInput?.addEventListener('blur', bgColorTx.commit);
 
     const fgInput = this.hudEl.querySelector('#ajeito-color-fg');
     const fgChip = this.hudEl.querySelector('#ajeito-chip-fg');
@@ -13834,6 +13988,7 @@
       if (e.target !== fgInput) fgInput?.click();
     });
 
+    const fgColorTx = createColorPickerTx();
     const handleFgColorChange = () => {
       if (!fgInput) return;
       if (!isValidHexColor(fgInput.value)) return;
@@ -13842,8 +13997,13 @@
       if (isLive()) updateWCAGBadge();
       this.onUpdateOverlay();
     };
+    fgInput?.addEventListener('input', () => {
+      if (isValidHexColor(fgInput.value)) fgColorTx.begin();
+    });
     fgInput?.addEventListener('input', handleFgColorChange);
     fgInput?.addEventListener('change', handleFgColorChange);
+    fgInput?.addEventListener('change', fgColorTx.commit);
+    fgInput?.addEventListener('blur', fgColorTx.commit);
 
     // Cor da Borda (borderColor)
     const borderInput = this.hudEl.querySelector('#ajeito-color-border');
@@ -13853,6 +14013,7 @@
       if (e.target !== borderInput) borderInput?.click();
     });
 
+    const borderColorTx = createColorPickerTx();
     const handleBorderColorChange = () => {
       if (!borderInput) return;
       if (!isValidHexColor(borderInput.value)) return;
@@ -13862,8 +14023,13 @@
       updateColorChip(borderChip, borderInput.value);
       this.onUpdateOverlay();
     };
+    borderInput?.addEventListener('input', () => {
+      if (isValidHexColor(borderInput.value)) borderColorTx.begin();
+    });
     borderInput?.addEventListener('input', handleBorderColorChange);
     borderInput?.addEventListener('change', handleBorderColorChange);
+    borderInput?.addEventListener('change', borderColorTx.commit);
+    borderInput?.addEventListener('blur', borderColorTx.commit);
 
     // Toggle e Seleção da Paleta Oficial Tailwind CSS (tailwind.config)
     this.hudEl.querySelector('#ajeito-btn-toggle-palette')?.addEventListener('click', () => {
@@ -14020,13 +14186,14 @@
         this.activeScrub?.cancel();
 
         const initialVal = parseFloat(input.value) || 0;
-        const undoDepth = this.store.getUndoCount();
         let virtualVal = initialVal;
         let lastApplied = initialVal;
         let lastClientX = e.clientX;
         let isDragging = true;
+        let transactionOpen = true;
         let hadPointerLock = false;
         const usePointerLock = e.pointerId === undefined;
+        this.store.beginStyleTransaction();
 
         // No mouse, mantém o arraste infinito. Toque/caneta usam o deslocamento na tela.
         if (usePointerLock) {
@@ -14062,7 +14229,7 @@
           if (!isDragging) return;
           // Rede de segurança: se a seleção mudou sem passar pelo cancelamento, encerra sem aplicar nada
           if (!isLive()) {
-            cleanupDrag(false);
+            scrubHandle.cancel();
             return;
           }
 
@@ -14133,7 +14300,7 @@
           }
         };
 
-        const cleanupDrag = (rerender = true) => {
+        const cleanupDrag = (rerender = true, shouldCommit = true) => {
           if (!isDragging) return;
           isDragging = false;
           if (this.activeScrub === scrubHandle) this.activeScrub = null;
@@ -14164,14 +14331,19 @@
           container?.classList.remove('is-dragging', 'ajeito-scrubber-field--dragging');
           document.body.style.cursor = prevBodyCursor;
 
+          if (transactionOpen) {
+            transactionOpen = false;
+            if (shouldCommit) this.store.commitStyleTransaction();
+            else this.store.cancelStyleTransaction();
+          }
+
           // Seleção trocada durante o arraste: quem chamou (showForElement) já redesenha o painel novo
           if (rerender && isLive()) this.renderContent();
         };
 
         // Handle do scrub em andamento: showForElement o cancela se a seleção mudar no meio do arraste
         const scrubHandle = { cancel: () => {
-          cleanupDrag(false);
-          this.store.rollbackToUndoDepth(undoDepth);
+          cleanupDrag(false, false);
           this.onUpdateOverlay();
           if (isLive()) this.renderContent();
         } };
@@ -14569,6 +14741,8 @@
     renderEditCtx = null;
     /** Scrub (arraste com pointer lock) em andamento; showForElement o encerra se a seleção mudar. */
     activeScrub = null;
+    /** Transação aberta de seletor nativo de cor; confirmada se a seleção mudar antes de change/blur. */
+    activeColorTransaction = null;
     userDraggedPosition = null;
     currentTab = 'design';
     devModeFormat = 'tailwind';
@@ -14792,6 +14966,7 @@
       if (selectionChanged(previousPrimary, previousSelection, el, this.allSelectedElements)) {
         this.renderEpoch += 1;
         this.activeScrub?.cancel();
+        this.activeColorTransaction?.();
         this.closeFieldMenu();
       }
       // Quem deixou de ser editado (outro elemento ou desseleção) volta ao nível default: o inline do
@@ -15038,6 +15213,7 @@
 
     // Estado de arraste de redimensionamento
     isResizing = false;
+    hasResizeTransaction = false;
     /** Elemento que está sendo redimensionado: capturado no início do arraste (a seleção pode mudar no meio). */
     resizeTarget = null;
     resizeDir = null;
@@ -15446,6 +15622,8 @@
       this.startX = e.clientX;
       this.startY = e.clientY;
       this.prepareResize(this.currentSelected, dir);
+      this.store.beginStyleTransaction();
+      this.hasResizeTransaction = true;
       listenForDrag(e.pointerId, (moveEvt) => this.handleResizeMove(moveEvt), () => this.finishResize());
     }
 
@@ -15468,6 +15646,10 @@
       this.isResizing = false;
       this.resizeDir = null;
       this.resizeTarget = null;
+      if (this.hasResizeTransaction) {
+        this.hasResizeTransaction = false;
+        this.store.commitStyleTransaction();
+      }
       if (resized) this.onAfterResize?.(resized);
     }
 
@@ -20666,6 +20848,7 @@
       e.stopPropagation();
 
       this.isDraggingGizmo = true;
+      this.store.beginStyleTransaction();
       const startX = e.clientX;
       const startY = e.clientY;
       const computed = window.getComputedStyle(el);
@@ -20746,6 +20929,7 @@
       const onUp = () => {
         this.isDraggingGizmo = false;
         this.tooltipPill.style.display = 'none';
+        this.store.commitStyleTransaction();
       };
 
       listenForDrag(e.pointerId, onMove, onUp);
@@ -20758,6 +20942,7 @@
       e.stopPropagation();
 
       this.isDraggingGizmo = true;
+      this.store.beginStyleTransaction();
       const startX = e.clientX;
       const startY = e.clientY;
       const initialComputed = window.getComputedStyle(el);
@@ -20965,6 +21150,7 @@
         this.paddingShadeEl.style.display = 'none';
         this.tooltipPill.style.display = 'none';
         this.tooltipPill.classList.remove('ajeito-gizmo-pill--guarded');
+        this.store.commitStyleTransaction();
       };
 
       listenForDrag(e.pointerId, onMove, onUp);
@@ -24116,6 +24302,11 @@
       // redesenha e o pré-carregamento das classes dos elementos já selecionados é recalculado.
       this.loadProjectTheme();
       window.addEventListener('load', () => this.loadProjectTheme(false), { once: true });
+      window.addEventListener('pagehide', () => {
+        while (this.store.isStyleTransactionActive()) {
+          this.store.commitStyleTransaction();
+        }
+      });
 
       const restored = this.store.restoreFromLocalStorage();
       this.topbar.restoreAttempts();

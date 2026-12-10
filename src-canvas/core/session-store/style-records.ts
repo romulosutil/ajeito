@@ -13,6 +13,15 @@ import { SessionStoreRecords } from './records';
 import { detectColorScheme, isColorProperty, resolveSchemeForEdit } from './color-scheme';
 import type { ColorSchemeDetection } from './color-scheme';
 
+const CONTRAST_AFFECTING_PROPERTIES = new Set([
+  'color',
+  'backgroundColor',
+  'backgroundImage',
+  'opacity',
+  'fontSize',
+  'fontWeight',
+]);
+
 export class SessionStoreStyleRecords extends SessionStoreStatePreview {
   /** Tema ativo da página (document/window reais); fora do navegador, claro. */
   public static detectPageColorScheme(): ColorSchemeDetection {
@@ -368,12 +377,60 @@ export class SessionStoreStyleRecords extends SessionStoreStatePreview {
       this.addActionFlag(record, 'resized');
     }
 
-    // Sempre recalcula o contraste WCAG para manter o badge de acessibilidade atualizado
-    record.accessibilityCheck = this.computeContrast(el);
+    // Recalcula contraste WCAG apenas quando relevante (ou na primeira edição do elemento);
+    // durante transações de arraste, propriedades de cor/tipografia ficam marcadas para o commit.
+    const affectsContrast = CONTRAST_AFFECTING_PROPERTIES.has(cssProperty);
+    if (this.styleTransactionDepth > 0) {
+      if (affectsContrast) {
+        this.styleTransactionContrastElements.add(el);
+      } else if (!record.accessibilityCheck && !this.styleTransactionContrastElements.has(el)) {
+        record.accessibilityCheck = this.computeContrast(el);
+      }
+    } else if (!record.accessibilityCheck || affectsContrast) {
+      record.accessibilityCheck = this.computeContrast(el);
+    }
 
     const previousBreakpointWidth = record.computedContext?.activeBreakpointWidth;
     const breakpointWidth = replayedBreakpointWidth ?? window.innerWidth;
     if (record.computedContext) record.computedContext.activeBreakpointWidth = breakpointWidth;
+
+    const styleOptions = { ...options, stateTarget };
+    if (this.styleTransactionDepth > 0) {
+      const txKey = `${stateTarget}:${cssProperty}`;
+      let elementEntries = this.styleTransactionEntries.get(el);
+      if (!elementEntries) {
+        elementEntries = new Map();
+        this.styleTransactionEntries.set(el, elementEntries);
+      }
+      const coalesced = elementEntries.get(txKey);
+      if (coalesced) {
+        coalesced.newValue = newValue;
+        coalesced.styleOptions = styleOptions;
+        coalesced.breakpointWidth = breakpointWidth;
+      } else {
+        const entry = {
+          element: el,
+          selectorPath: buildDeterministicSelector(el),
+          type: 'style' as const,
+          cssProperty,
+          previousInlineValue: previousInline,
+          newValue,
+          previousDiffEntry: existingDiff ? { ...existingDiff } : undefined,
+          breakpointWidth,
+          previousBreakpointWidth,
+          styleOptions,
+          ...SessionStoreRecords.flagDelta(flagsBefore, record.canvasActions),
+          geometryKey,
+          previousGeometryEntry,
+          autoInline: Object.keys(autoInline).length > 0 ? autoInline : undefined,
+          autoStyleDiffKeys: autoStyleDiffKeys.length > 0 ? autoStyleDiffKeys : undefined,
+        };
+        this.undoStack.push(entry);
+        elementEntries.set(txKey, entry);
+      }
+      this.styleTransactionDirty = true;
+      return;
+    }
 
     this.undoStack.push({
       element: el,
@@ -385,7 +442,7 @@ export class SessionStoreStyleRecords extends SessionStoreStatePreview {
       previousDiffEntry: existingDiff ? { ...existingDiff } : undefined,
       breakpointWidth,
       previousBreakpointWidth,
-      styleOptions: { ...options, stateTarget },
+      styleOptions,
       ...SessionStoreRecords.flagDelta(flagsBefore, record.canvasActions),
       geometryKey,
       previousGeometryEntry,

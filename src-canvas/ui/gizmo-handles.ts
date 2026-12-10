@@ -332,6 +332,7 @@ export class GizmoHandles {
     e.stopPropagation();
 
     this.isDraggingGizmo = true;
+    this.store.beginStyleTransaction();
     const startX = e.clientX;
     const startY = e.clientY;
     const computed = window.getComputedStyle(el);
@@ -412,6 +413,7 @@ export class GizmoHandles {
     const onUp = () => {
       this.isDraggingGizmo = false;
       this.tooltipPill.style.display = 'none';
+      this.store.commitStyleTransaction();
     };
 
     listenForDrag(e.pointerId, onMove, onUp);
@@ -424,6 +426,7 @@ export class GizmoHandles {
     e.stopPropagation();
 
     this.isDraggingGizmo = true;
+    this.store.beginStyleTransaction();
     const startX = e.clientX;
     const startY = e.clientY;
     const initialComputed = window.getComputedStyle(el);
@@ -631,6 +634,7 @@ export class GizmoHandles {
       this.paddingShadeEl.style.display = 'none';
       this.tooltipPill.style.display = 'none';
       this.tooltipPill.classList.remove('ajeito-gizmo-pill--guarded');
+      this.store.commitStyleTransaction();
     };
 
     listenForDrag(e.pointerId, onMove, onUp);

@@ -284,6 +284,7 @@ export class SessionStorePersistence extends SessionStoreUndoRedo {
     }
     this.records.clear();
     this.originalChildOrders.clear();
+    this.resetStyleTransactionState?.();
     this.undoStack = [];
     this.redoStack = [];
     // A nota foi junto no payload: mantê-la a reenviaria no próximo "Ajeitar código"
@@ -315,6 +316,7 @@ export class SessionStorePersistence extends SessionStoreUndoRedo {
     this.records.clear();
     this.originalChildOrders.clear();
     this.structureDraft?.clear();
+    this.resetStyleTransactionState?.();
     this.undoStack = [];
     this.redoStack = [];
     this.userNotes = '';

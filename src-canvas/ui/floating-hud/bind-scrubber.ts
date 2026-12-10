@@ -68,13 +68,14 @@ export function bindScrubberFields(this: FloatingHUD, b: HudBindContext): void {
       this.activeScrub?.cancel();
 
       const initialVal = parseFloat(input.value) || 0;
-      const undoDepth = this.store.getUndoCount();
       let virtualVal = initialVal;
       let lastApplied = initialVal;
       let lastClientX = e.clientX;
       let isDragging = true;
+      let transactionOpen = true;
       let hadPointerLock = false;
       const usePointerLock = e.pointerId === undefined;
+      this.store.beginStyleTransaction();
 
       // No mouse, mantém o arraste infinito. Toque/caneta usam o deslocamento na tela.
       if (usePointerLock) {
@@ -110,7 +111,7 @@ export function bindScrubberFields(this: FloatingHUD, b: HudBindContext): void {
         if (!isDragging) return;
         // Rede de segurança: se a seleção mudou sem passar pelo cancelamento, encerra sem aplicar nada
         if (!isLive()) {
-          cleanupDrag(false);
+          scrubHandle.cancel();
           return;
         }
 
@@ -181,7 +182,7 @@ export function bindScrubberFields(this: FloatingHUD, b: HudBindContext): void {
         }
       };
 
-      const cleanupDrag = (rerender = true) => {
+      const cleanupDrag = (rerender = true, shouldCommit = true) => {
         if (!isDragging) return;
         isDragging = false;
         if (this.activeScrub === scrubHandle) this.activeScrub = null;
@@ -212,14 +213,19 @@ export function bindScrubberFields(this: FloatingHUD, b: HudBindContext): void {
         container?.classList.remove('is-dragging', 'ajeito-scrubber-field--dragging');
         document.body.style.cursor = prevBodyCursor;
 
+        if (transactionOpen) {
+          transactionOpen = false;
+          if (shouldCommit) this.store.commitStyleTransaction();
+          else this.store.cancelStyleTransaction();
+        }
+
         // Seleção trocada durante o arraste: quem chamou (showForElement) já redesenha o painel novo
         if (rerender && isLive()) this.renderContent();
       };
 
       // Handle do scrub em andamento: showForElement o cancela se a seleção mudar no meio do arraste
       const scrubHandle = { cancel: () => {
-        cleanupDrag(false);
-        this.store.rollbackToUndoDepth(undoDepth);
+        cleanupDrag(false, false);
         this.onUpdateOverlay();
         if (isLive()) this.renderContent();
       } };

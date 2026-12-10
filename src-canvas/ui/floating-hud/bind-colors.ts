@@ -114,6 +114,25 @@ export function bindColorControls(this: FloatingHUD, b: HudBindContext): void {
     });
   });
 
+  const createColorPickerTx = () => {
+    let active = false;
+    const commit = () => {
+      if (!active) return;
+      active = false;
+      if (this.activeColorTransaction === commit) this.activeColorTransaction = null;
+      this.store.commitStyleTransaction();
+    };
+    const begin = () => {
+      if (active) return;
+      this.activeColorTransaction?.();
+      active = true;
+      this.activeColorTransaction = commit;
+      this.store.beginStyleTransaction();
+    };
+    return { begin, commit };
+  };
+
+  const bgColorTx = createColorPickerTx();
   const handleBgColorChange = () => {
     if (!bgInput) return;
     // O seletor nativo entrega sempre #rrggbb; qualquer outra coisa (vazio, "transparent", "#GGG") é ruído.
@@ -128,8 +147,13 @@ export function bindColorControls(this: FloatingHUD, b: HudBindContext): void {
     if (isLive()) updateWCAGBadge();
     this.onUpdateOverlay();
   };
+  bgInput?.addEventListener('input', () => {
+    if (isValidHexColor(bgInput.value)) bgColorTx.begin();
+  });
   bgInput?.addEventListener('input', handleBgColorChange);
   bgInput?.addEventListener('change', handleBgColorChange);
+  bgInput?.addEventListener('change', bgColorTx.commit);
+  bgInput?.addEventListener('blur', bgColorTx.commit);
 
   const fgInput = this.hudEl.querySelector('#ajeito-color-fg') as HTMLInputElement | null;
   const fgChip = this.hudEl.querySelector('#ajeito-chip-fg');
@@ -138,6 +162,7 @@ export function bindColorControls(this: FloatingHUD, b: HudBindContext): void {
     if (e.target !== fgInput) fgInput?.click();
   });
 
+  const fgColorTx = createColorPickerTx();
   const handleFgColorChange = () => {
     if (!fgInput) return;
     if (!isValidHexColor(fgInput.value)) return;
@@ -146,8 +171,13 @@ export function bindColorControls(this: FloatingHUD, b: HudBindContext): void {
     if (isLive()) updateWCAGBadge();
     this.onUpdateOverlay();
   };
+  fgInput?.addEventListener('input', () => {
+    if (isValidHexColor(fgInput.value)) fgColorTx.begin();
+  });
   fgInput?.addEventListener('input', handleFgColorChange);
   fgInput?.addEventListener('change', handleFgColorChange);
+  fgInput?.addEventListener('change', fgColorTx.commit);
+  fgInput?.addEventListener('blur', fgColorTx.commit);
 
   // Cor da Borda (borderColor)
   const borderInput = this.hudEl.querySelector('#ajeito-color-border') as HTMLInputElement | null;
@@ -157,6 +187,7 @@ export function bindColorControls(this: FloatingHUD, b: HudBindContext): void {
     if (e.target !== borderInput) borderInput?.click();
   });
 
+  const borderColorTx = createColorPickerTx();
   const handleBorderColorChange = () => {
     if (!borderInput) return;
     if (!isValidHexColor(borderInput.value)) return;
@@ -166,8 +197,13 @@ export function bindColorControls(this: FloatingHUD, b: HudBindContext): void {
     updateColorChip(borderChip, borderInput.value);
     this.onUpdateOverlay();
   };
+  borderInput?.addEventListener('input', () => {
+    if (isValidHexColor(borderInput.value)) borderColorTx.begin();
+  });
   borderInput?.addEventListener('input', handleBorderColorChange);
   borderInput?.addEventListener('change', handleBorderColorChange);
+  borderInput?.addEventListener('change', borderColorTx.commit);
+  borderInput?.addEventListener('blur', borderColorTx.commit);
 
   // Toggle e Seleção da Paleta Oficial Tailwind CSS (tailwind.config)
   this.hudEl.querySelector('#ajeito-btn-toggle-palette')?.addEventListener('click', () => {

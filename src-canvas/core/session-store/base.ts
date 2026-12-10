@@ -132,6 +132,7 @@ export interface SessionStoreBase {
   applyStatePreview(el: HTMLElement, target: InteractiveStateTarget): void;
   resetInlineIfUnused(el: HTMLElement, record: ElementModificationRecord, prop: string): void;
   recordStructureEdit(edit: StructureEdit): HTMLElement | null;
+  rollbackToUndoDepth(depth: number): void;
 }
 
 export class SessionStoreBase extends SessionStoreTailwind {
@@ -163,6 +164,12 @@ export class SessionStoreBase extends SessionStoreTailwind {
   protected preloadKeys = new WeakMap<HTMLElement, string>();
   /** Regras CSS de preview por id de elemento (criado sob demanda em `syncDynamicPreviewStylesheet`). */
   protected _previewCssMap?: Map<string, string>;
+  /** Profundidade de transação de arraste de estilo (> 0 coalesca undo, adia persistência e contraste). */
+  protected styleTransactionDepth = 0;
+  protected styleTransactionStartUndoDepth = 0;
+  protected styleTransactionEntries = new Map<HTMLElement, Map<string, UndoEntry>>();
+  protected styleTransactionContrastElements = new Set<HTMLElement>();
+  protected styleTransactionDirty = false;
 
   constructor() {
     super();
@@ -268,6 +275,71 @@ export class SessionStoreBase extends SessionStoreTailwind {
     this.redoStack = [];
     this.persistToLocalStorage();
     this.emitChange();
+  }
+
+  public isStyleTransactionActive(): boolean {
+    return this.styleTransactionDepth > 0;
+  }
+
+  protected resetStyleTransactionState(): void {
+    this.styleTransactionDepth = 0;
+    this.styleTransactionStartUndoDepth = 0;
+    this.styleTransactionEntries.clear();
+    this.styleTransactionContrastElements.clear();
+    this.styleTransactionDirty = false;
+  }
+
+  /** Inicia uma transação de edição contínua (arraste), coalescendo undo e adiando persistência/contraste. */
+  public beginStyleTransaction(): void {
+    if (this.styleTransactionDepth === 0) {
+      this.styleTransactionStartUndoDepth = this.undoStack.length;
+      this.styleTransactionEntries.clear();
+      this.styleTransactionContrastElements.clear();
+      this.styleTransactionDirty = false;
+    }
+    this.styleTransactionDepth++;
+  }
+
+  /** Finaliza a transação mais externa, recalculando contraste pendente e persistindo uma única vez. */
+  public commitStyleTransaction(): void {
+    if (this.styleTransactionDepth === 0) return;
+    this.styleTransactionDepth--;
+    if (this.styleTransactionDepth > 0) return;
+
+    const startDepth = this.styleTransactionStartUndoDepth;
+    const contrastElements = Array.from(this.styleTransactionContrastElements);
+    const wasDirty = this.styleTransactionDirty;
+    this.resetStyleTransactionState();
+
+    for (const el of contrastElements) {
+      const record = this.records.get(el);
+      if (record && el.isConnected !== false) {
+        record.accessibilityCheck = this.computeContrast(el);
+      }
+    }
+
+    const addedEntries = this.undoStack.slice(startDepth);
+    if (addedEntries.length > 1) {
+      const group = `style-tx-${Date.now()}-${Math.random()}`;
+      for (const entry of addedEntries) entry.group = group;
+    }
+
+    if (wasDirty && !this.isPerformingRedo) {
+      this.redoStack = [];
+    }
+
+    if (wasDirty) {
+      this.persistToLocalStorage();
+      this.emitChange();
+    }
+  }
+
+  /** Cancela a transação ativa, limpando o estado e revertendo o undoStack sem poluir o redoStack. */
+  public cancelStyleTransaction(): void {
+    if (this.styleTransactionDepth === 0) return;
+    const startDepth = this.styleTransactionStartUndoDepth;
+    this.resetStyleTransactionState();
+    this.rollbackToUndoDepth(startDepth);
   }
 
   public enableAutoPersistence(enabled = true): void {

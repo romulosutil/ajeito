@@ -82,6 +82,8 @@ export class FloatingHUD {
   renderEditCtx: EditTargetSnapshot | null = null;
   /** Scrub (arraste com pointer lock) em andamento; showForElement o encerra se a seleção mudar. */
   activeScrub: { cancel: () => void } | null = null;
+  /** Transação aberta de seletor nativo de cor; confirmada se a seleção mudar antes de change/blur. */
+  activeColorTransaction: (() => void) | null = null;
   userDraggedPosition: { x: number; y: number } | null = null;
   currentTab: 'design' | 'dev' = 'design';
   devModeFormat: 'tailwind' | 'css-modules' = 'tailwind';
@@ -352,6 +354,7 @@ export class FloatingHUD {
     if (selectionChanged(previousPrimary, previousSelection, el, this.allSelectedElements)) {
       this.renderEpoch += 1;
       this.activeScrub?.cancel();
+      this.activeColorTransaction?.();
       this.closeFieldMenu();
     }
     // Quem deixou de ser editado (outro elemento ou desseleção) volta ao nível default: o inline do

@@ -40,6 +40,7 @@ export class SelectionOverlay {
 
   // Estado de arraste de redimensionamento
   private isResizing = false;
+  private hasResizeTransaction = false;
   /** Elemento que está sendo redimensionado: capturado no início do arraste (a seleção pode mudar no meio). */
   private resizeTarget: HTMLElement | null = null;
   private resizeDir: ResizeDirection | null = null;
@@ -454,6 +455,8 @@ export class SelectionOverlay {
     this.startX = e.clientX;
     this.startY = e.clientY;
     this.prepareResize(this.currentSelected, dir);
+    this.store.beginStyleTransaction();
+    this.hasResizeTransaction = true;
     listenForDrag(e.pointerId, (moveEvt) => this.handleResizeMove(moveEvt), () => this.finishResize());
   }
 
@@ -476,6 +479,10 @@ export class SelectionOverlay {
     this.isResizing = false;
     this.resizeDir = null;
     this.resizeTarget = null;
+    if (this.hasResizeTransaction) {
+      this.hasResizeTransaction = false;
+      this.store.commitStyleTransaction();
+    }
     if (resized) this.onAfterResize?.(resized);
   }
 
