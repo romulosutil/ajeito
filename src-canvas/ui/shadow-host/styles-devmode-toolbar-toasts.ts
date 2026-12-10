@@ -230,15 +230,6 @@ export const DEVMODE_TOOLBAR_TOASTS_STYLES = `
         background: #334155;
         color: #f8fafc;
       }
-      .ajeito-topbar .ajeito-btn--primary,
-      .ajeito-send-dialog .ajeito-btn--primary {
-        background: #1d4ed8;
-        color: #fff;
-      }
-      .ajeito-topbar .ajeito-btn--primary:hover,
-      .ajeito-send-dialog .ajeito-btn--primary:hover {
-        background: #1e40af;
-      }
       .ajeito-topbar .ajeito-badge-counter {
         min-width: 24px;
         height: 28px;
@@ -424,7 +415,7 @@ export const DEVMODE_TOOLBAR_TOASTS_STYLES = `
         transition: border-color var(--ajeito-duration-fast) var(--ajeito-ease);
       }
       .ajeito-notes-input::placeholder {
-        color: #a9b6c7;
+        color: var(--ajeito-text-tertiary);
       }
       .ajeito-notes-input:hover {
         border-color: var(--ajeito-border-default);

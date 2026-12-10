@@ -15807,20 +15807,21 @@
           /* Texto */
           --ajeito-text-primary: #f2f2f2;
           --ajeito-text-secondary: #b3b3b3;
-          --ajeito-text-tertiary: #8c8c8c;
+          --ajeito-text-tertiary: #a6a6a6;
           --ajeito-text-disabled: #5c5c5c;
           --ajeito-text-on-accent: #ffffff;
 
           /* Acento */
-          --ajeito-accent: #3b82f6;
-          --ajeito-accent-hover: #2f6fe0;
+          --ajeito-accent: #2563eb;
+          --ajeito-accent-hover: #1d4ed8;
           --ajeito-accent-soft: rgba(59, 130, 246, 0.16);
           --ajeito-accent-primary: var(--ajeito-accent);
           --ajeito-accent-glow: #60a5fa;
           --ajeito-selection: rgba(59, 130, 246, 0.4);
+          --ajeito-badge-scrim: rgba(0, 0, 0, 0.28);
 
           /* Componente / escopo global */
-          --ajeito-component: #a78bfa;
+          --ajeito-component: #c4b5fd;
           --ajeito-component-soft: rgba(167, 139, 250, 0.16);
           --ajeito-component-solid: #7c3aed;
 
@@ -15832,10 +15833,10 @@
           --ajeito-warning-solid: #b45309;
           --ajeito-danger: #ef4444;
           --ajeito-danger-soft: rgba(239, 68, 68, 0.14);
-          --ajeito-danger-text: #f87171;
+          --ajeito-danger-text: #fca5a5;
 
           /* Guias de medição do canvas (réguas, espaçamento) */
-          --ajeito-measure: #f43f5e;
+          --ajeito-measure: #e11d48;
           --ajeito-measure-soft: rgba(244, 63, 94, 0.06);
           --ajeito-spacing-guide: #ec4899;
           --ajeito-spacing-guide-soft: rgba(236, 72, 153, 0.2);
@@ -16463,7 +16464,7 @@
         .ajeito-select-badge .ajeito-rsc-pill {
           height: 14px;
           padding: 0 4px;
-          background: rgba(255, 255, 255, 0.2);
+          background: var(--ajeito-badge-scrim);
           color: var(--ajeito-text-on-accent);
         }
         .ajeito-select-badge-btn {
@@ -18030,15 +18031,6 @@
           background: #334155;
           color: #f8fafc;
         }
-        .ajeito-topbar .ajeito-btn--primary,
-        .ajeito-send-dialog .ajeito-btn--primary {
-          background: #1d4ed8;
-          color: #fff;
-        }
-        .ajeito-topbar .ajeito-btn--primary:hover,
-        .ajeito-send-dialog .ajeito-btn--primary:hover {
-          background: #1e40af;
-        }
         .ajeito-topbar .ajeito-badge-counter {
           min-width: 24px;
           height: 28px;
@@ -18224,7 +18216,7 @@
           transition: border-color var(--ajeito-duration-fast) var(--ajeito-ease);
         }
         .ajeito-notes-input::placeholder {
-          color: #a9b6c7;
+          color: var(--ajeito-text-tertiary);
         }
         .ajeito-notes-input:hover {
           border-color: var(--ajeito-border-default);
@@ -18706,7 +18698,8 @@
 
         .ajeito-layer-item--hidden .ajeito-layer-label,
         .ajeito-layer-item--hidden .ajeito-layer-icon {
-          opacity: 0.5;
+          color: var(--ajeito-text-tertiary);
+          font-style: italic;
         }
 
         .ajeito-layer-caret {

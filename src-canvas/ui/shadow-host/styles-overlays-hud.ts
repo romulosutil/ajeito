@@ -95,7 +95,7 @@ export const OVERLAYS_HUD_STYLES = `
       .ajeito-select-badge .ajeito-rsc-pill {
         height: 14px;
         padding: 0 4px;
-        background: rgba(255, 255, 255, 0.2);
+        background: var(--ajeito-badge-scrim);
         color: var(--ajeito-text-on-accent);
       }
       .ajeito-select-badge-btn {

@@ -387,7 +387,8 @@ export const CANVAS_TOOLS_STYLES = `
 
       .ajeito-layer-item--hidden .ajeito-layer-label,
       .ajeito-layer-item--hidden .ajeito-layer-icon {
-        opacity: 0.5;
+        color: var(--ajeito-text-tertiary);
+        font-style: italic;
       }
 
       .ajeito-layer-caret {
