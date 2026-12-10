@@ -397,6 +397,49 @@ describe('folha de preview dinâmica por aba (B7)', () => {
     assert.match(sheet.textContent, /:disabled/);
     assert.doesNotMatch(sheet.textContent, /:hover|:focus|:active/);
   });
+
+  it('data-ajeito-id malicioso é substituído por record.id e não injeta regras CSS na folha', () => {
+    const el = new FakeEl({ tag: 'BUTTON', className: 'hover:text-white' });
+    const payload = 'x"] {} .ajeito-css-marker { color: red; } [x="';
+    el.setAttribute('data-ajeito-id', payload);
+
+    store.recordStyleChange(el, 'color', '#ffffff', { stateTarget: 'hover' });
+    store.setElementStateTarget(el, 'hover');
+
+    const rec = store.getRecord(el);
+    assert.equal(el.getAttribute('data-ajeito-id'), rec.id);
+    assert.match(rec.id, /^[A-Za-z0-9_-]+$/);
+    assert.ok(!sheet.textContent.includes('"] {} .ajeito-css-marker { color: red; }'));
+    assert.ok(!sheet.textContent.includes('.ajeito-css-marker'));
+    assert.ok(sheet.textContent.includes(`[data-ajeito-id="${rec.id}"]`));
+  });
+
+  it('fallback para record.id na folha e na limpeza quando data-ajeito-id é inseguro', () => {
+    const el = new FakeEl({ tag: 'BUTTON', className: '' });
+    store.recordStyleChange(el, 'color', '#ffffff', { stateTarget: 'hover' });
+    store.setElementStateTarget(el, 'hover');
+    const rec = store.getRecord(el);
+    assert.ok(sheet.textContent.includes(`[data-ajeito-id="${rec.id}"]`));
+
+    // Simula mutação externa para um valor inseguro antes da sincronização e da limpeza (undo total)
+    el.setAttribute('data-ajeito-id', 'bad"] {} body { color: red; } [x="');
+    store.releaseStatePreview(el);
+    assert.ok(!sheet.textContent.includes('body { color: red; }'));
+    assert.ok(sheet.textContent.includes(`[data-ajeito-id="${rec.id}"]`));
+
+    el.setAttribute('data-ajeito-id', 'bad"] {} body { color: red; } [x="');
+    store.undoLastAction();
+    assert.equal(sheet.textContent.trim(), '', 'limpeza removeu a regra do mapa usando o fallback record.id');
+  });
+
+  it('data-ajeito-id pré-existente seguro (ex.: aj-1) é preservado', () => {
+    const el = new FakeEl({ tag: 'BUTTON', className: 'hover:text-white' });
+    el.setAttribute('data-ajeito-id', 'aj-1');
+    store.ensureRecord(el);
+    store.applyStatePreview(el, 'hover');
+    assert.equal(el.getAttribute('data-ajeito-id'), 'aj-1');
+    assert.ok(sheet.textContent.includes('[data-ajeito-id="aj-1"]'));
+  });
 });
 
 // --------------------------------------------------------------------------------------------

@@ -796,6 +796,7 @@ export function compositeLayers(layers: Array<[number, number, number, number]>)
 
 type PreviewDiff = { after: string; tailwindIntent?: string };
 type PreviewBranch = Record<string, PreviewDiff> | undefined;
+export const isSafeAjeitoId = (id: unknown): id is string => typeof id === 'string' && /^[A-Za-z0-9_-]+$/.test(id);
 
 /**
  * Monta as regras CSS (folha `#ajeito-preview-sheet`) que simulam :hover/:focus/:active/:disabled
@@ -814,6 +815,7 @@ export function buildPreviewCss(
   isEditing: boolean,
   toValue: (prop: string, diff: PreviewDiff) => string = (_prop, diff) => (diff && diff.after) || ''
 ): string {
+  if (!isSafeAjeitoId(id)) return '';
   const diffs = record && record.cascadeDiffs ? record.cascadeDiffs : {};
   // Valor seguro para uma declaração: ';', '{' e '}' só valem DENTRO de aspas/parênteses (ex.: url(data:...;base64,...));
   // aspas/parênteses desbalanceados são rejeitados. Evita `red; } body { display: none` escapar da regra.

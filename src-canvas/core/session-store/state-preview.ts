@@ -7,6 +7,7 @@
 import type { CssPropertyBag, ElementModificationRecord, InteractiveStateTarget } from '../../types/schema';
 import {
   buildPreviewCss,
+  isSafeAjeitoId,
 } from '../tailwind-colors';
 import { SessionStoreRecords } from './records';
 
@@ -44,7 +45,8 @@ export class SessionStoreStatePreview extends SessionStoreRecords {
     if (!record) return;
 
     // Atribui ID determinístico para escopo da folha dinâmica
-    if (typeof el.setAttribute === 'function' && !el.getAttribute('data-ajeito-id')) {
+    const currentId = typeof el.getAttribute === 'function' ? el.getAttribute('data-ajeito-id') : null;
+    if (typeof el.setAttribute === 'function' && !isSafeAjeitoId(currentId)) {
       el.setAttribute('data-ajeito-id', record.id);
     }
 
@@ -212,7 +214,8 @@ export class SessionStoreStatePreview extends SessionStoreRecords {
       document.head?.appendChild(sheet);
     }
 
-    const id = el.getAttribute ? el.getAttribute('data-ajeito-id') || record.id : record.id;
+    const attrId = typeof el.getAttribute === 'function' ? el.getAttribute('data-ajeito-id') : null;
+    const id = isSafeAjeitoId(attrId) ? attrId : record.id;
     // Em edição (atributos de estado presentes) só as regras da aba ativa; solto, todas.
     const isEditing =
       typeof el.getAttribute === 'function' &&

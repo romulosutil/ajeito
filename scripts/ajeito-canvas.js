@@ -4162,6 +4162,7 @@
   }
 
 
+  const isSafeAjeitoId = (id) => typeof id === 'string' && /^[A-Za-z0-9_-]+$/.test(id);
 
   /**
    * Monta as regras CSS (folha `#ajeito-preview-sheet`) que simulam :hover/:focus/:active/:disabled
@@ -4180,6 +4181,7 @@
     isEditing,
     toValue = (_prop, diff) => (diff && diff.after) || ''
   ) {
+    if (!isSafeAjeitoId(id)) return '';
     const diffs = record && record.cascadeDiffs ? record.cascadeDiffs : {};
     // Valor seguro para uma declaração: ';', '{' e '}' só valem DENTRO de aspas/parênteses (ex.: url(data:...;base64,...));
     // aspas/parênteses desbalanceados são rejeitados. Evita `red; } body { display: none` escapar da regra.
@@ -6627,7 +6629,8 @@
 
       el.removeAttribute?.('data-ajeito-state-target');
       el.removeAttribute?.('data-ajeito-editing-base');
-      const id = (el.getAttribute?.('data-ajeito-id')) || rec.id;
+      const attrId = el.getAttribute?.('data-ajeito-id');
+      const id = typeof attrId === 'string' && /^[A-Za-z0-9_-]+$/.test(attrId) ? attrId : rec.id;
       const map = this._previewCssMap;
       if (map?.delete(id)) {
         const sheet = document.getElementById('ajeito-preview-sheet');
@@ -6682,7 +6685,8 @@
       if (!record) return;
 
       // Atribui ID determinístico para escopo da folha dinâmica
-      if (typeof el.setAttribute === 'function' && !el.getAttribute('data-ajeito-id')) {
+      const currentId = typeof el.getAttribute === 'function' ? el.getAttribute('data-ajeito-id') : null;
+      if (typeof el.setAttribute === 'function' && !isSafeAjeitoId(currentId)) {
         el.setAttribute('data-ajeito-id', record.id);
       }
 
@@ -6842,7 +6846,8 @@
         document.head?.appendChild(sheet);
       }
 
-      const id = el.getAttribute ? el.getAttribute('data-ajeito-id') || record.id : record.id;
+      const attrId = typeof el.getAttribute === 'function' ? el.getAttribute('data-ajeito-id') : null;
+      const id = isSafeAjeitoId(attrId) ? attrId : record.id;
       // Em edição (atributos de estado presentes) só as regras da aba ativa; solto, todas.
       const isEditing =
         typeof el.getAttribute === 'function' &&
