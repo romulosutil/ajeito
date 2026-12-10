@@ -74,12 +74,18 @@ export function renderColorsSection(this: FloatingHUD, v: HudViewModel): string 
           `
           <div class="ajeito-color-row">
             <span class="ajeito-prop-label">Fundo</span>
-            <div class="ajeito-color-chip${bgIsInherited ? ' ajeito-color-chip--inherited' : ''}${bgToken ? ' ajeito-color-chip--token' : ''}" id="ajeito-chip-bg" data-bg-inherited="${bgIsInherited ? 'true' : 'false'}" role="button" tabindex="0" aria-label="Cor de fundo ${bgOwnHex.toUpperCase()}${bgAlphaPct ? ` com ${bgAlphaPct}% de opacidade` : ''}${bgIsInherited ? ' (herdada)' : ''}" title="${bgIsInherited ? `Herdado do container · ${bgToken ? `${bgToken.token} ` : ''}${bgOwnHex.toUpperCase()}` : `Fundo · ${bgToken ? `${bgToken.token}${bgAlphaPct ? `/${bgAlphaPct}` : ''} ` : ''}${bgOwnHex.toUpperCase()}${bgAlphaPct ? ` · ${bgAlphaPct}%` : ''}`}">
-              <span class="ajeito-swatch-preview" style="--swatch:${bgSwatchCss};"></span>
-              <span class="ajeito-swatch-hex">${bgOwnHex.toUpperCase()}</span>
-              ${bgToken ? `<span class="ajeito-token-pill">${bgToken.token}${bgAlphaPct ? `/${bgAlphaPct}` : ''}</span>` : bgAlphaPct ? `<span class="ajeito-token-pill">${bgAlphaPct}%</span>` : ''}
-              <input type="color" class="ajeito-color-input" id="ajeito-color-bg" value="${bgOwnHex}" list="ajeito-tailwind-palette" tabindex="-1" aria-hidden="true" />
-            </div>
+            ${this.renderColorChip({
+              chipId: 'ajeito-chip-bg',
+              inputId: 'ajeito-color-bg',
+              propertyLabel: 'Cor de fundo',
+              shortLabel: 'Fundo',
+              hex: bgOwnHex,
+              swatchCss: bgSwatchCss,
+              token: bgToken?.token,
+              alphaPct: bgAlphaPct || null,
+              inherited: bgIsInherited,
+              trackInheritedAttr: true,
+            })}
             ${
               'EyeDropper' in window
                 ? `<button type="button" class="ajeito-icon-btn" id="ajeito-eyedropper" aria-label="Conta-gotas" title="Capturar cor da tela">${AjeitoIcons.pipette(14)}</button>`
@@ -89,12 +95,14 @@ export function renderColorsSection(this: FloatingHUD, v: HudViewModel): string 
           </div>
           <div class="ajeito-color-row">
             <span class="ajeito-prop-label">Texto</span>
-            <div class="ajeito-color-chip${fgToken ? ' ajeito-color-chip--token' : ''}" id="ajeito-chip-fg" role="button" tabindex="0" aria-label="Cor do texto ${fgHex.toUpperCase()}" title="Texto · ${fgToken ? `${fgToken.token} ` : ''}${fgHex.toUpperCase()}">
-              <span class="ajeito-swatch-preview" style="--swatch:${fgHex};"></span>
-              <span class="ajeito-swatch-hex">${fgHex.toUpperCase()}</span>
-              ${fgToken ? `<span class="ajeito-token-pill">${fgToken.token}</span>` : ''}
-              <input type="color" class="ajeito-color-input" id="ajeito-color-fg" value="${fgHex}" list="ajeito-tailwind-palette" tabindex="-1" aria-hidden="true" />
-            </div>
+            ${this.renderColorChip({
+              chipId: 'ajeito-chip-fg',
+              inputId: 'ajeito-color-fg',
+              propertyLabel: 'Cor do texto',
+              shortLabel: 'Texto',
+              hex: fgHex,
+              token: fgToken?.token,
+            })}
             <span class="ajeito-wcag-badge ${wcagClass}" title="${escapeHtml(contrastTooltip)}">${contrastTypeIcon}${formatContrastBadgeText(contrast)}</span>
             <button type="button" class="ajeito-btn ajeito-btn--ghost ajeito-autofix-btn" id="ajeito-btn-autofix-color" title="Corrigir contraste para 4.5:1 (${contrast.autoFixHex || ''})"${canAutoFix ? '' : ' hidden'}>${AjeitoIcons.wand2(12)}Corrigir</button>
           </div>
@@ -166,11 +174,14 @@ export function renderBordersSection(this: FloatingHUD, v: HudViewModel): string
             ${this.renderNumberField({ fieldId: 'ajeito-scrubber-border-width', inputId: 'ajeito-input-border-width', label: 'Espessura', icon: AjeitoIcons.square(12), value: currentBorderWidth, unit: 'px', menuKey: 'borderWidth' })}
             <div class="ajeito-prop">
               <span class="ajeito-prop-caption">Cor</span>
-              <div class="ajeito-color-chip" id="ajeito-chip-border" role="button" tabindex="0" aria-label="Cor da borda ${borderHex.toUpperCase()}" title="Borda ${borderToken ? `· ${borderToken.token}` : borderHex.toUpperCase()}">
-                <span class="ajeito-swatch-preview" style="--swatch:${borderHex};"></span>
-                <span class="ajeito-swatch-hex">${borderHex.toUpperCase()}</span>
-                <input type="color" class="ajeito-color-input" id="ajeito-color-border" value="${borderHex}" list="ajeito-tailwind-palette" tabindex="-1" aria-hidden="true" />
-              </div>
+              ${this.renderColorChip({
+                chipId: 'ajeito-chip-border',
+                inputId: 'ajeito-color-border',
+                propertyLabel: 'Cor da borda',
+                shortLabel: 'Borda',
+                hex: borderHex,
+                token: borderToken?.token,
+              })}
             </div>
             ${this.renderNumberField({ fieldId: 'ajeito-scrubber-radius', inputId: 'ajeito-input-radius', label: 'Raio', icon: AjeitoIcons.radius(12), value: currentRadius, unit: 'px', menuKey: 'borderRadius' })}
           </div>

@@ -69,7 +69,7 @@ describe('QA 1 — Contraste WCAG usa o fundo herdado quando o próprio é trans
       match(text, /const bgIsInherited = !ownBgRgb/);
       match(text, /SessionStore\.resolveBackgroundSampling\(el\)\.primaryHex/);
       match(text, /computeElementContrast\(el, fgHex, bgIsInherited \? undefined : bgHex\)/);
-      match(text, /data-bg-inherited="\$\{bgIsInherited \? 'true' : 'false'\}"/);
+      match(text, /data-bg-inherited="\$\{[^}]+\? 'true' : 'false'\}"/);
       match(text, /const getContrastBg = \(\) =>/);
       match(text, /bgPicked = true/);
       match(text, /computeElementContrast\(el, fgInput\?\.value, getContrastBg\(\)\)/);

@@ -30,21 +30,35 @@ export const ACCORDIONS_PALETTE_STYLES = `
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: var(--ajeito-space-2);
+        gap: var(--ajeito-space-1);
         min-height: 32px;
         margin: 2px 4px;
-        padding: 6px 8px;
-        cursor: pointer;
+        padding: 0 4px 0 0;
         border-radius: var(--ajeito-radius-sm);
         user-select: none;
+      }
+
+      .ajeito-accordion-trigger {
+        display: flex;
+        align-items: center;
+        flex: 1;
+        min-width: 0;
+        min-height: 32px;
+        padding: 6px 8px;
+        background: transparent;
+        border: none;
+        border-radius: var(--ajeito-radius-sm);
+        color: inherit;
+        text-align: left;
+        cursor: pointer;
         transition: background-color var(--ajeito-duration-fast) var(--ajeito-ease);
       }
 
-      .ajeito-accordion-header:hover {
+      .ajeito-accordion-trigger:hover {
         background: rgba(255, 255, 255, 0.04);
       }
 
-      .ajeito-accordion-header:focus-visible {
+      .ajeito-accordion-trigger:focus-visible {
         outline-offset: -2px;
       }
 
@@ -86,7 +100,10 @@ export const ACCORDIONS_PALETTE_STYLES = `
         align-items: center;
         gap: 2px;
         flex-shrink: 0;
-        margin: -4px -4px -4px 0;
+      }
+
+      .ajeito-accordion-status:empty {
+        display: none;
       }
 
       .ajeito-accordion-body {
@@ -173,6 +190,7 @@ export const ACCORDIONS_PALETTE_STYLES = `
       }
       .ajeito-prop .ajeito-field,
       .ajeito-prop .ajeito-scrubber-field,
+      .ajeito-prop .ajeito-color-chip-wrap,
       .ajeito-prop .ajeito-color-chip {
         width: 100%;
       }
@@ -252,19 +270,27 @@ export const ACCORDIONS_PALETTE_STYLES = `
         min-width: 0;
       }
 
-      /* Color chip (field de cor estilo Figma) */
+      /* Color chip (field de cor estilo Figma: wrapper não-interativo + botão nativo + input irmão) */
+      .ajeito-color-chip-wrap {
+        position: relative;
+        display: flex;
+        flex: 1;
+        min-width: 0;
+      }
       .ajeito-color-chip {
         position: relative;
         display: flex;
         align-items: center;
         gap: 6px;
         flex: 1;
+        width: 100%;
         min-width: 0;
         height: var(--ajeito-control-h);
         padding: 0 6px 0 4px;
         background: var(--ajeito-bg-control);
         border: 1px solid transparent;
         border-radius: var(--ajeito-radius-xs);
+        text-align: left;
         cursor: pointer;
         overflow: hidden;
         white-space: nowrap;
@@ -273,10 +299,8 @@ export const ACCORDIONS_PALETTE_STYLES = `
       .ajeito-color-chip:hover {
         border-color: var(--ajeito-border-default);
       }
-      .ajeito-color-chip:focus-within,
       .ajeito-color-chip:focus-visible {
         border-color: var(--ajeito-border-focus);
-        outline: none;
       }
       .ajeito-swatch-preview {
         flex-shrink: 0;

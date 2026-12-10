@@ -10697,20 +10697,72 @@
    * Accordion, field numérico 24px com scrubber e field-dropdown. Funções com `this` = FloatingHUD.
    */
 
+       
 
+  /**
+   * Formata o nome acessível (`aria-label`) de um chip de cor garantindo que o texto visível
+   * (token Tailwind ou hex + alfa) apareça integralmente no nome acessível (WCAG 2.2 SC 2.5.3).
+   */
+  function formatColorChipLabel(opts) {
+    const hexUpper = opts.hex.toUpperCase();
+    const visibleValue = opts.token
+      ? `${opts.token}${opts.alphaPct ? `/${opts.alphaPct}` : ''}`
+      : opts.alphaPct
+        ? `${hexUpper} ${opts.alphaPct}%`
+        : hexUpper;
+    const parts = [opts.propertyLabel, visibleValue];
+    if (opts.token) {
+      parts.push(`(${hexUpper})`);
+    }
+    if (opts.alphaPct) {
+      parts.push(`com ${opts.alphaPct}% de opacidade`);
+    }
+    if (opts.inherited) {
+      parts.push('(herdada)');
+    }
+    return parts.join(' ');
+  }
+
+  /** Chip de cor semântico: wrapper não-interativo + <button type="button"> nativo + <input type="color"> irmão. */
+  function renderColorChip(opts) {
+    const hexUpper = opts.hex.toUpperCase();
+    const swatchCss = opts.swatchCss || opts.hex;
+    const tokenText = opts.token ? `${opts.token}${opts.alphaPct ? `/${opts.alphaPct}` : ''}` : '';
+    const pillHtml = opts.token
+      ? `<span class="ajeito-token-pill">${escapeHtml(tokenText)}</span>`
+      : opts.alphaPct
+        ? `<span class="ajeito-token-pill">${escapeHtml(opts.alphaPct)}%</span>`
+        : '';
+    const ariaLabel = formatColorChipLabel(opts);
+    const title = opts.inherited
+      ? `Herdado do container · ${opts.token ? `${opts.token} ` : ''}${hexUpper}`
+      : `${opts.shortLabel} · ${opts.token ? `${tokenText} ` : ''}${hexUpper}${opts.alphaPct ? ` · ${opts.alphaPct}%` : ''}`;
+    const inheritedAttr = opts.trackInheritedAttr
+      ? ` data-bg-inherited="${opts.inherited ? 'true' : 'false'}"`
+      : '';
+    return `
+        <div class="ajeito-color-chip-wrap">
+          <button type="button" class="ajeito-color-chip${opts.inherited ? ' ajeito-color-chip--inherited' : ''}${opts.token ? ' ajeito-color-chip--token' : ''}" id="${opts.chipId}"${inheritedAttr} data-color-label="${escapeHtml(opts.propertyLabel)}" data-color-short-label="${escapeHtml(opts.shortLabel)}" aria-label="${escapeHtml(ariaLabel)}" title="${escapeHtml(title)}">
+            <span class="ajeito-swatch-preview" style="--swatch:${swatchCss};"></span>
+            <span class="ajeito-swatch-hex">${hexUpper}</span>
+            ${pillHtml}
+          </button>
+          <input type="color" class="ajeito-color-input" id="${opts.inputId}" value="${opts.hex}" list="ajeito-tailwind-palette" tabindex="-1" aria-hidden="true" />
+        </div>`;
+  }
 
   function renderAccordionSection(sectionId, title, statusHtml, bodyHtml) {
     const isOpen = this.openSections.has(sectionId);
     return `
         <div class="ajeito-accordion-item ${isOpen ? 'ajeito-accordion-item--open' : ''}" data-accordion-id="${sectionId}">
-          <div class="ajeito-accordion-header" role="button" tabindex="0" aria-expanded="${isOpen ? 'true' : 'false'}" aria-controls="ajeito-accordion-body-${sectionId}" data-accordion-header="${sectionId}">
-            <div class="ajeito-accordion-title">
-              <span class="ajeito-accordion-chevron" aria-hidden="true">${AjeitoIcons.chevronRight(12)}</span>
-              <span class="ajeito-accordion-heading">${title}</span>
-            </div>
-            <div class="ajeito-accordion-status">
-              ${statusHtml}
-            </div>
+          <div class="ajeito-accordion-header">
+            <button type="button" class="ajeito-accordion-trigger" aria-expanded="${isOpen ? 'true' : 'false'}" aria-controls="ajeito-accordion-body-${sectionId}" data-accordion-header="${sectionId}">
+              <span class="ajeito-accordion-title">
+                <span class="ajeito-accordion-chevron" aria-hidden="true">${AjeitoIcons.chevronRight(12)}</span>
+                <span class="ajeito-accordion-heading">${title}</span>
+              </span>
+            </button>
+            <div class="ajeito-accordion-status">${statusHtml}</div>
           </div>
           <div class="ajeito-accordion-body" id="ajeito-accordion-body-${sectionId}"${isOpen ? '' : ' hidden'}>
             ${bodyHtml}
@@ -13462,12 +13514,18 @@
             `
             <div class="ajeito-color-row">
               <span class="ajeito-prop-label">Fundo</span>
-              <div class="ajeito-color-chip${bgIsInherited ? ' ajeito-color-chip--inherited' : ''}${bgToken ? ' ajeito-color-chip--token' : ''}" id="ajeito-chip-bg" data-bg-inherited="${bgIsInherited ? 'true' : 'false'}" role="button" tabindex="0" aria-label="Cor de fundo ${bgOwnHex.toUpperCase()}${bgAlphaPct ? ` com ${bgAlphaPct}% de opacidade` : ''}${bgIsInherited ? ' (herdada)' : ''}" title="${bgIsInherited ? `Herdado do container · ${bgToken ? `${bgToken.token} ` : ''}${bgOwnHex.toUpperCase()}` : `Fundo · ${bgToken ? `${bgToken.token}${bgAlphaPct ? `/${bgAlphaPct}` : ''} ` : ''}${bgOwnHex.toUpperCase()}${bgAlphaPct ? ` · ${bgAlphaPct}%` : ''}`}">
-                <span class="ajeito-swatch-preview" style="--swatch:${bgSwatchCss};"></span>
-                <span class="ajeito-swatch-hex">${bgOwnHex.toUpperCase()}</span>
-                ${bgToken ? `<span class="ajeito-token-pill">${bgToken.token}${bgAlphaPct ? `/${bgAlphaPct}` : ''}</span>` : bgAlphaPct ? `<span class="ajeito-token-pill">${bgAlphaPct}%</span>` : ''}
-                <input type="color" class="ajeito-color-input" id="ajeito-color-bg" value="${bgOwnHex}" list="ajeito-tailwind-palette" tabindex="-1" aria-hidden="true" />
-              </div>
+              ${this.renderColorChip({
+                chipId: 'ajeito-chip-bg',
+                inputId: 'ajeito-color-bg',
+                propertyLabel: 'Cor de fundo',
+                shortLabel: 'Fundo',
+                hex: bgOwnHex,
+                swatchCss: bgSwatchCss,
+                token: bgToken?.token,
+                alphaPct: bgAlphaPct || null,
+                inherited: bgIsInherited,
+                trackInheritedAttr: true,
+              })}
               ${
                 'EyeDropper' in window
                   ? `<button type="button" class="ajeito-icon-btn" id="ajeito-eyedropper" aria-label="Conta-gotas" title="Capturar cor da tela">${AjeitoIcons.pipette(14)}</button>`
@@ -13477,12 +13535,14 @@
             </div>
             <div class="ajeito-color-row">
               <span class="ajeito-prop-label">Texto</span>
-              <div class="ajeito-color-chip${fgToken ? ' ajeito-color-chip--token' : ''}" id="ajeito-chip-fg" role="button" tabindex="0" aria-label="Cor do texto ${fgHex.toUpperCase()}" title="Texto · ${fgToken ? `${fgToken.token} ` : ''}${fgHex.toUpperCase()}">
-                <span class="ajeito-swatch-preview" style="--swatch:${fgHex};"></span>
-                <span class="ajeito-swatch-hex">${fgHex.toUpperCase()}</span>
-                ${fgToken ? `<span class="ajeito-token-pill">${fgToken.token}</span>` : ''}
-                <input type="color" class="ajeito-color-input" id="ajeito-color-fg" value="${fgHex}" list="ajeito-tailwind-palette" tabindex="-1" aria-hidden="true" />
-              </div>
+              ${this.renderColorChip({
+                chipId: 'ajeito-chip-fg',
+                inputId: 'ajeito-color-fg',
+                propertyLabel: 'Cor do texto',
+                shortLabel: 'Texto',
+                hex: fgHex,
+                token: fgToken?.token,
+              })}
               <span class="ajeito-wcag-badge ${wcagClass}" title="${escapeHtml(contrastTooltip)}">${contrastTypeIcon}${formatContrastBadgeText(contrast)}</span>
               <button type="button" class="ajeito-btn ajeito-btn--ghost ajeito-autofix-btn" id="ajeito-btn-autofix-color" title="Corrigir contraste para 4.5:1 (${contrast.autoFixHex || ''})"${canAutoFix ? '' : ' hidden'}>${AjeitoIcons.wand2(12)}Corrigir</button>
             </div>
@@ -13554,11 +13614,14 @@
               ${this.renderNumberField({ fieldId: 'ajeito-scrubber-border-width', inputId: 'ajeito-input-border-width', label: 'Espessura', icon: AjeitoIcons.square(12), value: currentBorderWidth, unit: 'px', menuKey: 'borderWidth' })}
               <div class="ajeito-prop">
                 <span class="ajeito-prop-caption">Cor</span>
-                <div class="ajeito-color-chip" id="ajeito-chip-border" role="button" tabindex="0" aria-label="Cor da borda ${borderHex.toUpperCase()}" title="Borda ${borderToken ? `· ${borderToken.token}` : borderHex.toUpperCase()}">
-                  <span class="ajeito-swatch-preview" style="--swatch:${borderHex};"></span>
-                  <span class="ajeito-swatch-hex">${borderHex.toUpperCase()}</span>
-                  <input type="color" class="ajeito-color-input" id="ajeito-color-border" value="${borderHex}" list="ajeito-tailwind-palette" tabindex="-1" aria-hidden="true" />
-                </div>
+                ${this.renderColorChip({
+                  chipId: 'ajeito-chip-border',
+                  inputId: 'ajeito-color-border',
+                  propertyLabel: 'Cor da borda',
+                  shortLabel: 'Borda',
+                  hex: borderHex,
+                  token: borderToken?.token,
+                })}
               </div>
               ${this.renderNumberField({ fieldId: 'ajeito-scrubber-radius', inputId: 'ajeito-input-radius', label: 'Raio', icon: AjeitoIcons.radius(12), value: currentRadius, unit: 'px', menuKey: 'borderRadius' })}
             </div>
@@ -13758,12 +13821,12 @@
       this.enableInlineTextEdit(el);
     });
 
-    // Alternar Accordions (Clique e Acessibilidade por Teclado: Enter / Espaço)
-    this.hudEl.querySelectorAll('.ajeito-accordion-header').forEach((header) => {
-      const sectionId = header.dataset.accordionHeader;
+    // Alternar Accordions (<button type="button" class="ajeito-accordion-trigger"> nativo já responde a Enter/Espaço)
+    this.hudEl.querySelectorAll('.ajeito-accordion-trigger').forEach((trigger) => {
+      const sectionId = trigger.dataset.accordionHeader;
       if (!sectionId) return;
 
-      const toggle = () => {
+      trigger.addEventListener('click', () => {
         const item = this.hudEl.querySelector(`.ajeito-accordion-item[data-accordion-id="${sectionId}"]`);
         const body = item?.querySelector('.ajeito-accordion-body');
         const willBeOpen = !this.openSections.has(sectionId);
@@ -13771,12 +13834,12 @@
         if (willBeOpen) {
           this.openSections.add(sectionId);
           item?.classList.add('ajeito-accordion-item--open');
-          header.setAttribute('aria-expanded', 'true');
+          trigger.setAttribute('aria-expanded', 'true');
           if (body) body.hidden = false;
         } else {
           this.openSections.delete(sectionId);
           item?.classList.remove('ajeito-accordion-item--open');
-          header.setAttribute('aria-expanded', 'false');
+          trigger.setAttribute('aria-expanded', 'false');
           if (body) body.hidden = true;
           if (this.openMenu && body && body.contains(this.openMenu.trigger)) {
             this.closeFieldMenu();
@@ -13787,27 +13850,6 @@
         if (willBeOpen && sectionId === 'variables') {
           this.renderContent();
           this.hudEl.querySelector('[data-accordion-header="variables"]')?.focus();
-        }
-      };
-
-      // Ações no header (reverter, corrigir contraste) não alternam a seção
-      const isHeaderAction = (target) =>
-        Boolean((target)?.closest?.('.ajeito-revert-btn, button'));
-
-      header.addEventListener('click', (e) => {
-        if (isHeaderAction(e.target)) {
-          return;
-        }
-        toggle();
-      });
-
-      header.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          if (isHeaderAction(e.target)) {
-            return;
-          }
-          e.preventDefault();
-          toggle();
         }
       });
     });
@@ -14094,15 +14136,36 @@
   /** API nativa EyeDropper (ainda fora do lib.dom do TS): abre o conta-gotas e resolve com a cor escolhida. */
 
 
+  /** Abre o color picker nativo preferindo showPicker() com fallback para click(). */
+  function openColorPicker(input) {
+    if (!input) return;
+    if (typeof input.showPicker === 'function') {
+      try {
+        input.showPicker();
+        return;
+      } catch {
+        // Fallback para click() quando showPicker() falhar (ex.: ambiente sem gesto confiável ou teste)
+      }
+    }
+    input.click();
+  }
+
   /** Cores: fundo/texto/borda (input nativo + chip), badge WCAG ao vivo, auto-correção, paleta Tailwind e EyeDropper. */
   function bindColorControls(b) {
     const { el, isLive, edit, stateTargetNow } = b;
+    const bgInput = this.hudEl.querySelector('#ajeito-color-bg');
+    const bgChip = this.hudEl.querySelector('#ajeito-chip-bg');
+    const fgInput = this.hudEl.querySelector('#ajeito-color-fg');
+    const fgChip = this.hudEl.querySelector('#ajeito-chip-fg');
+    const borderInput = this.hudEl.querySelector('#ajeito-color-border');
+    const borderChip = this.hudEl.querySelector('#ajeito-chip-border');
+
     // Função de atualização em tempo real do badge de acessibilidade WCAG
     // Enquanto o fundo for herdado (transparente) e o usuário não escolher um novo,
     // o contraste é resolvido pelos ancestrais (inclui gradientes/imagens).
     let bgPicked = false;
     const getContrastBg = () =>
-      bgPicked || bgInput?.closest('[data-bg-inherited="false"]') ? bgInput?.value : undefined;
+      bgPicked || bgChip?.getAttribute('data-bg-inherited') === 'false' ? bgInput?.value : undefined;
     const updateWCAGBadge = () => {
       const bgVal = getContrastBg();
       const fgVal = fgInput?.value;
@@ -14140,17 +14203,22 @@
       }
     };
 
-    // Atualiza swatch/hex de um chip de cor no lugar (sem re-render: o input nativo continua aberto)
+    // Atualiza swatch/hex e nome acessível de um chip de cor no lugar (sem re-render: o input nativo continua aberto)
     const updateColorChip = (chip, hex) => {
       if (!chip) return;
+      const hexUpper = hex.toUpperCase();
       const preview = chip.querySelector('.ajeito-swatch-preview');
       const hexSpan = chip.querySelector('.ajeito-swatch-hex');
       if (preview) preview.style.setProperty('--swatch', hex);
-      if (hexSpan) hexSpan.textContent = hex.toUpperCase();
+      if (hexSpan) hexSpan.textContent = hexUpper;
       // Valor escolhido manualmente: deixa de ser token/herdado
       chip.querySelector('.ajeito-token-pill')?.remove();
       chip.querySelector('.ajeito-swatch-label')?.remove();
       chip.classList.remove('ajeito-color-chip--inherited', 'ajeito-color-chip--token');
+      const propertyLabel = chip.getAttribute('data-color-label') || 'Cor';
+      const shortLabel = chip.getAttribute('data-color-short-label') || propertyLabel;
+      chip.setAttribute('aria-label', formatColorChipLabel({ propertyLabel, hex }));
+      chip.setAttribute('title', `${shortLabel} · ${hexUpper}`);
     };
 
     // Handler do Botão de Auto-correção para 4.5:1 (WCAG AA)
@@ -14165,7 +14233,7 @@
       });
 
       if (fgInput) fgInput.value = targetHex;
-      updateColorChip(this.hudEl.querySelector('#ajeito-chip-fg'), targetHex);
+      updateColorChip(fgChip, targetHex);
 
       updateWCAGBadge();
       this.onUpdateOverlay();
@@ -14175,22 +14243,10 @@
     this.hudEl.querySelector('#ajeito-action-autofix-contrast')?.addEventListener('click', handleAutoFix);
     this.hudEl.querySelector('#ajeito-btn-autofix-color')?.addEventListener('click', handleAutoFix);
 
-    // Pickers de Cor com Swatches
-    const bgInput = this.hudEl.querySelector('#ajeito-color-bg');
-    const bgChip = this.hudEl.querySelector('#ajeito-chip-bg');
-    bgChip?.addEventListener('click', (e) => {
+    // Pickers de Cor com Swatches (<button type="button"> nativo dispara click em Enter/Espaço)
+    bgChip?.addEventListener('click', () => {
       this.activePaletteTarget = 'bg';
-      if (e.target !== bgInput) bgInput?.click();
-    });
-
-    // Chips de cor são role="button": Enter/Espaço abrem o seletor nativo
-    this.hudEl.querySelectorAll('.ajeito-color-chip[role="button"]').forEach((chip) => {
-      chip.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          (chip.querySelector('.ajeito-color-input'))?.click();
-        }
-      });
+      openColorPicker(bgInput);
     });
 
     const handleBgColorChange = () => {
@@ -14210,11 +14266,9 @@
     bgInput?.addEventListener('input', handleBgColorChange);
     bgInput?.addEventListener('change', handleBgColorChange);
 
-    const fgInput = this.hudEl.querySelector('#ajeito-color-fg');
-    const fgChip = this.hudEl.querySelector('#ajeito-chip-fg');
-    fgChip?.addEventListener('click', (e) => {
+    fgChip?.addEventListener('click', () => {
       this.activePaletteTarget = 'fg';
-      if (e.target !== fgInput) fgInput?.click();
+      openColorPicker(fgInput);
     });
 
     const handleFgColorChange = () => {
@@ -14229,11 +14283,9 @@
     fgInput?.addEventListener('change', handleFgColorChange);
 
     // Cor da Borda (borderColor)
-    const borderInput = this.hudEl.querySelector('#ajeito-color-border');
-    const borderChip = this.hudEl.querySelector('#ajeito-chip-border');
-    borderChip?.addEventListener('click', (e) => {
+    borderChip?.addEventListener('click', () => {
       this.activePaletteTarget = 'border';
-      if (e.target !== borderInput) borderInput?.click();
+      openColorPicker(borderInput);
     });
 
     const handleBorderColorChange = () => {
@@ -14841,7 +14893,6 @@
         ${this.currentTab === 'dev' ? renderHudCodeTab.call(this, v) : renderHudDesignTab.call(this, v)}
         </div>
         <div role="tabpanel" id="ajeito-hud-panel-${this.currentTab === 'dev' ? 'design' : 'dev'}" aria-labelledby="ajeito-hud-tab-${this.currentTab === 'dev' ? 'design' : 'dev'}" hidden></div>
-        ${SessionStore.generateTailwindColorDatalistHtml('ajeito-tailwind-palette')}
       `;
 
     for (const id of openDetails) this.hudEl.querySelector(`#${id}`)?.setAttribute('open', '');
@@ -14933,6 +14984,7 @@
    * `./floating-hud/*` (menus, controles, edição inline, view-model, templates e listeners): cada módulo exporta
    * funções com `this: FloatingHUD`, chamadas pelos métodos da classe via `.call(this)`.
    */
+
 
 
 
@@ -15090,6 +15142,10 @@
 
     renderAccordionSection(sectionId, title, statusHtml, bodyHtml) {
       return renderAccordionSection.call(this, sectionId, title, statusHtml, bodyHtml);
+    }
+
+    renderColorChip(opts) {
+      return renderColorChip.call(this, opts);
     }
 
     /** Menu de presets dos fields (position: fixed no ui-layer, teclado ↑↓/Enter/Esc). */
@@ -17909,21 +17965,35 @@
           display: flex;
           align-items: center;
           justify-content: space-between;
-          gap: var(--ajeito-space-2);
+          gap: var(--ajeito-space-1);
           min-height: 32px;
           margin: 2px 4px;
-          padding: 6px 8px;
-          cursor: pointer;
+          padding: 0 4px 0 0;
           border-radius: var(--ajeito-radius-sm);
           user-select: none;
+        }
+
+        .ajeito-accordion-trigger {
+          display: flex;
+          align-items: center;
+          flex: 1;
+          min-width: 0;
+          min-height: 32px;
+          padding: 6px 8px;
+          background: transparent;
+          border: none;
+          border-radius: var(--ajeito-radius-sm);
+          color: inherit;
+          text-align: left;
+          cursor: pointer;
           transition: background-color var(--ajeito-duration-fast) var(--ajeito-ease);
         }
 
-        .ajeito-accordion-header:hover {
+        .ajeito-accordion-trigger:hover {
           background: rgba(255, 255, 255, 0.04);
         }
 
-        .ajeito-accordion-header:focus-visible {
+        .ajeito-accordion-trigger:focus-visible {
           outline-offset: -2px;
         }
 
@@ -17965,7 +18035,10 @@
           align-items: center;
           gap: 2px;
           flex-shrink: 0;
-          margin: -4px -4px -4px 0;
+        }
+
+        .ajeito-accordion-status:empty {
+          display: none;
         }
 
         .ajeito-accordion-body {
@@ -18052,6 +18125,7 @@
         }
         .ajeito-prop .ajeito-field,
         .ajeito-prop .ajeito-scrubber-field,
+        .ajeito-prop .ajeito-color-chip-wrap,
         .ajeito-prop .ajeito-color-chip {
           width: 100%;
         }
@@ -18131,19 +18205,27 @@
           min-width: 0;
         }
 
-        /* Color chip (field de cor estilo Figma) */
+        /* Color chip (field de cor estilo Figma: wrapper não-interativo + botão nativo + input irmão) */
+        .ajeito-color-chip-wrap {
+          position: relative;
+          display: flex;
+          flex: 1;
+          min-width: 0;
+        }
         .ajeito-color-chip {
           position: relative;
           display: flex;
           align-items: center;
           gap: 6px;
           flex: 1;
+          width: 100%;
           min-width: 0;
           height: var(--ajeito-control-h);
           padding: 0 6px 0 4px;
           background: var(--ajeito-bg-control);
           border: 1px solid transparent;
           border-radius: var(--ajeito-radius-xs);
+          text-align: left;
           cursor: pointer;
           overflow: hidden;
           white-space: nowrap;
@@ -18152,10 +18234,8 @@
         .ajeito-color-chip:hover {
           border-color: var(--ajeito-border-default);
         }
-        .ajeito-color-chip:focus-within,
         .ajeito-color-chip:focus-visible {
           border-color: var(--ajeito-border-focus);
-          outline: none;
         }
         .ajeito-swatch-preview {
           flex-shrink: 0;

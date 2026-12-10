@@ -3,7 +3,6 @@
  * Orquestra view-model + templates (cabeçalho, aba Código, aba Design) e religa os listeners.
  */
 
-import { SessionStore } from '../../core/session-store';
 import { AjeitoIcons } from '../icons';
 import { escapeHtml } from './hud-helpers';
 import { buildHudViewModel } from './view-model';
@@ -41,7 +40,6 @@ export function renderContent(this: FloatingHUD): void {
       ${this.currentTab === 'dev' ? renderHudCodeTab.call(this, v) : renderHudDesignTab.call(this, v)}
       </div>
       <div role="tabpanel" id="ajeito-hud-panel-${this.currentTab === 'dev' ? 'design' : 'dev'}" aria-labelledby="ajeito-hud-tab-${this.currentTab === 'dev' ? 'design' : 'dev'}" hidden></div>
-      ${SessionStore.generateTailwindColorDatalistHtml('ajeito-tailwind-palette')}
     `;
 
   for (const id of openDetails) this.hudEl.querySelector<HTMLDetailsElement>(`#${id}`)?.setAttribute('open', '');
