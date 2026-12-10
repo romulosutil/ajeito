@@ -24,6 +24,7 @@ export interface FieldMenuCurrentValues {
   currentTransProp: string;
   currentTransDurMs: number | null;
   currentTransEase: string;
+  hudDockPreset?: 'auto' | 'right' | 'left' | 'bottom';
 }
 
 /** Registra em `fieldMenus` o HTML dos presets de cada field (mesmos data-attrs dos antigos chips). */
@@ -42,6 +43,7 @@ export function registerFieldMenuPresets(this: FloatingHUD, values: FieldMenuCur
     currentTransProp,
     currentTransDurMs,
     currentTransEase,
+    hudDockPreset = 'auto',
   } = values;
   this.fieldMenus.set(
     'gap',
@@ -146,6 +148,17 @@ export function registerFieldMenuPresets(this: FloatingHUD, values: FieldMenuCur
       { val: 'ease-in-out', label: 'Entrada e saída' },
     ]
       .map((e) => renderMenuItem(`data-transition-ease="${e.val}"`, e.label, currentTransEase === e.val))
+      .join('')
+  );
+  this.fieldMenus.set(
+    'hudPosition',
+    [
+      { val: 'right', label: 'Direita' },
+      { val: 'left', label: 'Esquerda' },
+      { val: 'bottom', label: 'Inferior' },
+      { val: 'auto', label: 'Automático' },
+    ]
+      .map((pos) => renderMenuItem(`data-hud-position="${pos.val}"`, pos.label, hudDockPreset === pos.val))
       .join('')
   );
 }

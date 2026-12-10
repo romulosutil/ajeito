@@ -6,19 +6,35 @@
  */
 
 import { detectComponentBehaviors, extractComponentStack } from '../core/fiber-inspector';
-import { bindDragStart, listenForDrag, type DragStartEvent } from '../core/drag-input';
+import { listenForDrag, type DragStartEvent } from '../core/drag-input';
+import {
+  bindAccessibleSliderHandle,
+  createDebouncedAnnouncer,
+  updateAccessibleSliderValue,
+} from '../core/accessible-handle';
 import { SessionStore } from '../core/session-store';
 import { AjeitoIcons } from './icons';
 import { escapeHtmlLabel } from './html-escape';
 import { InstanceOutlines } from './instance-outlines';
+import {
+  computeKeyboardResizeDelta,
+  createAccessibleMoveGrip,
+  createMoveActionPopover,
+  RESIZE_DIR_LABELS,
+  syncMovePopoverButtons,
+  type ResizeDirKey,
+  type SelectionOverlayAccessibleCallbacks,
+} from './selection-overlay-controls';
 
-type ResizeDirection = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
+type ResizeDirection = ResizeDirKey;
 
 export class SelectionOverlay {
   private overlayLayer: HTMLElement;
   private store: SessionStore;
   private onAfterResize?: (el: HTMLElement) => void;
   private onSelectAncestor?: (el: HTMLElement) => void;
+  private accessibleCallbacks?: SelectionOverlayAccessibleCallbacks;
+  private announce: (message: string) => void;
 
   private hoverBox: HTMLElement;
   private hoverBadge: HTMLElement;
@@ -26,7 +42,10 @@ export class SelectionOverlay {
   private selectBox: HTMLElement;
   private selectBadge: HTMLElement;
   private selectBadgeContent: HTMLElement;
-  private moveGrip: HTMLElement;
+  private moveGrip: HTMLButtonElement;
+  private movePopover: HTMLElement;
+  private isKeyboardMoveMode = false;
+  private resizeHandles = {} as Record<ResizeDirection, HTMLElement>;
   private dimPill: HTMLElement;
   private multiBadge: HTMLElement;
   private secondarySelectBoxes: HTMLElement[] = [];
@@ -88,11 +107,14 @@ export class SelectionOverlay {
     onAfterResize?: (el: HTMLElement) => void,
     onSelectAncestor?: (el: HTMLElement) => void,
     onMoveStart?: (event: PointerEvent) => void,
+    accessibleCallbacks?: SelectionOverlayAccessibleCallbacks,
   ) {
     this.overlayLayer = overlayLayer;
     this.store = store;
     this.onAfterResize = onAfterResize;
     this.onSelectAncestor = onSelectAncestor;
+    this.accessibleCallbacks = accessibleCallbacks;
+    this.announce = createDebouncedAnnouncer(accessibleCallbacks?.onAnnounce);
     this.instanceOutlines = new InstanceOutlines(overlayLayer);
 
     // 1. Constrói Hover Box
@@ -111,20 +133,19 @@ export class SelectionOverlay {
     this.selectBadge.className = 'ajeito-select-badge';
     this.selectBadgeContent = document.createElement('span');
     this.selectBadgeContent.style.display = 'contents';
-    this.moveGrip = document.createElement('span');
-    this.moveGrip.className = 'ajeito-select-badge-btn ajeito-move-grip';
-    this.moveGrip.title = 'Arraste para mover o elemento';
-    this.moveGrip.innerHTML = `${AjeitoIcons.hand(16)}<span>Mover</span>`;
-    if (onMoveStart) {
-      this.moveGrip.addEventListener('pointerdown', (event) => {
-        if (!event.isPrimary || event.button !== 0) return;
-        event.preventDefault();
-        event.stopPropagation();
-        onMoveStart(event);
-      });
-    }
+    this.moveGrip = createAccessibleMoveGrip(
+      onMoveStart,
+      () => this.setMovePopoverOpen(!this.isKeyboardMoveMode),
+      (delta) => this.accessibleCallbacks?.onReorder?.(delta),
+      () => this.cancelKeyboardMove(),
+      () => this.isKeyboardMoveMode,
+    );
+    this.movePopover = createMoveActionPopover(
+      this.accessibleCallbacks,
+      () => syncMovePopoverButtons(this.movePopover, this.currentSelected),
+    );
     this.selectBadge.append(this.moveGrip, this.selectBadgeContent);
-    this.selectBox.appendChild(this.selectBadge);
+    this.selectBox.append(this.selectBadge, this.movePopover);
 
     this.dimPill = document.createElement('div');
     this.dimPill.className = 'ajeito-dim-pill';
@@ -135,7 +156,18 @@ export class SelectionOverlay {
       const handle = document.createElement('div');
       handle.className = `ajeito-handle ajeito-handle--${dir}`;
       handle.dataset.dir = dir;
-      bindDragStart(handle, (e) => this.startResizeDrag(e, dir));
+      handle.title = `${RESIZE_DIR_LABELS[dir]} · setas 4px · Shift+setas 1px`;
+      bindAccessibleSliderHandle(handle, {
+        label: RESIZE_DIR_LABELS[dir],
+        min: 16,
+        max: 4096,
+        value: 0,
+        valueText: '0px',
+        orientation: dir === 'n' || dir === 's' ? 'vertical' : 'horizontal',
+        onDragStart: (e) => this.startResizeDrag(e, dir),
+        onArrow: (dx, dy, ev) => this.handleResizeKeyStep(dir, dx, dy, ev),
+      });
+      this.resizeHandles[dir] = handle;
       this.selectBox.appendChild(handle);
     }
 
@@ -160,12 +192,35 @@ export class SelectionOverlay {
   }
 
   public setSelectedElement(el: HTMLElement | null, allSelected?: HTMLElement[]): void {
+    if (el !== this.currentSelected) this.cancelKeyboardMove();
     this.currentSelected = el;
     this.currentSelectedList = allSelected && allSelected.length > 0 ? [...allSelected] : (el ? [el] : []);
     if (this.currentHovered && this.currentSelectedList.includes(this.currentHovered)) {
       this.currentHovered = null;
     }
     this.scheduleSync();
+  }
+
+  public cancelKeyboardMove(): boolean {
+    if (!this.isKeyboardMoveMode && this.movePopover.hidden) return false;
+    const root = this.movePopover.getRootNode() as Document | ShadowRoot;
+    const wasInside = Boolean(root?.activeElement && this.movePopover.contains(root.activeElement));
+    this.setMovePopoverOpen(false);
+    if (wasInside) this.moveGrip.focus({ preventScroll: true });
+    return true;
+  }
+
+  private setMovePopoverOpen(open: boolean): void {
+    this.isKeyboardMoveMode = open;
+    this.movePopover.hidden = !open;
+    this.selectBox.classList.toggle('ajeito-select-box--moving', open);
+    this.moveGrip.classList.toggle('ajeito-move-grip--active', open);
+    this.moveGrip.setAttribute('aria-expanded', open ? 'true' : 'false');
+    this.moveGrip.setAttribute('aria-pressed', open ? 'true' : 'false');
+    if (open) {
+      syncMovePopoverButtons(this.movePopover, this.currentSelected);
+      this.announce('Modo mover ativo. Use as setas para reordenar ou Esc para sair.');
+    }
   }
 
   public setSelectedElements(allSelected: HTMLElement[], primary: HTMLElement | null = null): void {
@@ -326,6 +381,16 @@ export class SelectionOverlay {
 
       const widthPx = Math.round(rect.width);
       const heightPx = Math.round(rect.height);
+      const maxW = Math.max(widthPx, typeof window !== 'undefined' ? window.innerWidth : 1920);
+      const maxH = Math.max(heightPx, typeof window !== 'undefined' ? window.innerHeight : 1080);
+      for (const dir of ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as ResizeDirection[]) {
+        const handle = this.resizeHandles[dir];
+        if (!handle) continue;
+        if (dir === 'e' || dir === 'w') updateAccessibleSliderValue(handle, widthPx, `${widthPx}px`, maxW, 16);
+        else if (dir === 'n' || dir === 's') updateAccessibleSliderValue(handle, heightPx, `${heightPx}px`, maxH, 16);
+        else updateAccessibleSliderValue(handle, widthPx, `${widthPx} × ${heightPx} px`, maxW, 16);
+      }
+      if (!this.movePopover.hidden) syncMovePopoverButtons(this.movePopover, this.currentSelected);
 
       let gridBadge = '';
       if (this.isGridParent && this.gridColCount > 1) {
@@ -444,6 +509,19 @@ export class SelectionOverlay {
       }
       this.multiBadge.style.display = 'none';
     }
+  }
+
+  private handleResizeKeyStep(dir: ResizeDirection, dx: -1 | 0 | 1, dy: -1 | 0 | 1, event: KeyboardEvent): void {
+    const el = this.currentSelected;
+    if (!el || this.isResizing || el.isConnected === false) return;
+    const { deltaX, deltaY } = computeKeyboardResizeDelta(dir, dx, dy, event.shiftKey);
+    this.startX = 0;
+    this.startY = 0;
+    this.prepareResize(el, dir);
+    this.handleResizeMove({ clientX: deltaX, clientY: deltaY, shiftKey: false, altKey: event.shiftKey }, true);
+    this.finishResize();
+    const rect = el.getBoundingClientRect();
+    this.announce(`Tamanho: ${Math.round(rect.width)} × ${Math.round(rect.height)} px`);
   }
 
   private startResizeDrag(e: DragStartEvent, dir: ResizeDirection): void {

@@ -29,7 +29,7 @@ export function renderContent(this: FloatingHUD): void {
   const control = sameTarget && active instanceof HTMLElement && this.hudEl.contains(active) ? active : null;
   const identity = control && ['id', 'data-hud-tab', 'data-accordion-header', 'data-scope', 'data-list-scope',
     'data-state-target', 'data-field-menu', 'data-palette-family', 'data-palette-target', 'data-palette-token',
-    'data-flex-dir', 'data-dev-format']
+    'data-flex-dir', 'data-dev-format', 'data-ajeito-reorder', 'data-hud-nudge']
     .map((attr) => [attr, control.getAttribute(attr)] as const).find(([, value]) => value);
   const openDetails = sameTarget ? Array.from(this.hudEl.querySelectorAll('details[open][id]'), (detail) => detail.id) : [];
   const panelId = `#ajeito-hud-panel-${this.currentTab}`;
@@ -82,7 +82,10 @@ export function renderHudHeader(this: FloatingHUD, v: HudViewModel): string {
             <span class="ajeito-hud-name" title="${escapeHtml(primaryFrame.componentName)}">${escapeHtml(primaryFrame.componentName)}</span>
             <span class="ajeito-hud-file" title="${escapeHtml(fileTooltip)}">${escapeHtml(primaryFrame.fileName ? primaryFrame.fileName.split('/').pop() || '' : `<${record.tagName}>`)}</span>
           </div>
-          <button type="button" class="ajeito-icon-btn" id="ajeito-hud-close" aria-label="Fechar (Esc)" title="Fechar (Esc)">${AjeitoIcons.x(14)}</button>
+          <div class="ajeito-hud-header-actions">
+            <button type="button" class="ajeito-icon-btn" id="ajeito-hud-position" data-field-menu="hudPosition" aria-haspopup="menu" aria-expanded="false" aria-label="Posição do painel" title="Posição do painel · clique para menu ou use as setas">${AjeitoIcons.move(14)}</button>
+            <button type="button" class="ajeito-icon-btn" id="ajeito-hud-close" aria-label="Fechar (Esc)" title="Fechar (Esc)">${AjeitoIcons.x(14)}</button>
+          </div>
         </div>
 
         ${

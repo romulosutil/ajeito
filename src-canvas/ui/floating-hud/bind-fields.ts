@@ -140,4 +140,16 @@ export function bindFlexControls(this: FloatingHUD, b: HudBindContext): void {
     if (isLive()) this.renderContent();
     this.onUpdateOverlay();
   });
+
+  // Nudge de 4 direções por clique único (delega para handleKeyboardNudge)
+  this.hudEl.querySelectorAll<HTMLButtonElement>('[data-hud-nudge]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      if (!isLive()) return;
+      const step = e.shiftKey ? 8 : 1;
+      const dir = btn.dataset.hudNudge;
+      const dx = dir === 'right' ? step : dir === 'left' ? -step : 0;
+      const dy = dir === 'down' ? step : dir === 'up' ? -step : 0;
+      this.onNudgeSelected?.(dx, dy, e.shiftKey);
+    });
+  });
 }

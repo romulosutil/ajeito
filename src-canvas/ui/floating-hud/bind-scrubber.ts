@@ -249,7 +249,15 @@ export function bindScrubberFields(this: FloatingHUD, b: HudBindContext): void {
   };
 
   bindScrubberField('#ajeito-scrubber-padding', '#ajeito-input-padding', 'padding', 4);
+  bindScrubberField('#ajeito-scrubber-padding-top', '#ajeito-input-padding-top', 'paddingTop', 4);
+  bindScrubberField('#ajeito-scrubber-padding-right', '#ajeito-input-padding-right', 'paddingRight', 4);
+  bindScrubberField('#ajeito-scrubber-padding-bottom', '#ajeito-input-padding-bottom', 'paddingBottom', 4);
+  bindScrubberField('#ajeito-scrubber-padding-left', '#ajeito-input-padding-left', 'paddingLeft', 4);
   bindScrubberField('#ajeito-scrubber-radius', '#ajeito-input-radius', 'borderRadius', 2);
+  bindScrubberField('#ajeito-scrubber-radius-tl', '#ajeito-input-radius-tl', 'borderTopLeftRadius', 2);
+  bindScrubberField('#ajeito-scrubber-radius-tr', '#ajeito-input-radius-tr', 'borderTopRightRadius', 2);
+  bindScrubberField('#ajeito-scrubber-radius-br', '#ajeito-input-radius-br', 'borderBottomRightRadius', 2);
+  bindScrubberField('#ajeito-scrubber-radius-bl', '#ajeito-input-radius-bl', 'borderBottomLeftRadius', 2);
   bindScrubberField('#ajeito-scrubber-gap', '#ajeito-input-gap', 'gap', 4);
   bindScrubberField('#ajeito-scrubber-font-size', '#ajeito-input-font-size', 'fontSize', 2);
   bindScrubberField('#ajeito-scrubber-border-width', '#ajeito-input-border-width', 'borderWidth', 1);

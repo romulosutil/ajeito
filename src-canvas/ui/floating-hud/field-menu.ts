@@ -28,6 +28,13 @@ export function createFieldMenu(this: FloatingHUD): void {
     // outra seleção) não há alvo: ignora em vez de adivinhar pela seleção atual.
     const editCtx = this.openMenu?.editCtx || null;
     this.closeFieldMenu();
+    if (item.dataset.hudPosition) {
+      const preset = item.dataset.hudPosition as 'auto' | 'right' | 'left' | 'bottom';
+      this.setHudPositionPreset(preset);
+      this.renderContent();
+      (this.hudEl.querySelector('#ajeito-hud-position') as HTMLElement | null)?.focus?.();
+      return;
+    }
     if (!editCtx) return;
     this.applyPresetFromItem(item, editCtx);
     // Devolve o foco ao field equivalente após o re-render

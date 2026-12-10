@@ -103,6 +103,7 @@ export class AjeitoCanvasApp {
       onRedoShortcut: () => this.handleRedo(),
       onEscapePressed: () => {
         if (this.referenceGuides.cancelDrag() || this.hud.gridTrackEditor?.cancelDrag()) return;
+        if (this.overlay?.cancelKeyboardMove()) return;
         if (this.pendingMove) {
           this.pendingMove = null;
           this.shadowHost.showToast('Movimentação cancelada.', 'info');
@@ -163,6 +164,11 @@ export class AjeitoCanvasApp {
           shiftKey: event.shiftKey,
           altKey: event.altKey,
         });
+      },
+      {
+        onReorder: (delta) => this.dragEngine.reorderSelected(delta),
+        onNudge: (dx, dy, shift) => this.handleKeyboardNudge(dx, dy, shift),
+        onAnnounce: (msg) => this.shadowHost.showToast(msg, 'info', 1800),
       }
     );
 
@@ -172,7 +178,8 @@ export class AjeitoCanvasApp {
       () => {
         this.overlay.scheduleSync();
         this.hud.refresh();
-      }
+      },
+      (msg) => this.shadowHost.showToast(msg, 'info', 1800)
     );
 
     this.dragEngine = new DragEngine(
@@ -268,6 +275,8 @@ export class AjeitoCanvasApp {
       this.topbar.focusControl('ajeito-btn-layers');
     };
     this.hud.onResizeDimension = (el, dimension, value) => this.overlay.resizeDimension(el, dimension, value);
+    this.hud.onReorderSelected = (delta) => this.dragEngine.reorderSelected(delta);
+    this.hud.onNudgeSelected = (dx, dy, shift) => this.handleKeyboardNudge(dx, dy, shift);
     this.hud.gridTrackEditor = new GridTrackEditor(this.shadowHost.getOverlayLayer(), this.store, () => {
       this.overlay.scheduleSync();
       this.gizmos.syncPositions();
