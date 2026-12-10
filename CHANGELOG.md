@@ -33,7 +33,7 @@ A cada novo lançamento, o assistente atualiza:
 
 ### 🔄 Modificado
 
-- A CI roda em pushes e por acionamento manual, usa Actions fixadas por SHA e descarta as credenciais do checkout.
+- A CI roda em pushes e por acionamento manual, usa Actions com runtime Node 24 fixadas por SHA e descarta as credenciais do checkout.
 - O pacote npm inclui somente os formatos e recursos usados pelo Ajeito. O teste do pacote verifica o conteúdo publicado.
 
 ### 🐛 Corrigido
