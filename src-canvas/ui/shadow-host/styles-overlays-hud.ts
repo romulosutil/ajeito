@@ -476,7 +476,7 @@ export const OVERLAYS_HUD_STYLES = `
         gap: 2px;
         padding: 2px;
         background: var(--ajeito-bg-control);
-        border: none;
+        border: 1px solid var(--ajeito-border-control);
         border-radius: var(--ajeito-radius-sm);
       }
       .ajeito-hud-tabs {
@@ -494,7 +494,7 @@ export const OVERLAYS_HUD_STYLES = `
         height: 20px;
         padding: 0 6px;
         background: transparent;
-        border: none;
+        border: 1px solid transparent;
         border-radius: var(--ajeito-radius-xs);
         color: var(--ajeito-text-secondary);
         font-size: var(--ajeito-text-sm);

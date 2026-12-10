@@ -226,10 +226,6 @@ export const DEVMODE_TOOLBAR_TOASTS_STYLES = `
       .ajeito-topbar .ajeito-btn:focus-visible {
         outline-offset: -2px;
       }
-      .ajeito-topbar .ajeito-btn[aria-pressed="true"] {
-        background: #334155;
-        color: #f8fafc;
-      }
       .ajeito-topbar .ajeito-btn--primary,
       .ajeito-send-dialog .ajeito-btn--primary {
         background: #1d4ed8;
@@ -375,7 +371,8 @@ export const DEVMODE_TOOLBAR_TOASTS_STYLES = `
       .ajeito-topbar-apply[aria-disabled="true"] {
         background: var(--ajeito-bg-active);
         color: #cbd5e1;
-        cursor: default;
+        border-color: var(--ajeito-border-control);
+        cursor: not-allowed;
       }
       .ajeito-topbar-apply[aria-disabled="true"]:hover {
         background: var(--ajeito-bg-active);
@@ -416,7 +413,7 @@ export const DEVMODE_TOOLBAR_TOASTS_STYLES = `
         margin-left: 2px;
         padding: 0 var(--ajeito-space-2);
         background: var(--ajeito-bg-control);
-        border: 1px solid transparent;
+        border: 1px solid var(--ajeito-border-control);
         border-radius: var(--ajeito-radius-sm);
         color: var(--ajeito-text-primary);
         font-size: var(--ajeito-text-sm);
@@ -427,7 +424,7 @@ export const DEVMODE_TOOLBAR_TOASTS_STYLES = `
         color: #a9b6c7;
       }
       .ajeito-notes-input:hover {
-        border-color: var(--ajeito-border-default);
+        border-color: var(--ajeito-border-active);
       }
       .ajeito-notes-input:focus {
         outline: none;

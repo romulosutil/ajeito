@@ -18,14 +18,18 @@ export const BASE_STYLES = `
         --ajeito-bg-hover: rgba(255, 255, 255, 0.06);
         --ajeito-bg-pressed: rgba(255, 255, 255, 0.10);
         --ajeito-bg-active: #3a3a3a;
+        --ajeito-bg-toggle-pressed: #1e3a8a;
 
         /* Bordas */
         --ajeito-border-subtle: rgba(255, 255, 255, 0.08);
         --ajeito-border-default: rgba(255, 255, 255, 0.12);
+        --ajeito-border-control: #767676;
+        --ajeito-border-active: #94a3b8;
         --ajeito-border-focus: #3b82f6;
 
         /* Texto */
         --ajeito-text-primary: #f2f2f2;
+        --ajeito-text-active: #f8fafc;
         --ajeito-text-secondary: #b3b3b3;
         --ajeito-text-tertiary: #8c8c8c;
         --ajeito-text-disabled: #5c5c5c;
@@ -273,7 +277,7 @@ export const BASE_STYLES = `
         padding: 0 var(--ajeito-space-2);
         background: transparent;
         color: var(--ajeito-text-primary);
-        border: 1px solid var(--ajeito-border-default);
+        border: 1px solid var(--ajeito-border-control);
         border-radius: var(--ajeito-radius-sm);
         font-size: var(--ajeito-text-sm);
         font-weight: var(--ajeito-weight-medium);
@@ -315,11 +319,34 @@ export const BASE_STYLES = `
         color: var(--ajeito-text-primary) !important;
         border-color: transparent !important;
       }
+      .ajeito-btn[aria-pressed="true"] {
+        background: var(--ajeito-bg-toggle-pressed);
+        color: var(--ajeito-text-on-accent);
+        border-color: var(--ajeito-accent-glow);
+      }
+      .ajeito-btn[aria-pressed="true"]:hover,
+      .ajeito-btn[aria-pressed="true"]:active {
+        background: var(--ajeito-bg-toggle-pressed);
+        border-color: var(--ajeito-accent-glow);
+      }
       .ajeito-btn:disabled,
       .ajeito-btn[disabled] {
-        opacity: 0.4;
+        opacity: 0.45;
+        border-style: dashed;
+        color: var(--ajeito-text-disabled);
         cursor: not-allowed;
         pointer-events: none;
+      }
+      .ajeito-btn[aria-disabled="true"] {
+        opacity: 0.45;
+        border-style: dashed;
+        border-color: var(--ajeito-border-control);
+        color: var(--ajeito-text-disabled);
+        cursor: not-allowed;
+      }
+      .ajeito-btn[aria-disabled="true"]:hover,
+      .ajeito-btn[aria-disabled="true"]:active {
+        background: transparent;
       }
 
       /* Segmented control: trilho bg-control, item ativo neutro (único estilo de "ativo") */
@@ -330,7 +357,7 @@ export const BASE_STYLES = `
         width: 100%;
         padding: 2px;
         background: var(--ajeito-bg-control);
-        border: none;
+        border: 1px solid var(--ajeito-border-control);
         border-radius: var(--ajeito-radius-sm);
       }
       .ajeito-seg-btn {
@@ -342,7 +369,7 @@ export const BASE_STYLES = `
         height: 20px;
         padding: 0 6px;
         background: transparent;
-        border: none;
+        border: 1px solid transparent;
         border-radius: var(--ajeito-radius-xs);
         color: var(--ajeito-text-secondary);
         font-size: var(--ajeito-text-sm);
@@ -367,13 +394,13 @@ export const BASE_STYLES = `
         height: var(--ajeito-control-h);
         padding: 0 2px 0 0;
         background: var(--ajeito-bg-control);
-        border: 1px solid transparent;
+        border: 1px solid var(--ajeito-border-control);
         border-radius: var(--ajeito-radius-xs);
         transition: border-color var(--ajeito-duration-fast) var(--ajeito-ease);
       }
       .ajeito-field:hover,
       .ajeito-scrubber-field:hover {
-        border-color: var(--ajeito-border-default);
+        border-color: var(--ajeito-border-active);
       }
       .ajeito-field:focus-within,
       .ajeito-field.is-dragging,
@@ -410,14 +437,16 @@ export const BASE_STYLES = `
         min-width: 0;
         height: 100%;
         padding: 0 2px;
-        background: transparent;
-        border: none;
         outline: none;
         color: var(--ajeito-text-primary);
         font-family: var(--ajeito-font-mono);
         font-size: var(--ajeito-text-sm);
         font-variant-numeric: tabular-nums;
         user-select: text;
+      }
+      .ajeito-field-input:not(.ajeito-field) {
+        background: transparent;
+        border: none;
       }
       .ajeito-field-suffix {
         flex-shrink: 0;
@@ -578,6 +607,54 @@ export const BASE_STYLES = `
         font-size: var(--ajeito-text-xs);
         font-weight: var(--ajeito-weight-medium);
         line-height: 1;
+      }
+
+      @media (forced-colors: active) {
+        :host {
+          --ajeito-bg-active: Highlight;
+          --ajeito-bg-toggle-pressed: Highlight;
+          --ajeito-border-control: ButtonBorder;
+          --ajeito-border-active: Highlight;
+          --ajeito-border-focus: Highlight;
+          --ajeito-text-active: HighlightText;
+          --ajeito-text-on-accent: HighlightText;
+          --ajeito-text-disabled: GrayText;
+          --ajeito-accent-glow: Highlight;
+        }
+        .ajeito-btn,
+        .ajeito-field,
+        .ajeito-scrubber-field,
+        .ajeito-segmented,
+        .ajeito-hud-tabs,
+        .ajeito-devmode-tabs,
+        .ajeito-palette-targets,
+        .ajeito-color-chip,
+        .ajeito-notes-input,
+        .ajeito-layers-search-field {
+          border-color: ButtonBorder;
+        }
+        .ajeito-btn[aria-pressed="true"],
+        .ajeito-seg-btn--active,
+        .ajeito-seg-btn[aria-pressed="true"],
+        .ajeito-hud-tab--active,
+        .ajeito-devmode-tab-btn--active,
+        .ajeito-palette-target-btn--active,
+        .ajeito-palette-family-btn--active,
+        .ajeito-chip-btn--active {
+          forced-color-adjust: none;
+          background: Highlight;
+          color: HighlightText;
+          border-color: Highlight;
+        }
+        .ajeito-btn:disabled,
+        .ajeito-btn[disabled],
+        .ajeito-btn[aria-disabled="true"],
+        .ajeito-topbar-apply[aria-disabled="true"] {
+          opacity: 1;
+          color: GrayText;
+          border-color: GrayText;
+          border-style: dashed;
+        }
       }
 
 `;

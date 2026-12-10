@@ -301,13 +301,13 @@ export const CANVAS_TOOLS_STYLES = `
         height: var(--ajeito-control-h);
         padding: 0 var(--ajeito-space-2);
         background: var(--ajeito-bg-control);
-        border: 1px solid transparent;
+        border: 1px solid var(--ajeito-border-control);
         border-radius: var(--ajeito-radius-xs);
         cursor: text;
         transition: border-color var(--ajeito-duration-fast) var(--ajeito-ease);
       }
       .ajeito-layers-search-field:hover {
-        border-color: var(--ajeito-border-default);
+        border-color: var(--ajeito-border-active);
       }
       .ajeito-layers-search-field:focus-within {
         border-color: var(--ajeito-border-focus);

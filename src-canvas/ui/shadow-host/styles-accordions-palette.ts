@@ -263,7 +263,7 @@ export const ACCORDIONS_PALETTE_STYLES = `
         height: var(--ajeito-control-h);
         padding: 0 6px 0 4px;
         background: var(--ajeito-bg-control);
-        border: 1px solid transparent;
+        border: 1px solid var(--ajeito-border-control);
         border-radius: var(--ajeito-radius-xs);
         cursor: pointer;
         overflow: hidden;
@@ -271,7 +271,7 @@ export const ACCORDIONS_PALETTE_STYLES = `
         transition: border-color var(--ajeito-duration-fast) var(--ajeito-ease);
       }
       .ajeito-color-chip:hover {
-        border-color: var(--ajeito-border-default);
+        border-color: var(--ajeito-border-active);
       }
       .ajeito-color-chip:focus-within,
       .ajeito-color-chip:focus-visible {
@@ -539,8 +539,8 @@ export const ACCORDIONS_PALETTE_STYLES = `
       .ajeito-palette-family-btn--active,
       .ajeito-chip-btn--active {
         background: var(--ajeito-bg-active) !important;
-        color: var(--ajeito-text-primary) !important;
-        border-color: transparent !important;
+        color: var(--ajeito-text-active) !important;
+        border: 1px solid var(--ajeito-border-active) !important;
         box-shadow: var(--ajeito-shadow-segment);
       }
 
