@@ -164,6 +164,54 @@ describe('review', () => {
     assert.deepEqual(out.preexistingNowClean, ['a.txt']);
     assert.deepEqual(out.changed.map((c) => [c.path, c.kind]), [['b.txt', 'commitado']]);
   });
+
+  it('rejeita checkpoint com head malicioso (--output=...) ou não-hex sem criar arquivo canário', () => {
+    const dir = makeRepo();
+    const canaryDir = mkTmp('ajeito-ckpt-canary-');
+    const canary = path.join(canaryDir, 'pwned.txt');
+
+    for (const badHead of [`--output=${canary}`, 'not-a-sha', '1234', 'g'.repeat(40), '', 12345]) {
+      write(
+        dir,
+        '.ajeito-checkpoint.json',
+        JSON.stringify({
+          schema: 1,
+          createdAt: '2026-01-01T00:00:00.000Z',
+          head: badHead,
+          branch: 'main',
+          dirty: false,
+          dirtyFiles: [],
+        })
+      );
+      const r = run(dir, ['review', '--json']);
+      assert.equal(r.status, 1, `head=${JSON.stringify(badHead)} deve falhar com exit 1`);
+      const body = r.json();
+      assert.equal(body.ok, false);
+      assert.equal(body.error, 'bad-checkpoint');
+      assert.equal(fs.existsSync(canary), false, 'arquivo canário não pode ser criado');
+    }
+  });
+
+  it('aceita checkpoint com head null, omitido, SHA-1 (40 hex) ou SHA-256 (64 hex)', () => {
+    const dir = makeRepo();
+    const headSha1 = git(dir, 'rev-parse', 'HEAD').trim();
+    const sha256 = 'a'.repeat(64);
+
+    for (const validHead of [null, undefined, headSha1, sha256]) {
+      const payload = {
+        schema: 1,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        branch: 'main',
+        dirty: false,
+        dirtyFiles: [],
+      };
+      if (validHead !== undefined) payload.head = validHead;
+      write(dir, '.ajeito-checkpoint.json', JSON.stringify(payload));
+      const r = run(dir, ['review', '--json']);
+      assert.equal(r.status, 0, `head=${JSON.stringify(validHead)} deve ser aceito`);
+      assert.equal(r.json().ok, true);
+    }
+  });
 });
 
 describe('segurança do módulo', () => {
