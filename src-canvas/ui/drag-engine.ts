@@ -9,6 +9,7 @@
 
 import type { CssPropertyBag } from '../types/schema';
 import { listenForDrag } from '../core/drag-input';
+import { findSiblingReorderIndices } from '../core/accessible-handle';
 import { SessionStore } from '../core/session-store';
 import { EventShield } from '../core/event-shield';
 import { SelectionEngine } from '../core/selection-engine';
@@ -580,6 +581,17 @@ export class DragEngine {
       window.removeEventListener('selectstart', blockNativeSelection, true);
       window.removeEventListener('dragstart', blockNativeSelection, true);
     };
+  }
+
+  /** Reordena o elemento selecionado entre irmãos no pai (-1 = antes, +1 = depois). */
+  public reorderSelected(delta: -1 | 1): boolean {
+    const res = findSiblingReorderIndices(this.selectedElement, delta);
+    if (!res || !this.selectedElement) return false;
+    this.store.recordReorderInParent(this.selectedElement, res.parent, res.from, res.to);
+    const isMap = Boolean(this.store.getRecordForElement(this.selectedElement)?.listContext?.isLikelyListItem);
+    this.onToast?.(`${isMap ? 'Reordenado no .map()' : 'Reordenado'} · #${res.from + 1} → #${res.to + 1}`, 'success');
+    this.onUpdateUI();
+    return true;
   }
 
   private applyDragOpacity(el: HTMLElement): void {

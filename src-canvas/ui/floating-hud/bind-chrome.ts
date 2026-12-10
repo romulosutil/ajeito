@@ -174,6 +174,7 @@ export function bindMenusAndBreadcrumbs(this: FloatingHUD, b: HudBindContext): v
       this.toggleFieldMenu(key, trigger, ctx);
     });
     trigger.addEventListener('keydown', (e: KeyboardEvent) => {
+      if (key === 'hudPosition') return;
       if (e.key === 'ArrowDown' && !(this.openMenu && this.openMenu.key === key)) {
         e.preventDefault();
         this.openFieldMenu(key, trigger, true, ctx);
@@ -239,7 +240,7 @@ export function bindDragAndCascadeContext(this: FloatingHUD, b: HudBindContext):
   const dragHeader = this.hudEl.querySelector('#ajeito-hud-drag') as HTMLElement | null;
   if (dragHeader) {
     bindDragStart(dragHeader, (e) => {
-      if ((e.target as Element).closest('#ajeito-hud-close')) return;
+      if ((e.target as Element).closest('#ajeito-hud-close, #ajeito-hud-position')) return;
       e.preventDefault();
       const rect = this.hudEl.getBoundingClientRect();
       const offsetX = e.clientX - rect.left;
@@ -247,11 +248,25 @@ export function bindDragAndCascadeContext(this: FloatingHUD, b: HudBindContext):
 
       listenForDrag(e.pointerId, (moveEvt) => {
         if (!b.isLive()) return;
+        this.hudDockPreset = 'auto';
         this.userDraggedPosition = { x: moveEvt.clientX - offsetX, y: moveEvt.clientY - offsetY };
         this.reposition();
       }, () => {});
     });
   }
+
+  // Nudging do HUD por setas quando o botão "Posição do painel" está focado e o menu está fechado
+  const posBtn = this.hudEl.querySelector('#ajeito-hud-position') as HTMLElement | null;
+  posBtn?.addEventListener('keydown', (e: KeyboardEvent) => {
+    if (this.openMenu && this.openMenu.key === 'hudPosition') return;
+    if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const step = e.shiftKey ? 4 : 16;
+    const dx = e.key === 'ArrowRight' ? step : e.key === 'ArrowLeft' ? -step : 0;
+    const dy = e.key === 'ArrowDown' ? step : e.key === 'ArrowUp' ? -step : 0;
+    this.nudgeHudPosition(dx, dy);
+  });
 
   // Botões de Escopo (TargetScopeMode)
   this.hudEl.querySelectorAll<HTMLButtonElement>('[data-scope]').forEach((btn) => {

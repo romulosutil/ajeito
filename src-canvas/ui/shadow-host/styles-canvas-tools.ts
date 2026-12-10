@@ -29,6 +29,12 @@ export const CANVAS_TOOLS_STYLES = `
       .ajeito-radius-dot:hover {
         transform: scale(1.35);
       }
+      .ajeito-radius-dot:focus-visible {
+        transform: scale(1.45);
+        outline: 2px solid #ffffff;
+        outline-offset: 1px;
+        box-shadow: 0 0 0 2px #0f172a, 0 0 0 4px #38bdf8;
+      }
       .ajeito-radius-dot--decoupled {
         box-shadow: 0 0 0 1.5px var(--ajeito-accent), 0 1px 2px rgba(0, 0, 0, 0.35);
       }
@@ -43,6 +49,35 @@ export const CANVAS_TOOLS_STYLES = `
       }
       .ajeito-padding-bar:hover {
         transform: scale(1.2);
+      }
+      .ajeito-padding-bar:focus-visible {
+        outline: 2px solid #ffffff;
+        outline-offset: 2px;
+        box-shadow: 0 0 0 2px #0f172a, 0 0 0 4px #38bdf8;
+      }
+      .ajeito-move-popover {
+        position: absolute;
+        top: 4px;
+        left: 0;
+        z-index: 30;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        padding: 6px;
+        background: var(--ajeito-bg-elevated);
+        border: 1px solid var(--ajeito-border-subtle);
+        border-radius: var(--ajeito-radius-md);
+        box-shadow: var(--ajeito-shadow-elevation);
+        pointer-events: auto;
+      }
+      .ajeito-move-popover[hidden] { display: none !important; }
+      .ajeito-move-popover-row { display: flex; align-items: center; gap: 4px; }
+      .ajeito-move-popover .ajeito-btn,
+      .ajeito-move-popover .ajeito-icon-btn { min-width: 24px; min-height: 24px; }
+      .ajeito-move-popover button:focus-visible {
+        outline: 2px solid #ffffff;
+        outline-offset: 1px;
+        box-shadow: 0 0 0 3px #0f172a, 0 0 0 5px #38bdf8;
       }
       .ajeito-padding-bar--h {
         width: 24px;

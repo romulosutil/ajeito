@@ -58,6 +58,7 @@ export const OVERLAYS_HUD_STYLES = `
         border-color: var(--ajeito-accent) !important;
         background: transparent !important;
       }
+      .ajeito-select-box--moving { z-index: 35; }
 
       /* Badge de seleção: uma linha 20px, fundo da cor do escopo, texto branco */
       .ajeito-select-badge {
@@ -117,6 +118,23 @@ export const OVERLAYS_HUD_STYLES = `
         background: rgba(255, 255, 255, 0.2);
       }
       .ajeito-move-grip { display: none; touch-action: none; user-select: none; }
+      .ajeito-move-grip:not([hidden]) {
+        display: inline-flex;
+        width: auto;
+        gap: 3px;
+        padding-inline: 5px;
+        font-size: var(--ajeito-text-xs);
+        cursor: grab;
+      }
+      .ajeito-move-grip--active { background: rgba(255, 255, 255, 0.25); }
+      .ajeito-select-badge-btn:focus-visible,
+      .ajeito-hud .ajeito-icon-btn:focus-visible,
+      .ajeito-hud .ajeito-btn:focus-visible,
+      .ajeito-hud summary:focus-visible {
+        outline: 2px solid #ffffff;
+        outline-offset: 1px;
+        box-shadow: 0 0 0 3px #0f172a, 0 0 0 5px #38bdf8;
+      }
 
       .ajeito-role-pill {
         display: inline-flex;
@@ -193,6 +211,13 @@ export const OVERLAYS_HUD_STYLES = `
         pointer-events: none;
       }
       .ajeito-handle:hover::after { transform: translate(-50%, -50%) scale(1.2); }
+      .ajeito-handle:focus-visible { outline: none; }
+      .ajeito-handle:focus-visible::after {
+        transform: translate(-50%, -50%) scale(1.35);
+        outline: 2px solid #ffffff;
+        outline-offset: 1px;
+        box-shadow: 0 0 0 2px #0f172a, 0 0 0 4px #38bdf8;
+      }
       .ajeito-handle--nw, .ajeito-handle--n, .ajeito-handle--ne { --ajeito-hit-y: 72%; }
       .ajeito-handle--sw, .ajeito-handle--s, .ajeito-handle--se { --ajeito-hit-y: 28%; }
       .ajeito-handle--nw, .ajeito-handle--w, .ajeito-handle--sw { --ajeito-hit-x: 72%; }
@@ -224,7 +249,7 @@ export const OVERLAYS_HUD_STYLES = `
         .ajeito-handle--nw, .ajeito-handle--w, .ajeito-handle--sw { --ajeito-hit-x: 86%; }
         .ajeito-handle--ne, .ajeito-handle--e, .ajeito-handle--se { --ajeito-hit-x: 14%; }
         #ajeito-hud-drag, #ajeito-hud-edit-text { min-height: 44px; }
-        #ajeito-hud-close { min-width: 44px; min-height: 44px; }
+        #ajeito-hud-close, #ajeito-hud-position { min-width: 44px; min-height: 44px; }
       }
 
       /* Pílula de Dimensão: valor mono "W × H" na cor do escopo + badges extras neutros */
@@ -425,6 +450,23 @@ export const OVERLAYS_HUD_STYLES = `
       .ajeito-hud-header:active {
         cursor: grabbing;
       }
+      .ajeito-hud-header-actions {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        flex-shrink: 0;
+      }
+      .ajeito-nudge-pad {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+      }
+      .ajeito-nudge-pad .ajeito-icon-btn,
+      #ajeito-hud-position {
+        min-width: 24px;
+        min-height: 24px;
+      }
+      .ajeito-subdetails { margin-top: 4px; }
 
       .ajeito-hud-title {
         display: flex;

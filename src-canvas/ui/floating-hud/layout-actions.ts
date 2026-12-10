@@ -34,13 +34,24 @@ export function renderLayoutActions(this: FloatingHUD, el: HTMLElement): string 
         ${value ? '<button type="button" class="ajeito-btn" id="ajeito-remove-container-guide">Remover grade</button>' : ''}
       </div></form>`;
   })()) : '';
-  if (!this.onStructureEdit) return selection + guide;
+  if (!this.onStructureEdit && !this.onReorderSelected) return selection + guide;
+  const parentEl = el.parentElement;
+  const siblingNodes = siblings && targets.length === 1 && parentEl && parentEl !== document.body && parentEl !== document.documentElement
+    ? Array.from(parentEl.children).filter((c): c is HTMLElement => c instanceof HTMLElement)
+    : [];
+  const siblingIdx = siblingNodes.indexOf(el);
+  const canReorder = Boolean(this.onReorderSelected) && siblingNodes.length > 1 && siblingIdx >= 0;
+  const reorderButtons = canReorder
+    ? `<button type="button" class="ajeito-btn" data-ajeito-reorder="-1"${siblingIdx <= 0 ? ' disabled' : ''}>Mover antes</button>
+       <button type="button" class="ajeito-btn" data-ajeito-reorder="1"${siblingIdx >= siblingNodes.length - 1 ? ' disabled' : ''}>Mover depois</button>`
+    : '';
   const structure = `
     <div class="ajeito-layout-actions">
-      ${STRUCTURE_BUTTONS.filter(([action]) => siblings && (targets.length === 1 || action === 'wrap' || action === 'remove'))
-        .map(([action, label]) => `<button type="button" class="ajeito-btn" data-ajeito-structure-action="${action}">${label}</button>`).join('')}
+      ${reorderButtons}
+      ${this.onStructureEdit ? STRUCTURE_BUTTONS.filter(([action]) => siblings && (targets.length === 1 || action === 'wrap' || action === 'remove'))
+        .map(([action, label]) => `<button type="button" class="ajeito-btn" data-ajeito-structure-action="${action}">${label}</button>`).join('') : ''}
     </div>
-    ${container && targets.length === 1 ? `<form id="ajeito-insert-element">
+    ${this.onStructureEdit && container && targets.length === 1 ? `<form id="ajeito-insert-element">
       <div class="ajeito-prop-grid">
         <div class="ajeito-prop"><label class="ajeito-prop-caption" for="ajeito-insert-tag">Elemento</label>
           <select id="ajeito-insert-tag" name="tag" class="ajeito-field ajeito-field--native-select">
@@ -82,6 +93,15 @@ export function bindLayoutActions(this: FloatingHUD, { ctx, el, isLive, stateTar
       this.onUpdateOverlay();
     });
   }
+  this.hudEl.querySelectorAll<HTMLButtonElement>('[data-ajeito-reorder]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (!isLive()) return;
+      const delta = btn.dataset.ajeitoReorder === '-1' ? -1 : 1;
+      if (this.onReorderSelected?.(delta)) {
+        this.hudEl.querySelector<HTMLElement>(`[data-ajeito-reorder="${delta}"]`)?.focus({ preventScroll: true });
+      }
+    });
+  });
   for (const [type] of STRUCTURE_BUTTONS) {
     this.hudEl.querySelector(`[data-ajeito-structure-action="${type}"]`)?.addEventListener('click', () => {
       if (isLive()) this.onStructureEdit?.({ type, targets: ctx.targets });

@@ -151,6 +151,196 @@
   /** Objeto de props genérico (props React/Vue extraídas e higienizadas): chaves e valores arbitrários. */
 
   // ============================================================================
+  // MÓDULO: src-canvas/core/drag-input.ts
+  // ============================================================================
+
+  /**
+   * Liga toque e caneta aos controles de arraste que já usam eventos de mouse.
+   * O pointerdown cancelado suprime o mousedown de compatibilidade.
+   */
+
+
+  function bindDragStart(element, start) {
+    element.addEventListener('mousedown', (event) => {
+      if (event.button === 0) start(event);
+    });
+    element.addEventListener('pointerdown', (event) => {
+      if (event.pointerType !== 'mouse' && event.isPrimary && event.button === 0) start(event);
+    });
+  }
+
+  /** Observa somente o ponteiro que iniciou o gesto. Devolve o cleanup para cancelamentos externos. */
+  function listenForDrag(pointerId, move, end) {
+    const moveType = pointerId === undefined ? 'mousemove' : 'pointermove';
+    const upType = pointerId === undefined ? 'mouseup' : 'pointerup';
+    const matches = (event) => pointerId === undefined ||
+      ('pointerId' in event && event.pointerId === pointerId);
+    const cleanup = () => {
+      window.removeEventListener(moveType, onMove, true);
+      window.removeEventListener(upType, onUp, true);
+      window.removeEventListener('pointercancel', onCancel, true);
+      window.removeEventListener('blur', onBlur);
+    };
+    const finish = (event) => {
+      cleanup();
+      end(event);
+    };
+    const onMove = (event) => {
+      if (!matches(event)) return;
+      if (event.buttons === 0) finish(null);
+      else move(event);
+    };
+    const onUp = (event) => { if (matches(event)) finish(event); };
+    const onCancel = (event) => { if (matches(event)) finish(null); };
+    const onBlur = () => finish(null);
+    window.addEventListener(moveType, onMove, true);
+    window.addEventListener(upType, onUp, true);
+    if (pointerId !== undefined) window.addEventListener('pointercancel', onCancel, true);
+    window.addEventListener('blur', onBlur);
+    return cleanup;
+  }
+
+  // ============================================================================
+  // MÓDULO: src-canvas/core/accessible-handle.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Alças Acessíveis de Canvas (WCAG 2.2 SC 2.1.1, 2.5.7, 4.1.2)
+   * Estende `drag-input.ts` para equipar alças de redimensionamento, raio, padding e
+   * movimentação com foco por teclado (`tabindex="0"`), semântica ARIA (`role="slider"` /
+   * `<button>`), atalhos de setas (`Shift` precisão, `Alt` desacoplamento/simetria) e
+   * anúncios com debounce para leitores de tela.
+   */
+
+
+  const ACCESSIBLE_HANDLE_ATTR = 'data-ajeito-accessible-handle';
+
+     
+
+  /** Verifica se o evento de teclado originou em uma alça acessível do canvas. */
+  function isAccessibleHandleTarget(e) {
+    if (typeof e.composedPath === 'function') {
+      for (const node of e.composedPath()) {
+        if (node instanceof HTMLElement && node.hasAttribute(ACCESSIBLE_HANDLE_ATTR)) {
+          return true;
+        }
+      }
+    }
+    const target = e.target;
+    return Boolean(target && typeof target.closest === 'function' && target.closest(`[${ACCESSIBLE_HANDLE_ATTR}]`));
+  }
+
+  /** Atualiza atributos ARIA de valor de um slider sem recriar o nó DOM (preserva o foco). */
+  function updateAccessibleSliderValue(element, value, valueText, max, min) {
+    const rounded = Math.round(value);
+    element.setAttribute('aria-valuenow', String(rounded));
+    element.setAttribute('aria-valuetext', valueText);
+    if (typeof max === 'number' && Number.isFinite(max)) {
+      element.setAttribute('aria-valuemax', String(Math.round(max)));
+    }
+    if (typeof min === 'number' && Number.isFinite(min)) {
+      element.setAttribute('aria-valuemin', String(Math.round(min)));
+    }
+  }
+
+  /**
+   * Configura uma alça de canvas como `role="slider"` focável por teclado e operável
+   * por ponteiro (reutilizando `bindDragStart`) e teclas de seta.
+   */
+  function bindAccessibleSliderHandle(element, config) {
+    element.setAttribute('tabindex', '0');
+    element.setAttribute('role', 'slider');
+    element.setAttribute('aria-label', config.label);
+    element.setAttribute('aria-valuemin', String(Math.round(config.min)));
+    element.setAttribute('aria-valuemax', String(Math.round(config.max)));
+    element.setAttribute('aria-valuenow', String(Math.round(config.value)));
+    element.setAttribute('aria-valuetext', config.valueText ?? `${Math.round(config.value)}px`);
+    if (config.orientation) {
+      element.setAttribute('aria-orientation', config.orientation);
+    }
+    element.setAttribute(ACCESSIBLE_HANDLE_ATTR, 'slider');
+
+    if (config.onDragStart) {
+      bindDragStart(element, config.onDragStart);
+    }
+
+    element.addEventListener('keydown', (event) => {
+      if (event.ctrlKey || event.metaKey) return;
+      let dx = 0;
+      let dy = 0;
+      let delta = 0;
+
+      if (event.key === 'ArrowRight') { dx = 1; delta = 1; }
+      else if (event.key === 'ArrowLeft') { dx = -1; delta = -1; }
+      else if (event.key === 'ArrowUp') { dy = -1; delta = 1; }
+      else if (event.key === 'ArrowDown') { dy = 1; delta = -1; }
+
+      if (delta !== 0) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (config.onArrow) {
+          config.onArrow(dx, dy, event);
+        } else if (config.onStep) {
+          config.onStep(delta, event);
+        }
+        return;
+      }
+
+      config.onKeyDown?.(event);
+    });
+  }
+
+  /**
+   * Configura uma alça de botão nativo (`<button type="button">`) com suporte a arraste
+   * por ponteiro sem perder a ativação por clique único ou teclado (Enter/Space).
+   */
+  function bindAccessibleButtonHandle(element, config) {
+    element.type = 'button';
+    element.setAttribute('aria-label', config.label);
+    element.setAttribute(ACCESSIBLE_HANDLE_ATTR, 'button');
+
+    if (config.onDragStart) {
+      bindDragStart(element, config.onDragStart);
+    }
+    if (config.onActivate) {
+      element.addEventListener('click', (event) => {
+        config.onActivate?.(event);
+      });
+    }
+    if (config.onKeyDown) {
+      element.addEventListener('keydown', (event) => {
+        config.onKeyDown?.(event);
+      });
+    }
+  }
+
+  /**
+   * Cria um anunciador com debounce para a live region (`ShadowHost.showToast`),
+   * evitando fila de leitura quando o usuário segura uma seta repetidamente.
+   */
+  function createDebouncedAnnouncer(announce, delayMs = 220) {
+    let timer = null;
+    return (message) => {
+      if (!announce) return;
+      if (timer !== null) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = null;
+        announce(message);
+      }, delayMs);
+    };
+  }
+
+  /** Calcula os índices (from, to) para reordenar `el` entre irmãos no pai, ou null se fora dos limites. */
+  function findSiblingReorderIndices(el, delta) {
+    const parent = el?.parentElement;
+    if (!el || !parent || parent === document.body || parent === document.documentElement) return null;
+    const siblings = Array.from(parent.children).filter((c) => c instanceof HTMLElement);
+    const from = siblings.indexOf(el);
+    const to = from + delta;
+    return from >= 0 && to >= 0 && to < siblings.length ? { parent, from, to } : null;
+  }
+
+  // ============================================================================
   // MÓDULO: src-canvas/core/event-shield.ts
   // ============================================================================
 
@@ -161,6 +351,7 @@
    * (`useCapture: true`), permitindo que o usuário clique em botões de Checkout/Login
    * para editá-los sem disparar as ações reais da aplicação.
    */
+
 
 
 
@@ -383,7 +574,9 @@
       }
 
       // Atalho: Setas do teclado para Nudge de espaçamento (1px normal, 8px com Shift)
+      // Alças acessíveis de canvas consomem as próprias setas sem acionar o nudge global.
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
+        if (isAccessibleHandleTarget(e)) return;
         if (this.callbacks.onArrowNudge) {
           e.preventDefault();
           e.stopPropagation();
@@ -394,56 +587,6 @@
         }
       }
     }
-  }
-
-  // ============================================================================
-  // MÓDULO: src-canvas/core/drag-input.ts
-  // ============================================================================
-
-  /**
-   * Liga toque e caneta aos controles de arraste que já usam eventos de mouse.
-   * O pointerdown cancelado suprime o mousedown de compatibilidade.
-   */
-
-
-  function bindDragStart(element, start) {
-    element.addEventListener('mousedown', (event) => {
-      if (event.button === 0) start(event);
-    });
-    element.addEventListener('pointerdown', (event) => {
-      if (event.pointerType !== 'mouse' && event.isPrimary && event.button === 0) start(event);
-    });
-  }
-
-  /** Observa somente o ponteiro que iniciou o gesto. Devolve o cleanup para cancelamentos externos. */
-  function listenForDrag(pointerId, move, end) {
-    const moveType = pointerId === undefined ? 'mousemove' : 'pointermove';
-    const upType = pointerId === undefined ? 'mouseup' : 'pointerup';
-    const matches = (event) => pointerId === undefined ||
-      ('pointerId' in event && event.pointerId === pointerId);
-    const cleanup = () => {
-      window.removeEventListener(moveType, onMove, true);
-      window.removeEventListener(upType, onUp, true);
-      window.removeEventListener('pointercancel', onCancel, true);
-      window.removeEventListener('blur', onBlur);
-    };
-    const finish = (event) => {
-      cleanup();
-      end(event);
-    };
-    const onMove = (event) => {
-      if (!matches(event)) return;
-      if (event.buttons === 0) finish(null);
-      else move(event);
-    };
-    const onUp = (event) => { if (matches(event)) finish(event); };
-    const onCancel = (event) => { if (matches(event)) finish(null); };
-    const onBlur = () => finish(null);
-    window.addEventListener(moveType, onMove, true);
-    window.addEventListener(upType, onUp, true);
-    if (pointerId !== undefined) window.addEventListener('pointercancel', onCancel, true);
-    window.addEventListener('blur', onBlur);
-    return cleanup;
   }
 
   // ============================================================================
@@ -9300,6 +9443,20 @@
       );
     },
 
+    arrowLeft(size = 14) {
+      return AjeitoIcons.svg(
+        '<path d="M19 12H5"/><path d="m12 19-7-7 7-7"/>',
+        size
+      );
+    },
+
+    move(size = 14) {
+      return AjeitoIcons.svg(
+        '<polyline points="5 9 2 12 5 15"/><polyline points="9 5 12 2 15 5"/><polyline points="15 19 12 22 9 19"/><polyline points="19 9 22 12 19 15"/><line x1="2" x2="22" y1="12" y2="12"/><line x1="12" x2="12" y1="2" y2="22"/>',
+        size
+      );
+    },
+
     arrowUp(size = 14) {
       return AjeitoIcons.svg(
         '<path d="M12 19V5"/><path d="m5 12 7-7 7 7"/>',
@@ -10229,6 +10386,13 @@
       // outra seleção) não há alvo: ignora em vez de adivinhar pela seleção atual.
       const editCtx = this.openMenu?.editCtx || null;
       this.closeFieldMenu();
+      if (item.dataset.hudPosition) {
+        const preset = item.dataset.hudPosition;
+        this.setHudPositionPreset(preset);
+        this.renderContent();
+        (this.hudEl.querySelector('#ajeito-hud-position'))?.focus?.();
+        return;
+      }
       if (!editCtx) return;
       this.applyPresetFromItem(item, editCtx);
       // Devolve o foco ao field equivalente após o re-render
@@ -11492,6 +11656,7 @@
       currentTransProp,
       currentTransDurMs,
       currentTransEase,
+      hudDockPreset = 'auto',
     } = values;
     this.fieldMenus.set(
       'gap',
@@ -11596,6 +11761,17 @@
         { val: 'ease-in-out', label: 'Entrada e saída' },
       ]
         .map((e) => renderMenuItem(`data-transition-ease="${e.val}"`, e.label, currentTransEase === e.val))
+        .join('')
+    );
+    this.fieldMenus.set(
+      'hudPosition',
+      [
+        { val: 'right', label: 'Direita' },
+        { val: 'left', label: 'Esquerda' },
+        { val: 'bottom', label: 'Inferior' },
+        { val: 'auto', label: 'Automático' },
+      ]
+        .map((pos) => renderMenuItem(`data-hud-position="${pos.val}"`, pos.label, hudDockPreset === pos.val))
         .join('')
     );
   }
@@ -11894,7 +12070,14 @@
     const borderWidthStyle = this.store.getEffectiveStyle(el, 'borderWidth', activeTarget);
     const borderColorStyle = this.store.getEffectiveStyle(el, 'borderColor', activeTarget);
     const radiusStyle = this.store.getEffectiveStyle(el, 'borderRadius', activeTarget);
+    const radiusTLStyle = this.store.getEffectiveStyle(el, 'borderTopLeftRadius', activeTarget);
+    const radiusTRStyle = this.store.getEffectiveStyle(el, 'borderTopRightRadius', activeTarget);
+    const radiusBRStyle = this.store.getEffectiveStyle(el, 'borderBottomRightRadius', activeTarget);
+    const radiusBLStyle = this.store.getEffectiveStyle(el, 'borderBottomLeftRadius', activeTarget);
     const paddingStyle = this.store.getEffectiveStyle(el, 'paddingTop', activeTarget);
+    const paddingRightStyle = this.store.getEffectiveStyle(el, 'paddingRight', activeTarget);
+    const paddingBottomStyle = this.store.getEffectiveStyle(el, 'paddingBottom', activeTarget);
+    const paddingLeftStyle = this.store.getEffectiveStyle(el, 'paddingLeft', activeTarget);
     const gapStyle = this.store.getEffectiveStyle(el, 'gap', activeTarget);
     const opacityStyle = this.store.getEffectiveStyle(el, 'opacity', activeTarget);
     const cursorStyle = this.store.getEffectiveStyle(el, 'cursor', activeTarget);
@@ -11992,8 +12175,16 @@
         ? `Contraste WCAG 2.1 em ${contrast.backgroundType === 'gradient' ? 'gradiente' : 'imagem'}: mín. ${contrast.minContrastRatio}:1 (${contrast.worstBackgroundHex}), máx. ${contrast.maxContrastRatio}:1 em ${contrast.sampledBackgrounds?.length || 0} pontos`
         : `Contraste WCAG 2.1: ${contrast.contrastRatio}:1 entre texto (${contrast.foregroundHex}) e fundo (${contrast.backgroundHex})${contrast.wcagLevel === 'AA-Large' ? ' · AA só para texto grande' : ''}`;
 
-    const currentPadding = Math.round(parseFloat(paddingStyle.value || '0'));
-    const currentRadius = Math.round(parseFloat(radiusStyle.value || '0'));
+    const currentPadding = Math.round(parseFloat(paddingStyle.value || '0')) || 0;
+    const currentPaddingTop = currentPadding;
+    const currentPaddingRight = Math.round(parseFloat(paddingRightStyle.value || '0')) || 0;
+    const currentPaddingBottom = Math.round(parseFloat(paddingBottomStyle.value || '0')) || 0;
+    const currentPaddingLeft = Math.round(parseFloat(paddingLeftStyle.value || '0')) || 0;
+    const currentRadius = Math.round(parseFloat(radiusStyle.value || '0')) || 0;
+    const currentRadiusTL = Math.round(parseFloat(radiusTLStyle.value || radiusStyle.value || '0')) || 0;
+    const currentRadiusTR = Math.round(parseFloat(radiusTRStyle.value || radiusStyle.value || '0')) || 0;
+    const currentRadiusBR = Math.round(parseFloat(radiusBRStyle.value || radiusStyle.value || '0')) || 0;
+    const currentRadiusBL = Math.round(parseFloat(radiusBLStyle.value || radiusStyle.value || '0')) || 0;
     const currentGap = Math.round(parseFloat(gapStyle.value || '0')) || 0;
     const currentFontSize = Math.round(parseFloat(sizeStyle.value || '16'));
     const rawFontWeight = weightStyle.value ? weightStyle.value.toString().toLowerCase() : '400';
@@ -12184,6 +12375,7 @@
       currentTransProp,
       currentTransDurMs,
       currentTransEase,
+      hudDockPreset: this.hudDockPreset,
     });
 
     const fontWeightLabel = FONT_WEIGHT_LABELS[currentFontWeight] || currentFontWeight;
@@ -12204,7 +12396,9 @@
      el, targets, record, primaryFrame, activeTarget, bgIsInherited, bgOwnHex, bgAlphaPct, bgSwatchCss, fgHex,
      borderHex, reopenMenuKey, bgToken, fgToken, borderToken, currentFamily, paletteFamiliesHtml,
      paletteShadesHtml, contrast, wcagClass, canAutoFix, contrastTypeIcon, contrastTooltip, currentPadding,
-     currentRadius, currentGap, currentFontSize, currentBorderWidth, currentOpacityPct, isRowDir,
+     currentPaddingTop, currentPaddingRight, currentPaddingBottom, currentPaddingLeft,
+     currentRadius, currentRadiusTL, currentRadiusTR, currentRadiusBR, currentRadiusBL,
+     currentGap, currentFontSize, currentBorderWidth, currentOpacityPct, isRowDir,
      isColumnDir, isCentered, computedFlexLayout, winW, bpName, colorsStatusHtml, typoStatusHtml, borderStatusHtml,
      spacingStatusHtml, opacityStatusHtml, transitionStatusHtml, breadcrumbsHtml, hasReactHierarchy,
      reactBreadcrumbsHtml, hasFocusState, stateDot, stateTitle, statePressed, impactNotes,
@@ -12792,13 +12986,24 @@
           ${value ? '<button type="button" class="ajeito-btn" id="ajeito-remove-container-guide">Remover grade</button>' : ''}
         </div></form>`;
     })()) : '';
-    if (!this.onStructureEdit) return selection + guide;
+    if (!this.onStructureEdit && !this.onReorderSelected) return selection + guide;
+    const parentEl = el.parentElement;
+    const siblingNodes = siblings && targets.length === 1 && parentEl && parentEl !== document.body && parentEl !== document.documentElement
+      ? Array.from(parentEl.children).filter((c) => c instanceof HTMLElement)
+      : [];
+    const siblingIdx = siblingNodes.indexOf(el);
+    const canReorder = Boolean(this.onReorderSelected) && siblingNodes.length > 1 && siblingIdx >= 0;
+    const reorderButtons = canReorder
+      ? `<button type="button" class="ajeito-btn" data-ajeito-reorder="-1"${siblingIdx <= 0 ? ' disabled' : ''}>Mover antes</button>
+         <button type="button" class="ajeito-btn" data-ajeito-reorder="1"${siblingIdx >= siblingNodes.length - 1 ? ' disabled' : ''}>Mover depois</button>`
+      : '';
     const structure = `
       <div class="ajeito-layout-actions">
-        ${STRUCTURE_BUTTONS.filter(([action]) => siblings && (targets.length === 1 || action === 'wrap' || action === 'remove'))
-          .map(([action, label]) => `<button type="button" class="ajeito-btn" data-ajeito-structure-action="${action}">${label}</button>`).join('')}
+        ${reorderButtons}
+        ${this.onStructureEdit ? STRUCTURE_BUTTONS.filter(([action]) => siblings && (targets.length === 1 || action === 'wrap' || action === 'remove'))
+          .map(([action, label]) => `<button type="button" class="ajeito-btn" data-ajeito-structure-action="${action}">${label}</button>`).join('') : ''}
       </div>
-      ${container && targets.length === 1 ? `<form id="ajeito-insert-element">
+      ${this.onStructureEdit && container && targets.length === 1 ? `<form id="ajeito-insert-element">
         <div class="ajeito-prop-grid">
           <div class="ajeito-prop"><label class="ajeito-prop-caption" for="ajeito-insert-tag">Elemento</label>
             <select id="ajeito-insert-tag" name="tag" class="ajeito-field ajeito-field--native-select">
@@ -12840,6 +13045,15 @@
         this.onUpdateOverlay();
       });
     }
+    this.hudEl.querySelectorAll('[data-ajeito-reorder]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (!isLive()) return;
+        const delta = btn.dataset.ajeitoReorder === '-1' ? -1 : 1;
+        if (this.onReorderSelected?.(delta)) {
+          this.hudEl.querySelector(`[data-ajeito-reorder="${delta}"]`)?.focus({ preventScroll: true });
+        }
+      });
+    });
     for (const [type] of STRUCTURE_BUTTONS) {
       this.hudEl.querySelector(`[data-ajeito-structure-action="${type}"]`)?.addEventListener('click', () => {
         if (isLive()) this.onStructureEdit?.({ type, targets: ctx.targets });
@@ -13066,7 +13280,10 @@
 
   /** Accordion Layout (direção, centralizar, gap, padding). */
   function renderLayoutSection(v) {
-    const { currentPadding, currentGap, isRowDir, isColumnDir, isCentered, spacingStatusHtml, computedFlexLayout } = v;
+    const {
+      currentPadding, currentPaddingTop, currentPaddingRight, currentPaddingBottom, currentPaddingLeft,
+      currentGap, isRowDir, isColumnDir, isCentered, spacingStatusHtml, computedFlexLayout,
+    } = v;
     return this.renderAccordionSection(
             'spacing',
             'Layout',
@@ -13084,10 +13301,28 @@
               </div>
             </div>
             ${renderAdvancedFlexControls(computedFlexLayout)}
+            <div class="ajeito-prop">
+              <span class="ajeito-prop-caption">Mover posição (1px · Shift: 8px)</span>
+              <div class="ajeito-nudge-pad" role="group" aria-label="Mover posição">
+                <button type="button" class="ajeito-icon-btn" data-hud-nudge="up" aria-label="Mover para cima" title="Mover para cima (↑ · Shift: 8px)">${AjeitoIcons.arrowUp(14)}</button>
+                <button type="button" class="ajeito-icon-btn" data-hud-nudge="down" aria-label="Mover para baixo" title="Mover para baixo (↓ · Shift: 8px)">${AjeitoIcons.arrowDown(14)}</button>
+                <button type="button" class="ajeito-icon-btn" data-hud-nudge="left" aria-label="Mover para a esquerda" title="Mover para a esquerda (← · Shift: 8px)">${AjeitoIcons.arrowLeft(14)}</button>
+                <button type="button" class="ajeito-icon-btn" data-hud-nudge="right" aria-label="Mover para a direita" title="Mover para a direita (→ · Shift: 8px)">${AjeitoIcons.arrowRight(14)}</button>
+              </div>
+            </div>
             <div class="ajeito-prop-grid">
               ${this.renderNumberField({ fieldId: 'ajeito-scrubber-gap', inputId: 'ajeito-input-gap', label: 'Gap', icon: AjeitoIcons.gap(12), value: currentGap, unit: 'px', menuKey: 'gap' })}
               ${this.renderNumberField({ fieldId: 'ajeito-scrubber-padding', inputId: 'ajeito-input-padding', label: 'Padding', icon: AjeitoIcons.padding(12), value: currentPadding, unit: 'px', menuKey: 'padding' })}
             </div>
+            <details class="ajeito-subdetails" id="ajeito-padding-sides">
+              <summary>Por lado</summary>
+              <div class="ajeito-prop-grid">
+                ${this.renderNumberField({ fieldId: 'ajeito-scrubber-padding-top', inputId: 'ajeito-input-padding-top', label: 'Superior', icon: AjeitoIcons.padding(12), value: currentPaddingTop, unit: 'px' })}
+                ${this.renderNumberField({ fieldId: 'ajeito-scrubber-padding-right', inputId: 'ajeito-input-padding-right', label: 'Direita', icon: AjeitoIcons.padding(12), value: currentPaddingRight, unit: 'px' })}
+                ${this.renderNumberField({ fieldId: 'ajeito-scrubber-padding-bottom', inputId: 'ajeito-input-padding-bottom', label: 'Inferior', icon: AjeitoIcons.padding(12), value: currentPaddingBottom, unit: 'px' })}
+                ${this.renderNumberField({ fieldId: 'ajeito-scrubber-padding-left', inputId: 'ajeito-input-padding-left', label: 'Esquerda', icon: AjeitoIcons.padding(12), value: currentPaddingLeft, unit: 'px' })}
+              </div>
+            </details>
             `
     );
   }
@@ -13185,7 +13420,10 @@
 
   /** Accordion Borda (espessura, cor e raio). */
   function renderBordersSection(v) {
-    const { borderHex, borderToken, currentRadius, currentBorderWidth, borderStatusHtml } = v;
+    const {
+      borderHex, borderToken, currentRadius, currentRadiusTL, currentRadiusTR, currentRadiusBR, currentRadiusBL,
+      currentBorderWidth, borderStatusHtml,
+    } = v;
     return this.renderAccordionSection(
             'borders',
             'Borda',
@@ -13203,6 +13441,15 @@
               </div>
               ${this.renderNumberField({ fieldId: 'ajeito-scrubber-radius', inputId: 'ajeito-input-radius', label: 'Raio', icon: AjeitoIcons.radius(12), value: currentRadius, unit: 'px', menuKey: 'borderRadius' })}
             </div>
+            <details class="ajeito-subdetails" id="ajeito-radius-corners">
+              <summary>Por canto</summary>
+              <div class="ajeito-prop-grid">
+                ${this.renderNumberField({ fieldId: 'ajeito-scrubber-radius-tl', inputId: 'ajeito-input-radius-tl', label: 'Sup. esq.', icon: AjeitoIcons.radius(12), value: currentRadiusTL, unit: 'px' })}
+                ${this.renderNumberField({ fieldId: 'ajeito-scrubber-radius-tr', inputId: 'ajeito-input-radius-tr', label: 'Sup. dir.', icon: AjeitoIcons.radius(12), value: currentRadiusTR, unit: 'px' })}
+                ${this.renderNumberField({ fieldId: 'ajeito-scrubber-radius-br', inputId: 'ajeito-input-radius-br', label: 'Inf. dir.', icon: AjeitoIcons.radius(12), value: currentRadiusBR, unit: 'px' })}
+                ${this.renderNumberField({ fieldId: 'ajeito-scrubber-radius-bl', inputId: 'ajeito-input-radius-bl', label: 'Inf. esq.', icon: AjeitoIcons.radius(12), value: currentRadiusBL, unit: 'px' })}
+              </div>
+            </details>
             `
     );
   }
@@ -13540,6 +13787,7 @@
         this.toggleFieldMenu(key, trigger, ctx);
       });
       trigger.addEventListener('keydown', (e) => {
+        if (key === 'hudPosition') return;
         if (e.key === 'ArrowDown' && !(this.openMenu && this.openMenu.key === key)) {
           e.preventDefault();
           this.openFieldMenu(key, trigger, true, ctx);
@@ -13605,7 +13853,7 @@
     const dragHeader = this.hudEl.querySelector('#ajeito-hud-drag');
     if (dragHeader) {
       bindDragStart(dragHeader, (e) => {
-        if ((e.target).closest('#ajeito-hud-close')) return;
+        if ((e.target).closest('#ajeito-hud-close, #ajeito-hud-position')) return;
         e.preventDefault();
         const rect = this.hudEl.getBoundingClientRect();
         const offsetX = e.clientX - rect.left;
@@ -13613,11 +13861,25 @@
 
         listenForDrag(e.pointerId, (moveEvt) => {
           if (!b.isLive()) return;
+          this.hudDockPreset = 'auto';
           this.userDraggedPosition = { x: moveEvt.clientX - offsetX, y: moveEvt.clientY - offsetY };
           this.reposition();
         }, () => {});
       });
     }
+
+    // Nudging do HUD por setas quando o botão "Posição do painel" está focado e o menu está fechado
+    const posBtn = this.hudEl.querySelector('#ajeito-hud-position');
+    posBtn?.addEventListener('keydown', (e) => {
+      if (this.openMenu && this.openMenu.key === 'hudPosition') return;
+      if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const step = e.shiftKey ? 4 : 16;
+      const dx = e.key === 'ArrowRight' ? step : e.key === 'ArrowLeft' ? -step : 0;
+      const dy = e.key === 'ArrowDown' ? step : e.key === 'ArrowUp' ? -step : 0;
+      this.nudgeHudPosition(dx, dy);
+    });
 
     // Botões de Escopo (TargetScopeMode)
     this.hudEl.querySelectorAll('[data-scope]').forEach((btn) => {
@@ -14201,7 +14463,15 @@
     };
 
     bindScrubberField('#ajeito-scrubber-padding', '#ajeito-input-padding', 'padding', 4);
+    bindScrubberField('#ajeito-scrubber-padding-top', '#ajeito-input-padding-top', 'paddingTop', 4);
+    bindScrubberField('#ajeito-scrubber-padding-right', '#ajeito-input-padding-right', 'paddingRight', 4);
+    bindScrubberField('#ajeito-scrubber-padding-bottom', '#ajeito-input-padding-bottom', 'paddingBottom', 4);
+    bindScrubberField('#ajeito-scrubber-padding-left', '#ajeito-input-padding-left', 'paddingLeft', 4);
     bindScrubberField('#ajeito-scrubber-radius', '#ajeito-input-radius', 'borderRadius', 2);
+    bindScrubberField('#ajeito-scrubber-radius-tl', '#ajeito-input-radius-tl', 'borderTopLeftRadius', 2);
+    bindScrubberField('#ajeito-scrubber-radius-tr', '#ajeito-input-radius-tr', 'borderTopRightRadius', 2);
+    bindScrubberField('#ajeito-scrubber-radius-br', '#ajeito-input-radius-br', 'borderBottomRightRadius', 2);
+    bindScrubberField('#ajeito-scrubber-radius-bl', '#ajeito-input-radius-bl', 'borderBottomLeftRadius', 2);
     bindScrubberField('#ajeito-scrubber-gap', '#ajeito-input-gap', 'gap', 4);
     bindScrubberField('#ajeito-scrubber-font-size', '#ajeito-input-font-size', 'fontSize', 2);
     bindScrubberField('#ajeito-scrubber-border-width', '#ajeito-input-border-width', 'borderWidth', 1);
@@ -14349,6 +14619,18 @@
       if (isLive()) this.renderContent();
       this.onUpdateOverlay();
     });
+
+    // Nudge de 4 direções por clique único (delega para handleKeyboardNudge)
+    this.hudEl.querySelectorAll('[data-hud-nudge]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        if (!isLive()) return;
+        const step = e.shiftKey ? 8 : 1;
+        const dir = btn.dataset.hudNudge;
+        const dx = dir === 'right' ? step : dir === 'left' ? -step : 0;
+        const dy = dir === 'down' ? step : dir === 'up' ? -step : 0;
+        this.onNudgeSelected?.(dx, dy, e.shiftKey);
+      });
+    });
   }
 
   // ============================================================================
@@ -14426,7 +14708,7 @@
     const control = sameTarget && active instanceof HTMLElement && this.hudEl.contains(active) ? active : null;
     const identity = control && ['id', 'data-hud-tab', 'data-accordion-header', 'data-scope', 'data-list-scope',
       'data-state-target', 'data-field-menu', 'data-palette-family', 'data-palette-target', 'data-palette-token',
-      'data-flex-dir', 'data-dev-format']
+      'data-flex-dir', 'data-dev-format', 'data-ajeito-reorder', 'data-hud-nudge']
       .map((attr) => [attr, control.getAttribute(attr)]).find(([, value]) => value);
     const openDetails = sameTarget ? Array.from(this.hudEl.querySelectorAll('details[open][id]'), (detail) => detail.id) : [];
     const panelId = `#ajeito-hud-panel-${this.currentTab}`;
@@ -14479,7 +14761,10 @@
               <span class="ajeito-hud-name" title="${escapeHtml(primaryFrame.componentName)}">${escapeHtml(primaryFrame.componentName)}</span>
               <span class="ajeito-hud-file" title="${escapeHtml(fileTooltip)}">${escapeHtml(primaryFrame.fileName ? primaryFrame.fileName.split('/').pop() || '' : `<${record.tagName}>`)}</span>
             </div>
-            <button type="button" class="ajeito-icon-btn" id="ajeito-hud-close" aria-label="Fechar (Esc)" title="Fechar (Esc)">${AjeitoIcons.x(14)}</button>
+            <div class="ajeito-hud-header-actions">
+              <button type="button" class="ajeito-icon-btn" id="ajeito-hud-position" data-field-menu="hudPosition" aria-haspopup="menu" aria-expanded="false" aria-label="Posição do painel" title="Posição do painel · clique para menu ou use as setas">${AjeitoIcons.move(14)}</button>
+              <button type="button" class="ajeito-icon-btn" id="ajeito-hud-close" aria-label="Fechar (Esc)" title="Fechar (Esc)">${AjeitoIcons.x(14)}</button>
+            </div>
           </div>
 
           ${
@@ -14544,6 +14829,8 @@
     onToast;
     onClose;
     onResizeDimension;
+    onReorderSelected;
+    onNudgeSelected;
     gridTrackEditor;
     containerGuides;
     onStructureEdit;
@@ -14570,6 +14857,7 @@
     /** Scrub (arraste com pointer lock) em andamento; showForElement o encerra se a seleção mudar. */
     activeScrub = null;
     userDraggedPosition = null;
+    hudDockPreset = 'auto';
     currentTab = 'design';
     devModeFormat = 'tailwind';
     inlineToolbarEl = null;
@@ -14887,6 +15175,42 @@
       this.renderContent();
     }
 
+    setHudPositionPreset(preset) {
+      this.hudDockPreset = preset;
+      const viewport = window.visualViewport;
+      const vw = viewport?.width || window.innerWidth;
+      const vh = viewport?.height || window.innerHeight;
+      const minX = (viewport?.offsetLeft || 0) + 8;
+      const minY = (viewport?.offsetTop || 0) + 8;
+      const bottom = minY + vh - 124;
+      const hud = this.hudEl.getBoundingClientRect();
+      const hudW = hud.width || Math.min(320, vw - 16);
+      const hudH = hud.height || 360;
+      const maxX = Math.max(minX, minX + vw - hudW - 16);
+      const maxY = Math.max(minY, bottom - hudH);
+
+      if (preset === 'auto') {
+        this.userDraggedPosition = null;
+      } else if (preset === 'left') {
+        this.userDraggedPosition = { x: minX, y: minY + 12 };
+      } else if (preset === 'right') {
+        this.userDraggedPosition = { x: maxX, y: minY + 12 };
+      } else if (preset === 'bottom') {
+        this.userDraggedPosition = { x: Math.round((minX + maxX) / 2), y: maxY };
+      }
+      this.reposition();
+      const labels = { auto: 'Automático', right: 'Direita', left: 'Esquerda', bottom: 'Inferior' };
+      this.onToast?.(`Posição do painel: ${labels[preset]}`, 'info');
+    }
+
+    nudgeHudPosition(dx, dy) {
+      const rect = this.hudEl.getBoundingClientRect();
+      const base = this.userDraggedPosition || { x: rect.left, y: rect.top };
+      this.hudDockPreset = 'auto';
+      this.userDraggedPosition = { x: base.x + dx, y: base.y + dy };
+      this.reposition();
+    }
+
     reposition() {
       if (!this.activeElement || this.hudEl.style.display === 'none') return;
       const viewport = window.visualViewport;
@@ -14999,6 +15323,143 @@
   }
 
   // ============================================================================
+  // MÓDULO: src-canvas/ui/selection-overlay-controls.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Selection Overlay: controles acessíveis (botão Mover + popover + alças de resize)
+   * Mantém `selection-overlay.ts` dentro do orçamento de 900 linhas.
+   */
+
+
+
+
+  const RESIZE_DIR_LABELS = {
+    nw: 'Redimensionar canto superior esquerdo',
+    n: 'Redimensionar borda superior',
+    ne: 'Redimensionar canto superior direito',
+    e: 'Redimensionar borda direita',
+    se: 'Redimensionar canto inferior direito',
+    s: 'Redimensionar borda inferior',
+    sw: 'Redimensionar canto inferior esquerdo',
+    w: 'Redimensionar borda esquerda',
+  };
+
+  function createAccessibleMoveGrip(onMoveStart, onTogglePopover, onKeyboardArrow, onKeyboardEscape, isKeyboardMoveActive) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'ajeito-select-badge-btn ajeito-move-grip';
+    btn.title = 'Arraste ou clique para mover com setas ou botões';
+    btn.setAttribute('aria-label', 'Mover elemento');
+    btn.setAttribute('aria-haspopup', 'menu');
+    btn.setAttribute('aria-expanded', 'false');
+    btn.setAttribute('aria-pressed', 'false');
+    btn.setAttribute(ACCESSIBLE_HANDLE_ATTR, 'button');
+    btn.innerHTML = `${AjeitoIcons.hand(14)}<span>Mover</span>`;
+
+    let moveDidDrag = false;
+    if (onMoveStart) {
+      btn.addEventListener('pointerdown', (event) => {
+        if (!event.isPrimary || event.button !== 0) return;
+        moveDidDrag = false;
+        const startX = event.clientX;
+        const startY = event.clientY;
+        const onMoveCheck = (mv) => {
+          if (Math.hypot(mv.clientX - startX, mv.clientY - startY) >= 5) moveDidDrag = true;
+        };
+        const stopCheck = () => {
+          window.removeEventListener('pointermove', onMoveCheck, true);
+          window.removeEventListener('pointerup', stopCheck, true);
+          window.removeEventListener('pointercancel', stopCheck, true);
+        };
+        window.addEventListener('pointermove', onMoveCheck, true);
+        window.addEventListener('pointerup', stopCheck, true);
+        window.addEventListener('pointercancel', stopCheck, true);
+        event.preventDefault();
+        event.stopPropagation();
+        onMoveStart(event);
+      });
+    }
+    btn.addEventListener('click', (event) => {
+      event.stopPropagation();
+      if (moveDidDrag) { moveDidDrag = false; return; }
+      onTogglePopover();
+    });
+    btn.addEventListener('keydown', (event) => {
+      if (!isKeyboardMoveActive()) return;
+      if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') {
+        event.preventDefault();
+        event.stopPropagation();
+        onKeyboardArrow(-1);
+      } else if (event.key === 'ArrowDown' || event.key === 'ArrowRight') {
+        event.preventDefault();
+        event.stopPropagation();
+        onKeyboardArrow(1);
+      } else if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        onKeyboardEscape();
+      }
+    });
+    return btn;
+  }
+
+  function createMoveActionPopover(callbacks, onSyncState) {
+    const pop = document.createElement('div');
+    pop.className = 'ajeito-move-popover';
+    pop.setAttribute('role', 'group');
+    pop.setAttribute('aria-label', 'Mover e reordenar elemento');
+    pop.hidden = true;
+    pop.innerHTML = `
+      <div class="ajeito-move-popover-row">
+        <button type="button" class="ajeito-btn" data-move-action="prev">Mover antes</button>
+        <button type="button" class="ajeito-btn" data-move-action="next">Mover depois</button>
+      </div>
+      <div class="ajeito-move-popover-row" role="group" aria-label="Ajustar posição">
+        <button type="button" class="ajeito-icon-btn" data-move-nudge="up" aria-label="Mover para cima">${AjeitoIcons.arrowUp(12)}</button>
+        <button type="button" class="ajeito-icon-btn" data-move-nudge="down" aria-label="Mover para baixo">${AjeitoIcons.arrowDown(12)}</button>
+        <button type="button" class="ajeito-icon-btn" data-move-nudge="left" aria-label="Mover para a esquerda">${AjeitoIcons.arrowLeft(12)}</button>
+        <button type="button" class="ajeito-icon-btn" data-move-nudge="right" aria-label="Mover para a direita">${AjeitoIcons.arrowRight(12)}</button>
+      </div>`;
+    pop.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const btn = (e.target)?.closest('button');
+      if (!btn || btn.disabled) return;
+      if (btn.dataset.moveAction === 'prev') { callbacks?.onReorder?.(-1); onSyncState(); }
+      else if (btn.dataset.moveAction === 'next') { callbacks?.onReorder?.(1); onSyncState(); }
+      else if (btn.dataset.moveNudge) {
+        const step = (e).shiftKey ? 8 : 1;
+        const dir = btn.dataset.moveNudge;
+        const dx = dir === 'right' ? step : dir === 'left' ? -step : 0;
+        const dy = dir === 'down' ? step : dir === 'up' ? -step : 0;
+        callbacks?.onNudge?.(dx, dy, Boolean((e).shiftKey));
+      }
+    });
+    return pop;
+  }
+
+  function syncMovePopoverButtons(popover, el) {
+    const parent = el?.parentElement;
+    const siblings = parent ? Array.from(parent.children).filter((c) => c instanceof HTMLElement) : [];
+    const idx = el ? siblings.indexOf(el) : -1;
+    const prevBtn = popover.querySelector('[data-move-action="prev"]');
+    const nextBtn = popover.querySelector('[data-move-action="next"]');
+    if (prevBtn) prevBtn.disabled = idx <= 0;
+    if (nextBtn) nextBtn.disabled = idx < 0 || idx >= siblings.length - 1;
+  }
+
+  function computeKeyboardResizeDelta(dir, dx, dy, shiftKey) {
+    const step = shiftKey ? 1 : 4;
+    if (dir === 'e' || dir === 'w') {
+      return { deltaX: (dx !== 0 ? dx : -dy) * step * (dir === 'w' ? -1 : 1), deltaY: 0 };
+    }
+    if (dir === 'n' || dir === 's') {
+      return { deltaX: 0, deltaY: (dy !== 0 ? dy : -dx) * step * (dir === 'n' ? -1 : 1) };
+    }
+    return { deltaX: dx * step, deltaY: dy * step };
+  }
+
+  // ============================================================================
   // MÓDULO: src-canvas/ui/selection-overlay.ts
   // ============================================================================
 
@@ -15017,6 +15478,8 @@
     store;
     onAfterResize;
     onSelectAncestor;
+    accessibleCallbacks;
+    announce;
 
     hoverBox;
     hoverBadge;
@@ -15025,6 +15488,9 @@
     selectBadge;
     selectBadgeContent;
     moveGrip;
+    movePopover;
+    isKeyboardMoveMode = false;
+    resizeHandles = {};
     dimPill;
     multiBadge;
     secondarySelectBoxes = [];
@@ -15080,11 +15546,13 @@
     activeRowSpan = 1;
     activeResponsiveWarning = null;
 
-    constructor(overlayLayer, store, onAfterResize, onSelectAncestor, onMoveStart) {
+    constructor(overlayLayer, store, onAfterResize, onSelectAncestor, onMoveStart, accessibleCallbacks) {
       this.overlayLayer = overlayLayer;
       this.store = store;
       this.onAfterResize = onAfterResize;
       this.onSelectAncestor = onSelectAncestor;
+      this.accessibleCallbacks = accessibleCallbacks;
+      this.announce = createDebouncedAnnouncer(accessibleCallbacks?.onAnnounce);
       this.instanceOutlines = new InstanceOutlines(overlayLayer);
 
       // 1. Constrói Hover Box
@@ -15103,20 +15571,19 @@
       this.selectBadge.className = 'ajeito-select-badge';
       this.selectBadgeContent = document.createElement('span');
       this.selectBadgeContent.style.display = 'contents';
-      this.moveGrip = document.createElement('span');
-      this.moveGrip.className = 'ajeito-select-badge-btn ajeito-move-grip';
-      this.moveGrip.title = 'Arraste para mover o elemento';
-      this.moveGrip.innerHTML = `${AjeitoIcons.hand(16)}<span>Mover</span>`;
-      if (onMoveStart) {
-        this.moveGrip.addEventListener('pointerdown', (event) => {
-          if (!event.isPrimary || event.button !== 0) return;
-          event.preventDefault();
-          event.stopPropagation();
-          onMoveStart(event);
-        });
-      }
+      this.moveGrip = createAccessibleMoveGrip(
+        onMoveStart,
+        () => this.setMovePopoverOpen(!this.isKeyboardMoveMode),
+        (delta) => this.accessibleCallbacks?.onReorder?.(delta),
+        () => this.cancelKeyboardMove(),
+        () => this.isKeyboardMoveMode,
+      );
+      this.movePopover = createMoveActionPopover(
+        this.accessibleCallbacks,
+        () => syncMovePopoverButtons(this.movePopover, this.currentSelected),
+      );
       this.selectBadge.append(this.moveGrip, this.selectBadgeContent);
-      this.selectBox.appendChild(this.selectBadge);
+      this.selectBox.append(this.selectBadge, this.movePopover);
 
       this.dimPill = document.createElement('div');
       this.dimPill.className = 'ajeito-dim-pill';
@@ -15127,7 +15594,18 @@
         const handle = document.createElement('div');
         handle.className = `ajeito-handle ajeito-handle--${dir}`;
         handle.dataset.dir = dir;
-        bindDragStart(handle, (e) => this.startResizeDrag(e, dir));
+        handle.title = `${RESIZE_DIR_LABELS[dir]} · setas 4px · Shift+setas 1px`;
+        bindAccessibleSliderHandle(handle, {
+          label: RESIZE_DIR_LABELS[dir],
+          min: 16,
+          max: 4096,
+          value: 0,
+          valueText: '0px',
+          orientation: dir === 'n' || dir === 's' ? 'vertical' : 'horizontal',
+          onDragStart: (e) => this.startResizeDrag(e, dir),
+          onArrow: (dx, dy, ev) => this.handleResizeKeyStep(dir, dx, dy, ev),
+        });
+        this.resizeHandles[dir] = handle;
         this.selectBox.appendChild(handle);
       }
 
@@ -15152,12 +15630,35 @@
     }
 
     setSelectedElement(el, allSelected) {
+      if (el !== this.currentSelected) this.cancelKeyboardMove();
       this.currentSelected = el;
       this.currentSelectedList = allSelected && allSelected.length > 0 ? [...allSelected] : (el ? [el] : []);
       if (this.currentHovered && this.currentSelectedList.includes(this.currentHovered)) {
         this.currentHovered = null;
       }
       this.scheduleSync();
+    }
+
+    cancelKeyboardMove() {
+      if (!this.isKeyboardMoveMode && this.movePopover.hidden) return false;
+      const root = this.movePopover.getRootNode();
+      const wasInside = Boolean(root?.activeElement && this.movePopover.contains(root.activeElement));
+      this.setMovePopoverOpen(false);
+      if (wasInside) this.moveGrip.focus({ preventScroll: true });
+      return true;
+    }
+
+    setMovePopoverOpen(open) {
+      this.isKeyboardMoveMode = open;
+      this.movePopover.hidden = !open;
+      this.selectBox.classList.toggle('ajeito-select-box--moving', open);
+      this.moveGrip.classList.toggle('ajeito-move-grip--active', open);
+      this.moveGrip.setAttribute('aria-expanded', open ? 'true' : 'false');
+      this.moveGrip.setAttribute('aria-pressed', open ? 'true' : 'false');
+      if (open) {
+        syncMovePopoverButtons(this.movePopover, this.currentSelected);
+        this.announce('Modo mover ativo. Use as setas para reordenar ou Esc para sair.');
+      }
     }
 
     setSelectedElements(allSelected, primary = null) {
@@ -15318,6 +15819,16 @@
 
         const widthPx = Math.round(rect.width);
         const heightPx = Math.round(rect.height);
+        const maxW = Math.max(widthPx, typeof window !== 'undefined' ? window.innerWidth : 1920);
+        const maxH = Math.max(heightPx, typeof window !== 'undefined' ? window.innerHeight : 1080);
+        for (const dir of ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']) {
+          const handle = this.resizeHandles[dir];
+          if (!handle) continue;
+          if (dir === 'e' || dir === 'w') updateAccessibleSliderValue(handle, widthPx, `${widthPx}px`, maxW, 16);
+          else if (dir === 'n' || dir === 's') updateAccessibleSliderValue(handle, heightPx, `${heightPx}px`, maxH, 16);
+          else updateAccessibleSliderValue(handle, widthPx, `${widthPx} × ${heightPx} px`, maxW, 16);
+        }
+        if (!this.movePopover.hidden) syncMovePopoverButtons(this.movePopover, this.currentSelected);
 
         let gridBadge = '';
         if (this.isGridParent && this.gridColCount > 1) {
@@ -15436,6 +15947,19 @@
         }
         this.multiBadge.style.display = 'none';
       }
+    }
+
+    handleResizeKeyStep(dir, dx, dy, event) {
+      const el = this.currentSelected;
+      if (!el || this.isResizing || el.isConnected === false) return;
+      const { deltaX, deltaY } = computeKeyboardResizeDelta(dir, dx, dy, event.shiftKey);
+      this.startX = 0;
+      this.startY = 0;
+      this.prepareResize(el, dir);
+      this.handleResizeMove({ clientX: deltaX, clientY: deltaY, shiftKey: false, altKey: event.shiftKey }, true);
+      this.finishResize();
+      const rect = el.getBoundingClientRect();
+      this.announce(`Tamanho: ${Math.round(rect.width)} × ${Math.round(rect.height)} px`);
     }
 
     startResizeDrag(e, dir) {
@@ -16426,6 +16950,7 @@
           border-color: var(--ajeito-accent) !important;
           background: transparent !important;
         }
+        .ajeito-select-box--moving { z-index: 35; }
 
         /* Badge de seleção: uma linha 20px, fundo da cor do escopo, texto branco */
         .ajeito-select-badge {
@@ -16485,6 +17010,23 @@
           background: rgba(255, 255, 255, 0.2);
         }
         .ajeito-move-grip { display: none; touch-action: none; user-select: none; }
+        .ajeito-move-grip:not([hidden]) {
+          display: inline-flex;
+          width: auto;
+          gap: 3px;
+          padding-inline: 5px;
+          font-size: var(--ajeito-text-xs);
+          cursor: grab;
+        }
+        .ajeito-move-grip--active { background: rgba(255, 255, 255, 0.25); }
+        .ajeito-select-badge-btn:focus-visible,
+        .ajeito-hud .ajeito-icon-btn:focus-visible,
+        .ajeito-hud .ajeito-btn:focus-visible,
+        .ajeito-hud summary:focus-visible {
+          outline: 2px solid #ffffff;
+          outline-offset: 1px;
+          box-shadow: 0 0 0 3px #0f172a, 0 0 0 5px #38bdf8;
+        }
 
         .ajeito-role-pill {
           display: inline-flex;
@@ -16561,6 +17103,13 @@
           pointer-events: none;
         }
         .ajeito-handle:hover::after { transform: translate(-50%, -50%) scale(1.2); }
+        .ajeito-handle:focus-visible { outline: none; }
+        .ajeito-handle:focus-visible::after {
+          transform: translate(-50%, -50%) scale(1.35);
+          outline: 2px solid #ffffff;
+          outline-offset: 1px;
+          box-shadow: 0 0 0 2px #0f172a, 0 0 0 4px #38bdf8;
+        }
         .ajeito-handle--nw, .ajeito-handle--n, .ajeito-handle--ne { --ajeito-hit-y: 72%; }
         .ajeito-handle--sw, .ajeito-handle--s, .ajeito-handle--se { --ajeito-hit-y: 28%; }
         .ajeito-handle--nw, .ajeito-handle--w, .ajeito-handle--sw { --ajeito-hit-x: 72%; }
@@ -16592,7 +17141,7 @@
           .ajeito-handle--nw, .ajeito-handle--w, .ajeito-handle--sw { --ajeito-hit-x: 86%; }
           .ajeito-handle--ne, .ajeito-handle--e, .ajeito-handle--se { --ajeito-hit-x: 14%; }
           #ajeito-hud-drag, #ajeito-hud-edit-text { min-height: 44px; }
-          #ajeito-hud-close { min-width: 44px; min-height: 44px; }
+          #ajeito-hud-close, #ajeito-hud-position { min-width: 44px; min-height: 44px; }
         }
 
         /* Pílula de Dimensão: valor mono "W × H" na cor do escopo + badges extras neutros */
@@ -16793,6 +17342,23 @@
         .ajeito-hud-header:active {
           cursor: grabbing;
         }
+        .ajeito-hud-header-actions {
+          display: inline-flex;
+          align-items: center;
+          gap: 2px;
+          flex-shrink: 0;
+        }
+        .ajeito-nudge-pad {
+          display: inline-flex;
+          align-items: center;
+          gap: 4px;
+        }
+        .ajeito-nudge-pad .ajeito-icon-btn,
+        #ajeito-hud-position {
+          min-width: 24px;
+          min-height: 24px;
+        }
+        .ajeito-subdetails { margin-top: 4px; }
 
         .ajeito-hud-title {
           display: flex;
@@ -18348,6 +18914,12 @@
         .ajeito-radius-dot:hover {
           transform: scale(1.35);
         }
+        .ajeito-radius-dot:focus-visible {
+          transform: scale(1.45);
+          outline: 2px solid #ffffff;
+          outline-offset: 1px;
+          box-shadow: 0 0 0 2px #0f172a, 0 0 0 4px #38bdf8;
+        }
         .ajeito-radius-dot--decoupled {
           box-shadow: 0 0 0 1.5px var(--ajeito-accent), 0 1px 2px rgba(0, 0, 0, 0.35);
         }
@@ -18362,6 +18934,35 @@
         }
         .ajeito-padding-bar:hover {
           transform: scale(1.2);
+        }
+        .ajeito-padding-bar:focus-visible {
+          outline: 2px solid #ffffff;
+          outline-offset: 2px;
+          box-shadow: 0 0 0 2px #0f172a, 0 0 0 4px #38bdf8;
+        }
+        .ajeito-move-popover {
+          position: absolute;
+          top: 4px;
+          left: 0;
+          z-index: 30;
+          display: flex;
+          flex-direction: column;
+          gap: 6px;
+          padding: 6px;
+          background: var(--ajeito-bg-elevated);
+          border: 1px solid var(--ajeito-border-subtle);
+          border-radius: var(--ajeito-radius-md);
+          box-shadow: var(--ajeito-shadow-elevation);
+          pointer-events: auto;
+        }
+        .ajeito-move-popover[hidden] { display: none !important; }
+        .ajeito-move-popover-row { display: flex; align-items: center; gap: 4px; }
+        .ajeito-move-popover .ajeito-btn,
+        .ajeito-move-popover .ajeito-icon-btn { min-width: 24px; min-height: 24px; }
+        .ajeito-move-popover button:focus-visible {
+          outline: 2px solid #ffffff;
+          outline-offset: 1px;
+          box-shadow: 0 0 0 3px #0f172a, 0 0 0 5px #38bdf8;
         }
         .ajeito-padding-bar--h {
           width: 24px;
@@ -20430,6 +21031,8 @@
     overlayLayer;
     store;
     onAfterChange;
+    announce;
+    tooltipTimer = null;
 
     containerEl;
     paddingShadeEl;
@@ -20441,10 +21044,11 @@
     selectedElement = null;
     isDraggingGizmo = false;
 
-    constructor(overlayLayer, store, onAfterChange) {
+    constructor(overlayLayer, store, onAfterChange, onAnnounce) {
       this.overlayLayer = overlayLayer;
       this.store = store;
       this.onAfterChange = onAfterChange;
+      this.announce = createDebouncedAnnouncer(onAnnounce);
 
       this.containerEl = document.createElement('div');
       this.containerEl.className = 'ajeito-gizmo-layer';
@@ -20576,11 +21180,26 @@
       this.radiusDots.se.classList.toggle('ajeito-radius-dot--decoupled', isDecoupled && rSE !== rSW);
       this.radiusDots.sw.classList.toggle('ajeito-radius-dot--decoupled', isDecoupled && rSW !== rNW);
 
+      // Atualiza valores ARIA dos 4 dots de raio sem recriar os nós DOM
+      updateAccessibleSliderValue(this.radiusDots.nw, rNW, `${rNW}px`, maxRadius, 0);
+      updateAccessibleSliderValue(this.radiusDots.ne, rNE, `${rNE}px`, maxRadius, 0);
+      updateAccessibleSliderValue(this.radiusDots.se, rSE, `${rSE}px`, maxRadius, 0);
+      updateAccessibleSliderValue(this.radiusDots.sw, rSW, `${rSW}px`, maxRadius, 0);
+
       // Posiciona as 4 barras internas de Padding
-      const pt = Math.max(4, Math.min(rect.height / 2 - 4, parseFloat(computed.paddingTop || '0') || 6));
-      const pr = Math.max(4, Math.min(rect.width / 2 - 4, parseFloat(computed.paddingRight || '0') || 6));
-      const pb = Math.max(4, Math.min(rect.height / 2 - 4, parseFloat(computed.paddingBottom || '0') || 6));
-      const pl = Math.max(4, Math.min(rect.width / 2 - 4, parseFloat(computed.paddingLeft || '0') || 6));
+      const rawPt = Math.round(parseFloat(computed.paddingTop || '0') || 0);
+      const rawPr = Math.round(parseFloat(computed.paddingRight || '0') || 0);
+      const rawPb = Math.round(parseFloat(computed.paddingBottom || '0') || 0);
+      const rawPl = Math.round(parseFloat(computed.paddingLeft || '0') || 0);
+      const pt = Math.max(4, Math.min(rect.height / 2 - 4, rawPt || 6));
+      const pr = Math.max(4, Math.min(rect.width / 2 - 4, rawPr || 6));
+      const pb = Math.max(4, Math.min(rect.height / 2 - 4, rawPb || 6));
+      const pl = Math.max(4, Math.min(rect.width / 2 - 4, rawPl || 6));
+
+      updateAccessibleSliderValue(this.paddingBars.top, rawPt, `${rawPt}px`, Math.max(0, Math.round(rect.height)), 0);
+      updateAccessibleSliderValue(this.paddingBars.right, rawPr, `${rawPr}px`, Math.max(0, Math.round(rect.width)), 0);
+      updateAccessibleSliderValue(this.paddingBars.bottom, rawPb, `${rawPb}px`, Math.max(0, Math.round(rect.height)), 0);
+      updateAccessibleSliderValue(this.paddingBars.left, rawPl, `${rawPl}px`, Math.max(0, Math.round(rect.width)), 0);
 
       Object.assign(this.paddingBars.top.style, {
         top: `${Math.round(pt)}px`,
@@ -20643,8 +21262,17 @@
       const dot = document.createElement('div');
       dot.className = `ajeito-radius-dot ajeito-radius-dot--${corner}`;
       dot.dataset.corner = corner;
-      dot.title = `Raio · arraste para ajustar (Alt: só o canto ${CORNER_CONFIGS[corner].label} · Shift: livre)`;
-      bindDragStart(dot, (e) => this.startRadiusDrag(e, corner));
+      const cfg = CORNER_CONFIGS[corner];
+      dot.title = `Raio ${cfg.label} · arraste ou use as setas (Alt: só este canto · Shift: 1px)`;
+      bindAccessibleSliderHandle(dot, {
+        label: `Raio do canto ${cfg.label}`,
+        min: 0,
+        max: 9999,
+        value: 0,
+        valueText: '0px',
+        onDragStart: (e) => this.startRadiusDrag(e, corner),
+        onStep: (delta, event) => this.handleRadiusKeyStep(corner, delta, event),
+      });
       this.containerEl.appendChild(dot);
       return dot;
     }
@@ -20653,10 +21281,202 @@
       const bar = document.createElement('div');
       const isHorizontal = side === 'top' || side === 'bottom';
       bar.className = `ajeito-padding-bar ajeito-padding-bar--${isHorizontal ? 'h' : 'v'}`;
-      bar.title = `Padding ${PADDING_SIDE_LABELS[side]} · arraste para ajustar (Alt: simétrico · Alt+Shift: 4 lados · Shift: livre)`;
-      bindDragStart(bar, (e) => this.startPaddingDrag(e, side));
+      bar.dataset.side = side;
+      bar.title = `Padding ${PADDING_SIDE_LABELS[side]} · arraste ou use as setas (Alt: simétrico · Alt+Shift: 4 lados · Shift: 1px)`;
+      bindAccessibleSliderHandle(bar, {
+        label: `Padding ${PADDING_SIDE_LABELS[side]}`,
+        min: 0,
+        max: 9999,
+        value: 0,
+        valueText: '0px',
+        orientation: isHorizontal ? 'vertical' : 'horizontal',
+        onDragStart: (e) => this.startPaddingDrag(e, side),
+        onStep: (delta, event) => this.handlePaddingKeyStep(side, delta, event),
+      });
       this.containerEl.appendChild(bar);
       return bar;
+    }
+
+    showTransientTooltip(text, guarded = false) {
+      this.tooltipPill.textContent = text;
+      this.tooltipPill.classList.toggle('ajeito-gizmo-pill--guarded', guarded);
+      this.tooltipPill.style.display = 'block';
+      if (this.tooltipTimer !== null) clearTimeout(this.tooltipTimer);
+      this.tooltipTimer = setTimeout(() => {
+        this.tooltipTimer = null;
+        if (!this.isDraggingGizmo) {
+          this.tooltipPill.style.display = 'none';
+          this.tooltipPill.classList.remove('ajeito-gizmo-pill--guarded');
+        }
+      }, 1400);
+    }
+
+    stepRadiusOnScale(current, delta) {
+      if (delta > 0) {
+        for (const step of RADIUS_SNAP_STEPS) {
+          if (step > current) return step;
+        }
+        return Math.ceil((current + 1) / 8) * 8;
+      }
+      if (current > 32) {
+        return Math.max(32, Math.floor((current - 1) / 8) * 8);
+      }
+      for (let i = RADIUS_SNAP_STEPS.length - 1; i >= 0; i--) {
+        if (RADIUS_SNAP_STEPS[i] < current) return RADIUS_SNAP_STEPS[i];
+      }
+      return 0;
+    }
+
+    handleRadiusKeyStep(corner, delta, event) {
+      const el = this.selectedElement;
+      if (!el || this.isDraggingGizmo) return;
+      const computed = window.getComputedStyle(el);
+      const rect = el.getBoundingClientRect();
+      const maxRadius = Math.max(0, Math.floor(Math.min(rect.width, rect.height) / 2));
+      const cornerCfg = CORNER_CONFIGS[corner];
+      const isAlt = event.altKey;
+      const isExact = event.shiftKey || this.store.getDesignFidelity() === 'exact-pixel';
+
+      const rawCurrent = isAlt
+        ? parseRadiusPx((computed)[cornerCfg.cssProp] || computed.borderRadius, rect)
+        : parseRadiusPx(computed.borderRadius, rect);
+      const current = Math.min(Math.round(rawCurrent), maxRadius);
+      const nextRadius = isExact
+        ? Math.max(0, Math.min(maxRadius, current + delta))
+        : Math.max(0, Math.min(maxRadius, this.stepRadiusOnScale(current, delta)));
+
+      if (nextRadius === current) return;
+
+      if (el.children && el.children.length > 0 && computed.overflow === 'visible') {
+        el.style.overflow = 'hidden';
+        this.store.recordStyleChange(el, 'overflow', 'hidden', {
+          actionType: 'style-changed',
+          tailwindIntent: 'overflow-hidden',
+        });
+      }
+
+      if (isAlt) {
+        const twIntent = getCornerTailwindIntent(cornerCfg.twPrefix, nextRadius);
+        this.store.recordStyleChange(el, cornerCfg.cssProp, `${nextRadius}px`, {
+          actionType: 'corner-radius-dragged',
+          exactValueRequested: isExact,
+          tailwindIntent: twIntent,
+        });
+        const label = `Raio ${cornerCfg.label}: ${nextRadius}px`;
+        this.showTransientTooltip(`${label} (${twIntent})`);
+        this.announce(label);
+      } else {
+        const twIntent =
+          TAILWIND_RADIUS_MAP[nextRadius] ||
+          (nextRadius >= 48 ? 'rounded-full' : `rounded-[${nextRadius}px]`);
+        this.store.recordStyleChange(el, 'borderRadius', `${nextRadius}px`, {
+          actionType: 'corner-radius-dragged',
+          exactValueRequested: isExact,
+          tailwindIntent: twIntent,
+        });
+        const label = `Raio: ${nextRadius}px`;
+        this.showTransientTooltip(`${label} (${twIntent})`);
+        this.announce(label);
+      }
+
+      this.syncPositions();
+      this.onAfterChange();
+    }
+
+    handlePaddingKeyStep(side, delta, event) {
+      const el = this.selectedElement;
+      if (!el || this.isDraggingGizmo) return;
+      const propMap = {
+        top: 'paddingTop',
+        right: 'paddingRight',
+        bottom: 'paddingBottom',
+        left: 'paddingLeft',
+      };
+      const opposite = {
+        top: 'bottom',
+        bottom: 'top',
+        left: 'right',
+        right: 'left',
+      };
+
+      const computed = window.getComputedStyle(el);
+      const rect = el.getBoundingClientRect();
+      const isAlt = event.altKey;
+      const isShift = event.shiftKey;
+      const isUniform = isAlt && isShift;
+      const isSymmetric = isAlt && !isShift;
+      const isExact = this.store.getDesignFidelity() === 'exact-pixel' || (isShift && !isAlt);
+
+      const curPT = parseFloat(computed.paddingTop || '0') || 0;
+      const curPB = parseFloat(computed.paddingBottom || '0') || 0;
+      const curPL = parseFloat(computed.paddingLeft || '0') || 0;
+      const curPR = parseFloat(computed.paddingRight || '0') || 0;
+      const current = Math.round(parseFloat((computed)[propMap[side]] || '0') || 0);
+
+      const borderH = (parseFloat(computed.borderLeftWidth || '0') || 0) + (parseFloat(computed.borderRightWidth || '0') || 0);
+      const borderV = (parseFloat(computed.borderTopWidth || '0') || 0) + (parseFloat(computed.borderBottomWidth || '0') || 0);
+      let minChildW = 0;
+      let minChildH = 0;
+      if (el.children && el.children.length > 0) {
+        for (let i = 0; i < el.children.length; i++) {
+          const ch = el.children[i];
+          if (ch && typeof ch.getBoundingClientRect === 'function') {
+            const cRect = ch.getBoundingClientRect();
+            if (cRect.width > minChildW) minChildW = cRect.width;
+            if (cRect.height > minChildH) minChildH = cRect.height;
+          }
+        }
+      }
+      const maxAvailH = Math.max(0, rect.width - borderH - Math.max(minChildW, 16));
+      const maxAvailV = Math.max(0, rect.height - borderV - Math.max(minChildH, 16));
+      let maxPad = Infinity;
+      if (isUniform) maxPad = Math.max(0, Math.min(Math.floor(maxAvailV / 2), Math.floor(maxAvailH / 2)));
+      else if (isSymmetric) maxPad = Math.max(0, Math.floor((side === 'top' || side === 'bottom' ? maxAvailV : maxAvailH) / 2));
+      else if (side === 'top') maxPad = Math.max(0, maxAvailV - curPB);
+      else if (side === 'bottom') maxPad = Math.max(0, maxAvailV - curPT);
+      else if (side === 'left') maxPad = Math.max(0, maxAvailH - curPR);
+      else maxPad = Math.max(0, maxAvailH - curPL);
+
+      const step = isExact ? 1 : 4;
+      const rawNext = Math.max(0, current + delta * step);
+      const isGuarded = rawNext > maxPad;
+      let nextPad = Math.min(rawNext, maxPad);
+      if (!isExact) {
+        nextPad = Math.max(0, Math.round(nextPad / 4) * 4);
+        if (nextPad > maxPad) nextPad = Math.floor(maxPad / 4) * 4;
+      }
+
+      const prefix = isUniform
+        ? 'p'
+        : isSymmetric
+          ? side === 'top' || side === 'bottom' ? 'py' : 'px'
+          : { top: 'pt', right: 'pr', bottom: 'pb', left: 'pl' }[side];
+      const scaleUnit = nextPad / 4;
+      const twIntent = Number.isInteger(scaleUnit) ? `${prefix}-${scaleUnit}` : `${prefix}-[${nextPad}px]`;
+      const scope = isUniform
+        ? ['top', 'right', 'bottom', 'left']
+        : isSymmetric
+          ? [side, opposite[side]]
+          : [side];
+
+      for (const s of scope) {
+        this.store.recordStyleChange(el, propMap[s], `${nextPad}px`, {
+          actionType: 'padding-dragged',
+          exactValueRequested: isExact,
+          tailwindIntent: twIntent,
+        });
+      }
+
+      const sideLabel = isUniform
+        ? '4 lados'
+        : isSymmetric
+          ? side === 'top' || side === 'bottom' ? 'vertical' : 'horizontal'
+          : PADDING_SIDE_LABELS[side];
+      const msg = `Padding ${sideLabel}: ${nextPad}px`;
+      this.showTransientTooltip(`${msg} (${twIntent})${isGuarded ? ' [guarda contra colapso]' : ''}`, isGuarded);
+      this.announce(msg);
+      this.syncPositions();
+      this.onAfterChange();
     }
 
     startRadiusDrag(e, corner) {
@@ -21523,6 +22343,17 @@
         window.removeEventListener('selectstart', blockNativeSelection, true);
         window.removeEventListener('dragstart', blockNativeSelection, true);
       };
+    }
+
+    /** Reordena o elemento selecionado entre irmãos no pai (-1 = antes, +1 = depois). */
+    reorderSelected(delta) {
+      const res = findSiblingReorderIndices(this.selectedElement, delta);
+      if (!res || !this.selectedElement) return false;
+      this.store.recordReorderInParent(this.selectedElement, res.parent, res.from, res.to);
+      const isMap = Boolean(this.store.getRecordForElement(this.selectedElement)?.listContext?.isLikelyListItem);
+      this.onToast?.(`${isMap ? 'Reordenado no .map()' : 'Reordenado'} · #${res.from + 1} → #${res.to + 1}`, 'success');
+      this.onUpdateUI();
+      return true;
     }
 
     applyDragOpacity(el) {
@@ -23796,6 +24627,7 @@
         onRedoShortcut: () => this.handleRedo(),
         onEscapePressed: () => {
           if (this.referenceGuides.cancelDrag() || this.hud.gridTrackEditor?.cancelDrag()) return;
+          if (this.overlay?.cancelKeyboardMove()) return;
           if (this.pendingMove) {
             this.pendingMove = null;
             this.shadowHost.showToast('Movimentação cancelada.', 'info');
@@ -23856,6 +24688,11 @@
             shiftKey: event.shiftKey,
             altKey: event.altKey,
           });
+        },
+        {
+          onReorder: (delta) => this.dragEngine.reorderSelected(delta),
+          onNudge: (dx, dy, shift) => this.handleKeyboardNudge(dx, dy, shift),
+          onAnnounce: (msg) => this.shadowHost.showToast(msg, 'info', 1800),
         }
       );
 
@@ -23865,7 +24702,8 @@
         () => {
           this.overlay.scheduleSync();
           this.hud.refresh();
-        }
+        },
+        (msg) => this.shadowHost.showToast(msg, 'info', 1800)
       );
 
       this.dragEngine = new DragEngine(
@@ -23961,6 +24799,8 @@
         this.topbar.focusControl('ajeito-btn-layers');
       };
       this.hud.onResizeDimension = (el, dimension, value) => this.overlay.resizeDimension(el, dimension, value);
+      this.hud.onReorderSelected = (delta) => this.dragEngine.reorderSelected(delta);
+      this.hud.onNudgeSelected = (dx, dy, shift) => this.handleKeyboardNudge(dx, dy, shift);
       this.hud.gridTrackEditor = new GridTrackEditor(this.shadowHost.getOverlayLayer(), this.store, () => {
         this.overlay.scheduleSync();
         this.gizmos.syncPositions();

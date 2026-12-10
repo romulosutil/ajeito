@@ -51,6 +51,8 @@ export class FloatingHUD {
   onToast?: (msg: string, variant?: HudToastVariant) => void;
   onClose?: () => void;
   onResizeDimension?: (el: HTMLElement, dimension: 'width' | 'height', value: number) => void;
+  onReorderSelected?: (delta: -1 | 1) => boolean;
+  onNudgeSelected?: (dx: number, dy: number, isShiftHeld: boolean) => void;
   gridTrackEditor?: import('./grid-editor').GridTrackEditor;
   containerGuides?: import('./container-guides').ContainerGuides;
   onStructureEdit?: (edit: import('./floating-hud/layout-actions').HudStructureEdit) => void;
@@ -83,6 +85,7 @@ export class FloatingHUD {
   /** Scrub (arraste com pointer lock) em andamento; showForElement o encerra se a seleção mudar. */
   activeScrub: { cancel: () => void } | null = null;
   userDraggedPosition: { x: number; y: number } | null = null;
+  hudDockPreset: 'auto' | 'right' | 'left' | 'bottom' = 'auto';
   currentTab: 'design' | 'dev' = 'design';
   devModeFormat: 'tailwind' | 'css-modules' = 'tailwind';
   inlineToolbarEl: HTMLElement | null = null;
@@ -450,6 +453,42 @@ export class FloatingHUD {
   public refresh(): void {
     if (!this.activeElement) return;
     this.renderContent();
+  }
+
+  public setHudPositionPreset(preset: 'auto' | 'right' | 'left' | 'bottom'): void {
+    this.hudDockPreset = preset;
+    const viewport = window.visualViewport;
+    const vw = viewport?.width || window.innerWidth;
+    const vh = viewport?.height || window.innerHeight;
+    const minX = (viewport?.offsetLeft || 0) + 8;
+    const minY = (viewport?.offsetTop || 0) + 8;
+    const bottom = minY + vh - 124;
+    const hud = this.hudEl.getBoundingClientRect();
+    const hudW = hud.width || Math.min(320, vw - 16);
+    const hudH = hud.height || 360;
+    const maxX = Math.max(minX, minX + vw - hudW - 16);
+    const maxY = Math.max(minY, bottom - hudH);
+
+    if (preset === 'auto') {
+      this.userDraggedPosition = null;
+    } else if (preset === 'left') {
+      this.userDraggedPosition = { x: minX, y: minY + 12 };
+    } else if (preset === 'right') {
+      this.userDraggedPosition = { x: maxX, y: minY + 12 };
+    } else if (preset === 'bottom') {
+      this.userDraggedPosition = { x: Math.round((minX + maxX) / 2), y: maxY };
+    }
+    this.reposition();
+    const labels = { auto: 'Automático', right: 'Direita', left: 'Esquerda', bottom: 'Inferior' } as const;
+    this.onToast?.(`Posição do painel: ${labels[preset]}`, 'info');
+  }
+
+  public nudgeHudPosition(dx: number, dy: number): void {
+    const rect = this.hudEl.getBoundingClientRect();
+    const base = this.userDraggedPosition || { x: rect.left, y: rect.top };
+    this.hudDockPreset = 'auto';
+    this.userDraggedPosition = { x: base.x + dx, y: base.y + dy };
+    this.reposition();
   }
 
   public reposition(): void {

@@ -13,7 +13,10 @@ import type { FloatingHUD } from '../floating-hud';
 
 /** Accordion Layout (direção, centralizar, gap, padding). */
 export function renderLayoutSection(this: FloatingHUD, v: HudViewModel): string {
-  const { currentPadding, currentGap, isRowDir, isColumnDir, isCentered, spacingStatusHtml, computedFlexLayout } = v;
+  const {
+    currentPadding, currentPaddingTop, currentPaddingRight, currentPaddingBottom, currentPaddingLeft,
+    currentGap, isRowDir, isColumnDir, isCentered, spacingStatusHtml, computedFlexLayout,
+  } = v;
   return this.renderAccordionSection(
           'spacing',
           'Layout',
@@ -31,10 +34,28 @@ export function renderLayoutSection(this: FloatingHUD, v: HudViewModel): string 
             </div>
           </div>
           ${renderAdvancedFlexControls(computedFlexLayout)}
+          <div class="ajeito-prop">
+            <span class="ajeito-prop-caption">Mover posição (1px · Shift: 8px)</span>
+            <div class="ajeito-nudge-pad" role="group" aria-label="Mover posição">
+              <button type="button" class="ajeito-icon-btn" data-hud-nudge="up" aria-label="Mover para cima" title="Mover para cima (↑ · Shift: 8px)">${AjeitoIcons.arrowUp(14)}</button>
+              <button type="button" class="ajeito-icon-btn" data-hud-nudge="down" aria-label="Mover para baixo" title="Mover para baixo (↓ · Shift: 8px)">${AjeitoIcons.arrowDown(14)}</button>
+              <button type="button" class="ajeito-icon-btn" data-hud-nudge="left" aria-label="Mover para a esquerda" title="Mover para a esquerda (← · Shift: 8px)">${AjeitoIcons.arrowLeft(14)}</button>
+              <button type="button" class="ajeito-icon-btn" data-hud-nudge="right" aria-label="Mover para a direita" title="Mover para a direita (→ · Shift: 8px)">${AjeitoIcons.arrowRight(14)}</button>
+            </div>
+          </div>
           <div class="ajeito-prop-grid">
             ${this.renderNumberField({ fieldId: 'ajeito-scrubber-gap', inputId: 'ajeito-input-gap', label: 'Gap', icon: AjeitoIcons.gap(12), value: currentGap, unit: 'px', menuKey: 'gap' })}
             ${this.renderNumberField({ fieldId: 'ajeito-scrubber-padding', inputId: 'ajeito-input-padding', label: 'Padding', icon: AjeitoIcons.padding(12), value: currentPadding, unit: 'px', menuKey: 'padding' })}
           </div>
+          <details class="ajeito-subdetails" id="ajeito-padding-sides">
+            <summary>Por lado</summary>
+            <div class="ajeito-prop-grid">
+              ${this.renderNumberField({ fieldId: 'ajeito-scrubber-padding-top', inputId: 'ajeito-input-padding-top', label: 'Superior', icon: AjeitoIcons.padding(12), value: currentPaddingTop, unit: 'px' })}
+              ${this.renderNumberField({ fieldId: 'ajeito-scrubber-padding-right', inputId: 'ajeito-input-padding-right', label: 'Direita', icon: AjeitoIcons.padding(12), value: currentPaddingRight, unit: 'px' })}
+              ${this.renderNumberField({ fieldId: 'ajeito-scrubber-padding-bottom', inputId: 'ajeito-input-padding-bottom', label: 'Inferior', icon: AjeitoIcons.padding(12), value: currentPaddingBottom, unit: 'px' })}
+              ${this.renderNumberField({ fieldId: 'ajeito-scrubber-padding-left', inputId: 'ajeito-input-padding-left', label: 'Esquerda', icon: AjeitoIcons.padding(12), value: currentPaddingLeft, unit: 'px' })}
+            </div>
+          </details>
           `
   );
 }
@@ -132,7 +153,10 @@ export function renderTypographySection(this: FloatingHUD, v: HudViewModel): str
 
 /** Accordion Borda (espessura, cor e raio). */
 export function renderBordersSection(this: FloatingHUD, v: HudViewModel): string {
-  const { borderHex, borderToken, currentRadius, currentBorderWidth, borderStatusHtml } = v;
+  const {
+    borderHex, borderToken, currentRadius, currentRadiusTL, currentRadiusTR, currentRadiusBR, currentRadiusBL,
+    currentBorderWidth, borderStatusHtml,
+  } = v;
   return this.renderAccordionSection(
           'borders',
           'Borda',
@@ -150,6 +174,15 @@ export function renderBordersSection(this: FloatingHUD, v: HudViewModel): string
             </div>
             ${this.renderNumberField({ fieldId: 'ajeito-scrubber-radius', inputId: 'ajeito-input-radius', label: 'Raio', icon: AjeitoIcons.radius(12), value: currentRadius, unit: 'px', menuKey: 'borderRadius' })}
           </div>
+          <details class="ajeito-subdetails" id="ajeito-radius-corners">
+            <summary>Por canto</summary>
+            <div class="ajeito-prop-grid">
+              ${this.renderNumberField({ fieldId: 'ajeito-scrubber-radius-tl', inputId: 'ajeito-input-radius-tl', label: 'Sup. esq.', icon: AjeitoIcons.radius(12), value: currentRadiusTL, unit: 'px' })}
+              ${this.renderNumberField({ fieldId: 'ajeito-scrubber-radius-tr', inputId: 'ajeito-input-radius-tr', label: 'Sup. dir.', icon: AjeitoIcons.radius(12), value: currentRadiusTR, unit: 'px' })}
+              ${this.renderNumberField({ fieldId: 'ajeito-scrubber-radius-br', inputId: 'ajeito-input-radius-br', label: 'Inf. dir.', icon: AjeitoIcons.radius(12), value: currentRadiusBR, unit: 'px' })}
+              ${this.renderNumberField({ fieldId: 'ajeito-scrubber-radius-bl', inputId: 'ajeito-input-radius-bl', label: 'Inf. esq.', icon: AjeitoIcons.radius(12), value: currentRadiusBL, unit: 'px' })}
+            </div>
+          </details>
           `
   );
 }

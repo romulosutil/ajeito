@@ -42,7 +42,14 @@ export function buildHudViewModel(this: FloatingHUD, el: HTMLElement, targets: r
   const borderWidthStyle = this.store.getEffectiveStyle(el, 'borderWidth', activeTarget);
   const borderColorStyle = this.store.getEffectiveStyle(el, 'borderColor', activeTarget);
   const radiusStyle = this.store.getEffectiveStyle(el, 'borderRadius', activeTarget);
+  const radiusTLStyle = this.store.getEffectiveStyle(el, 'borderTopLeftRadius', activeTarget);
+  const radiusTRStyle = this.store.getEffectiveStyle(el, 'borderTopRightRadius', activeTarget);
+  const radiusBRStyle = this.store.getEffectiveStyle(el, 'borderBottomRightRadius', activeTarget);
+  const radiusBLStyle = this.store.getEffectiveStyle(el, 'borderBottomLeftRadius', activeTarget);
   const paddingStyle = this.store.getEffectiveStyle(el, 'paddingTop', activeTarget);
+  const paddingRightStyle = this.store.getEffectiveStyle(el, 'paddingRight', activeTarget);
+  const paddingBottomStyle = this.store.getEffectiveStyle(el, 'paddingBottom', activeTarget);
+  const paddingLeftStyle = this.store.getEffectiveStyle(el, 'paddingLeft', activeTarget);
   const gapStyle = this.store.getEffectiveStyle(el, 'gap', activeTarget);
   const opacityStyle = this.store.getEffectiveStyle(el, 'opacity', activeTarget);
   const cursorStyle = this.store.getEffectiveStyle(el, 'cursor', activeTarget);
@@ -140,8 +147,16 @@ export function buildHudViewModel(this: FloatingHUD, el: HTMLElement, targets: r
       ? `Contraste WCAG 2.1 em ${contrast.backgroundType === 'gradient' ? 'gradiente' : 'imagem'}: mín. ${contrast.minContrastRatio}:1 (${contrast.worstBackgroundHex}), máx. ${contrast.maxContrastRatio}:1 em ${contrast.sampledBackgrounds?.length || 0} pontos`
       : `Contraste WCAG 2.1: ${contrast.contrastRatio}:1 entre texto (${contrast.foregroundHex}) e fundo (${contrast.backgroundHex})${contrast.wcagLevel === 'AA-Large' ? ' · AA só para texto grande' : ''}`;
 
-  const currentPadding = Math.round(parseFloat(paddingStyle.value || '0'));
-  const currentRadius = Math.round(parseFloat(radiusStyle.value || '0'));
+  const currentPadding = Math.round(parseFloat(paddingStyle.value || '0')) || 0;
+  const currentPaddingTop = currentPadding;
+  const currentPaddingRight = Math.round(parseFloat(paddingRightStyle.value || '0')) || 0;
+  const currentPaddingBottom = Math.round(parseFloat(paddingBottomStyle.value || '0')) || 0;
+  const currentPaddingLeft = Math.round(parseFloat(paddingLeftStyle.value || '0')) || 0;
+  const currentRadius = Math.round(parseFloat(radiusStyle.value || '0')) || 0;
+  const currentRadiusTL = Math.round(parseFloat(radiusTLStyle.value || radiusStyle.value || '0')) || 0;
+  const currentRadiusTR = Math.round(parseFloat(radiusTRStyle.value || radiusStyle.value || '0')) || 0;
+  const currentRadiusBR = Math.round(parseFloat(radiusBRStyle.value || radiusStyle.value || '0')) || 0;
+  const currentRadiusBL = Math.round(parseFloat(radiusBLStyle.value || radiusStyle.value || '0')) || 0;
   const currentGap = Math.round(parseFloat(gapStyle.value || '0')) || 0;
   const currentFontSize = Math.round(parseFloat(sizeStyle.value || '16'));
   const rawFontWeight = weightStyle.value ? weightStyle.value.toString().toLowerCase() : '400';
@@ -332,6 +347,7 @@ export function buildHudViewModel(this: FloatingHUD, el: HTMLElement, targets: r
     currentTransProp,
     currentTransDurMs,
     currentTransEase,
+    hudDockPreset: this.hudDockPreset,
   });
 
   const fontWeightLabel = FONT_WEIGHT_LABELS[currentFontWeight] || currentFontWeight;
@@ -352,7 +368,9 @@ export function buildHudViewModel(this: FloatingHUD, el: HTMLElement, targets: r
    el, targets, record, primaryFrame, activeTarget, bgIsInherited, bgOwnHex, bgAlphaPct, bgSwatchCss, fgHex,
    borderHex, reopenMenuKey, bgToken, fgToken, borderToken, currentFamily, paletteFamiliesHtml,
    paletteShadesHtml, contrast, wcagClass, canAutoFix, contrastTypeIcon, contrastTooltip, currentPadding,
-   currentRadius, currentGap, currentFontSize, currentBorderWidth, currentOpacityPct, isRowDir,
+   currentPaddingTop, currentPaddingRight, currentPaddingBottom, currentPaddingLeft,
+   currentRadius, currentRadiusTL, currentRadiusTR, currentRadiusBR, currentRadiusBL,
+   currentGap, currentFontSize, currentBorderWidth, currentOpacityPct, isRowDir,
    isColumnDir, isCentered, computedFlexLayout, winW, bpName, colorsStatusHtml, typoStatusHtml, borderStatusHtml,
    spacingStatusHtml, opacityStatusHtml, transitionStatusHtml, breadcrumbsHtml, hasReactHierarchy,
    reactBreadcrumbsHtml, hasFocusState, stateDot, stateTitle, statePressed, impactNotes,

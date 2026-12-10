@@ -6,6 +6,8 @@
  * para editá-los sem disparar as ações reais da aplicação.
  */
 
+import { isAccessibleHandleTarget } from './accessible-handle';
+
 export interface EventShieldCallbacks {
   onUndoShortcut?: () => void;
   onRedoShortcut?: () => void;
@@ -235,7 +237,9 @@ export class EventShield {
     }
 
     // Atalho: Setas do teclado para Nudge de espaçamento (1px normal, 8px com Shift)
+    // Alças acessíveis de canvas consomem as próprias setas sem acionar o nudge global.
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
+      if (isAccessibleHandleTarget(e)) return;
       if (this.callbacks.onArrowNudge) {
         e.preventDefault();
         e.stopPropagation();
