@@ -11,21 +11,29 @@ export const APPLY_LOCK_STYLES = `
         position: fixed;
         inset: 0;
         z-index: var(--ajeito-z-lock);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        padding: var(--ajeito-space-4);
-        background: rgba(10, 10, 10, 0.55);
+        width: min(400px, calc(100vw - 32px));
+        max-width: none;
+        max-height: calc(100vh - 32px);
+        margin: auto;
+        padding: 0;
+        border: none;
+        background: transparent;
+        color: inherit;
+        overflow: visible;
         pointer-events: auto;
-        cursor: progress;
         overscroll-behavior: contain;
         touch-action: none;
+        outline: none;
+      }
+      .ajeito-apply-lock::backdrop {
+        background: rgba(10, 10, 10, 0.55);
+        cursor: progress;
       }
       .ajeito-apply-lock-card {
         display: flex;
         flex-direction: column;
         gap: var(--ajeito-space-3);
-        width: min(400px, 100%);
+        width: 100%;
         max-height: calc(100vh - 32px);
         padding: var(--ajeito-space-4);
         background: var(--ajeito-bg-surface);
@@ -35,6 +43,7 @@ export const APPLY_LOCK_STYLES = `
         cursor: default;
         outline: none;
       }
+      .ajeito-apply-lock:focus-visible .ajeito-apply-lock-card,
       .ajeito-apply-lock-card:focus-visible {
         box-shadow: var(--ajeito-shadow-elevation), 0 0 0 2px var(--ajeito-border-focus);
       }

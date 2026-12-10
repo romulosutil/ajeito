@@ -10197,6 +10197,114 @@
   }
 
   // ============================================================================
+  // MÓDULO: src-canvas/ui/overlay-a11y.ts
+  // ============================================================================
+
+  /**
+   * Ajeito — Helpers compartilhados de acessibilidade para overlays (diálogos, popovers e menus)
+   * Centraliza descoberta de elementos focáveis visíveis em ordem DOM, fechamento por Escape com
+   * escopo no overlay/ShadowRoot, restauração segura de foco e abertura modal de `<dialog>` com
+   * fallback `inert` para ambientes de teste sem `showModal()`.
+   */
+
+  const OVERLAY_FOCUSABLE_SELECTOR = 'button, [href], input, select, textarea, summary, [tabindex]';
+
+  function isElementVisible(el) {
+    if (el.hidden || el.closest?.('[hidden]')) return false;
+    if (typeof el.getClientRects === 'function') {
+      return el.getClientRects().length > 0;
+    }
+    return el.style?.display !== 'none' && el.style?.visibility !== 'hidden';
+  }
+
+  function getVisibleFocusables(root) {
+    if (!root || typeof root.querySelectorAll !== 'function') return [];
+    return Array.from(root.querySelectorAll(OVERLAY_FOCUSABLE_SELECTOR)).filter((el) => {
+      if (el.hasAttribute('disabled') || (el).disabled) return false;
+      if (el.tagName === 'INPUT' && el.getAttribute('type') === 'hidden') return false;
+      if (el.getAttribute('tabindex') === '-1') return false;
+      return isElementVisible(el);
+    });
+  }
+
+  function getFirstVisibleFocusable(root) {
+    return getVisibleFocusables(root)[0] ?? null;
+  }
+
+  function restoreFocus(target) {
+    if (!target || !target.isConnected) return false;
+    if (target.hasAttribute('disabled') || (target).disabled) return false;
+    if (!isElementVisible(target)) return false;
+    target.focus?.({ preventScroll: true });
+    return true;
+  }
+
+  function bindEscapeDismiss(overlay, onDismiss) {
+    const root = typeof overlay.getRootNode === 'function' ? overlay.getRootNode() : null;
+    const rootTarget = root && root !== overlay && typeof (root).addEventListener === 'function'
+      ? (root)
+      : null;
+
+    const handleKeyDown = (event) => {
+      const e = event;
+      if (overlay.hidden || e.defaultPrevented || e.isComposing) return;
+      if (e.key !== 'Escape' || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      if (root && typeof (root).querySelector === 'function') {
+        const openDialog = (root).querySelector('dialog[open]');
+        if (openDialog && openDialog !== overlay) return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      onDismiss();
+    };
+
+    overlay.addEventListener('keydown', handleKeyDown);
+    rootTarget?.addEventListener('keydown', handleKeyDown);
+
+    return () => {
+      overlay.removeEventListener('keydown', handleKeyDown);
+      rootTarget?.removeEventListener('keydown', handleKeyDown);
+    };
+  }
+
+  const SKIP_INERT_TAGS = new Set(['STYLE', 'DATALIST', 'SCRIPT', 'LINK']);
+
+  /**
+   * Abre um `<dialog>` como modal nativo via `showModal()`. Em ambientes sem suporte a `showModal()`
+   * (como jsdom ou DOM falso de testes), aplica o atributo `open` e marca camadas irmãs dentro do
+   * mesmo container/ShadowRoot como `inert`, restaurando-as ao fechar.
+   */
+  function openModalDialog(dialog) {
+    if (typeof dialog.showModal === 'function') {
+      if (!dialog.open) dialog.showModal();
+      return () => {
+        if (dialog.open && typeof dialog.close === 'function') dialog.close();
+      };
+    }
+
+    dialog.setAttribute('open', '');
+    const parent = dialog.parentNode;
+    const marked = [];
+    if (parent && parent.children) {
+      for (const child of Array.from(parent.children)) {
+        if (child === dialog || SKIP_INERT_TAGS.has(child.tagName)) continue;
+        if (child.hasAttribute('inert')) continue;
+        child.setAttribute('inert', '');
+        (child).inert = true;
+        marked.push(child);
+      }
+    }
+
+    return () => {
+      dialog.removeAttribute('open');
+      for (const child of marked) {
+        child.removeAttribute('inert');
+        (child).inert = false;
+      }
+    };
+  }
+
+  // ============================================================================
   // MÓDULO: src-canvas/ui/floating-hud/field-menu.ts
   // ============================================================================
 
@@ -10208,9 +10316,12 @@
 
 
 
+  const HUD_FIELD_MENU_ID = 'ajeito-hud-field-menu';
+
   function createFieldMenu() {
     if (typeof document === 'undefined' || typeof document.createElement !== 'function') return;
     const menu = document.createElement('div');
+    menu.id = HUD_FIELD_MENU_ID;
     menu.className = 'ajeito-menu ajeito-hud-menu';
     menu.setAttribute('role', 'menu');
     menu.hidden = true;
@@ -10268,8 +10379,10 @@
         e.stopPropagation();
         const trigger = this.openMenu?.trigger;
         this.closeFieldMenu();
-        trigger?.focus?.();
+        restoreFocus(trigger);
       } else if (e.key === 'Tab') {
+        const trigger = this.openMenu?.trigger;
+        restoreFocus(trigger);
         this.closeFieldMenu();
       }
     });
@@ -10300,6 +10413,8 @@
     }
 
     if (menu.innerHTML !== html) menu.innerHTML = html;
+    const menuLabel = trigger.getAttribute('aria-label')?.trim() || trigger.textContent?.trim() || key;
+    menu.setAttribute('aria-label', menuLabel);
     menu.hidden = false;
     trigger.setAttribute('aria-expanded', 'true');
     this.openMenu = { key, trigger, suppressedShield, editCtx };
@@ -10363,6 +10478,7 @@
     }
     if (this.menuEl) {
       this.menuEl.hidden = true;
+      this.menuEl.removeAttribute('aria-label');
       this.menuEl.innerHTML = '';
     }
     if (state) {
@@ -10440,7 +10556,7 @@
       ? `<span class="ajeito-field-prefix ajeito-scrubber-label" title="${SCRUBBER_HINT}">${opts.icon}</span>`
       : `<span class="ajeito-field-prefix ajeito-field-prefix--static" aria-hidden="true">${opts.icon}</span>`;
     const menuBtn = opts.menuKey
-      ? `<button type="button" class="ajeito-field-menu-btn" data-field-menu="${opts.menuKey}" aria-haspopup="menu" aria-expanded="false" aria-label="Valores de ${opts.label.toLowerCase()}" title="Valores predefinidos">${AjeitoIcons.chevronDown(12)}</button>`
+      ? `<button type="button" class="ajeito-field-menu-btn" data-field-menu="${opts.menuKey}" aria-haspopup="menu" aria-expanded="false" aria-controls="ajeito-hud-field-menu" aria-label="Valores de ${opts.label.toLowerCase()}" title="Valores predefinidos">${AjeitoIcons.chevronDown(12)}</button>`
       : '';
     return `
         <div class="ajeito-prop">
@@ -10459,7 +10575,7 @@
     return `
         <div class="ajeito-prop">
           <span class="ajeito-prop-caption">${label}</span>
-          <button type="button" class="ajeito-field ajeito-field--select" data-field-menu="${menuKey}" aria-haspopup="menu" aria-expanded="false" aria-label="${label}: ${escapeHtml(valueLabel)}">
+          <button type="button" class="ajeito-field ajeito-field--select" data-field-menu="${menuKey}" aria-haspopup="menu" aria-expanded="false" aria-controls="ajeito-hud-field-menu" aria-label="${label}: ${escapeHtml(valueLabel)}">
             <span class="ajeito-field-value">${escapeHtml(valueLabel)}</span>
             <span class="ajeito-field-chevron" aria-hidden="true">${AjeitoIcons.chevronDown(12)}</span>
           </button>
@@ -13164,7 +13280,7 @@
             <div class="ajeito-prop-grid">
               <div class="ajeito-prop ajeito-prop--wide">
                 <span class="ajeito-prop-caption">Família</span>
-                <button type="button" class="ajeito-field ajeito-field--select" data-field-menu="fontFamily" aria-haspopup="menu" aria-expanded="false" aria-label="Família: ${escapeHtml(familyLabel)}">
+                <button type="button" class="ajeito-field ajeito-field--select" data-field-menu="fontFamily" aria-haspopup="menu" aria-expanded="false" aria-controls="ajeito-hud-field-menu" aria-label="Família: ${escapeHtml(familyLabel)}">
                   <span class="ajeito-field-value">${escapeHtml(familyLabel)}</span>
                   <span class="ajeito-field-chevron" aria-hidden="true">${AjeitoIcons.chevronDown(12)}</span>
                 </button>
@@ -18116,6 +18232,8 @@
           user-select: text;
         }
         .ajeito-send-entry { padding: 8px 0; border-bottom: 1px solid #475569; }
+        .ajeito-send-dialog:focus { outline: none; }
+        .ajeito-send-dialog:focus-visible,
         .ajeito-send-dialog :focus-visible, .ajeito-send-more :focus-visible,
         .ajeito-send-status :focus-visible, .ajeito-topbar :focus-visible,
         .ajeito-hud summary:focus-visible, .ajeito-layer-item:focus-visible {
@@ -18952,21 +19070,29 @@
           position: fixed;
           inset: 0;
           z-index: var(--ajeito-z-lock);
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          padding: var(--ajeito-space-4);
-          background: rgba(10, 10, 10, 0.55);
+          width: min(400px, calc(100vw - 32px));
+          max-width: none;
+          max-height: calc(100vh - 32px);
+          margin: auto;
+          padding: 0;
+          border: none;
+          background: transparent;
+          color: inherit;
+          overflow: visible;
           pointer-events: auto;
-          cursor: progress;
           overscroll-behavior: contain;
           touch-action: none;
+          outline: none;
+        }
+        .ajeito-apply-lock::backdrop {
+          background: rgba(10, 10, 10, 0.55);
+          cursor: progress;
         }
         .ajeito-apply-lock-card {
           display: flex;
           flex-direction: column;
           gap: var(--ajeito-space-3);
-          width: min(400px, 100%);
+          width: 100%;
           max-height: calc(100vh - 32px);
           padding: var(--ajeito-space-4);
           background: var(--ajeito-bg-surface);
@@ -18976,6 +19102,7 @@
           cursor: default;
           outline: none;
         }
+        .ajeito-apply-lock:focus-visible .ajeito-apply-lock-card,
         .ajeito-apply-lock-card:focus-visible {
           box-shadow: var(--ajeito-shadow-elevation), 0 0 0 2px var(--ajeito-border-focus);
         }
@@ -19875,6 +20002,7 @@
       checkingQueue = false;
       applyLocked = false;
       tracker;
+      unbindMoreEscape = null;
       constructor(uiLayer, store, callbacks, serverUrl = 'http://localhost:4747') {
           this.uiLayer = uiLayer;
           this.store = store;
@@ -19888,9 +20016,13 @@
           this.moreEl = document.createElement('div');
           this.moreEl.className = 'ajeito-send-more';
           this.moreEl.id = 'ajeito-more-actions';
+          this.moreEl.setAttribute('role', 'dialog');
+          this.moreEl.setAttribute('aria-modal', 'false');
+          this.moreEl.setAttribute('aria-label', 'Mais ações');
           this.moreEl.hidden = true;
           this.dialog = document.createElement('dialog');
           this.dialog.className = 'ajeito-send-dialog';
+          this.dialog.setAttribute('tabindex', '-1');
           this.dialog.setAttribute('aria-labelledby', 'ajeito-send-dialog-title');
           this.dialog.setAttribute('data-ajeito-scroll', 'true');
           this.dialog.addEventListener('close', ()=>this.focusControl(this.dialogTrigger));
@@ -20142,11 +20274,7 @@
       focusControl(id) {
           if (!id) return null;
           const control = this.uiLayer.querySelector(`#${id}`);
-          if (!control || control instanceof HTMLButtonElement && control.disabled || !control.getClientRects().length) return null;
-          control.focus({
-              preventScroll: true
-          });
-          return control;
+          return restoreFocus(control) ? control : null;
       }
       setMode(enabled) {
           if (this.editModeEnabled === enabled) return;
@@ -20155,6 +20283,8 @@
           this.callbacks.onToggleEditMode(enabled);
       }
       toggleMore(open) {
+          this.unbindMoreEscape?.();
+          this.unbindMoreEscape = null;
           this.moreEl.hidden = !open;
           this.barEl.querySelector('#ajeito-btn-more')?.setAttribute('aria-expanded', String(open));
           if (!open) {
@@ -20196,16 +20326,25 @@
           <li>No HUD → Estrutura, escolha Mover para container e selecione o destino no canvas ou em Camadas.</li>
         </ul>`, 'ajeito-btn-more');
           }, this.moreEl);
-          const first = this.moreEl.querySelector('#ajeito-input-more-notes');
-          (first?.getClientRects().length ? first : this.moreEl.querySelector('#ajeito-btn-reference-guides, #ajeito-btn-shortcuts'))?.focus();
+          this.unbindMoreEscape = bindEscapeDismiss(this.moreEl, ()=>this.toggleMore(false));
+          getFirstVisibleFocusable(this.moreEl)?.focus({
+              preventScroll: true
+          });
       }
-      showDialog(title, body, trigger) {
+      showDialog(title, body, trigger, initialFocusSelector) {
           this.dialogTrigger = trigger;
+          this.dialog.setAttribute('tabindex', '-1');
           this.dialog.innerHTML = `<h2 id="ajeito-send-dialog-title">${escapeHtmlLabel(title)}</h2>${body}
         <button type="button" class="ajeito-btn" data-close>Cancelar</button>`;
           this.dialog.querySelector('[data-close]')?.addEventListener('click', ()=>this.dialog.close());
-          if (!this.dialog.open) this.dialog.showModal();
-          this.dialog.querySelector('[data-close]')?.focus();
+          if (!this.dialog.open) {
+              if (typeof this.dialog.showModal === 'function') this.dialog.showModal();
+              else this.dialog.setAttribute('open', '');
+          }
+          const initialTarget = initialFocusSelector ? this.dialog.querySelector(initialFocusSelector) : null;
+          (initialTarget ?? this.dialog).focus({
+              preventScroll: true
+          });
       }
       confirmDiscard(trigger) {
           const count = this.store.getModificationCount();
@@ -20213,7 +20352,7 @@
           const pending = this.tracker.attempts.some((item)=>item.payload && item.phase !== 'failed');
           this.showDialog('Descartar alterações', `<p>Descartar o rascunho de ${count} ${count === 1 ? 'elemento' : 'elementos'}?</p>
         ${pending ? '<p>O envio em curso continua no agente.</p>' : ''}
-        <button type="button" class="ajeito-btn" data-confirm>Descartar alterações</button>`, trigger);
+        <button type="button" class="ajeito-btn" data-confirm>Descartar alterações</button>`, trigger, '[data-close]');
           this.dialog.querySelector('[data-confirm]')?.addEventListener('click', ()=>{
               this.dialog.close();
               if (this.callbacks.onClearSession) this.callbacks.onClearSession();
@@ -23216,6 +23355,7 @@
       deps;
       state = null;
       root = null;
+      closeModal = null;
       tick;
       previousFocus = null;
       constructor(container, deps) {
@@ -23239,11 +23379,14 @@
               startedAt
           };
           this.previousFocus = this.container.activeElement || document.activeElement;
-          const root = document.createElement('div');
+          const root = document.createElement('dialog');
           root.className = 'ajeito-apply-lock';
           root.setAttribute('data-ajeito-ignore', 'true');
+          root.setAttribute('aria-labelledby', 'ajeito-apply-lock-title');
+          root.setAttribute('aria-describedby', 'ajeito-apply-lock-status');
+          root.setAttribute('tabindex', '-1');
           root.innerHTML = `
-        <div class="ajeito-apply-lock-card" role="dialog" aria-modal="true" aria-labelledby="ajeito-apply-lock-title" aria-describedby="ajeito-apply-lock-status" tabindex="-1">
+        <div class="ajeito-apply-lock-card">
           <div class="ajeito-apply-lock-head">
             <span class="ajeito-apply-lock-spinner" aria-hidden="true"></span>
             <h2 class="ajeito-apply-lock-title" id="ajeito-apply-lock-title">Aplicando no código</h2>
@@ -23261,14 +23404,16 @@
         </div>`;
           this.container.appendChild(root);
           this.root = root;
+          root.addEventListener('cancel', (event)=>{
+              event.preventDefault();
+              this.release('user');
+          });
           root.querySelector('#ajeito-apply-lock-release')?.addEventListener('click', ()=>this.release('user'));
-          const card = root.querySelector('.ajeito-apply-lock-card');
-          if (card) {
-              this.deps.guard.lock(card, ()=>this.release('user'));
-              card.focus({
-                  preventScroll: true
-              });
-          }
+          this.closeModal = openModalDialog(root);
+          this.deps.guard.lock(root, ()=>this.release('user'));
+          root.focus({
+              preventScroll: true
+          });
           this.renderState();
           this.tick = setInterval(()=>this.renderTimer(), 1000);
           this.deps.onLockChange?.(true);
@@ -23289,11 +23434,11 @@
           this.state = null;
           clearInterval(this.tick);
           this.deps.guard.unlock();
+          this.closeModal?.();
+          this.closeModal = null;
           this.root?.remove();
           this.root = null;
-          if (this.previousFocus?.isConnected) this.previousFocus.focus({
-              preventScroll: true
-          });
+          restoreFocus(this.previousFocus);
           this.previousFocus = null;
           this.deps.onLockChange?.(false);
           if (id && reason === 'user') this.deps.onRelease?.(id);

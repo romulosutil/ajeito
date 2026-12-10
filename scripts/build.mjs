@@ -114,6 +114,7 @@ const REQUIRED_FILES = [
   'src-canvas/ui/floating-hud/render-design-tab.ts',
   'src-canvas/ui/floating-hud/view-model.ts',
   'src-canvas/ui/topbar-bridge.ts',
+  'src-canvas/ui/overlay-a11y.ts',
   'src-canvas/ui/layers-drawer.ts',
   'src-canvas/ui/gizmo-handles.ts',
   'src-canvas/ui/drag-engine.ts',

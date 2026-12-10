@@ -5,6 +5,7 @@ import type { ApplyAttempt, ApplyQueue } from './apply-attempts';
 import { buildApplyPlan, renderApplyPlanHtml } from './apply-plan';
 import { escapeHtmlLabel } from './html-escape';
 import { AjeitoIcons } from './icons';
+import { bindEscapeDismiss, getFirstVisibleFocusable, restoreFocus } from './overlay-a11y';
 
 export type TopBarToastVariant = 'info' | 'success' | 'warning' | 'warn' | 'error';
 
@@ -42,6 +43,7 @@ export class TopBarBridge {
   private checkingQueue = false;
   private applyLocked = false;
   private tracker: ApplyAttempts;
+  private unbindMoreEscape: (() => void) | null = null;
 
   constructor(
     private uiLayer: HTMLElement,
@@ -58,9 +60,13 @@ export class TopBarBridge {
     this.moreEl = document.createElement('div');
     this.moreEl.className = 'ajeito-send-more';
     this.moreEl.id = 'ajeito-more-actions';
+    this.moreEl.setAttribute('role', 'dialog');
+    this.moreEl.setAttribute('aria-modal', 'false');
+    this.moreEl.setAttribute('aria-label', 'Mais ações');
     this.moreEl.hidden = true;
     this.dialog = document.createElement('dialog');
     this.dialog.className = 'ajeito-send-dialog';
+    this.dialog.setAttribute('tabindex', '-1');
     this.dialog.setAttribute('aria-labelledby', 'ajeito-send-dialog-title');
     this.dialog.setAttribute('data-ajeito-scroll', 'true');
     this.dialog.addEventListener('close', () => this.focusControl(this.dialogTrigger));
@@ -296,9 +302,7 @@ export class TopBarBridge {
   public focusControl(id: string): HTMLElement | null {
     if (!id) return null;
     const control = this.uiLayer.querySelector<HTMLElement>(`#${id}`);
-    if (!control || control instanceof HTMLButtonElement && control.disabled || !control.getClientRects().length) return null;
-    control.focus({ preventScroll: true });
-    return control;
+    return restoreFocus(control) ? control : null;
   }
 
   private setMode(enabled: boolean): void {
@@ -309,6 +313,8 @@ export class TopBarBridge {
   }
 
   private toggleMore(open: boolean): void {
+    this.unbindMoreEscape?.();
+    this.unbindMoreEscape = null;
     this.moreEl.hidden = !open;
     this.barEl.querySelector('#ajeito-btn-more')?.setAttribute('aria-expanded', String(open));
     if (!open) {
@@ -350,17 +356,22 @@ export class TopBarBridge {
         <li>No HUD → Estrutura, escolha Mover para container e selecione o destino no canvas ou em Camadas.</li>
       </ul>`, 'ajeito-btn-more');
     }, this.moreEl);
-    const first = this.moreEl.querySelector<HTMLElement>('#ajeito-input-more-notes');
-    (first?.getClientRects().length ? first : this.moreEl.querySelector<HTMLElement>('#ajeito-btn-reference-guides, #ajeito-btn-shortcuts'))?.focus();
+    this.unbindMoreEscape = bindEscapeDismiss(this.moreEl, () => this.toggleMore(false));
+    getFirstVisibleFocusable(this.moreEl)?.focus({ preventScroll: true });
   }
 
-  private showDialog(title: string, body: string, trigger: string): void {
+  private showDialog(title: string, body: string, trigger: string, initialFocusSelector?: string): void {
     this.dialogTrigger = trigger;
+    this.dialog.setAttribute('tabindex', '-1');
     this.dialog.innerHTML = `<h2 id="ajeito-send-dialog-title">${escapeHtmlLabel(title)}</h2>${body}
       <button type="button" class="ajeito-btn" data-close>Cancelar</button>`;
     this.dialog.querySelector('[data-close]')?.addEventListener('click', () => this.dialog.close());
-    if (!this.dialog.open) this.dialog.showModal();
-    this.dialog.querySelector<HTMLElement>('[data-close]')?.focus();
+    if (!this.dialog.open) {
+      if (typeof this.dialog.showModal === 'function') this.dialog.showModal();
+      else this.dialog.setAttribute('open', '');
+    }
+    const initialTarget = initialFocusSelector ? this.dialog.querySelector<HTMLElement>(initialFocusSelector) : null;
+    (initialTarget ?? this.dialog).focus({ preventScroll: true });
   }
 
   private confirmDiscard(trigger: string): void {
@@ -369,7 +380,7 @@ export class TopBarBridge {
     const pending = this.tracker.attempts.some((item) => item.payload && item.phase !== 'failed');
     this.showDialog('Descartar alterações', `<p>Descartar o rascunho de ${count} ${count === 1 ? 'elemento' : 'elementos'}?</p>
       ${pending ? '<p>O envio em curso continua no agente.</p>' : ''}
-      <button type="button" class="ajeito-btn" data-confirm>Descartar alterações</button>`, trigger);
+      <button type="button" class="ajeito-btn" data-confirm>Descartar alterações</button>`, trigger, '[data-close]');
     this.dialog.querySelector('[data-confirm]')?.addEventListener('click', () => {
       this.dialog.close();
       if (this.callbacks.onClearSession) this.callbacks.onClearSession();

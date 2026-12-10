@@ -1,6 +1,7 @@
 import type { AjeitoPayload, ApplyStatusEvent } from '../types/schema';
 import type { InteractionLock } from '../core/interaction-lock';
 import { buildApplyPlan, renderApplyPlanHtml } from './apply-plan';
+import { openModalDialog, restoreFocus } from './overlay-a11y';
 
 type ReleaseReason = 'user' | 'done' | 'failed' | 'timeout';
 
@@ -20,7 +21,8 @@ export function formatElapsed(ms: number): string {
 /** Apresenta a tentativa acompanhada na barra e bloqueia a interação até liberar. */
 export class ApplyLock {
   private state: { attemptId?: string; sessionId: string; startedAt: number } | null = null;
-  private root: HTMLElement | null = null;
+  private root: HTMLDialogElement | null = null;
+  private closeModal: (() => void) | null = null;
   private tick: ReturnType<typeof setInterval> | undefined;
   private previousFocus: HTMLElement | null = null;
 
@@ -42,11 +44,14 @@ export class ApplyLock {
     if (this.state) return;
     this.state = { attemptId: payload.attemptId, sessionId: payload.sessionId, startedAt };
     this.previousFocus = (this.container as ShadowRoot).activeElement as HTMLElement | null || document.activeElement as HTMLElement | null;
-    const root = document.createElement('div');
+    const root = document.createElement('dialog');
     root.className = 'ajeito-apply-lock';
     root.setAttribute('data-ajeito-ignore', 'true');
+    root.setAttribute('aria-labelledby', 'ajeito-apply-lock-title');
+    root.setAttribute('aria-describedby', 'ajeito-apply-lock-status');
+    root.setAttribute('tabindex', '-1');
     root.innerHTML = `
-      <div class="ajeito-apply-lock-card" role="dialog" aria-modal="true" aria-labelledby="ajeito-apply-lock-title" aria-describedby="ajeito-apply-lock-status" tabindex="-1">
+      <div class="ajeito-apply-lock-card">
         <div class="ajeito-apply-lock-head">
           <span class="ajeito-apply-lock-spinner" aria-hidden="true"></span>
           <h2 class="ajeito-apply-lock-title" id="ajeito-apply-lock-title">Aplicando no código</h2>
@@ -64,12 +69,14 @@ export class ApplyLock {
       </div>`;
     this.container.appendChild(root);
     this.root = root;
+    root.addEventListener('cancel', (event) => {
+      event.preventDefault();
+      this.release('user');
+    });
     root.querySelector('#ajeito-apply-lock-release')?.addEventListener('click', () => this.release('user'));
-    const card = root.querySelector<HTMLElement>('.ajeito-apply-lock-card');
-    if (card) {
-      this.deps.guard.lock(card, () => this.release('user'));
-      card.focus({ preventScroll: true });
-    }
+    this.closeModal = openModalDialog(root);
+    this.deps.guard.lock(root, () => this.release('user'));
+    root.focus({ preventScroll: true });
     this.renderState();
     this.tick = setInterval(() => this.renderTimer(), 1000);
     this.deps.onLockChange?.(true);
@@ -92,9 +99,11 @@ export class ApplyLock {
     this.state = null;
     clearInterval(this.tick);
     this.deps.guard.unlock();
+    this.closeModal?.();
+    this.closeModal = null;
     this.root?.remove();
     this.root = null;
-    if (this.previousFocus?.isConnected) this.previousFocus.focus({ preventScroll: true });
+    restoreFocus(this.previousFocus);
     this.previousFocus = null;
     this.deps.onLockChange?.(false);
     if (id && reason === 'user') this.deps.onRelease?.(id);
